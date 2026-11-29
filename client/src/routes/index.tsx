@@ -11,9 +11,9 @@ import {
 import { OAuthSuccess, OAuthError } from '~/components/OAuth';
 import { AuthContextProvider } from '~/hooks/AuthContext';
 import { importWithRecovery } from '~/lib/assets/lazy';
-import { HOME_PATH } from '~/utils/redirect';
 import RouteErrorBoundary from './RouteErrorBoundary';
 import StartupLayout from './Layouts/Startup';
+import { HOME_PATH } from '~/utils/redirect';
 import MarketplaceRoute from './Marketplace';
 import { codeSetupRoute } from './CodeSetup';
 import LoginLayout from './Layouts/Login';
@@ -59,6 +59,11 @@ const loadProjectWorkspace = () =>
 
 const loadStrategyView = () =>
   importWithRecovery(() => import('~/components/Strategy')).then((m) => ({
+    Component: m.default,
+  }));
+
+const loadCeoApp = () =>
+  importWithRecovery(() => import('~/components/Ceo')).then((m) => ({
     Component: m.default,
   }));
 
@@ -179,6 +184,14 @@ export const router = createBrowserRouter(
                 {
                   path: 'insights',
                   lazy: loadInsightsView,
+                },
+                {
+                  path: 'chat/*',
+                  lazy: loadCeoApp,
+                },
+                {
+                  path: 'plan/*',
+                  lazy: loadCeoApp,
                 },
                 {
                   path: 'strategy/*',

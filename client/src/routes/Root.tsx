@@ -102,7 +102,11 @@ function RootLayout() {
   const { pathname } = useLocation();
   /** The strategy area draws its own rail and drawer (the approved CEO OS layout), and the
    *  framed advisor panel draws none, so the app sidebar and its mobile drawer stay out. */
-  const ownChrome = isEmbeddedPanel || isUnderPath(pathname, '/strategy');
+  const ownChrome =
+    isEmbeddedPanel ||
+    isUnderPath(pathname, '/strategy') ||
+    isUnderPath(pathname, '/chat') ||
+    isUnderPath(pathname, '/plan');
   /** Keyed off the committed state rather than the scrim's own click, because
    *  the header button, Escape, conversation selection and the bottom bar all
    *  close the drawer too. */

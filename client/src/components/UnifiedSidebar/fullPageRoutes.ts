@@ -5,6 +5,8 @@
 const FULL_PAGE_ROUTES = [
   { id: 'insights', prefix: '/insights' },
   { id: 'strategy', prefix: '/strategy' },
+  { id: 'chat', prefix: '/chat' },
+  { id: 'plan', prefix: '/plan' },
 ] as const;
 
 export type FullPageRouteId = (typeof FULL_PAGE_ROUTES)[number]['id'];

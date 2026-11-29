@@ -2,8 +2,8 @@ import { readTwoFactorSetupToken } from 'librechat-data-provider';
 
 export const REDIRECT_PARAM = 'redirect_to';
 export const SESSION_KEY = 'post_login_redirect_to';
-/** CEO OS opens on the strategy area's Today page, not on a blank chat. */
-export const HOME_PATH = '/strategy/today';
+/** CEO OS opens on its own chat with Quân sư (the two-screen v1 app), not on a blank LibreChat chat. */
+export const HOME_PATH = '/chat';
 
 /** Matches `/login` as a full path segment, with optional basename prefix (e.g. `/librechat/login/2fa`) */
 const LOGIN_PATH_RE = /(?:^|\/)login(?:\/|$)/;

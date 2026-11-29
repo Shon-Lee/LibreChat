@@ -1,0 +1,302 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { toPng } from 'html-to-image';
+import { createPortal } from 'react-dom';
+import { CEO_FUNCTIONS } from 'librechat-data-provider';
+import { Copy, Download, Printer, X } from 'lucide-react';
+import type { CeoPlanDoc, CeoWeeklyDoc, CeoTarget, CeoFunctionKey } from 'librechat-data-provider';
+import { FUNCTION_LABEL, formatDate, formatMoney, roleName, targetRange } from '../format';
+import { useCeoFileQuery } from '~/data-provider';
+import { useLocalize } from '~/hooks';
+import { useCeo } from '../context';
+
+interface Line {
+  fn: CeoFunctionKey;
+  target: CeoTarget;
+}
+
+const ALL = '__all__';
+
+function SourceName({ fileId }: { fileId: string }) {
+  const { company } = useCeo();
+  const { data } = useCeoFileQuery(company.id, fileId);
+  if (!data) {
+    return null;
+  }
+  return (
+    <li>
+      {data.name}: {formatDate(data.uploadedAt)}
+    </li>
+  );
+}
+
+export default function ExportDialog({
+  doc,
+  weekly,
+  initialScope,
+  onClose,
+}: {
+  doc: CeoPlanDoc;
+  weekly: CeoWeeklyDoc | null;
+  /** A role key: open the dialog on just that person's part. */
+  initialScope?: string;
+  onClose: () => void;
+}) {
+  const localize = useLocalize();
+  const { company, toast } = useCeo();
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const [scope, setScope] = useState<string>(
+    initialScope && doc.content.roles.some((role) => role.key === initialScope)
+      ? initialScope
+      : ALL,
+  );
+  const [busy, setBusy] = useState(false);
+  const plan = doc.content;
+  const isDraft = doc.status !== 'locked';
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (dialog && !dialog.open) {
+      dialog.showModal();
+    }
+  }, []);
+
+  const lines: Line[] = useMemo(() => {
+    const all = CEO_FUNCTIONS.flatMap((fn) =>
+      (plan.functions.find((item) => item.key === fn)?.targets ?? []).map((target) => ({
+        fn,
+        target,
+      })),
+    );
+    return scope === ALL ? all : all.filter((line) => line.target.ownerRole === scope);
+  }, [plan.functions, scope]);
+
+  const tasks = useMemo(() => {
+    if (!weekly || weekly.content.planId !== doc.id) {
+      return [];
+    }
+    return weekly.content.items.filter(
+      (item) => item.status !== 'skipped' && (scope === ALL || item.ownerRole === scope),
+    );
+  }, [weekly, doc.id, scope]);
+
+  const heading =
+    scope === ALL
+      ? localize('com_cos_export_card_title', { year: plan.year })
+      : localize('com_cos_export_card_role', {
+          role: roleName(plan.roles, scope),
+          year: plan.year,
+        });
+  const statusLine = isDraft
+    ? localize('com_cos_export_draft_line', { v: doc.version })
+    : localize('com_cos_locked_on', { date: formatDate(doc.lockedAt) });
+  const cardLines = lines.slice(0, 6);
+
+  const zaloText = useMemo(() => {
+    const out = [`${company.name}: ${heading}`, statusLine, ''];
+    if (scope === ALL) {
+      out.push(plan.headline, '');
+    }
+    for (const line of lines) {
+      out.push(
+        `- ${localize(FUNCTION_LABEL[line.fn])}: ${line.target.title} (${targetRange(line.target)}), ${roleName(plan.roles, line.target.ownerRole)}`,
+      );
+    }
+    if (tasks.length > 0) {
+      out.push('', localize('com_cos_export_week_tasks'));
+      for (const item of tasks) {
+        out.push(`- ${item.title}: ${roleName(plan.roles, item.ownerRole)}`);
+      }
+    }
+    return out.join('\n');
+  }, [company.name, heading, statusLine, scope, plan.headline, plan.roles, lines, tasks, localize]);
+
+  const close = () => {
+    dialogRef.current?.close();
+    onClose();
+  };
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(zaloText);
+      toast(localize('com_cos_export_copied'));
+    } catch {
+      toast(localize('com_cos_export_copy_failed'));
+    }
+  };
+
+  const download = async () => {
+    if (!cardRef.current) {
+      return;
+    }
+    setBusy(true);
+    try {
+      const url = await toPng(cardRef.current, {
+        width: 360,
+        height: 640,
+        pixelRatio: 3,
+        style: { transform: 'none' },
+      });
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${company.name}-${plan.year}${scope === ALL ? '' : `-${scope}`}.png`;
+      link.click();
+      toast(localize('com_cos_export_downloaded'));
+    } catch {
+      toast(localize('com_cos_export_image_failed'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <dialog
+      ref={dialogRef}
+      className="cos-dialog"
+      aria-labelledby="cos-export-title"
+      onCancel={(event) => {
+        event.preventDefault();
+        close();
+      }}
+    >
+      <div className="cos-dialog-head">
+        <h2 id="cos-export-title">{localize('com_cos_export_title')}</h2>
+        <button
+          type="button"
+          className="cos-icon-btn"
+          onClick={close}
+          aria-label={localize('com_cos_close')}
+        >
+          <X size={18} aria-hidden="true" />
+        </button>
+      </div>
+      <div className="cos-dialog-body">
+        {isDraft && <div className="cos-banner">{localize('com_cos_export_draft_warn')}</div>}
+        <div className="cos-export">
+          <div
+            className="cos-card916-wrap"
+            aria-label={localize('com_cos_export_preview')}
+            role="img"
+          >
+            <div className="cos-card916" ref={cardRef}>
+              <header>
+                <small>{company.name}</small>
+                <h3>{heading}</h3>
+              </header>
+              {scope === ALL && <p className="cos-card916-lead">{plan.headline}</p>}
+              <ul>
+                {cardLines.map((line) => (
+                  <li key={line.target.id}>
+                    <b>{line.target.title}</b>
+                    <span className="num">{targetRange(line.target)}</span>
+                    {scope === ALL && (
+                      <span className="cos-card916-owner">
+                        {roleName(plan.roles, line.target.ownerRole)}
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              {lines.length > cardLines.length && (
+                <small className="cos-card916-more">
+                  {localize('com_cos_export_more', { n: lines.length - cardLines.length })}
+                </small>
+              )}
+              <footer>{statusLine}</footer>
+            </div>
+          </div>
+          <div className="cos-export-side">
+            <label className="cos-field">
+              {localize('com_cos_export_scope')}
+              <select
+                className="cos-select"
+                value={scope}
+                onChange={(e) => setScope(e.target.value)}
+              >
+                <option value={ALL}>{localize('com_cos_export_scope_all')}</option>
+                {plan.roles.map((role) => (
+                  <option key={role.key} value={role.key}>
+                    {localize('com_cos_export_scope_role', { role: role.name })}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <p className="cos-muted cos-m0 cos-small">{localize('com_cos_export_hint')}</p>
+            {lines.length === 0 && (
+              <p className="cos-muted cos-m0">{localize('com_cos_export_empty_role')}</p>
+            )}
+          </div>
+        </div>
+      </div>
+      <div className="cos-dialog-foot">
+        <button type="button" className="cos-btn" onClick={() => window.print()}>
+          <Printer size={16} aria-hidden="true" />
+          {localize('com_cos_export_print')}
+        </button>
+        <button type="button" className="cos-btn" onClick={download} disabled={busy}>
+          <Download size={16} aria-hidden="true" />
+          {localize('com_cos_export_image')}
+        </button>
+        <button type="button" className="cos-btn cos-btn-pri" onClick={copy}>
+          <Copy size={16} aria-hidden="true" />
+          {localize('com_cos_export_copy')}
+        </button>
+      </div>
+      {createPortal(
+        <div className="cos-print">
+          <h1>
+            {company.name}: {heading}
+          </h1>
+          <p>{statusLine}</p>
+          {scope === ALL && <p className="cos-print-lead">{plan.headline}</p>}
+          {CEO_FUNCTIONS.map((fn) => {
+            const items = lines.filter((line) => line.fn === fn);
+            if (items.length === 0) {
+              return null;
+            }
+            return (
+              <section key={fn}>
+                <h2>{localize(FUNCTION_LABEL[fn])}</h2>
+                <ul>
+                  {items.map(({ target }) => (
+                    <li key={target.id}>
+                      {target.title}: {targetRange(target)};{' '}
+                      {roleName(plan.roles, target.ownerRole)}; {localize('com_cos_target_budget')}{' '}
+                      {formatMoney(target.budget)}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            );
+          })}
+          {tasks.length > 0 && (
+            <section>
+              <h2>{localize('com_cos_export_week_tasks')}</h2>
+              <ul>
+                {tasks.map((item) => (
+                  <li key={item.id}>
+                    {item.title}: {roleName(plan.roles, item.ownerRole)}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {doc.sourceFileIds.length > 0 && (
+            <section className="cos-print-foot">
+              <h2>{localize('com_cos_export_sources')}</h2>
+              <ul>
+                {doc.sourceFileIds.map((id) => (
+                  <SourceName key={id} fileId={id} />
+                ))}
+              </ul>
+            </section>
+          )}
+          <p className="cos-print-foot">
+            {localize('com_cos_export_print_foot', { date: formatDate(new Date().toISOString()) })}
+          </p>
+        </div>,
+        document.body,
+      )}
+    </dialog>
+  );
+}

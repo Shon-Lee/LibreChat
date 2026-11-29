@@ -18,6 +18,7 @@ export * from './PullRequest';
 export * from './Tools';
 export * from './Traces';
 export * from './Strategy';
+export * from './Ceo';
 export * from './connection';
 export * from './Favorites';
 export * from './CodeEnvironments';

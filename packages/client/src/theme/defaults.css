@@ -77,6 +77,29 @@
 
 html {
   --brand-purple: 126 34 206;
+  /* CEO OS workspace palette (client/src/components/Ceo/ceo-v1.css) */
+  --ceo-app: 243 244 246;
+  --ceo-panel: 255 255 255;
+  --ceo-line: 229 231 235;
+  --ceo-line2: 241 242 244;
+  --ceo-hover: 236 239 242;
+  --ceo-ink: 22 24 29;
+  --ceo-ink2: 55 65 81;
+  --ceo-muted: 75 85 99;
+  --ceo-faint: 107 114 128;
+  --ceo-pri: 4 98 150;
+  --ceo-pri-ink: 255 255 255;
+  --ceo-pri-soft: 235 245 251;
+  --ceo-green: 21 128 61;
+  --ceo-green-soft: 236 253 243;
+  --ceo-amber: 161 98 7;
+  --ceo-amber-line: 229 190 103;
+  --ceo-amber-soft: 255 251 235;
+  --ceo-red: 200 30 30;
+  --ceo-red-soft: 254 242 242;
+  --ceo-violet: 109 79 194;
+  --ceo-violet-soft: 241 237 251;
+  --ceo-card-brand: 4 98 150;
   --avatar-fill: 121 137 255;
   --avatar-text: var(--text-primary);
   --avatar-placeholder: var(--surface-secondary);
@@ -392,6 +415,28 @@ html {
 }
 .dark {
   --brand-purple: 171 104 255;
+  /* CEO OS workspace palette */
+  --ceo-app: 22 22 22;
+  --ceo-panel: 31 31 31;
+  --ceo-line: 51 51 51;
+  --ceo-line2: 42 42 42;
+  --ceo-hover: 42 42 42;
+  --ceo-ink: 242 242 242;
+  --ceo-ink2: 214 214 214;
+  --ceo-muted: 168 168 168;
+  --ceo-faint: 138 138 138;
+  --ceo-pri: 79 163 217;
+  --ceo-pri-ink: 11 26 36;
+  --ceo-pri-soft: 21 48 63;
+  --ceo-green: 74 222 128;
+  --ceo-green-soft: 20 48 31;
+  --ceo-amber: 242 193 78;
+  --ceo-amber-line: 138 106 31;
+  --ceo-amber-soft: 51 41 15;
+  --ceo-red: 248 113 113;
+  --ceo-red-soft: 58 26 26;
+  --ceo-violet: 185 165 245;
+  --ceo-violet-soft: 42 35 64;
   --avatar-fill: 121 137 255;
   --avatar-text: 255 255 255;
   --avatar-placeholder: var(--surface-tertiary);
