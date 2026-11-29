@@ -153,3 +153,4 @@ export * from './tools/approval';
 export * from './mcp/approval';
 
 export * from './strategy';
+export * from './ceo';

@@ -1,0 +1,100 @@
+import { z } from 'zod';
+import mongoose from 'mongoose';
+import { SystemRoles } from 'librechat-data-provider';
+import { createModels, createMethods, tenantStorage } from '@librechat/data-schemas';
+import type { CeoCompany } from 'librechat-data-provider';
+import { hashSecret, compareSecret } from '../auth/hashing';
+import { ceoDefaultRoles } from './advisor/templates';
+
+export const CEO_DEMO_EMAIL = 'demo@ceo-os.local';
+export const CEO_DEMO_PASSWORD = 'CeoOs!2026';
+export const CEO_DEMO_COMPANY_NAME = 'Bao Bì Phú An';
+
+export interface CeoSeedResult {
+  email: string;
+  userId: string;
+  company: CeoCompany;
+  createdUser: boolean;
+  createdCompany: boolean;
+}
+
+/** Idempotent: one verified local demo owner and one company (no plan is pre-generated). */
+export async function runCeoSeed(env: NodeJS.ProcessEnv = process.env): Promise<CeoSeedResult> {
+  const email = z
+    .string()
+    .trim()
+    .toLowerCase()
+    .email()
+    .safeParse(env.CEO_OS_DEMO_EMAIL || CEO_DEMO_EMAIL);
+  const password = z
+    .string()
+    .min(8)
+    .max(128)
+    .safeParse(env.CEO_OS_DEMO_PASSWORD || CEO_DEMO_PASSWORD);
+  if (!env.MONGO_URI || !email.success || !password.success) {
+    throw new Error('CEO_SEED_CONFIGURATION');
+  }
+  createModels(mongoose);
+  const db = createMethods(mongoose);
+  await mongoose.connect(env.MONGO_URI, {
+    serverSelectionTimeoutMS: 10000,
+    maxPoolSize: 2,
+    autoIndex: false,
+  });
+  try {
+    return await tenantStorage.run({ tenantId: undefined }, async () => {
+      let user = await db.findUser({ email: email.data }, '+password');
+      const createdUser = !user;
+      if (!user) {
+        // Same primitives as registerUser in config/create-user.js; a verified USER.
+        await db.createUser(
+          {
+            email: email.data,
+            name: 'Anh Phú',
+            username: '',
+            password: await hashSecret(password.data),
+            provider: 'local',
+            role: SystemRoles.USER,
+            emailVerified: true,
+          },
+          undefined,
+          true,
+        );
+        user = await db.findUser({ email: email.data }, '+password');
+      }
+      if (
+        !user ||
+        user.provider !== 'local' ||
+        !user.password ||
+        !(await compareSecret(password.data, user.password))
+      ) {
+        throw new Error('CEO_SEED_CREDENTIALS_MISMATCH');
+      }
+      const userId = String(user._id);
+      if (!user.emailVerified) {
+        await db.updateUser(userId, { emailVerified: true });
+        await db.awaitAuthUserDocEviction(userId);
+      }
+      const existing = await db.findCeoCompanyByName(userId, CEO_DEMO_COMPANY_NAME);
+      if (existing) {
+        return { email: email.data, userId, company: existing, createdUser, createdCompany: false };
+      }
+      const company = await db.createCeoCompany(userId, {
+        name: CEO_DEMO_COMPANY_NAME,
+        industry: 'manufacturing',
+        region: 'Bình Dương',
+        headcount: 46,
+        revenueLastYear: 18.2e9,
+        cashOnHand: 3.1e9,
+        monthlyFixedCost: 620e6,
+        description:
+          'Xưởng in và sản xuất thùng carton, túi giấy cho các nhà máy thực phẩm và đồ gia dụng ở Bình Dương. ' +
+          'Khách chính là 12 nhà máy quen, đơn hàng theo mùa, cao điểm từ tháng 8 đến Tết.',
+        roles: ceoDefaultRoles('manufacturing', 46),
+      });
+      return { email: email.data, userId, company, createdUser, createdCompany: true };
+    });
+  } finally {
+    await mongoose.disconnect();
+  }
+}

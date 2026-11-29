@@ -1,0 +1,381 @@
+import os from 'node:os';
+import path from 'node:path';
+import * as XLSX from 'xlsx';
+import express from 'express';
+import request from 'supertest';
+import mongoose from 'mongoose';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { MongoMemoryServer } from 'mongodb-memory-server';
+import { createModels, createCeoMethods } from '@librechat/data-schemas';
+import type { CeoMethods } from '@librechat/data-schemas';
+import type { RequestHandler } from 'express';
+import type { CeoAdvisor } from './advisor/types';
+import { createCeoHandlers, ceoUploadErrorHandler } from './handlers';
+import { ceoDefaultRoles } from './advisor/templates';
+import { createDemoAdvisor } from './advisor/demo';
+import { CeoAdvisorError } from './advisor/types';
+
+let mongo: MongoMemoryServer;
+let db: CeoMethods;
+let uploadDir: string;
+const userA = 'a'.repeat(24);
+const userB = 'b'.repeat(24);
+const now = new Date('2026-11-30T03:00:00.000Z');
+const logger = { error: jest.fn() };
+
+/** Stands in for multer: the test sends the bytes as the raw body with a name header. */
+const fakeUpload: RequestHandler = (req, _res, next) => {
+  const chunks: Buffer[] = [];
+  req.on('data', (chunk: Buffer) => chunks.push(chunk));
+  req.on('end', () => {
+    const buffer = Buffer.concat(chunks);
+    if (buffer.length) {
+      req.file = {
+        originalname: String(req.headers['x-file-name']),
+        mimetype: 'application/octet-stream',
+        size: buffer.length,
+        buffer,
+      } as Express.Multer.File;
+    }
+    next();
+  });
+};
+
+function app(user: string, advisor: CeoAdvisor = createDemoAdvisor()) {
+  const server = express();
+  server.use((req, _res, next) => {
+    req.user = { id: user } as Express.User;
+    next();
+  });
+  server.post('/companies/:companyId/files', fakeUpload, ceoUploadErrorHandler);
+  server.use(express.json());
+  const handle = createCeoHandlers({ db, advisor, uploadDir, logger, now: () => now });
+  server.get('/status', handle('status'));
+  server.get('/companies', handle('companies'));
+  server.post('/companies', handle('companyCreate'));
+  server.patch('/companies/:companyId', handle('companyPatch'));
+  server.get('/companies/:companyId/overview', handle('overview'));
+  server.get('/companies/:companyId/threads', handle('threads'));
+  server.post('/companies/:companyId/threads', handle('threadCreate'));
+  server.get('/companies/:companyId/threads/:threadId', handle('thread'));
+  server.post('/companies/:companyId/threads/:threadId/messages', handle('message'));
+  server.get('/companies/:companyId/docs', handle('docs'));
+  server.get('/companies/:companyId/docs/:docId', handle('doc'));
+  server.post('/companies/:companyId/docs/:docId/lock', handle('docLock'));
+  server.post('/companies/:companyId/docs/:docId/weekly', handle('weekly'));
+  server.patch('/companies/:companyId/docs/:docId/targets/:targetId', handle('targetPatch'));
+  server.patch('/companies/:companyId/docs/:docId/items/:itemId', handle('itemPatch'));
+  server.post('/companies/:companyId/files', handle('fileUpload'));
+  server.get('/companies/:companyId/files/:fileId', handle('file'));
+  return server;
+}
+
+const companyBody = {
+  name: 'Bao Bì Phú An',
+  industry: 'manufacturing',
+  region: 'Bình Dương',
+  headcount: 46,
+  revenueLastYear: 18.2e9,
+  cashOnHand: 3.1e9,
+  monthlyFixedCost: 620e6,
+  roles: ceoDefaultRoles('manufacturing', 46),
+};
+
+async function setup() {
+  const owner = app(userA);
+  const company = await request(owner).post('/companies').send(companyBody).expect(201);
+  const base = `/companies/${company.body.id}`;
+  const thread = await request(owner).post(`${base}/threads`).expect(201);
+  return { owner, base, companyId: company.body.id as string, threadId: thread.body.id as string };
+}
+
+async function draftPlan() {
+  const ctx = await setup();
+  const sent = await request(ctx.owner)
+    .post(`${ctx.base}/threads/${ctx.threadId}/messages`)
+    .send({ text: 'Lập kế hoạch năm 2027' })
+    .expect(200);
+  return { ...ctx, planId: sent.body.doc.id as string, sent };
+}
+
+beforeAll(async () => {
+  mongo = await MongoMemoryServer.create();
+  await mongoose.connect(mongo.getUri(), { autoIndex: false });
+  const models = createModels(mongoose);
+  await Promise.all(
+    [models.CeoCompany, models.CeoThread, models.CeoDoc, models.CeoFile].map((model) =>
+      model.init(),
+    ),
+  );
+  db = createCeoMethods(mongoose);
+  uploadDir = await mkdtemp(path.join(os.tmpdir(), 'ceo-uploads-'));
+});
+
+afterAll(async () => {
+  await mongoose.disconnect();
+  await mongo?.stop();
+  await rm(uploadDir, { recursive: true, force: true });
+});
+
+describe('CEO OS handlers', () => {
+  it('reports the advisor mode and lists only the caller companies', async () => {
+    const { companyId } = await setup();
+    await request(app(userA)).get('/status').expect(200, { mode: 'demo' });
+    const mine = await request(app(userA)).get('/companies').expect(200);
+    expect(mine.body.items.map((item: { id: string }) => item.id)).toContain(companyId);
+    await request(app(userB)).get('/companies').expect(200, { items: [] });
+  });
+
+  it("returns 404 CEO_NOT_FOUND for another user's company and its children", async () => {
+    const { planId, base, threadId } = await draftPlan();
+    const other = app(userB);
+    for (const url of [
+      `${base}/overview`,
+      `${base}/threads`,
+      `${base}/threads/${threadId}`,
+      `${base}/docs`,
+      `${base}/docs/${planId}`,
+    ]) {
+      await request(other).get(url).expect(404, { code: 'CEO_NOT_FOUND' });
+    }
+    await request(other)
+      .post(`${base}/threads/${threadId}/messages`)
+      .send({ text: 'Xin chào' })
+      .expect(404, { code: 'CEO_NOT_FOUND' });
+    await request(other).post(`${base}/docs/${planId}/lock`).expect(404, { code: 'CEO_NOT_FOUND' });
+    await request(other).patch(base).send({ headcount: 1 }).expect(404, { code: 'CEO_NOT_FOUND' });
+    const malformed = await request(app(userA)).get('/companies/not-an-id/overview');
+    expect(malformed.body).toEqual({ code: 'CEO_NOT_FOUND' });
+  });
+
+  it('returns 400 CEO_INVALID for invalid input', async () => {
+    const { owner, base, threadId, planId } = await draftPlan();
+    await request(owner).post('/companies').send({ name: '' }).expect(400, { code: 'CEO_INVALID' });
+    await request(owner).patch(base).send({}).expect(400, { code: 'CEO_INVALID' });
+    await request(owner)
+      .post(`${base}/threads/${threadId}/messages`)
+      .send({ text: '   ' })
+      .expect(400, { code: 'CEO_INVALID' });
+    await request(owner)
+      .post(`${base}/threads/${threadId}/messages`)
+      .send({ text: 'x'.repeat(4001) })
+      .expect(400, { code: 'CEO_INVALID' });
+    await request(owner)
+      .post(`${base}/threads/${threadId}/messages`)
+      .send({ text: 'Xem file', fileIds: ['f'.repeat(24)] })
+      .expect(400, { code: 'CEO_INVALID' });
+    await request(owner)
+      .patch(`${base}/docs/${planId}/targets/sales-1`)
+      .send({ to: 'nhiều' })
+      .expect(400, { code: 'CEO_INVALID' });
+    const badKind = await request(owner).get(`${base}/docs?kind=memo`);
+    expect(badKind.status).toBe(400);
+    expect(badKind.body).toEqual({ code: 'CEO_INVALID' });
+  });
+
+  it('runs the advisor, stores both messages and titles the thread', async () => {
+    const { owner, base, threadId, planId, sent } = await draftPlan();
+    expect(sent.body.doc).toMatchObject({
+      kind: 'annual_plan',
+      title: 'Kế hoạch năm 2027',
+      status: 'draft',
+      mode: 'demo',
+      threadId,
+    });
+    expect(sent.body.thread.title).toBe('Lập kế hoạch năm 2027');
+    expect(sent.body.thread.messages).toEqual([
+      expect.objectContaining({ role: 'owner', text: 'Lập kế hoạch năm 2027' }),
+      expect.objectContaining({
+        role: 'advisor',
+        docId: planId,
+        docAction: 'created',
+        quickReplies: expect.any(Array),
+      }),
+    ]);
+    const again = await request(owner)
+      .post(`${base}/threads/${threadId}/messages`)
+      .send({ text: 'Tăng doanh thu lên 25 tỷ' })
+      .expect(200);
+    expect(again.body.doc).toMatchObject({
+      version: 2,
+      changeNote: expect.stringContaining('25 tỷ'),
+    });
+    expect(again.body.thread.messages[3]).toMatchObject({ docAction: 'revised' });
+    expect(again.body.thread.title).toBe('Lập kế hoạch năm 2027');
+    const listed = await request(owner).get(`${base}/threads`).expect(200);
+    expect(listed.body.items[0]).toMatchObject({ id: threadId, lastText: expect.any(String) });
+    expect(listed.body.items[0]).not.toHaveProperty('messages');
+  });
+
+  it('enforces lock rules with 409 codes and builds one weekly doc per week', async () => {
+    const { owner, base, planId } = await draftPlan();
+    await request(owner)
+      .post(`${base}/docs/${planId}/weekly`)
+      .expect(409, { code: 'CEO_PLAN_NOT_LOCKED' });
+    const locked = await request(owner).post(`${base}/docs/${planId}/lock`).expect(200);
+    expect(locked.body).toMatchObject({ status: 'locked', lockedAt: now.toISOString() });
+    await request(owner)
+      .post(`${base}/docs/${planId}/lock`)
+      .expect(409, { code: 'CEO_DOC_LOCKED' });
+    await request(owner)
+      .patch(`${base}/docs/${planId}/targets/sales-1`)
+      .send({ to: 30 })
+      .expect(409, { code: 'CEO_DOC_LOCKED' });
+
+    const weekly = await request(owner).post(`${base}/docs/${planId}/weekly`).expect(200);
+    expect(weekly.body).toMatchObject({
+      kind: 'weekly_tasks',
+      title: 'Việc tuần 30/11',
+      content: { weekOf: '2026-11-30', planId },
+    });
+    const repeat = await request(owner).post(`${base}/docs/${planId}/weekly`).expect(200);
+    expect(repeat.body.id).toBe(weekly.body.id);
+
+    const overview = await request(owner).get(`${base}/overview`).expect(200);
+    expect(overview.body).toMatchObject({
+      company: { name: 'Bao Bì Phú An' },
+      plan: { id: planId, status: 'locked' },
+      pendingPlan: null,
+      weekly: { id: weekly.body.id },
+    });
+  });
+
+  it('edits draft targets and weekly items, and allows status changes on a locked weekly', async () => {
+    const { owner, base, planId } = await draftPlan();
+    const target = await request(owner)
+      .patch(`${base}/docs/${planId}/targets/sales-1`)
+      .send({ to: 24 })
+      .expect(200);
+    const sales = target.body.content.functions.find((fn: { key: string }) => fn.key === 'sales');
+    expect(sales.targets[0]).toMatchObject({ to: 24, source: 'owner' });
+    await request(owner)
+      .patch(`${base}/docs/${planId}/targets/nope`)
+      .send({ to: 24 })
+      .expect(404, { code: 'CEO_NOT_FOUND' });
+
+    await request(owner).post(`${base}/docs/${planId}/lock`).expect(200);
+    const weekly = await request(owner).post(`${base}/docs/${planId}/weekly`).expect(200);
+    const weeklyId = weekly.body.id;
+    const edited = await request(owner)
+      .patch(`${base}/docs/${weeklyId}/items/w1`)
+      .send({ title: 'Gọi 15 khách cũ', hoursLimit: 5 })
+      .expect(200);
+    expect(edited.body.content.items[0]).toMatchObject({
+      title: 'Gọi 15 khách cũ',
+      hoursLimit: 5,
+      editedByOwner: true,
+      status: 'suggested',
+    });
+
+    await request(owner).post(`${base}/docs/${weeklyId}/lock`).expect(200);
+    const done = await request(owner)
+      .patch(`${base}/docs/${weeklyId}/items/w1`)
+      .send({ status: 'done' })
+      .expect(200);
+    expect(done.body).toMatchObject({ status: 'locked' });
+    expect(done.body.content.items[0]).toMatchObject({ status: 'done', editedByOwner: true });
+    await request(owner)
+      .patch(`${base}/docs/${weeklyId}/items/w1`)
+      .send({ title: 'Khác' })
+      .expect(409, { code: 'CEO_DOC_LOCKED' });
+  });
+
+  it('searches docs without diacritics', async () => {
+    const { owner, base } = await draftPlan();
+    const found = await request(owner).get(`${base}/docs`).query({ q: 'ke hoach' }).expect(200);
+    expect(found.body.items).toHaveLength(1);
+    await request(owner).get(`${base}/docs`).query({ q: 'khong co gi' }).expect(200, { items: [] });
+  });
+
+  it('stores uploads under a generated id, reads numbers and feeds them to the advisor', async () => {
+    const { owner, base, companyId, threadId } = await setup();
+    const book = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(
+      book,
+      XLSX.utils.aoa_to_sheet([
+        ['Chỉ tiêu', 'Giá trị (tỷ)'],
+        ['Doanh thu 2026', 24],
+      ]),
+      'KQ',
+    );
+    const buffer = XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
+    const uploaded = await request(owner)
+      .post(`${base}/files`)
+      .set('x-file-name', Buffer.from('Báo cáo.xlsx', 'utf8').toString('latin1'))
+      .set('content-type', 'application/octet-stream')
+      .send(buffer)
+      .expect(201);
+    expect(uploaded.body).toMatchObject({
+      name: 'Báo cáo.xlsx',
+      kind: 'sheet',
+      readStatus: 'read',
+      numbers: [expect.objectContaining({ label: 'Doanh thu 2026', value: 24 })],
+    });
+    expect(uploaded.body).not.toHaveProperty('storagePath');
+    const stored = await readdir(path.join(uploadDir, userA, companyId));
+    expect(stored).toEqual([`${uploaded.body.id}.xlsx`]);
+    await request(owner).get(`${base}/files/${uploaded.body.id}`).expect(200);
+    await request(app(userB)).get(`${base}/files/${uploaded.body.id}`).expect(404);
+
+    const sent = await request(owner)
+      .post(`${base}/threads/${threadId}/messages`)
+      .send({ text: 'Lập kế hoạch năm 2027', fileIds: [uploaded.body.id] })
+      .expect(200);
+    expect(sent.body.doc.sourceFileIds).toEqual([uploaded.body.id]);
+    expect(sent.body.doc.content.functions[0].targets[0]).toMatchObject({
+      from: 24,
+      source: 'file',
+    });
+
+    await request(owner)
+      .post(`${base}/files`)
+      .set('x-file-name', 'run.exe')
+      .set('content-type', 'application/octet-stream')
+      .send(Buffer.from('MZ'))
+      .expect(400, { code: 'CEO_FILE_TYPE' });
+  });
+
+  it('maps advisor failures to 502 with a code and persists nothing', async () => {
+    const { base, companyId, threadId } = await setup();
+    const failing: CeoAdvisor = {
+      mode: 'ai',
+      reply: jest.fn(async () => {
+        throw new CeoAdvisorError('CEO_ADVISOR_UNAVAILABLE', 'upstream said secret things');
+      }),
+    };
+    const res = await request(app(userA, failing))
+      .post(`${base}/threads/${threadId}/messages`)
+      .send({ text: 'Lập kế hoạch' })
+      .expect(502);
+    expect(res.body).toEqual({ code: 'CEO_ADVISOR_UNAVAILABLE' });
+    const invalid: CeoAdvisor = {
+      mode: 'ai',
+      reply: jest.fn(async () => {
+        throw new CeoAdvisorError('CEO_ADVISOR_INVALID');
+      }),
+    };
+    await request(app(userA, invalid))
+      .post(`${base}/threads/${threadId}/messages`)
+      .send({ text: 'Lập kế hoạch' })
+      .expect(502, { code: 'CEO_ADVISOR_INVALID' });
+    const thread = await db.getCeoThread({ userId: userA, companyId }, threadId);
+    expect(thread?.messages).toEqual([]);
+    expect(JSON.stringify(logger.error.mock.calls)).not.toContain('secret');
+  });
+
+  it('hides unexpected errors behind CEO_INTERNAL', async () => {
+    const { base, threadId } = await setup();
+    const broken: CeoAdvisor = {
+      mode: 'demo',
+      reply: jest.fn(async () => {
+        throw new Error('mongo password=hunter2');
+      }),
+    };
+    const res = await request(app(userA, broken))
+      .post(`${base}/threads/${threadId}/messages`)
+      .send({ text: 'Xin chào' })
+      .expect(500);
+    expect(res.body).toEqual({ code: 'CEO_INTERNAL' });
+    expect(JSON.stringify(logger.error.mock.calls)).not.toContain('hunter2');
+  });
+});

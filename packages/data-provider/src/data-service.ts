@@ -30,6 +30,7 @@ import * as f from './types/files';
 import * as config from './config';
 import request from './request';
 import * as s from './schemas';
+import * as ceo from './ceo';
 import * as r from './roles';
 
 export function getInsights(params: TInsightsParams = {}): Promise<TInsightsResponse> {
@@ -1132,6 +1133,60 @@ export function assignConversationToProject(
     projectId,
   });
 }
+
+/* CEO OS v1 */
+export const getCeoStatus = (): Promise<ceo.CeoStatus> => request.get(endpoints.ceoStatus());
+export const listCeoCompanies = (): Promise<{ items: ceo.CeoCompany[] }> =>
+  request.get(endpoints.ceoCompanies());
+export const createCeoCompany = (payload: ceo.CeoCompanyInput): Promise<ceo.CeoCompany> =>
+  request.post(endpoints.ceoCompanies(), payload);
+export const patchCeoCompany = (
+  companyId: string,
+  payload: ceo.CeoCompanyPatch,
+): Promise<ceo.CeoCompany> => request.patch(endpoints.ceoCompany(companyId), payload);
+export const getCeoOverview = (companyId: string): Promise<ceo.CeoOverview> =>
+  request.get(endpoints.ceoOverview(companyId));
+export const listCeoThreads = (companyId: string): Promise<{ items: ceo.CeoThreadSummary[] }> =>
+  request.get(endpoints.ceoThreads(companyId));
+export const createCeoThread = (companyId: string): Promise<ceo.CeoThread> =>
+  request.post(endpoints.ceoThreads(companyId), {});
+export const getCeoThread = (companyId: string, threadId: string): Promise<ceo.CeoThread> =>
+  request.get(endpoints.ceoThread(companyId, threadId));
+export const sendCeoMessage = (
+  companyId: string,
+  threadId: string,
+  payload: ceo.CeoSendMessageInput,
+): Promise<ceo.CeoSendMessageResult> =>
+  request.post(endpoints.ceoThreadMessages(companyId, threadId), payload);
+export const listCeoDocs = (
+  companyId: string,
+  params: ceo.CeoDocListParams = {},
+): Promise<{ items: ceo.CeoDoc[] }> =>
+  request.get(endpoints.ceoDocs(companyId, params as Record<string, unknown>));
+export const getCeoDoc = (companyId: string, docId: string): Promise<ceo.CeoDoc> =>
+  request.get(endpoints.ceoDoc(companyId, docId));
+export const lockCeoDoc = (companyId: string, docId: string): Promise<ceo.CeoDoc> =>
+  request.post(endpoints.ceoDocAction(companyId, docId, 'lock'), {});
+export const createCeoWeekly = (companyId: string, planId: string): Promise<ceo.CeoWeeklyDoc> =>
+  request.post(endpoints.ceoDocAction(companyId, planId, 'weekly'), {});
+export const patchCeoTarget = (
+  companyId: string,
+  docId: string,
+  targetId: string,
+  payload: ceo.CeoTargetPatch,
+): Promise<ceo.CeoPlanDoc> =>
+  request.patch(endpoints.ceoDocTarget(companyId, docId, targetId), payload);
+export const patchCeoWeeklyItem = (
+  companyId: string,
+  docId: string,
+  itemId: string,
+  payload: ceo.CeoWeeklyItemPatch,
+): Promise<ceo.CeoWeeklyDoc> =>
+  request.patch(endpoints.ceoDocItem(companyId, docId, itemId), payload);
+export const uploadCeoFile = (companyId: string, formData: FormData): Promise<ceo.CeoFile> =>
+  request.postMultiPart(endpoints.ceoFiles(companyId), formData);
+export const getCeoFile = (companyId: string, fileId: string): Promise<ceo.CeoFile> =>
+  request.get(endpoints.ceoFile(companyId, fileId));
 
 const strategyData = <T>(response: unknown): T => {
   if (typeof response === 'object' && response !== null && 'data' in response) {

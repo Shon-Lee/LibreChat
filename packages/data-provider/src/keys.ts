@@ -66,6 +66,14 @@ export enum QueryKeys {
   projectFiles = 'projectFiles',
   projectAvailableFiles = 'projectAvailableFiles',
   projectConversations = 'projectConversations',
+  ceoStatus = 'ceoStatus',
+  ceoCompanies = 'ceoCompanies',
+  ceoOverview = 'ceoOverview',
+  ceoThreads = 'ceoThreads',
+  ceoThread = 'ceoThread',
+  ceoDocs = 'ceoDocs',
+  ceoDoc = 'ceoDoc',
+  ceoFile = 'ceoFile',
   strategyCompanies = 'strategyCompanies',
   strategyActiveCompany = 'strategyActiveCompany',
   strategyOverview = 'strategyOverview',
@@ -150,6 +158,12 @@ export const DynamicQueryKeys = {
 } as const;
 
 export enum MutationKeys {
+  ceoSendMessage = 'ceoSendMessage',
+  ceoLockDoc = 'ceoLockDoc',
+  ceoPatchTarget = 'ceoPatchTarget',
+  ceoPatchItem = 'ceoPatchItem',
+  ceoUploadFile = 'ceoUploadFile',
+  ceoSaveCompany = 'ceoSaveCompany',
   strategyCreateCompany = 'strategyCreateCompany',
   strategySelectCompany = 'strategySelectCompany',
   strategyNotebookPatch = 'strategyNotebookPatch',

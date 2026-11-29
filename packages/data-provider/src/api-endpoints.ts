@@ -255,6 +255,32 @@ export const projectFile = (projectId: string, fileId: string) =>
 export const projectConversation = (conversationId: string) =>
   `${projectsRoot}/conversations/${encodeURIComponent(conversationId)}`;
 
+const ceoRoot = `${BASE_URL}/api/ceo`;
+const ceoCompanyRoot = (companyId: string) =>
+  `${ceoRoot}/companies/${encodeURIComponent(companyId)}`;
+export const ceoStatus = () => `${ceoRoot}/status`;
+export const ceoCompanies = () => `${ceoRoot}/companies`;
+export const ceoCompany = (companyId: string) => ceoCompanyRoot(companyId);
+export const ceoOverview = (companyId: string) => `${ceoCompanyRoot(companyId)}/overview`;
+export const ceoThreads = (companyId: string) => `${ceoCompanyRoot(companyId)}/threads`;
+export const ceoThread = (companyId: string, threadId: string) =>
+  `${ceoThreads(companyId)}/${encodeURIComponent(threadId)}`;
+export const ceoThreadMessages = (companyId: string, threadId: string) =>
+  `${ceoThread(companyId, threadId)}/messages`;
+export const ceoDocs = (companyId: string, params: Record<string, unknown> = {}) =>
+  `${ceoCompanyRoot(companyId)}/docs${buildQuery(params)}`;
+export const ceoDoc = (companyId: string, docId: string) =>
+  `${ceoCompanyRoot(companyId)}/docs/${encodeURIComponent(docId)}`;
+export const ceoDocAction = (companyId: string, docId: string, action: 'lock' | 'weekly') =>
+  `${ceoDoc(companyId, docId)}/${action}`;
+export const ceoDocTarget = (companyId: string, docId: string, targetId: string) =>
+  `${ceoDoc(companyId, docId)}/targets/${encodeURIComponent(targetId)}`;
+export const ceoDocItem = (companyId: string, docId: string, itemId: string) =>
+  `${ceoDoc(companyId, docId)}/items/${encodeURIComponent(itemId)}`;
+export const ceoFiles = (companyId: string) => `${ceoCompanyRoot(companyId)}/files`;
+export const ceoFile = (companyId: string, fileId: string) =>
+  `${ceoFiles(companyId)}/${encodeURIComponent(fileId)}`;
+
 const strategyRoot = `${BASE_URL}/api/strategy`;
 export const strategyCompanies = (params: Record<string, string | number | undefined> = {}) =>
   `${strategyRoot}/companies${buildQuery(params)}`;

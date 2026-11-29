@@ -94,6 +94,8 @@ import { createActionMethods, type ActionMethods } from './action';
 import { createAssistantMethods, type AssistantMethods } from './assistant';
 import { createStrategyMethods } from './strategy';
 import type { StrategyMethods } from './strategy';
+import { createCeoMethods } from './ceo';
+import type { CeoMethods } from './ceo';
 import { createBannerMethods, type BannerMethods } from './banner';
 import { createToolCallMethods, type ToolCallMethods } from './toolCall';
 import { createCategoriesMethods, type CategoriesMethods } from './categories';
@@ -276,6 +278,7 @@ export {
 };
 
 export type AllMethods = StrategyMethods &
+  CeoMethods &
   SubagentContentMethods &
   ToolApprovalGrantStorage &
   UserMethods &
@@ -554,6 +557,7 @@ export function createMethods(
     ...createAssistantMethods(mongoose),
     ...createBannerMethods(mongoose),
     ...createStrategyMethods(mongoose),
+    ...createCeoMethods(mongoose),
     ...createToolCallMethods(mongoose),
     ...createCategoriesMethods(mongoose),
     ...createPresetMethods(mongoose),

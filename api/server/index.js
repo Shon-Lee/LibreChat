@@ -499,6 +499,7 @@ const startServer = async () => {
 
   // Public requests are handled before the global parser and this owner router.
   app.use('/api/strategy', routes.strategy);
+  app.use('/api/ceo', routes.ceo);
 
   /** 404 for unmatched API routes */
   app.use('/api', apiNotFound);

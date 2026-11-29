@@ -128,3 +128,15 @@ export type * from './types/codeEnvironmentSetup';
 
 export { createStrategyMethods } from './methods/strategy';
 export type { StrategyMethods, StrategyAction } from './methods/strategy';
+
+export { createCeoMethods, ceoDocSearchText, CeoInvariantError } from './methods/ceo';
+export type {
+  CeoScope,
+  CeoResult,
+  CeoMethods,
+  CeoDocCreate,
+  CeoPlanState,
+  CeoFileCreate,
+  CeoDocContent,
+  CeoCompanyFields,
+} from './methods/ceo';

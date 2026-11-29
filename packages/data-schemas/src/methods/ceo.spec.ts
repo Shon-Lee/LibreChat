@@ -1,0 +1,296 @@
+import mongoose from 'mongoose';
+import { MongoMemoryServer } from 'mongodb-memory-server';
+import type { CeoPlanContent, CeoWeeklyContent } from 'librechat-data-provider';
+import type { CeoMethods, CeoScope } from './ceo';
+import { createCeoModels } from '~/models/ceo';
+import { createCeoMethods } from './ceo';
+
+// Read the CEO contract from source so the spec does not depend on a fresh distribution build.
+jest.mock('librechat-data-provider', () => ({
+  ...jest.requireActual('librechat-data-provider'),
+  ...jest.requireActual('../../../data-provider/src/ceo'),
+}));
+
+let mongo: MongoMemoryServer;
+let db: CeoMethods;
+const userA = 'a'.repeat(24);
+const userB = 'b'.repeat(24);
+const now = new Date('2026-11-30T03:00:00.000Z');
+
+const target = (id: string, title: string) => ({
+  id,
+  title,
+  metric: title,
+  unit: 'tỷ đồng',
+  from: 18.2,
+  to: 21,
+  ownerRole: 'giam_doc',
+  budget: 0,
+  milestones: [{ month: 12, text: 'Cuối năm' }],
+  source: 'estimate' as const,
+});
+
+const plan = (year: number, headline = `Năm ${year}: doanh thu 21 tỷ`): CeoPlanContent => ({
+  year,
+  headline,
+  notDo: ['Không tuyển thêm người văn phòng'],
+  functions: (['sales', 'marketing', 'ops', 'finance', 'people'] as const).map((key) => ({
+    key,
+    focus: `Trọng tâm ${key}`,
+    targets: [target(`${key}-1`, key === 'sales' ? 'Doanh thu bán hàng' : `Đích ${key}`)],
+  })),
+  roles: [{ key: 'giam_doc', name: 'Giám đốc', headcount: 1, monthlyCost: 40e6 }],
+  routines: [],
+  leanIdeas: [],
+  assumptions: [],
+});
+
+const weekly = (planId: string): CeoWeeklyContent => ({
+  weekOf: '2026-11-30',
+  planId,
+  items: [
+    {
+      id: 'w1',
+      function: 'sales',
+      title: 'Gọi 10 khách cũ',
+      ownerRole: 'kinh_doanh',
+      expectedResult: '3 đơn mới',
+      hoursLimit: 6,
+      moneyLimit: 0,
+      status: 'suggested',
+      editedByOwner: false,
+    },
+  ],
+});
+
+async function company(userId: string, name = 'Bao Bì Phú An'): Promise<CeoScope> {
+  const created = await db.createCeoCompany(userId, {
+    name,
+    industry: 'manufacturing',
+    region: 'Bình Dương',
+    headcount: 46,
+    revenueLastYear: 18.2e9,
+    cashOnHand: 3.1e9,
+    monthlyFixedCost: 620e6,
+    description: '',
+    roles: [],
+  });
+  return { userId, companyId: created.id };
+}
+
+const createPlan = (scope: CeoScope, year = 2027, seriesId?: string) =>
+  db.createCeoDoc(scope, {
+    kind: 'annual_plan',
+    title: `Kế hoạch năm ${year}`,
+    content: plan(year),
+    mode: 'demo',
+    ...(seriesId ? { seriesId } : {}),
+  });
+
+beforeAll(async () => {
+  mongo = await MongoMemoryServer.create();
+  await mongoose.connect(mongo.getUri(), { autoIndex: false });
+  const models = createCeoModels(mongoose);
+  await Promise.all(Object.values(models).map((model) => model.init()));
+  db = createCeoMethods(mongoose);
+});
+
+beforeEach(async () => {
+  const models = createCeoModels(mongoose);
+  await Promise.all(Object.values(models).map((model) => model.deleteMany({})));
+});
+
+afterAll(async () => {
+  await mongoose.disconnect();
+  await mongo?.stop();
+});
+
+describe('CEO OS methods', () => {
+  it('isolates companies, threads, docs and files by owner', async () => {
+    const a = await company(userA);
+    const b = await company(userB, 'Công ty khác');
+    const doc = await createPlan(a);
+    const thread = await db.createCeoThread(a);
+    const file = await db.createCeoFile(a, {
+      name: 'so-lieu.xlsx',
+      mime: 'application/vnd.ms-excel',
+      size: 10,
+      kind: 'sheet',
+      readStatus: 'read',
+      summary: '1 bảng, 2 dòng',
+      numbers: [],
+      storagePath: '/tmp/x.xlsx',
+    });
+    const stolen = { userId: userB, companyId: a.companyId };
+
+    expect(await db.listCeoCompanies(userB)).toEqual([
+      expect.objectContaining({ id: b.companyId }),
+    ]);
+    expect(await db.getCeoCompany(stolen)).toBeNull();
+    expect(await db.updateCeoCompany(stolen, { headcount: 1 })).toBeNull();
+    expect(await db.getCeoDoc(stolen, doc.id)).toBeNull();
+    expect(await db.getCeoDoc({ ...b }, doc.id)).toBeNull();
+    expect(await db.listCeoDocs(stolen)).toEqual([]);
+    expect(await db.getCeoThread(stolen, thread.id)).toBeNull();
+    expect(await db.listCeoThreads(stolen)).toEqual([]);
+    expect(await db.getCeoFile(stolen, file.id)).toBeNull();
+    expect(await db.getCeoFiles(stolen, [file.id])).toEqual([]);
+    expect(await db.lockCeoDoc(stolen, doc.id, now)).toEqual({
+      ok: false,
+      error: { code: 'CEO_NOT_FOUND' },
+    });
+    expect(file).not.toHaveProperty('storagePath');
+    expect(await db.getCeoCompany({ userId: userA, companyId: 'not-an-id' })).toBeNull();
+  });
+
+  it('locks a draft once and retires the rest of its series', async () => {
+    const a = await company(userA);
+    const first = await createPlan(a);
+    const second = await createPlan(a, 2027, first.seriesId);
+    expect(second).toMatchObject({ version: 2, seriesId: first.seriesId, status: 'draft' });
+    expect(await db.getCeoDoc(a, first.id)).toMatchObject({ status: 'old' });
+
+    const locked = await db.lockCeoDoc(a, second.id, now);
+    expect(locked).toMatchObject({
+      ok: true,
+      value: { status: 'locked', lockedAt: now.toISOString() },
+    });
+    expect(await db.lockCeoDoc(a, second.id, now)).toEqual({
+      ok: false,
+      error: { code: 'CEO_DOC_LOCKED' },
+    });
+    expect(await db.lockCeoDoc(a, first.id, now)).toEqual({
+      ok: false,
+      error: { code: 'CEO_DOC_OLD' },
+    });
+
+    const third = await createPlan(a, 2027, first.seriesId);
+    expect(await db.getCeoPlanState(a)).toMatchObject({
+      plan: { id: second.id, status: 'locked' },
+      pendingPlan: { id: third.id, version: 3 },
+    });
+    await db.lockCeoDoc(a, third.id, new Date(now.valueOf() + 1000));
+    expect(await db.getCeoDoc(a, second.id)).toMatchObject({ status: 'old' });
+    expect(await db.getCeoPlanState(a)).toMatchObject({
+      plan: { id: third.id },
+      pendingPlan: null,
+    });
+  });
+
+  it('keeps weekly docs per plan and week and saves content with a concurrency check', async () => {
+    const a = await company(userA);
+    const doc = await createPlan(a);
+    const created = await db.createCeoDoc(a, {
+      kind: 'weekly_tasks',
+      title: 'Việc tuần 30/11',
+      content: weekly(doc.id),
+      mode: 'demo',
+    });
+    expect(await db.findCeoWeekly(a, doc.id, '2026-11-30')).toMatchObject({ id: created.id });
+    expect(await db.getLatestCeoWeekly(a)).toMatchObject({ id: created.id });
+
+    const content = weekly(doc.id);
+    content.items[0].status = 'done';
+    const saved = await db.saveCeoDocContent(a, created.id, content, {
+      statuses: ['draft'],
+      updatedAt: created.updatedAt,
+    });
+    expect(saved).toMatchObject({ ok: true });
+    expect(
+      await db.saveCeoDocContent(a, created.id, content, {
+        statuses: ['draft'],
+        updatedAt: created.updatedAt,
+      }),
+    ).toEqual({ ok: false, error: { code: 'CEO_CONFLICT' } });
+  });
+
+  it('searches docs without diacritics and treats the query literally', async () => {
+    const a = await company(userA);
+    await createPlan(a, 2027);
+    await db.createCeoDoc(a, {
+      kind: 'annual_plan',
+      title: 'Kế hoạch năm 2028',
+      content: plan(2028, 'Năm 2028: mở xưởng Đồng Nai'),
+      mode: 'demo',
+    });
+
+    expect(await db.listCeoDocs(a, { q: 'ke hoach' })).toHaveLength(2);
+    expect(await db.listCeoDocs(a, { q: 'dong nai' })).toEqual([
+      expect.objectContaining({ title: 'Kế hoạch năm 2028' }),
+    ]);
+    expect(await db.listCeoDocs(a, { q: 'DOANH THU BÁN' })).toHaveLength(2);
+    expect(await db.listCeoDocs(a, { q: '.*' })).toEqual([]);
+    expect(await db.listCeoDocs(a, { kind: 'weekly_tasks' })).toEqual([]);
+    expect(await db.listCeoDocs(a, { status: 'draft' })).toHaveLength(2);
+  });
+
+  it('finds a doc by the name of a file it cites, only within the owner scope', async () => {
+    const a = await company(userA);
+    const b = await company(userB, 'Công ty khác');
+    const fileData = {
+      mime: 'application/vnd.ms-excel',
+      size: 10,
+      kind: 'sheet' as const,
+      readStatus: 'read' as const,
+      summary: '1 bảng',
+      numbers: [],
+      storagePath: '/tmp/x.xlsx',
+    };
+    const own = await db.createCeoFile(a, { ...fileData, name: 'Báo-cáo_kinh-doanh-2026.xlsx' });
+    const foreign = await db.createCeoFile(b, { ...fileData, name: 'bi-mat-doi-thu.xlsx' });
+    const doc = await db.createCeoDoc(a, {
+      kind: 'annual_plan',
+      title: 'Kế hoạch năm 2027',
+      content: plan(2027),
+      sourceFileIds: [own.id, foreign.id],
+      mode: 'demo',
+    });
+
+    expect(await db.listCeoDocs(a, { q: 'bao cao kinh doanh' })).toEqual([
+      expect.objectContaining({ id: doc.id }),
+    ]);
+    expect(await db.listCeoDocs(a, { q: 'bi mat doi thu' })).toEqual([]);
+
+    const saved = await db.saveCeoDocContent(a, doc.id, plan(2027, 'Đổi trọng tâm'), {
+      statuses: ['draft'],
+      updatedAt: doc.updatedAt,
+    });
+    expect(saved).toMatchObject({ ok: true });
+    expect(await db.listCeoDocs(a, { q: 'bao cao kinh doanh' })).toHaveLength(1);
+  });
+
+  it('caps thread history and sets the title once', async () => {
+    const a = await company(userA);
+    const thread = await db.createCeoThread(a);
+    const message = (id: string, text: string) => ({
+      id,
+      role: 'owner' as const,
+      text,
+      fileIds: [],
+      createdAt: now.toISOString(),
+    });
+    const updated = await db.appendCeoMessages(
+      a,
+      thread.id,
+      [message('m1', 'Xin chào')],
+      'Xin chào',
+    );
+    expect(updated).toMatchObject({ title: 'Xin chào', messages: [{ id: 'm1' }] });
+    expect(await db.listCeoThreads(a)).toEqual([
+      expect.objectContaining({ id: thread.id, title: 'Xin chào', lastText: 'Xin chào' }),
+    ]);
+    expect(
+      await db.appendCeoMessages({ userId: userB, companyId: a.companyId }, thread.id, [
+        message('m2', 'x'),
+      ]),
+    ).toBeNull();
+  });
+
+  it('rejects invalid doc content with an invariant error', async () => {
+    const a = await company(userA);
+    const broken = { ...plan(2027), functions: [] };
+    await expect(
+      db.createCeoDoc(a, { kind: 'annual_plan', title: 'X', content: broken, mode: 'demo' }),
+    ).rejects.toMatchObject({ code: 'CEO_INVALID_CONTENT' });
+  });
+});

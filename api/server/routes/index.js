@@ -46,9 +46,11 @@ const rum = require('./rum');
 const insights = require('./insights');
 
 const strategy = require('./strategy');
+const ceo = require('./ceo');
 
 module.exports = {
   strategy,
+  ceo,
   strategyPublic: require('./strategyPublic'),
   pullRequests,
   insights,

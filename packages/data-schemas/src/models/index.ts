@@ -1,4 +1,5 @@
 import type { StrategyModels } from './strategy';
+import type { CeoModels } from './ceo';
 import { createAgentQueuedTurnModel, createAgentQueuedTurnSequenceModel } from './queuedTurn';
 import { createAgentTriggerLaneSequenceModel } from './triggerLaneSequence';
 import { createScheduleModel, createScheduleRunModel } from './schedule';
@@ -51,69 +52,72 @@ import { createGroupModel } from './group';
 import { createUserModel } from './user';
 import { createRoleModel } from './role';
 import { createFileModel } from './file';
+import { createCeoModels } from './ceo';
 import { createKeyModel } from './key';
 import logger from '~/config/winston';
 
 /**
  * Creates all database models for all collections
  */
-export function createModels(mongoose: typeof import('mongoose')): StrategyModels & {
-  User: ReturnType<typeof createUserModel>;
-  ToolApprovalGrant: ReturnType<typeof createToolApprovalGrantModel>;
-  Token: ReturnType<typeof createTokenModel>;
-  Session: ReturnType<typeof createSessionModel>;
-  Passkey: ReturnType<typeof createPasskeyModel>;
-  Balance: ReturnType<typeof createBalanceModel>;
-  Conversation: ReturnType<typeof createConversationModel>;
-  ChatProject: ReturnType<typeof createChatProjectModel>;
-  CodeEnvironment: ReturnType<typeof createCodeEnvironmentModel>;
-  Message: ReturnType<typeof createMessageModel>;
-  SubagentContent: ReturnType<typeof createSubagentContentModel>;
-  Agent: ReturnType<typeof createAgentModel>;
-  AgentApiKey: ReturnType<typeof createAgentApiKeyModel>;
-  AgentCategory: ReturnType<typeof createAgentCategoryModel>;
-  MCPServer: ReturnType<typeof createMCPServerModel>;
-  Role: ReturnType<typeof createRoleModel>;
-  Action: ReturnType<typeof createActionModel>;
-  Assistant: ReturnType<typeof createAssistantModel>;
-  File: ReturnType<typeof createFileModel>;
-  Banner: ReturnType<typeof createBannerModel>;
-  Key: ReturnType<typeof createKeyModel>;
-  PluginAuth: ReturnType<typeof createPluginAuthModel>;
-  Transaction: ReturnType<typeof createTransactionModel>;
-  Preset: ReturnType<typeof createPresetModel>;
-  Prompt: ReturnType<typeof createPromptModel>;
-  PromptGroup: ReturnType<typeof createPromptGroupModel>;
-  Skill: ReturnType<typeof createSkillModel>;
-  SkillFile: ReturnType<typeof createSkillFileModel>;
-  SkillDeletion: ReturnType<typeof createSkillDeletionModel>;
-  SkillUploadIntent: ReturnType<typeof createSkillUploadIntentModel>;
-  SkillSyncCredential: ReturnType<typeof createSkillSyncCredentialModel>;
-  SkillSyncStatus: ReturnType<typeof createSkillSyncStatusModel>;
-  ConversationTag: ReturnType<typeof createConversationTagModel>;
-  SharedLink: ReturnType<typeof createSharedLinkModel>;
-  ToolCall: ReturnType<typeof createToolCallModel>;
-  MemoryEntry: ReturnType<typeof createMemoryModel>;
-  ToolFavorite: ReturnType<typeof createToolFavoriteModel>;
-  AccessRole: ReturnType<typeof createAccessRoleModel>;
-  AclEntry: ReturnType<typeof createAclEntryModel>;
-  SystemGrant: ReturnType<typeof createSystemGrantModel>;
-  AuditLog: ReturnType<typeof createAuditLogModel>;
-  Group: ReturnType<typeof createGroupModel>;
-  Config: ReturnType<typeof createConfigModel>;
-  AgentTriggerDelivery: ReturnType<typeof createAgentTriggerDeliveryModel>;
-  AgentTriggerLaneSequence: ReturnType<typeof createAgentTriggerLaneSequenceModel>;
-  AgentTriggerUserPurge: ReturnType<typeof createAgentTriggerUserPurgeModel>;
-  AgentQueuedTurn: ReturnType<typeof createAgentQueuedTurnModel>;
-  AgentQueuedTurnSequence: ReturnType<typeof createAgentQueuedTurnSequenceModel>;
-  Schedule: ReturnType<typeof createScheduleModel>;
-  ScheduleRun: ReturnType<typeof createScheduleRunModel>;
-  RefreshTokenBridge: ReturnType<typeof createRefreshTokenBridgeModel>;
-  OpenIDRefreshFlight: ReturnType<typeof createOpenIDRefreshFlightModel>;
-  ResourceLock: ReturnType<typeof createResourceLockModel>;
-} {
+export function createModels(mongoose: typeof import('mongoose')): StrategyModels &
+  CeoModels & {
+    User: ReturnType<typeof createUserModel>;
+    ToolApprovalGrant: ReturnType<typeof createToolApprovalGrantModel>;
+    Token: ReturnType<typeof createTokenModel>;
+    Session: ReturnType<typeof createSessionModel>;
+    Passkey: ReturnType<typeof createPasskeyModel>;
+    Balance: ReturnType<typeof createBalanceModel>;
+    Conversation: ReturnType<typeof createConversationModel>;
+    ChatProject: ReturnType<typeof createChatProjectModel>;
+    CodeEnvironment: ReturnType<typeof createCodeEnvironmentModel>;
+    Message: ReturnType<typeof createMessageModel>;
+    SubagentContent: ReturnType<typeof createSubagentContentModel>;
+    Agent: ReturnType<typeof createAgentModel>;
+    AgentApiKey: ReturnType<typeof createAgentApiKeyModel>;
+    AgentCategory: ReturnType<typeof createAgentCategoryModel>;
+    MCPServer: ReturnType<typeof createMCPServerModel>;
+    Role: ReturnType<typeof createRoleModel>;
+    Action: ReturnType<typeof createActionModel>;
+    Assistant: ReturnType<typeof createAssistantModel>;
+    File: ReturnType<typeof createFileModel>;
+    Banner: ReturnType<typeof createBannerModel>;
+    Key: ReturnType<typeof createKeyModel>;
+    PluginAuth: ReturnType<typeof createPluginAuthModel>;
+    Transaction: ReturnType<typeof createTransactionModel>;
+    Preset: ReturnType<typeof createPresetModel>;
+    Prompt: ReturnType<typeof createPromptModel>;
+    PromptGroup: ReturnType<typeof createPromptGroupModel>;
+    Skill: ReturnType<typeof createSkillModel>;
+    SkillFile: ReturnType<typeof createSkillFileModel>;
+    SkillDeletion: ReturnType<typeof createSkillDeletionModel>;
+    SkillUploadIntent: ReturnType<typeof createSkillUploadIntentModel>;
+    SkillSyncCredential: ReturnType<typeof createSkillSyncCredentialModel>;
+    SkillSyncStatus: ReturnType<typeof createSkillSyncStatusModel>;
+    ConversationTag: ReturnType<typeof createConversationTagModel>;
+    SharedLink: ReturnType<typeof createSharedLinkModel>;
+    ToolCall: ReturnType<typeof createToolCallModel>;
+    MemoryEntry: ReturnType<typeof createMemoryModel>;
+    ToolFavorite: ReturnType<typeof createToolFavoriteModel>;
+    AccessRole: ReturnType<typeof createAccessRoleModel>;
+    AclEntry: ReturnType<typeof createAclEntryModel>;
+    SystemGrant: ReturnType<typeof createSystemGrantModel>;
+    AuditLog: ReturnType<typeof createAuditLogModel>;
+    Group: ReturnType<typeof createGroupModel>;
+    Config: ReturnType<typeof createConfigModel>;
+    AgentTriggerDelivery: ReturnType<typeof createAgentTriggerDeliveryModel>;
+    AgentTriggerLaneSequence: ReturnType<typeof createAgentTriggerLaneSequenceModel>;
+    AgentTriggerUserPurge: ReturnType<typeof createAgentTriggerUserPurgeModel>;
+    AgentQueuedTurn: ReturnType<typeof createAgentQueuedTurnModel>;
+    AgentQueuedTurnSequence: ReturnType<typeof createAgentQueuedTurnSequenceModel>;
+    Schedule: ReturnType<typeof createScheduleModel>;
+    ScheduleRun: ReturnType<typeof createScheduleRunModel>;
+    RefreshTokenBridge: ReturnType<typeof createRefreshTokenBridgeModel>;
+    OpenIDRefreshFlight: ReturnType<typeof createOpenIDRefreshFlightModel>;
+    ResourceLock: ReturnType<typeof createResourceLockModel>;
+  } {
   const models = {
     ...createStrategyModels(mongoose),
+    ...createCeoModels(mongoose),
     User: createUserModel(mongoose),
     ToolApprovalGrant: createToolApprovalGrantModel(mongoose),
     Token: createTokenModel(mongoose),

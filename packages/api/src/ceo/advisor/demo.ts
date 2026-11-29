@@ -1,0 +1,447 @@
+import { foldVietnamese, computePlanMetrics, computeWeeklyProgress } from 'librechat-data-provider';
+import type {
+  CeoFile,
+  CeoCompany,
+  CeoIndustry,
+  CeoPlanDraft,
+  CeoFileNumber,
+  CeoSourceKind,
+  CeoPlanContent,
+  CeoFunctionKey,
+} from 'librechat-data-provider';
+import type { AdvisorInput, AdvisorTurn, CeoAdvisor, CeoCompanyNumbers } from './types';
+import {
+  formatMoney,
+  formatValue,
+  formatNumber,
+  parseAnyMoney,
+  toTargetUnit,
+  parseStatedValue,
+  parseCompanyNumbers,
+} from './numbers';
+import { buildPlanDraft, buildWeeklyDraft, CEO_TEMPLATES } from './templates';
+import { assignPlanIds } from '../content';
+
+export const CEO_ESTIMATE_REPLY = 'Em cứ ước giúp';
+export const CEO_REVENUE_REPLIES: string[] = ['Khoảng 10 tỷ', 'Khoảng 30 tỷ', CEO_ESTIMATE_REPLY];
+
+const WEEKLY = /viec tuan|tuan nay|viec can lam/;
+const LEAN = /bo may|tinh gon|tuyen|thua nguoi|nhan su/;
+const PLAN = /ke hoach|muc tieu|\blap\b|nam toi|nam sau|nam 20\d\d/;
+const REVISE = /\b(tang|giam|doi|sua|chinh|thay|giao)\b/;
+const ESTIMATE = /uoc giup|cu uoc|uoc di|tu uoc/;
+
+const FUNCTION_WORDS: [CeoFunctionKey, RegExp][] = [
+  ['marketing', /marketing|quang cao|khach moi|thanh vien moi|hoc vien moi/],
+  ['sales', /ban hang|doanh thu|doanh so/],
+  ['ops', /van hanh|san xuat|giao hang|hang hong|hao hut|ra mon/],
+  ['finance', /tai chinh|\btien\b|\bno\b|\blai\b|lai gop|thu tien/],
+  ['people', /nhan su|\bnguoi\b|bo may/],
+];
+
+const HEART_QUESTION: Record<CeoIndustry, string> = {
+  manufacturing: 'Khách lớn nhất đang chiếm mấy phần doanh thu, đã có hợp đồng cả năm chưa?',
+  retail_fnb: 'Gần đây quán có khách phản ánh hay đoàn kiểm tra nào ghé không?',
+  services: 'Người giỏi nhất có ai sắp nghỉ không, họ đang giữ mấy phần khách?',
+};
+
+const MONEY_LEAK: Record<CeoIndustry, { text: string; share: number }> = {
+  manufacturing: {
+    text: 'Xưởng cỡ này thường mất 2–4% doanh thu vì hàng hỏng, in lại',
+    share: 0.03,
+  },
+  retail_fnb: {
+    text: 'Quán ăn uống thường hụt 5–8% nguyên liệu nếu không kiểm kho tuần',
+    share: 0.06,
+  },
+  services: {
+    text: 'Trung tâm đào tạo hay mất 10–15% học phí vì học viên bỏ giữa khóa',
+    share: 0.12,
+  },
+};
+
+/** Revenue per person the demo uses when the owner asks it to estimate (VND/year). */
+const REVENUE_PER_PERSON: Record<CeoIndustry, number> = {
+  manufacturing: 400e6,
+  retail_fnb: 350e6,
+  services: 500e6,
+};
+
+/** A number read from a file, converted to VND using its unit or its size. */
+export function fileNumberToVnd(entry: CeoFileNumber): number {
+  const unit = foldVietnamese(entry.unit);
+  if (unit.startsWith('ty')) {
+    return entry.value * 1e9;
+  }
+  if (unit.startsWith('trieu') || unit === 'tr') {
+    return entry.value * 1e6;
+  }
+  if (unit.startsWith('nghin') || unit.startsWith('ngan')) {
+    return entry.value * 1e3;
+  }
+  if (unit && unit !== 'dong' && unit !== 'vnd' && unit !== 'd') {
+    return entry.value;
+  }
+  if (Math.abs(entry.value) >= 1e7) {
+    return entry.value;
+  }
+  return Math.abs(entry.value) >= 1000 ? entry.value * 1e6 : entry.value * 1e9;
+}
+
+interface FileRevenue {
+  file: CeoFile;
+  entry: CeoFileNumber;
+  vnd: number;
+}
+
+function findFileRevenue(files: CeoFile[]): FileRevenue | undefined {
+  for (const file of files) {
+    const entry = file.numbers.find((item) =>
+      /doanh thu|doanh so/.test(foldVietnamese(item.label)),
+    );
+    if (entry && entry.value > 0) {
+      return { file, entry, vnd: fileNumberToVnd(entry) };
+    }
+  }
+  return undefined;
+}
+
+function fileLines(files: CeoFile[], revenue?: FileRevenue): string[] {
+  return files.map((file) => {
+    if (file.readStatus === 'unread' && file.kind === 'image') {
+      return `Ảnh “${file.name}” em đã lưu, nhưng bản chạy thử chưa đọc được chữ viết tay. Anh/chị gõ giúp 1–2 số chính (doanh thu, tiền mặt) là em tính tiếp được.`;
+    }
+    if (file.readStatus === 'unread') {
+      return `File “${file.name}” em đã lưu nhưng không lấy được chữ (có thể là bản chụp).`;
+    }
+    const found =
+      revenue?.file.id === file.id ? `; ${revenue.entry.label} = ${formatMoney(revenue.vnd)}` : '';
+    return `Em đã đọc ${file.name}: ${file.summary}, lấy ${file.numbers.length} số${found}.`;
+  });
+}
+
+function planYear(texts: string[], now: Date): number {
+  for (const text of texts) {
+    const folded = foldVietnamese(text);
+    const year = /nam (20\d\d)/.exec(folded);
+    if (year && Number(year[1]) >= now.getFullYear()) {
+      return Number(year[1]);
+    }
+    if (/nam toi|nam sau/.test(folded)) {
+      return now.getFullYear() + 1;
+    }
+  }
+  return now.getMonth() >= 9 ? now.getFullYear() + 1 : now.getFullYear();
+}
+
+function runwayLine(company: Pick<CeoCompany, 'cashOnHand' | 'monthlyFixedCost'>): string | null {
+  if (company.cashOnHand <= 0 || company.monthlyFixedCost <= 0) {
+    return null;
+  }
+  const months = company.cashOnHand / company.monthlyFixedCost;
+  const warn = months < 3 ? ', dưới mức an toàn 3 tháng' : '';
+  return `Tiền mặt ${formatMoney(company.cashOnHand)} đủ trả chi phí cố định khoảng ${formatNumber(months)} tháng nếu đơn hàng dừng${warn} (em tính: ${formatMoney(company.cashOnHand)} ÷ ${formatMoney(company.monthlyFixedCost)}).`;
+}
+
+function detectFunction(folded: string): CeoFunctionKey | undefined {
+  return FUNCTION_WORDS.find(([, pattern]) => pattern.test(folded))?.[0];
+}
+
+/** Rescales a target's milestones and the plan headline to a new end value. */
+function reviseTarget(
+  content: CeoPlanContent,
+  fnKey: CeoFunctionKey,
+  newTo: number,
+): { plan: CeoPlanDraft; title: string; oldTo: number; unit: string } | null {
+  const fn = content.functions.find((item) => item.key === fnKey);
+  const target = fn?.targets[0];
+  if (!fn || !target) {
+    return null;
+  }
+  const oldTo = target.to;
+  const from = target.from;
+  const scale = (value: number) => {
+    if (from == null) {
+      return oldTo === 0 ? value : (value * newTo) / oldTo;
+    }
+    return oldTo === from ? value : from + ((value - from) * (newTo - from)) / (oldTo - from);
+  };
+  const digits = Number.isInteger(oldTo) && Number.isInteger(newTo) ? 0 : 1;
+  const revisedTarget = {
+    ...target,
+    to: newTo,
+    source: 'owner' as CeoSourceKind,
+    milestones: target.milestones.map((milestone) => {
+      if (milestone.value == null) {
+        return milestone;
+      }
+      const value = Math.round(scale(milestone.value) * 10 ** digits) / 10 ** digits;
+      return {
+        ...milestone,
+        value,
+        text: milestone.text.replace(formatNumber(milestone.value), formatNumber(value)),
+      };
+    }),
+  };
+  const plan: CeoPlanDraft = {
+    ...content,
+    headline:
+      fnKey === 'sales'
+        ? content.headline.replace(`${formatNumber(oldTo)} tỷ`, `${formatNumber(newTo)} tỷ`)
+        : content.headline,
+    functions: content.functions.map((item) =>
+      item.key === fnKey
+        ? {
+            ...item,
+            targets: item.targets.map((entry, index) => (index === 0 ? revisedTarget : entry)),
+          }
+        : item,
+    ),
+  };
+  return { plan, title: target.metric, oldTo, unit: target.unit };
+}
+
+/** Deterministic Vietnamese advisor for demo mode: keyword intents, no network. */
+export function createDemoAdvisor(): CeoAdvisor {
+  return {
+    mode: 'demo',
+    async reply(input: AdvisorInput): Promise<AdvisorTurn> {
+      const folded = foldVietnamese(input.text);
+      const companyPatch: CeoCompanyNumbers = parseCompanyNumbers(input.text);
+      const company: CeoCompany = { ...input.company, ...companyPatch };
+      const revenueFromFile = findFileRevenue(input.files);
+      const prefix = fileLines(input.files, revenueFromFile);
+      const lastAdvisor = [...input.history]
+        .reverse()
+        .find((message) => message.role === 'advisor');
+      const askedRevenue = lastAdvisor?.quickReplies?.includes(CEO_ESTIMATE_REPLY) ?? false;
+      const base = input.pendingPlan ?? input.plan;
+      const stated = parseStatedValue(input.text);
+      const patch = Object.keys(companyPatch).length ? { companyPatch } : {};
+      const say = (lines: (string | null | undefined)[]) =>
+        [...prefix, ...lines].filter((line): line is string => Boolean(line)).join('\n\n');
+      const year = planYear(
+        [
+          input.text,
+          ...input.history
+            .filter((message) => message.role === 'owner')
+            .reverse()
+            .map((message) => message.text),
+        ],
+        input.now,
+      );
+
+      if (WEEKLY.test(folded)) {
+        if (input.plan?.status !== 'locked') {
+          return {
+            text: say([
+              'Cần khóa kế hoạch năm trước, rồi em mới chia việc tuần được.',
+              input.plan
+                ? `Bản nháp “${input.plan.title}” đang chờ trong Tủ hồ sơ: xem 5 mảng rồi bấm Khóa là xong.`
+                : 'Chưa có kế hoạch năm nào; em lập trong 1 phút nếu anh/chị muốn.',
+            ]),
+            action: 'none',
+            quickReplies: input.plan ? undefined : [`Lập kế hoạch năm ${year}`],
+            ...patch,
+          };
+        }
+        const weekly = buildWeeklyDraft(input.plan.content, input.now);
+        const progress = computeWeeklyProgress({
+          items: weekly.items.map((item, index) => ({
+            ...item,
+            id: `w${index + 1}`,
+            status: 'suggested',
+            editedByOwner: false,
+          })),
+        });
+        const first = weekly.items[0];
+        return {
+          text: say([
+            `Tuần này ${weekly.items.length} việc, tổng ${formatNumber(progress.hours)} giờ, chi tối đa ${formatMoney(progress.money)}.`,
+            first ? `Việc đáng tiền nhất: ${first.title.toLowerCase()}.` : null,
+            'Bấm Nhận cho việc làm được, Bỏ cho việc chưa cần.',
+          ]),
+          action: 'weekly',
+          weekly,
+          ...patch,
+        };
+      }
+
+      if (base && REVISE.test(folded) && stated) {
+        const fnKey = detectFunction(folded) ?? (stated.unit === 'vnd' ? 'sales' : undefined);
+        const target = fnKey
+          ? base.content.functions.find((fn) => fn.key === fnKey)?.targets[0]
+          : undefined;
+        if (fnKey && target) {
+          const newTo = toTargetUnit(stated, target.unit);
+          const revised = reviseTarget(base.content, fnKey, newTo);
+          if (revised) {
+            const changeNote = `Đổi đích ${revised.title}: ${formatValue(revised.oldTo, revised.unit)} → ${formatValue(newTo, revised.unit)}`;
+            const perMonth =
+              fnKey === 'sales' && revised.unit.startsWith('tỷ')
+                ? `Mỗi tháng phải bán thêm khoảng ${formatMoney(((newTo - revised.oldTo) * 1e9) / 12)} so với đích cũ (em tính: chênh lệch ÷ 12).`
+                : null;
+            return {
+              text: say([
+                `${changeNote}.`,
+                perMonth,
+                'Mốc từng tháng đã tính lại. Bản nháp mới chờ anh/chị xem rồi bấm Khóa.',
+              ]),
+              action: 'revise_plan',
+              plan: revised.plan,
+              changeNote,
+              ...patch,
+            };
+          }
+        }
+      }
+
+      if (LEAN.test(folded)) {
+        const content = base
+          ? base.content
+          : assignPlanIds(
+              buildPlanDraft(company, {
+                year,
+                revenueBase:
+                  company.revenueLastYear ||
+                  company.headcount * REVENUE_PER_PERSON[company.industry],
+                revenueSource: company.revenueLastYear ? 'owner' : 'estimate',
+              }),
+            );
+        const metrics = computePlanMetrics(content, company);
+        const over = metrics.roles.filter((role) => role.status === 'over');
+        const merges = metrics.suggestions.filter(
+          (item) => item.kind === 'merge' && item.origin === 'computed',
+        );
+        const automate = metrics.suggestions.filter(
+          (item) => item.kind === 'automate' && item.origin === 'computed',
+        );
+        const topOverlap = [...metrics.overlaps].sort(
+          (a, b) => b.wastedHoursPerWeek - a.wastedHoursPerWeek,
+        )[0];
+        const lines: (string | null)[] = [
+          over.length
+            ? `Chưa cần tuyển thêm: ${over[0].name} đang gánh ${formatNumber(over[0].loadHours)} giờ/tuần, quá sức ${over[0].headcount} người (${formatNumber(over[0].capacityHours)} giờ). Bớt việc lặp lại trước khi tuyển.`
+            : 'Chưa cần tuyển thêm: chưa vai nào quá tải.',
+          merges.length
+            ? `${merges[0].title}: tiết kiệm khoảng ${formatMoney(merges[0].moneySavedPerMonth)}/tháng khi có người nghỉ.`
+            : null,
+          topOverlap
+            ? `${metrics.overlaps.length} việc đang có 2 vai cùng làm, phí ${formatNumber(metrics.overlapHoursPerWeek)} giờ/tuần; nặng nhất “${topOverlap.title}”: giao hẳn cho 1 người.`
+            : null,
+          automate.length
+            ? `${formatNumber(automate.reduce((sum, item) => sum + item.hoursSavedPerWeek, 0))} giờ/tuần việc lặp lại chuyển sang phần mềm hoặc mẫu sẵn được.`
+            : null,
+          base
+            ? `Em tính theo “${base.title}”, ${metrics.headcount} người, lương ${formatMoney(metrics.payrollMonthly)}/tháng.`
+            : `Chưa có kế hoạch năm nên em tính theo bộ máy thường gặp của ngành, ${metrics.headcount} người.`,
+          'Trong mấy vai văn phòng, có ai sắp nghỉ không?',
+        ];
+        let quickReplies: string[] | undefined = [`Lập kế hoạch năm ${year}`];
+        if (base) {
+          quickReplies = input.plan?.status === 'locked' ? ['Việc tuần này'] : undefined;
+        }
+        return { text: say(lines), action: 'lean', quickReplies, ...patch };
+      }
+
+      const wantsPlan = PLAN.test(folded) || ESTIMATE.test(folded) || askedRevenue;
+      // With a plan in hand, "sửa/đổi kế hoạch" without a number asks what to change below.
+      if (wantsPlan && !(base && REVISE.test(folded))) {
+        let revenueBase = 0;
+        let revenueSource: CeoSourceKind = 'owner';
+        let revenueNote: string | undefined;
+        const answered = askedRevenue ? parseAnyMoney(input.text) : undefined;
+        if (revenueFromFile) {
+          revenueBase = revenueFromFile.vnd;
+          revenueSource = 'file';
+          revenueNote = `Từ ${revenueFromFile.file.name}, ${revenueFromFile.entry.where}`.slice(
+            0,
+            300,
+          );
+        } else if (companyPatch.revenueLastYear) {
+          revenueBase = companyPatch.revenueLastYear;
+        } else if (answered) {
+          revenueBase = answered;
+          companyPatch.revenueLastYear = Math.round(answered);
+        } else if (company.revenueLastYear > 0) {
+          revenueBase = company.revenueLastYear;
+        } else if (ESTIMATE.test(folded)) {
+          revenueBase = (company.headcount || 20) * REVENUE_PER_PERSON[company.industry];
+          revenueSource = 'estimate';
+          revenueNote = `Em ước: ${company.headcount || 20} người × ${formatMoney(REVENUE_PER_PERSON[company.industry])}/người/năm, mức thường gặp của ngành ${CEO_TEMPLATES[company.industry].label}`;
+        }
+        if (revenueBase <= 0) {
+          return {
+            text: say([
+              `Để đặt đích năm ${year}, em cần 1 con số: doanh thu năm ${year - 1} khoảng bao nhiêu?`,
+            ]),
+            action: 'none',
+            quickReplies: CEO_REVENUE_REPLIES,
+            ...patch,
+          };
+        }
+        const plan = buildPlanDraft(company, { year, revenueBase, revenueSource, revenueNote });
+        const metrics = computePlanMetrics(assignPlanIds(plan), company);
+        const revenue = plan.functions[0].targets[0];
+        const over = metrics.roles.filter((role) => role.status === 'over');
+        return {
+          text: say([
+            `Kế hoạch năm ${year}: doanh thu ${formatNumber(revenue.to)} tỷ, giữ ${metrics.headcount} người, ngân sách cả năm ${formatMoney(metrics.totalBudget)}.`,
+            metrics.runwayMonths != null
+              ? `Tiền mặt đủ chi khoảng ${formatNumber(metrics.runwayMonths)} tháng nếu đơn dừng (em tính: tiền mặt ÷ chi phí cố định và ngân sách mỗi tháng).`
+              : null,
+            over.length
+              ? `${over[0].name} đang quá tải; phần Bộ máy có cách gỡ mà không cần tuyển.`
+              : null,
+            'Em để bản nháp trong Tủ hồ sơ: xem 5 mảng, sửa số nào chưa ưng rồi bấm Khóa.',
+          ]),
+          action: 'plan',
+          plan,
+          quickReplies: [
+            'Bộ máy có thừa người không?',
+            `Tăng doanh thu lên ${formatNumber(Math.ceil(revenue.to + 2))} tỷ`,
+          ],
+          ...(Object.keys(companyPatch).length ? { companyPatch } : {}),
+        };
+      }
+
+      if (base && REVISE.test(folded)) {
+        return {
+          text: say(['Đổi đích của mảng nào, lên bao nhiêu? Ví dụ: “Tăng doanh thu lên 25 tỷ”.']),
+          action: 'none',
+          quickReplies: ['Tăng doanh thu lên 25 tỷ', 'Giảm hàng hỏng xuống 2%'],
+          ...patch,
+        };
+      }
+
+      const firstTurn = !lastAdvisor;
+      const noted = Object.entries(companyPatch).map(([key, value]) => {
+        if (key === 'headcount') {
+          return `${value} người`;
+        }
+        const label: Record<string, string> = {
+          revenueLastYear: 'doanh thu',
+          cashOnHand: 'tiền mặt',
+          monthlyFixedCost: 'chi phí cố định/tháng',
+        };
+        return `${label[key]} ${formatMoney(Number(value))}`;
+      });
+      const leak = MONEY_LEAK[company.industry];
+      const insight =
+        runwayLine(company) ??
+        (company.revenueLastYear > 0
+          ? `${leak.text}: với doanh thu ${formatMoney(company.revenueLastYear)} là khoảng ${formatMoney(company.revenueLastYear * leak.share)}/năm (em ước).`
+          : `${leak.text}.`);
+      return {
+        text: say([
+          noted.length ? `Em đã ghi: ${noted.join(', ')}.` : null,
+          insight,
+          firstTurn ? HEART_QUESTION[company.industry] : null,
+        ]),
+        action: 'none',
+        quickReplies: [`Lập kế hoạch năm ${year}`, 'Bộ máy có thừa người không?'],
+        ...patch,
+      };
+    },
+  };
+}
