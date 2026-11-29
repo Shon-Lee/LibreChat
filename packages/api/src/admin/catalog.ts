@@ -470,6 +470,8 @@ export function createAdminConfigCatalogHandlers(deps: AdminConfigCatalogDeps): 
       toolkits,
       toolDefinitions,
       githubCompare: config.githubCompare,
+      // Deployment-managed Strategy tools belong only to the advisor, not the generic catalog.
+      strategyCapabilities: config.endpoints?.agents?.capabilities,
     }).map(toCatalogTool);
   }
 

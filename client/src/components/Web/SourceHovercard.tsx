@@ -1,8 +1,8 @@
-import React, { ReactNode } from 'react';
+import React, { useState, ReactNode } from 'react';
 import * as Ariakit from '@ariakit/react';
 import { Button } from '@librechat/client';
 import { VisuallyHidden } from '@ariakit/react';
-import { ChevronDown, FileText } from 'lucide-react';
+import { Globe, ChevronDown, FileText } from 'lucide-react';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
 
@@ -36,12 +36,17 @@ export function getCleanDomain(url: string) {
 }
 
 export function FaviconImage({ domain, className = '' }: { domain: string; className?: string }) {
+  const [failedDomain, setFailedDomain] = useState<string | null>(null);
+  if (failedDomain === domain) {
+    return <Globe role="img" aria-label={domain} className={cn('size-4 shrink-0', className)} />;
+  }
   return (
     <img
       src={getFaviconUrl(domain)}
       alt={domain}
       className={cn('size-4 shrink-0 rounded-full', className)}
       loading="lazy"
+      onError={() => setFailedDomain(domain)}
     />
   );
 }

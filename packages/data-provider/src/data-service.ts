@@ -22,6 +22,7 @@ import * as qt from './types/queuedTurns';
 import * as sch from './types/schedules';
 import * as a from './types/assistants';
 import * as m from './types/mutations';
+import * as strategy from './strategy';
 import * as ag from './types/agents';
 import * as q from './types/queries';
 import * as sk from './types/skills';
@@ -1132,6 +1133,112 @@ export function assignConversationToProject(
   });
 }
 
+const strategyData = <T>(response: unknown): T => {
+  if (typeof response === 'object' && response !== null && 'data' in response) {
+    return (response as { data: T }).data;
+  }
+  return response as T;
+};
+type StrategyCompanyCreate = {
+  name?: string;
+  industry?: string;
+  region?: string;
+  websiteUrl?: string;
+  ownerDescription?: string;
+};
+
+export const listStrategyCompanies = (params?: Partial<strategy.StrategyListOptions>) =>
+  request
+    .get(endpoints.strategyCompanies(params))
+    .then((response) => strategyData<{ items: strategy.StrategyRecord<'company'>[] }>(response));
+export const createStrategyCompany = (payload: StrategyCompanyCreate) =>
+  request
+    .post(endpoints.strategyCompanies(), payload)
+    .then((response) =>
+      strategyData<{ company: strategy.StrategyRecord<'company'>; websiteFetch: string }>(response),
+    );
+export const getStrategyActiveCompany = () =>
+  request
+    .get(endpoints.strategyActiveCompany())
+    .then((response) => strategyData<{ companyId: string | null }>(response));
+export const setStrategyActiveCompany = (companyId: string) =>
+  request
+    .put(endpoints.strategyActiveCompany(), { companyId })
+    .then((response) => strategyData<{ companyId: string }>(response));
+export const getStrategyOverview = (companyId: string, date?: string) =>
+  request
+    .get(endpoints.strategyOverview(companyId, date))
+    .then((response) => strategyData<strategy.StrategyOverview>(response));
+export const getStrategyResource = (
+  companyId: string,
+  resource: string,
+  params?: Partial<strategy.StrategyListOptions>,
+) =>
+  request
+    .get(
+      endpoints.strategyResource(companyId, resource) +
+        (params?.limit ? `?limit=${encodeURIComponent(params.limit)}` : ''),
+    )
+    .then((response) => strategyData<unknown>(response));
+export const patchStrategyResource = (
+  companyId: string,
+  resource: string,
+  itemId: string,
+  payload: unknown,
+) =>
+  request
+    .patch(endpoints.strategyItem(companyId, resource, itemId), payload)
+    .then((response) => strategyData<unknown>(response));
+export const deleteStrategyResource = (companyId: string, resource: string, itemId: string) =>
+  request
+    .delete(endpoints.strategyItem(companyId, resource, itemId))
+    .then((response) => strategyData<unknown>(response));
+export const decideStrategyPage = (companyId: string, parts: strategy.StrategyPart[]) =>
+  request
+    .post(`${endpoints.strategyCompany(companyId)}/one-page/decide`, { parts })
+    .then((response) => strategyData<unknown>(response));
+export const decideStrategyOption = (companyId: string, optionId: string, label: 'A' | 'B' | 'C') =>
+  request
+    .post(endpoints.strategyOptionAction(companyId, optionId, 'decide'), { label })
+    .then((response) => strategyData<unknown>(response));
+export const rejectStrategyOption = (companyId: string, optionId: string) =>
+  request
+    .post(endpoints.strategyOptionAction(companyId, optionId, 'reject'), {})
+    .then((response) => strategyData<unknown>(response));
+export const createStrategyResource = (companyId: string, resource: string, payload: unknown) =>
+  request
+    .post(endpoints.strategyResource(companyId, resource), payload)
+    .then((response) => strategyData<unknown>(response));
+export const patchStrategyRound = (companyId: string, roundId: string, payload: unknown) =>
+  request
+    .patch(endpoints.strategyItem(companyId, 'rounds', roundId), payload)
+    .then((response) => strategyData<unknown>(response));
+export const deleteStrategyRound = (companyId: string, roundId: string) =>
+  request
+    .delete(endpoints.strategyItem(companyId, 'rounds', roundId))
+    .then((response) => strategyData<unknown>(response));
+export const openStrategyRound = (companyId: string, roundId: string) =>
+  request
+    .post(endpoints.strategyRoundAction(companyId, roundId, 'open'), {})
+    .then((response) => strategyData<unknown>(response));
+export const closeStrategyRound = (companyId: string, roundId: string) =>
+  request
+    .post(endpoints.strategyRoundAction(companyId, roundId, 'close'), {})
+    .then((response) => strategyData<unknown>(response));
+export const patchStrategyTodayItem = (
+  companyId: string,
+  boardId: string,
+  itemId: string,
+  status: 'done' | 'dismissed',
+) =>
+  request
+    .patch(endpoints.strategyTodayItem(companyId, boardId, itemId), { status })
+    .then((response) => strategyData<unknown>(response));
+export const refreshStrategyWebsite = (companyId: string) =>
+  request
+    .post(endpoints.strategyWebsiteRefresh(companyId), {})
+    .then((response) => strategyData<unknown>(response));
+
 export function pinConversation(
   payload: t.TPinConversationRequest,
 ): Promise<t.TPinConversationResponse> {
@@ -1956,3 +2063,52 @@ export function revokeScheduleMCPConsent(id: string, expectedRevision: string): 
     data: { expectedRevision },
   });
 }
+
+export const rotateStrategyHeadToken = (companyId: string, headId: string) =>
+  request
+    .post(endpoints.strategyHeadToken(companyId, headId), {})
+    .then((response) => strategyData<{ url: string }>(response));
+export const revokeStrategyHeadToken = (companyId: string, headId: string) =>
+  request
+    .delete(endpoints.strategyHeadToken(companyId, headId))
+    .then((response) => strategyData<{ revoked: boolean }>(response));
+
+/** Public bearer links must never enter the authenticated transport or its refresh interceptor. */
+async function publicCheckinRequest<T>(
+  token: string,
+  input?: strategy.StrategyPublicSubmission,
+): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(endpoints.strategyPublicCheckin(token), {
+      method: input ? 'POST' : 'GET',
+      credentials: 'omit',
+      cache: 'no-store',
+      referrerPolicy: 'no-referrer',
+      ...(input
+        ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) }
+        : {}),
+    });
+  } catch {
+    throw new Error('REQUEST_FAILED');
+  }
+  if (!response.ok) {
+    const codes: Record<number, string> = {
+      409: 'ALREADY_SUBMITTED',
+      429: 'RATE_LIMITED',
+      404: 'LINK_UNAVAILABLE',
+    };
+    throw new Error(codes[response.status] ?? 'REQUEST_FAILED');
+  }
+  try {
+    return strategyData<T>(await response.json());
+  } catch {
+    throw new Error('REQUEST_FAILED');
+  }
+}
+export const getStrategyPublicCheckin = (token: string) =>
+  publicCheckinRequest<strategy.StrategyPublicCheckin>(token);
+export const submitStrategyPublicCheckin = (
+  token: string,
+  input: strategy.StrategyPublicSubmission,
+) => publicCheckinRequest<strategy.StrategyPublicReceipt>(token, input);

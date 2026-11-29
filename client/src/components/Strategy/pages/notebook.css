@@ -1,0 +1,287 @@
+/*
+ * Sổ công ty: danh sách chia nhóm kiểu Plane.
+ * Lấy từ mockup v5 (.gh, .rw, .toc, .seg, .quote); ceo.css chưa có dạng danh sách nhóm nên để riêng ở đây.
+ */
+.ceo .ceo-nb-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--line2);
+}
+.ceo .ceo-nb-chips {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+.ceo .ceo-nb-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--chip);
+  border-radius: 99px;
+  background: #fff;
+  color: var(--ink2);
+  font: inherit;
+  font-size: 12.5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ceo .ceo-nb-chip:hover {
+  background: var(--hover);
+}
+.ceo .ceo-nb-chip.on {
+  border-color: #1f1f1f;
+  background: #1f1f1f;
+  color: #fff;
+}
+.ceo .ceo-nb-seg {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 7px;
+  background: #f3f3f3;
+}
+.ceo .ceo-nb-seg button {
+  height: 22px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink2);
+  font: inherit;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ceo .ceo-nb-seg button.on {
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  color: var(--ink);
+  font-weight: 500;
+}
+.ceo .ceo-nb-search {
+  margin-left: auto;
+  width: min(240px, 100%);
+  height: 28px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  border: 1px solid var(--chip);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--faint);
+}
+.ceo .ceo-nb-search:focus-within {
+  border-color: var(--pri);
+}
+.ceo .ceo-nb-search svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.ceo .ceo-nb-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13.5px;
+}
+
+/* ---------- nhóm và dòng ---------- */
+.ceo .ceo-nb-gh {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 40px;
+  margin: 0;
+  padding: 0 16px;
+  background: #f9f9f9;
+  border-bottom: 1px solid var(--line2);
+  font-size: 14px;
+  font-weight: 500;
+}
+.ceo .ceo-nb-group + .ceo-nb-group .ceo-nb-gh {
+  border-top: 1px solid var(--line2);
+}
+.ceo .ceo-nb-gh svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--ink2);
+}
+.ceo .ceo-nb-gh svg.green {
+  color: var(--green);
+}
+.ceo .ceo-nb-gh svg.blue {
+  color: var(--pri);
+}
+.ceo .ceo-nb-gh svg.amber {
+  color: var(--amber);
+}
+.ceo .ceo-nb-gh svg.red {
+  color: var(--red);
+}
+.ceo .ceo-nb-gh svg.muted {
+  color: var(--muted);
+}
+.ceo .ceo-nb-gh .c {
+  color: var(--muted);
+  font-size: 13.5px;
+  font-weight: 400;
+}
+.ceo .ceo-nb-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ceo .ceo-nb-rw {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 42px;
+  padding: 10px 12px 10px 16px;
+  border-bottom: 1px solid var(--line2);
+  background: #fff;
+  font-size: 14px;
+}
+.ceo .ceo-nb-rw:hover {
+  background: #fcfcfc;
+}
+.ceo .ceo-nb-rw.edit {
+  background: #f5f9fc;
+  box-shadow: inset 2px 0 0 var(--pri);
+}
+.ceo .ceo-nb-rw .rowb {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ceo .ceo-nb-rw .tx {
+  margin: 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.ceo .ceo-nb-rw .tx.own::before {
+  content: '\201C';
+}
+.ceo .ceo-nb-rw .tx.own::after {
+  content: '\201D';
+}
+.ceo .ceo-nb-quote {
+  margin: 0;
+  padding: 4px 8px;
+  border-left: 3px solid #d6d6d6;
+  border-radius: 4px;
+  background: #fafafa;
+  color: var(--ink2);
+  font-size: 12.5px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.ceo .ceo-nb-rw .ndt {
+  flex: none;
+  padding-top: 2px;
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.ceo .ceo-nb-rw .acts {
+  flex: none;
+  display: flex;
+  gap: 2px;
+  margin-top: -3px;
+}
+.ceo .ceo-nb-rw .acts .ceo-btn {
+  color: var(--muted);
+}
+.ceo .ceo-nb-rw .acts .ceo-btn:hover {
+  color: var(--ink);
+}
+.ceo .ceo-nb-confirm {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid #f1c3c5;
+  border-radius: 8px;
+  background: var(--red-soft);
+  color: #8f2328;
+  font-size: 13px;
+}
+.ceo .ceo-btn.danger {
+  border-color: var(--red);
+  background: var(--red);
+  color: #fff;
+}
+.ceo .ceo-btn.danger:hover {
+  background: #bf2f36;
+}
+
+/* ---------- điện thoại ---------- */
+@media (max-width: 767px) {
+  .ceo .ceo-nb-bar {
+    padding: 8px 12px;
+  }
+  .ceo .ceo-nb-chips {
+    width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+  .ceo .ceo-nb-chip {
+    height: 36px;
+    padding: 0 12px;
+  }
+  .ceo .ceo-nb-seg button {
+    height: 32px;
+  }
+  .ceo .ceo-nb-search {
+    flex: 1;
+    min-width: 150px;
+    width: auto;
+    height: 38px;
+    margin-left: 0;
+  }
+  .ceo .ceo-nb-search input {
+    font-size: 16px;
+  }
+  .ceo .ceo-nb-gh {
+    padding: 0 12px;
+  }
+  .ceo .ceo-nb-rw {
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    padding: 10px 12px;
+  }
+  .ceo .ceo-nb-rw .rowb {
+    flex-basis: 100%;
+  }
+  .ceo .ceo-nb-rw .ndt {
+    align-self: center;
+    padding-top: 0;
+  }
+  .ceo .ceo-nb-rw .acts {
+    margin: 0 0 0 auto;
+  }
+  .ceo .ceo-nb-rw .acts .ceo-btn {
+    width: 40px;
+    min-height: 40px;
+  }
+}

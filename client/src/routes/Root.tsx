@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback, startTransition } from 'react';
 import { useRecoilValue } from 'recoil';
-import { Outlet } from 'react-router-dom';
 import { useMediaQuery } from '@librechat/client';
+import { Outlet, useLocation } from 'react-router-dom';
 import {
   useFileMap,
   useAgentsMap,
@@ -37,6 +37,7 @@ import KeyboardShortcutsDialog from '~/components/Nav/KeyboardShortcutsDialog';
 import { SteerHostProvider, appSteerHost } from '~/Providers/SteerHostContext';
 import KeyboardDeleteDialog from '~/components/Nav/KeyboardDeleteDialog';
 import { useUserTermsQuery, useGetStartupConfig } from '~/data-provider';
+import { isUnderPath } from '~/components/UnifiedSidebar/fullPageRoutes';
 import { MobileDrawerScrim } from '~/components/UnifiedSidebar/mobile';
 import AnalyticsConsent from '~/components/System/AnalyticsConsent';
 import useKeyboardShortcuts from '~/hooks/useKeyboardShortcuts';
@@ -48,6 +49,7 @@ import useDrawerSwipe from '~/hooks/Nav/useDrawerSwipe';
 import ChatSettingsProvider from './ChatSettings';
 import { useHealthCheck } from '~/data-provider';
 import Settings from '~/components/Nav/Settings';
+import { isEmbeddedPanel } from '~/utils/embed';
 import { Banner } from '~/components/Banners';
 import store from '~/store';
 
@@ -97,6 +99,10 @@ function RootLayout() {
   const drawerStrip = useRecoilValue(store.mobileDrawerStrip);
   const newChatSwitchToHistory = useRecoilValue(store.newChatSwitchToHistory);
   const paneRef = useRef<HTMLDivElement>(null);
+  const { pathname } = useLocation();
+  /** The strategy area draws its own rail and drawer (the approved CEO OS layout), and the
+   *  framed advisor panel draws none, so the app sidebar and its mobile drawer stay out. */
+  const ownChrome = isEmbeddedPanel || isUnderPath(pathname, '/strategy');
   /** Keyed off the committed state rather than the scrim's own click, because
    *  the header button, Escape, conversation selection and the bottom bar all
    *  close the drawer too. */
@@ -127,7 +133,7 @@ function RootLayout() {
     /** Auth gates the whole tree below (`return null`), so the swipe surfaces
      * only exist once authenticated — enabling earlier would attach to
      * nothing and never re-run when they mount. */
-    enabled: isSmallScreen && isAuthenticated,
+    enabled: isSmallScreen && isAuthenticated && !ownChrome,
     open: sidebarExpanded,
     onOpenChange: handleDrawerOpenChange,
   });
@@ -182,7 +188,7 @@ function RootLayout() {
           <AssistantsMapContext.Provider value={assistantsMap}>
             <AgentsMapContext.Provider value={agentsMap}>
               <PromptGroupsProvider>
-                <Banner onHeightChange={setBannerHeight} />
+                {!isEmbeddedPanel && <Banner onHeightChange={setBannerHeight} />}
                 <div className="flex" style={{ height: `calc(100dvh - ${bannerHeight}px)` }}>
                   <div
                     className="relative z-0 flex h-full w-full overflow-hidden"
@@ -198,10 +204,12 @@ function RootLayout() {
                     {/* The drawer stops being painted once it is closed and
                         settled, so it needs the same travel window the scrim and
                         the pane's `inert` read. */}
-                    <UnifiedSidebar
-                      isSliding={isSliding}
-                      switchToHistory={newChatSwitchToHistory}
-                    />
+                    {!ownChrome && (
+                      <UnifiedSidebar
+                        isSliding={isSliding}
+                        switchToHistory={newChatSwitchToHistory}
+                      />
+                    )}
                     <div
                       ref={paneRef}
                       data-testid="app-pane"
@@ -214,7 +222,11 @@ function RootLayout() {
                        *  the closing transition outlives it at the other end, so
                        *  `isSliding` covers the travel `sidebarExpanded` brackets
                        *  too late and drops too early. */
-                      inert={isSmallScreen && (sidebarExpanded || isSliding) ? '' : undefined}
+                      inert={
+                        !ownChrome && isSmallScreen && (sidebarExpanded || isSliding)
+                          ? ''
+                          : undefined
+                      }
                     >
                       <MCPAppsPolicyProvider
                         startupConfig={config}
@@ -231,14 +243,16 @@ function RootLayout() {
                       the deferred flip has not committed yet. Once expanded
                       lands, a full-width drawer covers it, so keeping it
                       mounted would only expose a duplicate dismiss control. */}
-                    {isSmallScreen && (drawerStrip || (isSliding && !sidebarExpanded)) && (
-                      <MobileDrawerScrim
-                        expanded={sidebarExpanded}
-                        isSliding={isSliding}
-                        prefersReducedMotion={prefersReducedMotion}
-                        onClick={onScrimClick}
-                      />
-                    )}
+                    {!ownChrome &&
+                      isSmallScreen &&
+                      (drawerStrip || (isSliding && !sidebarExpanded)) && (
+                        <MobileDrawerScrim
+                          expanded={sidebarExpanded}
+                          isSliding={isSliding}
+                          prefersReducedMotion={prefersReducedMotion}
+                          onClick={onScrimClick}
+                        />
+                      )}
                   </div>
                 </div>
               </PromptGroupsProvider>

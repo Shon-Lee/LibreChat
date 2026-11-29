@@ -96,3 +96,18 @@ describe('rum bootstrap', () => {
     );
   });
 });
+
+it('does not start or persist early RUM on a public check-in page', () => {
+  const token = 'a'.repeat(43);
+  window.history.replaceState({}, '', `/checkin/${token}`);
+  sessionStorage.clear();
+  bootstrapWindow().__lcRumQueue = undefined;
+  bootstrapWindow().__lcRumPush = undefined;
+  try {
+    installRumBootstrap(window);
+    expect(bootstrapWindow().__lcRumQueue).toBeUndefined();
+    expect(sessionStorage.getItem('lc-rum-queue')).toBeNull();
+  } finally {
+    window.history.replaceState({}, '', '/');
+  }
+});

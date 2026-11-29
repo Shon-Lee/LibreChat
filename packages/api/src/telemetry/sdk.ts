@@ -54,7 +54,11 @@ function isBunRuntime(): boolean {
 }
 
 function shouldIgnoreIncomingRequest(request: IncomingMessage, healthPath: string): boolean {
-  return request.url === healthPath || request.url?.startsWith(`${healthPath}?`) === true;
+  return (
+    /\/(?:api\/strategy\/public|checkin)(?:\/|$)/i.test(request.url ?? '') ||
+    request.url === healthPath ||
+    request.url?.startsWith(`${healthPath}?`) === true
+  );
 }
 
 function getIncomingUrlInfo(request: IncomingMessage): { hasQuery: boolean; pathname: string } {

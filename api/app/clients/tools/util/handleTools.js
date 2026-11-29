@@ -32,6 +32,8 @@ const {
   withRequestCodeInputs,
   resolveAgentCodeExecution,
   resolveMCPClientCapabilityProfile,
+  createStrategyNativeTool,
+  STRATEGY_TOOL_NAMES,
 } = require('@librechat/api');
 const {
   AuthType,
@@ -73,6 +75,7 @@ const { loadAuthValues } = require('~/server/services/Tools/credentials');
 const { getMCPServerTools, checkCapability } = require('~/server/services/Config');
 const { getMCPServersRegistry } = require('~/config');
 const { getRoleByName, setMemory, deleteMemory, getFormattedMemories } = require('~/models');
+const strategyDb = require('~/models');
 
 /** @typedef {typeof import('@librechat/agents/langchain/tools').Tool} ToolConstructor */
 /** @typedef {import('@librechat/agents/langchain/tools').Tool} Tool */
@@ -160,6 +163,22 @@ const loadTools = async ({
   };
 
   const customConstructors = {
+    ...Object.fromEntries(
+      STRATEGY_TOOL_NAMES.map((name) => [
+        name,
+        () =>
+          createStrategyNativeTool(
+            name,
+            { db: strategyDb },
+            {
+              user: options.req?.user,
+              agentId: agent?.id,
+              capabilities: options.req?.config?.endpoints?.agents?.capabilities,
+              conversationId: options.strategyConversationId,
+            },
+          ),
+      ]),
+    ),
     github_compare: () =>
       createGitHubCompareTool({
         config: options.req?.config?.githubCompare,

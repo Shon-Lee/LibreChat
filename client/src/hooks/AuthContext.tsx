@@ -25,6 +25,7 @@ import {
 import type * as t from 'librechat-data-provider';
 import type { ReactNode } from 'react';
 import {
+  HOME_PATH,
   clearTTSCache,
   isSafeRedirect,
   setTTSCacheOwner,
@@ -196,7 +197,7 @@ const AuthContextProvider = ({
       }
       setError(undefined);
       const redirect =
-        getPostLoginRedirect(new URLSearchParams(window.location.search)) ?? '/c/new';
+        getPostLoginRedirect(new URLSearchParams(window.location.search)) ?? HOME_PATH;
       setUserContext({ token, isAuthenticated: true, user, redirect });
     },
     onError: (error: TResError | unknown) => {
@@ -262,7 +263,7 @@ const AuthContextProvider = ({
   const completeAuthentication = useCallback(
     (authenticatedToken: string, authenticatedUser: t.TUser) => {
       const redirect =
-        getPostLoginRedirect(new URLSearchParams(window.location.search)) ?? '/c/new';
+        getPostLoginRedirect(new URLSearchParams(window.location.search)) ?? HOME_PATH;
       /** The enrollment credential has done its job; do not leave it live in the tab. */
       clearTwoFactorSetupToken();
       setUser(authenticatedUser);
@@ -354,7 +355,7 @@ const AuthContextProvider = ({
               ? rawPath.slice(baseUrl.length) || '/'
               : rawPath;
           const currentUrl = `${strippedPath}${window.location.search}`;
-          const fallbackRedirect = isSafeRedirect(currentUrl) ? currentUrl : '/c/new';
+          const fallbackRedirect = isSafeRedirect(currentUrl) ? currentUrl : HOME_PATH;
           const redirect =
             getPostLoginRedirect(new URLSearchParams(window.location.search)) ?? fallbackRedirect;
           setUserContext({ user, token, isAuthenticated: true, redirect });

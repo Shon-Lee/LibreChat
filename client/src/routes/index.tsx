@@ -11,6 +11,7 @@ import {
 import { OAuthSuccess, OAuthError } from '~/components/OAuth';
 import { AuthContextProvider } from '~/hooks/AuthContext';
 import { importWithRecovery } from '~/lib/assets/lazy';
+import { HOME_PATH } from '~/utils/redirect';
 import RouteErrorBoundary from './RouteErrorBoundary';
 import StartupLayout from './Layouts/Startup';
 import MarketplaceRoute from './Marketplace';
@@ -56,11 +57,22 @@ const loadProjectWorkspace = () =>
     Component: m.ProjectWorkspace,
   }));
 
+const loadStrategyView = () =>
+  importWithRecovery(() => import('~/components/Strategy')).then((m) => ({
+    Component: m.default,
+  }));
+
 const baseEl = document.querySelector('base');
 const baseHref = baseEl?.getAttribute('href') || '/';
 
 export const router = createBrowserRouter(
   [
+    {
+      path: 'checkin/:token',
+      lazy: () =>
+        import('~/components/Strategy/PublicCheckin').then((m) => ({ Component: m.default })),
+      errorElement: <RouteErrorBoundary />,
+    },
     {
       path: 'share/:shareId',
       element: <ShareRoute />,
@@ -137,7 +149,7 @@ export const router = createBrowserRouter(
               children: [
                 {
                   index: true,
-                  element: <Navigate to="/c/new" replace={true} />,
+                  element: <Navigate to={HOME_PATH} replace={true} />,
                 },
                 {
                   path: 'c/:conversationId?',
@@ -167,6 +179,10 @@ export const router = createBrowserRouter(
                 {
                   path: 'insights',
                   lazy: loadInsightsView,
+                },
+                {
+                  path: 'strategy/*',
+                  lazy: loadStrategyView,
                 },
                 {
                   path: 'skills/new',

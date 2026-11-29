@@ -41,6 +41,8 @@ const getAvailableTools = async (req, res) => {
       toolkits,
       toolDefinitions,
       githubCompare: appConfig?.githubCompare,
+      agentId: req.query?.agent_id,
+      strategyCapabilities: appConfig?.endpoints?.agents?.capabilities,
       forAssistants: req.baseUrl?.includes('/assistants') === true,
     });
 

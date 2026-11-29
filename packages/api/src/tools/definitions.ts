@@ -25,6 +25,8 @@ import { buildToolClassification } from './classification';
 import { getToolDefinition } from './registry/definitions';
 import { toolkitExpansion } from './toolkits/mapping';
 import { isMCPAllPlaceholder } from '~/mcp/utils';
+import { isStrategyTool } from '~/strategy/tools/catalog';
+import { strategyToolAllowed } from '~/strategy/tools/runtime';
 
 export interface MCPServerTool {
   function?: {
@@ -46,6 +48,7 @@ export interface LoadToolDefinitionsParams {
   tools: string[];
   /** Explicit deployment opt-in for read-only GitHub comparisons. */
   githubCompareEnabled?: boolean;
+  strategyCapabilities?: readonly string[];
   /** Agent-specific tool options */
   toolOptions?: AgentToolOptions;
   /** Whether deferred tools feature is enabled */
@@ -187,6 +190,8 @@ export async function loadToolDefinitions(
   let resolvedMCPToolCount = 0;
 
   for (const toolName of tools) {
+    if (isStrategyTool(toolName) && !strategyToolAllowed(agentId, params.strategyCapabilities))
+      continue;
     if (toolName === GitHubCompareToolName && params.githubCompareEnabled !== true) {
       continue;
     }
@@ -205,6 +210,7 @@ export async function loadToolDefinitions(
       }
       builtInToolDefs.push({
         name: toolName,
+        ...(isStrategyTool(toolName) ? { toolType: 'builtin' as const } : {}),
         description: registryDef.description,
         parameters: registryDef.schema as JsonSchemaType | undefined,
       });
@@ -407,6 +413,7 @@ export async function loadToolDefinitions(
   ) as unknown as GenericTool[];
 
   const classificationResult = await buildToolClassification({
+    nativeToolDefinitions: builtInToolDefs.filter((definition) => isStrategyTool(definition.name)),
     userId,
     agentId,
     provider,

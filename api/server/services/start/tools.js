@@ -12,6 +12,7 @@ const {
   oaiToolkit,
   geminiToolkit,
   createAskUserQuestionTool,
+  getStrategyCatalogTools,
 } = require('@librechat/api');
 const { toolkits } = require('~/app/clients/tools/manifest');
 
@@ -107,7 +108,11 @@ function loadAndFormatTools({ directory, adminFilter = [], adminIncluded = [] })
     tools.push(formattedTool);
   }
 
-  tools.push(ImageVisionTool, ...getGitHubCompareCatalogTools(adminIncluded, adminFilter));
+  tools.push(
+    ImageVisionTool,
+    ...getGitHubCompareCatalogTools(adminIncluded, adminFilter),
+    ...getStrategyCatalogTools(adminIncluded, adminFilter),
+  );
 
   return tools.reduce((map, tool) => {
     map[tool.function.name] = tool;

@@ -1,0 +1,58 @@
+version: 1.3.18
+cache: true
+registration:
+  socialLogins: []
+interface:
+  # The selector still shows modelSpecs; hide raw endpoint/model choices, including aixing.
+  modelSelect: false
+  fileSearch: false
+  fileCitations: false
+  runCode: false
+  memories: false
+  artifactUndocking: false
+  mascot: false
+  remoteAgents: { use: false, create: false, share: false, public: false }
+  skills: { use: false, create: false, share: false, public: false }
+  mcpServers: { use: false, create: false, share: false, public: false }
+  sharedLinks: { create: false, share: false, public: false }
+actions:
+  # Empty means unrestricted public domains in this fork; reserve an unusable allowlist.
+  allowedDomains: [actions-disabled.invalid]
+mcpServers: {}
+fileConfig:
+  endpoints:
+    default: { disabled: true }
+    agents: { disabled: true }
+passwordHashing:
+  maxWorkers: 1
+endpoints:
+  custom:
+    - name: aixing
+      apiKey: '${AIXING_API_KEY}'
+      baseURL: '${AIXING_BASE_URL}'
+      models:
+        default: [gpt-6-sol, gpt-6-luna]
+        fetch: false
+      addParams:
+        useResponsesApi: true
+  agents:
+    disableBuilder: true
+    # Keep exactly this allowlist; excluded capabilities include actions/code/RAG/MCP.
+    capabilities: [web_search, context, tools, deferred_tools, ask_user_question]
+
+modelSpecs:
+  enforce: true
+  prioritize: true
+  list:
+    - name: quan-su
+      label: Quân sư
+      default: true
+      preset:
+        endpoint: agents
+        agent_id: agent_ceo_os_quan_su
+
+webSearch:
+  searchProvider: keenable
+  scraperProvider: keenable
+  rerankerType: none
+# SEARCH_MAX_CONTENT_LENGTH in .env bounds content; topResults is not a YAML key.

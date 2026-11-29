@@ -20,12 +20,10 @@ const readStoredLang = () => {
   }
 };
 
-const defaultLang = () => {
-  const userLang =
-    (typeof navigator !== 'undefined' ? navigator.language || navigator.languages?.[0] : null) ??
-    'en';
-  return Cookies.get('lang') || readStoredLang() || userLang;
-};
+/** CEO OS serves Vietnamese business owners: Vietnamese unless the user picked a language. */
+const DEFAULT_LANG = 'vi-VN';
+
+const defaultLang = () => Cookies.get('lang') || readStoredLang() || DEFAULT_LANG;
 
 const lang = atomWithLocalStorage('lang', defaultLang());
 const languageLoading = atom<boolean>({

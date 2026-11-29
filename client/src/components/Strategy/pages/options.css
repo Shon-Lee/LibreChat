@@ -1,0 +1,70 @@
+/*
+ * Hướng đi cần chọn (mockup v5, màn 5). Bổ sung cho .ceo-tb2.opt trong ceo.css:
+ * ô đầu dòng là th scope="row" nhưng phải trông như ô td mờ của mockup, tiêu đề cột được xuống dòng
+ * (mockup để nowrap nên chữ dài đè lên cột bên), và trên điện thoại bảng thành từng thẻ.
+ */
+.ceo-opt {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.ceo-opt + .ceo-opt {
+  border-top: 1px solid var(--line2);
+  padding-top: 22px;
+  margin-top: 8px;
+}
+.ceo .ceo-opt-q {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+}
+.ceo-tb2.opt thead th {
+  white-space: normal;
+  vertical-align: top;
+}
+.ceo-tb2.opt thead tr td {
+  background: #fafafa;
+  border-bottom: 1px solid var(--line2);
+}
+.ceo-tb2.opt tbody th {
+  background: transparent;
+  font-weight: 400;
+  white-space: normal;
+  vertical-align: top;
+  border-bottom: 1px solid var(--line2);
+}
+.ceo-tb2.opt tbody tr:last-child th {
+  border-bottom: 0;
+}
+.ceo-opt-tag {
+  display: block;
+  margin-top: 6px;
+}
+.ceo-opt-ask {
+  margin-left: auto;
+}
+.ceo-opt-cta {
+  display: flex;
+  justify-content: center;
+  margin-top: 10px;
+}
+
+@media (max-width: 767px) {
+  .ceo-tb2.opt.stack tbody th {
+    display: block;
+    width: auto;
+    border: 0;
+    padding: 2px 10px 6px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .ceo-tb2.opt.stack td {
+    padding: 6px 10px;
+    border-radius: 6px;
+  }
+  .ceo-opt-ask {
+    margin-left: 0;
+  }
+}

@@ -7,6 +7,7 @@ import type { Span } from '@opentelemetry/api';
 import { attachLogsTransport, detachLogsTransport } from './logs';
 
 interface HttpInstrumentationOptions {
+  ignoreIncomingRequestHook?: (request: IncomingMessage) => boolean;
   requestHook?: (span: Span, request: object) => void;
   startIncomingSpanHook?: (request: IncomingMessage) => Record<string, string>;
   startOutgoingSpanHook?: (request: RequestOptions) => Record<string, string>;
@@ -271,6 +272,18 @@ describe('telemetry SDK lifecycle', () => {
     expect(mockMongoDBInstrumentation).toHaveBeenCalledTimes(1);
     expect(mockIORedisInstrumentation).toHaveBeenCalledTimes(1);
     expect(mockUndiciInstrumentation).toHaveBeenCalledTimes(1);
+  });
+
+  it('excludes token-bearing public URLs from incoming instrumentation', () => {
+    initializeTelemetry({ OTEL_TRACING_ENABLED: 'true' });
+    const hook = mockHttpInstrumentation.mock.calls[0]?.[0]?.ignoreIncomingRequestHook;
+    const request = new IncomingMessage(new Socket());
+    request.url = `/checkin/${'A'.repeat(43)}`;
+    expect(hook?.(request)).toBe(true);
+    request.url = `/api/strategy/public/checkin/${'A'.repeat(43)}`;
+    expect(hook?.(request)).toBe(true);
+    request.url = '/api/strategy/companies';
+    expect(hook?.(request)).toBe(false);
   });
 
   it('tracks HTTP server request spans for completion updates', () => {

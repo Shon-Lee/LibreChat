@@ -35,8 +35,10 @@ import type {
 import type { MessagesEditing } from '~/Providers/MessagesViewContext';
 
 /** Options accepted by {@link ChatConversationContract.newConversation}: the shared params plus
- *  the two flags only the root pane's generator honors. */
+ *  the options only the root pane's generator honors. */
 export type NewConversationOptions = NewConversationParams & {
+  /** Stages an editable prompt through the composer's existing one-shot URL flow. */
+  initialPrompt?: { text: string; submit?: boolean };
   /** Skips focusing the composer after the new conversation renders. */
   disableFocus?: boolean;
   /** Set when the call re-renders a composer an earlier call already opened, such as agent

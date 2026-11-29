@@ -20,6 +20,7 @@ import SourcesErrorBoundary from './SourcesErrorBoundary';
 import { useFileDownload } from '~/data-provider';
 import { useSearchContext } from '~/Providers';
 import { cn, triggerDownload } from '~/utils';
+import SourceImage from './SourceImage';
 import { useLocalize } from '~/hooks';
 import store from '~/store';
 
@@ -123,13 +124,12 @@ function SourceItem({ source, expanded = false }: SourceItemProps) {
                 )}
               </div>
               {'imageUrl' in source && source.imageUrl && (
-                <div className="size-24 shrink-0 overflow-hidden rounded-md">
-                  <img
-                    src={source.imageUrl}
-                    alt={source.title || localize('com_sources_image_alt')}
-                    className="size-full object-cover"
-                  />
-                </div>
+                <SourceImage
+                  containerClassName="size-24 shrink-0 overflow-hidden rounded-md"
+                  src={source.imageUrl}
+                  alt={source.title || localize('com_sources_image_alt')}
+                  className="size-full object-cover"
+                />
               )}
             </div>
           </Ariakit.Hovercard>
@@ -149,18 +149,18 @@ function ImageItem({ image }: { image: ImageResult }) {
       className="group bg-surface-secondary hover:bg-surface-tertiary overflow-hidden rounded-lg transition-all duration-300"
     >
       {image.imageUrl && (
-        <div className="relative aspect-square w-full overflow-hidden">
-          <img
-            src={image.imageUrl}
-            alt={image.title || localize('com_sources_image_alt')}
-            className="size-full object-cover"
-          />
+        <SourceImage
+          containerClassName="relative aspect-square w-full overflow-hidden"
+          src={image.imageUrl}
+          alt={image.title || localize('com_sources_image_alt')}
+          className="size-full object-cover"
+        >
           {image.title && (
             <div className="bg-surface-media-overlay/80 text-text-on-media absolute right-0 bottom-0 left-0 w-full border-none p-1 text-xs font-medium backdrop-blur-xs">
               <span className="truncate">{image.title}</span>
             </div>
           )}
-        </div>
+        </SourceImage>
       )}
     </a>
   );
@@ -462,13 +462,12 @@ const SourcesGroup = React.memo(function SourcesGroup({
                     </span>
                   </div>
                   {'imageUrl' in source && source.imageUrl && (
-                    <div className="hidden h-12 w-12 shrink-0 overflow-hidden rounded-md sm:block">
-                      <img
-                        src={source.imageUrl}
-                        alt={source.title || localize('com_sources_image_alt')}
-                        className="h-full w-full object-cover"
-                      />
-                    </div>
+                    <SourceImage
+                      containerClassName="hidden h-12 w-12 shrink-0 overflow-hidden rounded-md sm:block"
+                      src={source.imageUrl}
+                      alt={source.title || localize('com_sources_image_alt')}
+                      className="h-full w-full object-cover"
+                    />
                   )}
                 </a>
               ))}

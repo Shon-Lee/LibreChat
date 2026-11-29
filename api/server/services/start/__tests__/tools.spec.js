@@ -2,6 +2,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { loadAndFormatTools } = require('../tools');
+const { STRATEGY_TOOL_NAMES } = require('@librechat/api');
 
 describe('loadAndFormatTools', () => {
   let directory;
@@ -32,6 +33,20 @@ describe('loadAndFormatTools', () => {
 
   afterEach(() => {
     fs.rmSync(directory, { recursive: true, force: true });
+  });
+
+  it('registers all Strategy schemas and obeys startup include/filter configuration', () => {
+    const all = loadAndFormatTools({ directory });
+    for (const name of STRATEGY_TOOL_NAMES) {
+      expect(all[name]).toMatchObject({
+        type: 'function',
+        function: { name, parameters: { type: 'object' } },
+      });
+    }
+    const included = loadAndFormatTools({ directory, adminIncluded: ['get_company_context'] });
+    expect(STRATEGY_TOOL_NAMES.filter((name) => included[name])).toEqual(['get_company_context']);
+    const filtered = loadAndFormatTools({ directory, adminFilter: [...STRATEGY_TOOL_NAMES] });
+    expect(STRATEGY_TOOL_NAMES.filter((name) => filtered[name])).toEqual([]);
   });
 
   it.each([

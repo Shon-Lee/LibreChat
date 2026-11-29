@@ -2,6 +2,7 @@ import React, { memo, useRef, useEffect } from 'react';
 import { getRemarkPlugins, getRehypePlugins, getMarkdownComponents } from './markdownConfig';
 import { useMessagePartsHost } from '~/Providers/MessagePartsHostContext';
 import useSmoothStreaming from '~/hooks/Messages/useSmoothStreaming';
+import AdvisorCard, { splitAdvisorCard } from './AdvisorCard';
 import MarkdownErrorBoundary from './MarkdownErrorBoundary';
 import { FADE_HYDRATION_THRESHOLD } from './animate';
 import MarkdownBlocks from './MarkdownBlocks';
@@ -45,6 +46,30 @@ const Markdown = memo(function Markdown({ content = '', isLatestMessage }: TCont
           <span className={isLatestMessage ? 'result-thinking' : ''} />
         </p>
       </div>
+    );
+  }
+
+  /** The Quân sư's 3-line answer renders as the approved card; the rest stays markdown. */
+  const card = splitAdvisorCard(content);
+  if (card) {
+    const blocks = (text: string) =>
+      text.trim() ? (
+        <MarkdownBlocks
+          content={text}
+          streaming={streaming}
+          remarkPlugins={getRemarkPlugins(LaTeXParsing)}
+          rehypePlugins={getRehypePlugins()}
+          components={getMarkdownComponents()}
+          animate={animate}
+          hydrated={hydratedRef.current}
+        />
+      ) : null;
+    return (
+      <MarkdownErrorBoundary content={content} codeExecution={true}>
+        {blocks(card.before)}
+        <AdvisorCard rows={card.rows} />
+        {blocks(card.after)}
+      </MarkdownErrorBoundary>
     );
   }
 

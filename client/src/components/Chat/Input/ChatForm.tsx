@@ -55,6 +55,7 @@ import {
   PendingToolApprovalButton,
   PendingToolApprovalPanel,
 } from '~/components/Chat/approval/Review';
+import { useAdvisorRecovery } from '~/components/Strategy/recovery';
 import useComposerRestore from '~/hooks/Input/useComposerRestore';
 import { useChatSettings } from '~/Providers/ChatSettingsContext';
 import usePastedTextEdit from '~/hooks/Files/usePastedTextEdit';
@@ -333,6 +334,14 @@ const ChatForm = memo(function ChatForm({
     routePending,
     onBeforePrompt: preserveText,
     onPromptSettled: settleText,
+  });
+
+  useAdvisorRecovery({
+    index,
+    conversationId,
+    pending: isSubmitting || routePending,
+    methods,
+    settleText,
   });
 
   const pastedTextEdit = usePastedTextEdit({ index, files, setFiles, textAreaRef });

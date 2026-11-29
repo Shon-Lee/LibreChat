@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
 import type { TStartupConfig } from 'librechat-data-provider';
 import {
+  HOME_PATH,
   DEFAULT_APP_TITLE,
   setDocumentTitle,
   getPostLoginRedirect,
@@ -51,7 +52,7 @@ export default function StartupLayout({ isAuthenticated }: { isAuthenticated?: b
       return;
     }
     const destination =
-      getPostLoginRedirect(new URLSearchParams(window.location.search)) ?? '/c/new';
+      getPostLoginRedirect(new URLSearchParams(window.location.search)) ?? HOME_PATH;
     navigateRef.current(destination, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-only by design; see comment above
   }, []);

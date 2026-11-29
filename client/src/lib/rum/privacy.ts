@@ -13,7 +13,8 @@ type SpanAttributes = Parameters<
   NonNullable<RumOtelWebExporterOptions['onAttributesSerializing']>
 >[0];
 
-const AUTH_ROUTE = /\/(?:login|register|forgot-password|reset-password|verify|oauth)(?:\/|$)/i;
+const AUTH_ROUTE =
+  /\/(?:login|register|forgot-password|reset-password|verify|oauth|checkin)(?:\/|$)/i;
 const URL_ATTRIBUTE =
   /^(?:data-)?(?:href|src|url|uri|action|formaction|poster|cite|background|data|xlink:href)$/i;
 const URL_SPAN_ATTRIBUTE = /url|uri|href|referr?er|^http\.target$|location/i;
@@ -34,10 +35,13 @@ export function sanitizeTelemetryUrl(value: string): string {
     const url = new URL(value, 'https://librechat.invalid');
     url.search = '';
     url.hash = '';
+    url.pathname = url.pathname.replace(/(\/checkin\/)[^/]+/gi, '$1:token');
     url.username = '';
     url.password = '';
     if (trimmed.startsWith('//')) return `//${url.host}${url.pathname}`;
-    return /^[a-z][a-z\d+.-]*:/i.test(trimmed) ? url.href : trimmed.split(/[?#]/, 1)[0];
+    return /^[a-z][a-z\d+.-]*:/i.test(trimmed)
+      ? url.href
+      : trimmed.split(/[?#]/, 1)[0].replace(/(\/checkin\/)[^/]+/gi, '$1:token');
   } catch {
     return '[redacted]';
   }
@@ -45,6 +49,7 @@ export function sanitizeTelemetryUrl(value: string): string {
 
 export function sanitizeUrlReferences(value: string): string {
   return value
+    .replace(/(\/checkin\/)[^\s/?#"'<>)]*/gi, '$1:token')
     .replace(
       /url\(\s*(['"]?)(.*?)\1\s*\)/gi,
       (_match, quote: string, url: string) => `url(${quote}${sanitizeTelemetryUrl(url)}${quote})`,

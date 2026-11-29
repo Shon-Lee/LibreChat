@@ -22,6 +22,7 @@ function safeAttributes(attributes) {
 }
 
 export function installRumBootstrap(targetWindow) {
+  if (/\/checkin(?:\/|$)/i.test(targetWindow.location.pathname)) return;
   const targetDocument = targetWindow.document;
   const clientBuildId = getClientBuildId(targetDocument);
   const targetNavigator = targetWindow.navigator;
@@ -91,7 +92,7 @@ export function installRumBootstrap(targetWindow) {
 
   targetWindow.__lcRumPush('inline-start', {
     prerendering: targetDocument.prerendering === true,
-    currentPath: targetWindow.location.pathname,
+    currentPath: targetWindow.location.pathname.replace(/(\/checkin\/)[^/]+/gi, '$1:token'),
   });
 
   targetDocument.addEventListener(

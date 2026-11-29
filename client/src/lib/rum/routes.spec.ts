@@ -18,3 +18,11 @@ describe('normalizeRumPath', () => {
     expect(normalizeRumPath('/')).toBe('/');
   });
 });
+
+it('redacts tokens from both public API and SPA route paths', () => {
+  const token = 'a'.repeat(43);
+  expect(normalizeRumPath(`/checkin/${token}`)).toBe('/checkin/:token');
+  expect(normalizeRumPath(`/api/strategy/public/checkin/${token}`)).toBe(
+    '/api/strategy/public/checkin/:token',
+  );
+});

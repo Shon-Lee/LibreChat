@@ -362,6 +362,20 @@ export default [
     },
   },
   {
+    // CEO OS strategy area: its approved mockup is a Plane-like design the shared theme does not
+    // express (blue primary actions, status pills, dense comparison tables), so the area ships one
+    // scoped stylesheet family (`components/Strategy/ceo.css` and its page sheets, every rule under
+    // `.ceo`). Those class names are plain selectors Tailwind never generates, which is all this
+    // rule reports; the other design rules stay on for these files.
+    files: [
+      'client/src/components/Strategy/**/*.{ts,tsx}',
+      'client/src/components/Chat/Messages/Content/AdvisorCard.tsx',
+    ],
+    rules: {
+      'shadcn/no-unknown-classes': 'off',
+    },
+  },
+  {
     // A spec asserts the class strings a control renders; it composes nothing a theme paints.
     files: [
       'client/src/**/*.{spec,test}.{ts,tsx,js,jsx}',

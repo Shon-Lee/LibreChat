@@ -255,6 +255,30 @@ export const projectFile = (projectId: string, fileId: string) =>
 export const projectConversation = (conversationId: string) =>
   `${projectsRoot}/conversations/${encodeURIComponent(conversationId)}`;
 
+const strategyRoot = `${BASE_URL}/api/strategy`;
+export const strategyCompanies = (params: Record<string, string | number | undefined> = {}) =>
+  `${strategyRoot}/companies${buildQuery(params)}`;
+export const strategyCompany = (companyId: string) =>
+  `${strategyRoot}/companies/${encodeURIComponent(companyId)}`;
+export const strategyActiveCompany = () => `${strategyRoot}/active-company`;
+export const strategyOverview = (companyId: string, date?: string) =>
+  `${strategyCompany(companyId)}/overview${buildQuery({ date })}`;
+export const strategyResource = (companyId: string, resource: string) =>
+  `${strategyCompany(companyId)}/${resource}`;
+export const strategyItem = (companyId: string, resource: string, itemId: string) =>
+  `${strategyResource(companyId, resource)}/${encodeURIComponent(itemId)}`;
+export const strategyTodayItem = (companyId: string, boardId: string, itemId: string) =>
+  `${strategyCompany(companyId)}/today/${encodeURIComponent(boardId)}/items/${encodeURIComponent(itemId)}`;
+export const strategyOptionAction = (
+  companyId: string,
+  optionId: string,
+  action: 'decide' | 'reject',
+) => `${strategyCompany(companyId)}/options/${encodeURIComponent(optionId)}/${action}`;
+export const strategyRoundAction = (companyId: string, roundId: string, action: 'open' | 'close') =>
+  `${strategyCompany(companyId)}/rounds/${encodeURIComponent(roundId)}/${action}`;
+export const strategyWebsiteRefresh = (companyId: string) =>
+  `${strategyCompany(companyId)}/website/refresh`;
+
 export const search = (q: string, cursor?: string | null) =>
   `${BASE_URL}/api/search?q=${q}${cursor ? `&cursor=${cursor}` : ''}`;
 
@@ -711,3 +735,8 @@ export const graphToken = (scopes: string) =>
   `${BASE_URL}/api/auth/graph-token?scopes=${encodeURIComponent(scopes)}`;
 
 export const resetToolApprovalGrants = (): string => `${BASE_URL}/api/agents/tools/approvals/reset`;
+
+export const strategyHeadToken = (companyId: string, headId: string) =>
+  `${strategyItem(companyId, 'heads', headId)}/token`;
+export const strategyPublicCheckin = (token: string) =>
+  `${strategyRoot}/public/checkin/${encodeURIComponent(token)}`;

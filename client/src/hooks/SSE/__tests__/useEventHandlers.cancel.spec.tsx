@@ -1,11 +1,12 @@
 import { createElement } from 'react';
 import { createStore, Provider } from 'jotai';
 import { act, renderHook } from '@testing-library/react';
-import { dataService, EModelEndpoint } from 'librechat-data-provider';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { Constants, dataService, EModelEndpoint } from 'librechat-data-provider';
 import type { EventSubmission, TConversation, TMessage } from 'librechat-data-provider';
 import type { ReactNode } from 'react';
 import { useIsReplacingConversationCodeEnvironment } from '~/data-provider/CodeEnvironments';
+import { advisorRecoveryByIndex } from '~/components/Strategy/recovery';
 import useEventHandlers from '../useEventHandlers';
 
 let mockConversationId = 'saved';
@@ -111,6 +112,75 @@ describe('local cancellation decision reconciliation', () => {
     mockConversationId = 'saved';
   });
   afterEach(() => jest.restoreAllMocks());
+
+  it.each([
+    'quan-su',
+    'other-spec',
+    'before-ack',
+    'navigated',
+    'regenerate',
+    'edit',
+    'continue',
+    'added',
+  ])('stages recovery for a failed first %s message', (kind) => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const store = createStore();
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(
+        Provider,
+        { store },
+        createElement(QueryClientProvider, { client: queryClient }, children),
+      );
+    const failed = {
+      ...submission,
+      isRegenerate: kind === 'regenerate',
+      isEdited: kind === 'edit',
+      codeEnvironmentMode: undefined,
+      codeWorkspaces: undefined,
+      conversation: {
+        ...submission.conversation,
+        conversationId: kind === 'before-ack' ? 'new' : 'saved',
+        spec: kind === 'other-spec' ? 'other-spec' : 'quan-su',
+      },
+      userMessage: {
+        ...user,
+        conversationId: kind === 'before-ack' ? undefined : 'saved',
+        parentMessageId: kind === 'continue' ? 'previous-turn' : Constants.NO_PARENT,
+        text: 'Owner introduction',
+      },
+    } as unknown as EventSubmission;
+    if (kind === 'before-ack') mockConversationId = 'new';
+    if (kind === 'navigated') mockConversationId = 'other';
+    const { result } = renderHook(
+      () =>
+        useEventHandlers({
+          isAddedRequest: kind === 'added',
+          getMessages: () => [failed.userMessage, response],
+          setMessages: jest.fn(),
+          setCompleted: jest.fn(),
+          setConversation: jest.fn(),
+          setIsSubmitting: jest.fn(),
+          setShowStopButton: jest.fn(),
+          newConversation: jest.fn(),
+        }),
+      { wrapper },
+    );
+    act(() =>
+      result.current.errorHandler({
+        data: { text: 'Failed' } as unknown as Parameters<
+          typeof result.current.errorHandler
+        >[0]['data'],
+        submission: failed,
+      }),
+    );
+    let expected: { conversationId: string; text: string } | null = null;
+    if (kind === 'quan-su' || kind === 'before-ack')
+      expected = {
+        conversationId: kind === 'before-ack' ? 'new' : 'saved',
+        text: 'Owner introduction',
+      };
+    expect(store.get(advisorRecoveryByIndex(0))).toEqual(expected);
+  });
 
   it('preserves the selected task only for navigation, not host teardown', () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });

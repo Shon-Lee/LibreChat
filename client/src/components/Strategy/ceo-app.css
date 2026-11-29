@@ -1,0 +1,926 @@
+/*
+ * Phần riêng của app quanh CSS mockup (mockup.css là ảnh tĩnh 1440×900): khung đầy màn hình,
+ * vùng cuộn, nút bấm được, ô nhập, viền focus, panel trợ lý và bố cục điện thoại.
+ */
+.ceo.app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  width: 100%;
+  min-width: 0;
+  background: var(--app);
+}
+.ceo a {
+  color: inherit;
+  text-decoration: none;
+}
+.ceo button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  text-align: inherit;
+}
+.ceo :focus-visible {
+  outline: 2px solid var(--pri);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* Nút, liên kết, mục danh mục: trạng thái rê chuột và khoá. */
+.ceo .btn {
+  cursor: pointer;
+}
+.ceo .btn:hover {
+  background: var(--hover);
+}
+.ceo .btn.pr:hover {
+  background: var(--pri2);
+}
+.ceo .btn.gh:hover {
+  background: var(--hover);
+}
+.ceo .btn:disabled,
+.ceo .aib:disabled,
+.ceo .ri:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.ceo .lk {
+  cursor: pointer;
+}
+.ceo .lk:hover {
+  text-decoration: underline;
+}
+.ceo .ni:hover {
+  background: var(--hover);
+}
+.ceo .ni.on:hover {
+  background: var(--active);
+}
+.ceo .ri:hover .ic {
+  background: #e8e8e8;
+}
+.ceo .ri.on:hover .ic {
+  background: var(--rail-on);
+}
+.ceo .aib:hover {
+  background: var(--hover);
+}
+.ceo .aib.on:hover {
+  background: var(--pri-soft);
+}
+.ceo a.src.ext:hover {
+  text-decoration: underline;
+}
+.ceo .qn {
+  cursor: help;
+}
+.ceo .callout .mt2 {
+  margin-top: 2px;
+}
+
+/* Thanh trên: nút đổi công ty và ô tìm kiếm thật. */
+.ceo .wsb {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 3px 6px;
+  border-radius: 6px;
+  font-weight: 600;
+  font-size: 14.5px;
+}
+.ceo .wsb:hover {
+  background: var(--hover);
+}
+.ceo .wsb .nm {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ceo .tbs input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 13.5px;
+  color: var(--ink);
+}
+.ceo .tbs input::placeholder {
+  color: var(--faint);
+}
+.ceo .me {
+  cursor: pointer;
+}
+.ceo .mnav {
+  display: none;
+}
+
+/* Vùng cuộn dưới tiêu đề trang; .pg của mockup để overflow:hidden vì là ảnh tĩnh. */
+.ceo .scr {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.ceo .scr > .pg {
+  overflow: visible;
+}
+.ceo .scr > .home {
+  width: min(1000px, 100%);
+  gap: 14px;
+  padding-top: 14px;
+}
+.ceo .split {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.ceo .state {
+  border: 1px dashed var(--chip);
+  border-radius: 10px;
+  padding: 26px 20px;
+  text-align: center;
+  color: var(--muted);
+  background: #fff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+.ceo .err {
+  color: var(--red);
+  font-size: 13px;
+}
+.ceo .field {
+  width: 100%;
+  border: 1px solid #cfdbe6;
+  border-radius: 6px;
+  padding: 7px 10px;
+  font: inherit;
+  font-size: 13.5px;
+  color: var(--ink);
+  background: #fff;
+}
+.ceo textarea.field {
+  resize: vertical;
+  min-height: 84px;
+  line-height: 1.5;
+}
+.ceo .field:focus {
+  outline: 2px solid var(--pri);
+  outline-offset: 0;
+  border-color: var(--pri);
+}
+
+/* Hôm nay (màn 1). */
+.ceo .hello {
+  font-size: 21px;
+  font-weight: 600;
+}
+.ceo .adv .an.done {
+  background: var(--green);
+}
+.ceo .adv .srcs {
+  margin-top: 6px;
+}
+.ceo .g3.tight {
+  gap: 12px;
+}
+.ceo .tile3 {
+  gap: 4px;
+  text-align: left;
+}
+.ceo .hit {
+  cursor: pointer;
+}
+.ceo .hit:hover {
+  border-color: #cfcfcf;
+}
+.ceo .big.t24 {
+  font-size: 24px;
+}
+
+/* Chiến lược 1 trang (màn 2, trang tạp chí). */
+.ceo .ovb .meta {
+  gap: 6px;
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
+.ceo .ovb .steps {
+  margin-top: 10px;
+}
+.ceo .toc a {
+  font-size: 12.5px;
+  padding: 3px 10px;
+  border-radius: 99px;
+  border: 1px solid var(--chip);
+  color: var(--ink2);
+  background: #fff;
+}
+.ceo .toc a.on {
+  background: #1f1f1f;
+  border-color: #1f1f1f;
+  color: #fff;
+}
+/* Ba ô cốt lõi luôn rộng bằng nhau, kể cả khi chữ trong ô dài. */
+.ceo .kern {
+  grid-template-columns: minmax(0, 1fr) 22px minmax(0, 1fr) 22px minmax(0, 1fr);
+}
+.ceo .kern .kc .pc {
+  white-space: normal;
+  height: auto;
+  min-height: 22px;
+  padding: 3px 7px;
+  line-height: 1.35;
+}
+/* Số thị trường thật dài hơn số mẫu ("1.261.000.000 USD"): cột số giãn theo chữ. */
+.ceo .fr {
+  grid-template-columns: 200px minmax(0, 1fr) auto;
+}
+.ceo .fr .fv {
+  white-space: nowrap;
+}
+.ceo .kern .kc.prop {
+  border-style: dashed;
+  border-color: #bcd5e6;
+  background: #f7fbfd;
+}
+.ceo .kern .kc .h .push {
+  margin-left: auto;
+}
+.ceo .lb.blue {
+  border-color: #bcd5e6;
+  background: var(--pri-soft);
+  color: var(--pri);
+}
+.ceo .gnum {
+  width: 26px;
+  height: 26px;
+  flex: none;
+  border-radius: 50%;
+  border: 1px solid var(--chip);
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.ceo .prow.nums {
+  grid-template-columns: minmax(0, 1fr) auto;
+  font-size: 13px;
+}
+.ceo .fr .fb i.t0 {
+  background: #d3e2ec;
+}
+.ceo .fr .fb i.t1 {
+  background: #8fb8d6;
+}
+.ceo .fr .fb i.t2 {
+  background: var(--pri);
+}
+.ceo .tbl .tr .w92 {
+  min-width: 92px;
+}
+.ceo .pl8 {
+  padding-left: 8px;
+}
+.ceo .tbl .tr.risk {
+  padding: 10px 12px;
+  align-items: flex-start;
+  gap: 10px;
+}
+.ceo .tbl .tr.hitr {
+  background: #fffafa;
+}
+.ceo .fw5 {
+  font-weight: 500;
+}
+
+/* Bảng có dòng bấm được và panel chi tiết bên phải (màn 3). */
+.ceo .tb2 tr.click {
+  cursor: pointer;
+}
+.ceo .tb2 tr.click:hover td {
+  background: #fafafa;
+}
+.ceo .tb2 td {
+  vertical-align: top;
+  line-height: 1.45;
+}
+.ceo .tb2.claims th:nth-child(1),
+.ceo .tb2.claims th:nth-child(4) {
+  width: 26%;
+}
+.ceo .tb2.claims th:nth-child(3) {
+  width: 150px;
+}
+.ceo .ptab .ptt {
+  font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ceo .pnbody {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ceo .ul.evl li {
+  display: block;
+}
+
+/* Thị trường (màn 4): panel căn cứ rộng hơn. */
+.ceo .pn.aside.wide {
+  width: 540px;
+}
+.ceo .pad14 {
+  padding: 12px 14px;
+}
+.ceo .bft.pad814 {
+  padding: 8px 14px;
+}
+.ceo .h18 {
+  font-size: 18px;
+}
+.ceo .ink {
+  color: var(--ink);
+}
+
+/* Panel trợ lý: khung chat thật trong iframe. */
+.ceo .pn.aside {
+  width: 430px;
+}
+.ceo .pn iframe {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  border: 0;
+}
+.ceo .ptab .ctx {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--chip);
+  border-radius: 6px;
+  font-size: 12.5px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+/* ---------- điện thoại ---------- */
+@media (max-width: 767px) {
+  .ceo .tbs {
+    display: none;
+  }
+  .ceo .tb {
+    padding: 0 8px;
+  }
+  .ceo .ws,
+  .ceo .tbr {
+    min-width: 0;
+  }
+  .ceo .tbr {
+    margin-left: auto;
+  }
+  .ceo .mnav {
+    display: inline-flex;
+  }
+  .ceo .shell {
+    margin: 0;
+    border-radius: 0;
+    border-left: 0;
+    border-right: 0;
+  }
+  .ceo .rl {
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: 31;
+    background: var(--app);
+    transform: translateX(-105%);
+    transition: transform 0.18s ease;
+  }
+  .ceo .rl.open {
+    transform: none;
+  }
+  .ceo .sb {
+    position: absolute;
+    inset: 0 auto 0 62px;
+    z-index: 30;
+    background: #fff;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.18);
+    transform: translateX(calc(-100% - 70px));
+    transition: transform 0.18s ease;
+  }
+  .ceo .sb.open {
+    transform: none;
+  }
+  .ceo .scrim.m {
+    z-index: 29;
+  }
+  .ceo .pn,
+  .ceo .pn.aside {
+    position: absolute;
+    inset: 0;
+    width: auto;
+    z-index: 40;
+  }
+  .ceo .scr > .pg,
+  .ceo .scr > .home {
+    padding: 12px 12px 24px;
+  }
+  .ceo .g3,
+  .ceo .g2,
+  .ceo .twoc {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ceo .s2 {
+    grid-column: auto;
+  }
+  .ceo .adv {
+    flex-direction: column;
+  }
+  .ceo .adv .ab {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+  .ceo .kern {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .ceo .kern .ar {
+    display: none;
+  }
+  .ceo .fr {
+    grid-template-columns: minmax(0, 1fr) 96px;
+  }
+  .ceo .fr .fb {
+    display: none;
+  }
+  .ceo .fr .fm {
+    grid-column: 1 / -1;
+  }
+  .ceo .mh .hdate,
+  .ceo .crumb .grp {
+    display: none;
+  }
+  .ceo .crumb b {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ceo .btn {
+    min-height: 34px;
+  }
+  .ceo .ni {
+    height: 40px;
+  }
+  .ceo .tb2.stack thead {
+    display: none;
+  }
+  .ceo .tb2.stack tr {
+    display: block;
+    border-bottom: 1px solid var(--line2);
+    padding: 8px 4px;
+  }
+  .ceo .tb2.stack td {
+    display: block;
+    border: 0;
+    padding: 3px 10px;
+  }
+  .ceo .tb2.stack td[data-l]::before {
+    content: attr(data-l);
+    display: block;
+    font-size: 11.5px;
+    color: var(--muted);
+    font-weight: 600;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ceo .sb,
+  .ceo .rl {
+    transition: none;
+  }
+}
+
+/* Hướng đi cần chọn (màn 5) và Rào trước (màn 6). */
+.ceo .optset {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ceo .optset + .optset {
+  margin-top: 18px;
+}
+.ceo .optq {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.ceo .opttag {
+  display: block;
+  margin-top: 4px;
+}
+.ceo .push {
+  margin-left: auto;
+}
+.ceo .ifh {
+  font-size: 14px;
+  font-weight: 600;
+}
+.ceo .ifc .acts {
+  gap: 4px;
+  margin-top: 2px;
+}
+.ceo .ifc.form {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  gap: 8px 12px;
+  align-items: center;
+}
+.ceo .ifc.form label {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.ceo .ifc.form .row {
+  grid-column: 1 / -1;
+}
+
+/* Câu hỏi tuần (màn 7). */
+.ceo .card.sumc {
+  gap: 8px;
+  border-color: #bcd5e6;
+  background: #f7fbfd;
+}
+.ceo .sumb {
+  line-height: 1.7;
+}
+.ceo .sumb .dec b {
+  color: #8a5a00;
+}
+.ceo .answers {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ceo .ans:last-child {
+  border-bottom: 0;
+}
+.ceo .ans.miss {
+  background: #fffaf5;
+}
+.ceo .ans .rowb {
+  min-width: 0;
+}
+.ceo .ans .av {
+  margin-top: 2px;
+}
+.ceo .ans p {
+  white-space: pre-line;
+}
+.ceo .tt.ansh .end {
+  margin-left: auto;
+}
+.ceo .qa {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line2);
+  font-size: 13.5px;
+}
+.ceo .qa:last-child {
+  border-bottom: 0;
+}
+.ceo .qa p {
+  line-height: 1.5;
+  white-space: pre-line;
+}
+.ceo .qa .q {
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+.ceo .qa.miss {
+  background: #fffaf5;
+}
+.ceo .pn.side {
+  width: 330px;
+  background: #fcfcfc;
+  padding: 16px 18px;
+  gap: 10px;
+  overflow-y: auto;
+}
+.ceo .h145 {
+  font-size: 14.5px;
+  font-weight: 600;
+}
+.ceo .qql {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ceo .qql li {
+  font-size: 13.5px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+}
+.ceo .heads {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ceo .heads .who {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  min-width: 0;
+}
+.ceo .heads .nm {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ceo .hlink {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 6px 0 0 28px;
+}
+.ceo .col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ceo .xs2 {
+  font-size: 12px;
+}
+@media (max-width: 767px) {
+  .ceo .split.stackm {
+    flex-direction: column;
+    overflow-y: auto;
+  }
+  .ceo .split.stackm > .scr {
+    flex: none;
+    overflow: visible;
+  }
+  .ceo .pn.side {
+    position: static;
+    width: auto;
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+  .ceo .hlink {
+    margin-left: 0;
+  }
+}
+/* Dòng đang chọn (`.me` của mockup là ô avatar, không dùng cho dòng bảng). */
+.ceo .tb2 tr.sel td {
+  background: #f7fbfd;
+}
+/* .ift span của mockup chỉ dành cho nhãn đầu dòng; chữ có số (nhiều span) giữ dòng chảy bình thường. */
+.ceo .ift > span:not(:first-child),
+.ceo .ift span span {
+  display: inline;
+  width: auto;
+  color: inherit;
+  font-size: inherit;
+}
+/* Tiêu đề hướng A/B/C dài hơn mẫu: cho xuống dòng thay vì chồng lên cột bên. */
+.ceo .tb2.opt th {
+  white-space: normal;
+}
+/* Nhãn khối trong panel viết hoa như mockup ("QUÂN SƯ NÓI THẲNG"). */
+.ceo .r3m > b {
+  text-transform: uppercase;
+}
+/* Vòng tiến độ đích năm (`.ring` của mockup trùng tiện ích Tailwind nên đổi tên). */
+.ceo .gring {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 10.5px;
+  font-weight: 600;
+  flex: none;
+  background: conic-gradient(var(--c, #16a34a) calc(var(--p, 0) * 1%), #ececec 0);
+  position: relative;
+}
+.ceo .gring::before {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  background: #fff;
+}
+.ceo .gring span {
+  position: relative;
+}
+.ceo .gring.late {
+  --c: #e2742f;
+}
+/* Số thứ tự của việc hôm nay cũng là nút "đánh dấu xong". */
+.ceo button.an {
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+.ceo button.an .ck {
+  display: none;
+}
+.ceo button.an:hover .n,
+.ceo button.an:focus-visible .n {
+  display: none;
+}
+.ceo button.an:hover .ck,
+.ceo button.an:focus-visible .ck {
+  display: block;
+}
+/* Biểu đồ tiền 12 tháng. */
+.ceo svg.cash {
+  font-family: Inter, 'Segoe UI', sans-serif;
+  font-size: 11px;
+}
+.ceo .cash .ax {
+  stroke: #dcdcdc;
+}
+.ceo .cash .gl {
+  stroke: #f0f0f0;
+}
+.ceo .cash .tk {
+  fill: #9a9a9a;
+}
+.ceo .cash .mo {
+  fill: #8a8a8a;
+}
+.ceo .cash .ahead {
+  fill: #f0f4ff;
+  opacity: 0.55;
+}
+.ceo .cash .floor {
+  stroke: #dc3b42;
+  stroke-width: 1.3;
+  stroke-dasharray: 6 4;
+}
+.ceo .cash .ln {
+  fill: none;
+  stroke-width: 2;
+}
+.ceo .cash .ln.good {
+  stroke: #16a34a;
+}
+.ceo .cash .ln.base {
+  stroke: #046296;
+  stroke-width: 2.6;
+}
+.ceo .cash .ln.bad {
+  stroke: #e2742f;
+}
+.ceo .cash .dot {
+  fill: #1a1a1a;
+}
+.ceo .cash .now {
+  stroke: #046296;
+  stroke-dasharray: 2 3;
+}
+.ceo .cash .nowt {
+  fill: #046296;
+}
+.ceo .chart-cap .ink {
+  font-size: 13px;
+}
+.ceo .lgd {
+  display: block;
+  width: 14px;
+  height: 2px;
+}
+.ceo .lgd.good {
+  background: #16a34a;
+}
+.ceo .lgd.base {
+  height: 3px;
+  background: #046296;
+}
+.ceo .lgd.bad {
+  background: #e2742f;
+}
+.ceo .lgd.actual {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #1a1a1a;
+}
+.ceo .lgd.floor {
+  height: 0;
+  border-top: 2px dashed #dc3b42;
+}
+.ceo .row.g5 {
+  gap: 5px;
+}
+.ceo .row.g6 {
+  gap: 6px;
+}
+.ceo .row.g10 {
+  gap: 10px;
+}
+/* Bảng 6 cột trong khối ("Khách đang chọn ai"). */
+.ceo .tbl.grid6 .th,
+.ceo .tbl.grid6 .tr {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) 0.8fr 1fr 1fr minmax(0, 1.5fr) minmax(0, 1.5fr);
+  gap: 10px;
+}
+.ceo .tbl.grid6 .tr {
+  padding-top: 7px;
+  padding-bottom: 7px;
+}
+.ceo .tbl.grid6 .r {
+  text-align: right;
+}
+.ceo .tbl.grid6 .tr.self {
+  background: #f7fbfd;
+}
+.ceo .tbl.grid6 .tr.self .r {
+  color: var(--pri);
+}
+.ceo .tbl .tr.rk {
+  min-height: 34px;
+}
+.ceo .tbl .tr .w96 {
+  width: 96px;
+  flex: none;
+  justify-content: center;
+}
+/* Khi mở căn cứ bên phải, trang co về một cột như mockup. */
+.ceo .split.peek .g3 {
+  grid-template-columns: minmax(0, 1fr);
+}
+.ceo .split.peek .g3 > .bk {
+  grid-column: auto;
+}
+.ceo .split.peek .tiles {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.ceo .pn.ev .evh {
+  font-size: 18px;
+}
+.ceo .evr.top {
+  align-items: flex-start;
+}
+.ceo .bft .lk.on {
+  background: var(--pri-soft);
+  border-radius: 4px;
+}
+.ceo .av.xs {
+  width: 16px;
+  height: 16px;
+  font-size: 7px;
+}
+.ceo .btn.static {
+  cursor: default;
+}
+.ceo .tb2 tr.muted td {
+  color: var(--muted);
+}
+/* Nút sửa/thôi theo dõi trên thẻ rào trước chỉ hiện khi rê chuột hoặc chọn bằng phím. */
+@media (hover: hover) {
+  .ceo .ifc .acts {
+    max-height: 0;
+    overflow: hidden;
+    opacity: 0;
+    transition: opacity 0.15s;
+  }
+  .ceo .ifc:hover .acts,
+  .ceo .ifc:focus-within .acts {
+    max-height: 60px;
+    opacity: 1;
+  }
+}
+@media print {
+  .ceo .tb,
+  .ceo .rl,
+  .ceo .sb,
+  .ceo .mh,
+  .ceo .pn {
+    display: none;
+  }
+}

@@ -1,7 +1,12 @@
 import { useCallback } from 'react';
 import { v4 } from 'uuid';
-import { mergeErrorMessages, keepLocalCodeApprovalMode } from '@librechat/chat';
+import { useSetAtom } from 'jotai';
 import { QueryKeys, Constants, isAssistantsEndpoint } from 'librechat-data-provider';
+import {
+  mergeErrorMessages,
+  keepLocalCodeApprovalMode,
+  startedAsNewConversation,
+} from '@librechat/chat';
 import type { TMessage, TConversation, EventSubmission } from 'librechat-data-provider';
 import type { TResData, TFinalResData } from '~/common';
 import type { EventHandlerContext } from './handlers';
@@ -12,8 +17,10 @@ import {
   removeConvoFromAllQueries,
 } from '~/utils';
 import { createErrorMessage, resolveErrorTurn, resolveSettledErrorReadState } from './turns';
+import { advisorRecoveryByIndex } from '~/components/Strategy/recovery';
 import { useChatTransport } from '~/Providers/ChatTransportContext';
 import { useChatSettings } from '~/Providers/ChatSettingsContext';
+import { ADVISOR_SPEC } from '~/components/Strategy/constants';
 
 /** Writes a failed or stopped turn: the error card, a cancelled run, and an abort that settles from what streamed. */
 export default function useAbortHandlers(
@@ -35,7 +42,9 @@ export default function useAbortHandlers(
     reconcileFailedCodeDecision,
     setConversation,
     isAddedRequest,
+    runIndex,
   } = ctx;
+  const setAdvisorRecovery = useSetAtom(advisorRecoveryByIndex(runIndex));
 
   const cancelHandler = useCallback(
     (data: TResData, submission: EventSubmission) => {
@@ -99,6 +108,17 @@ export default function useAbortHandlers(
       if (recover) {
         recoverConversation(conversationId, submission);
       }
+      if (
+        !isAddedRequest &&
+        submission.conversation.spec === ADVISOR_SPEC &&
+        startedAsNewConversation(submission) &&
+        (paramId === Constants.NEW_CONVO || paramId === conversationId)
+      ) {
+        setAdvisorRecovery({
+          conversationId: conversationId.startsWith('_') ? Constants.NEW_CONVO : conversationId,
+          text: submission.userMessage.text,
+        });
+      }
       reconcileFailedCodeDecision(submission, conversationId);
       setIsSubmitting(false);
     },
@@ -112,6 +132,8 @@ export default function useAbortHandlers(
       queryClient,
       recoverConversation,
       reconcileFailedCodeDecision,
+      isAddedRequest,
+      setAdvisorRecovery,
     ],
   );
 

@@ -1,3 +1,4 @@
+import type { StrategyModels } from './strategy';
 import { createAgentQueuedTurnModel, createAgentQueuedTurnSequenceModel } from './queuedTurn';
 import { createAgentTriggerLaneSequenceModel } from './triggerLaneSequence';
 import { createScheduleModel, createScheduleRunModel } from './schedule';
@@ -29,6 +30,7 @@ import { createMCPServerModel } from './mcpServer';
 import { createAssistantModel } from './assistant';
 import { createSkillFileModel } from './skillFile';
 import { createConversationModel } from './convo';
+import { createStrategyModels } from './strategy';
 import { createToolCallModel } from './toolCall';
 import { createAclEntryModel } from './aclEntry';
 import { createAuditLogModel } from './auditLog';
@@ -55,7 +57,7 @@ import logger from '~/config/winston';
 /**
  * Creates all database models for all collections
  */
-export function createModels(mongoose: typeof import('mongoose')): {
+export function createModels(mongoose: typeof import('mongoose')): StrategyModels & {
   User: ReturnType<typeof createUserModel>;
   ToolApprovalGrant: ReturnType<typeof createToolApprovalGrantModel>;
   Token: ReturnType<typeof createTokenModel>;
@@ -111,6 +113,7 @@ export function createModels(mongoose: typeof import('mongoose')): {
   ResourceLock: ReturnType<typeof createResourceLockModel>;
 } {
   const models = {
+    ...createStrategyModels(mongoose),
     User: createUserModel(mongoose),
     ToolApprovalGrant: createToolApprovalGrantModel(mongoose),
     Token: createTokenModel(mongoose),

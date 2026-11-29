@@ -1,0 +1,28 @@
+/*
+ * The chat framed inside CEO OS (the "Trợ lý" panel and page), marked by `data-ceo-embed` on
+ * <html>: the shell's font, a white page, the mockup's grey user bubble and its soft composer.
+ * Colours change only in the light theme; a dark theme keeps its own surfaces.
+ */
+html[data-ceo-embed] {
+  --theme-font-family: 'Inter', 'Segoe UI', system-ui, sans-serif;
+}
+html[data-ceo-embed]:not(.dark) {
+  --surface-canvas: 255 255 255;
+  --surface-user-message: 242 242 242;
+}
+html[data-ceo-embed] .user-turn [data-testid='message-body'] {
+  border-radius: 18px 18px 4px 18px;
+}
+html[data-ceo-embed]:not(.dark) [data-testid='composer-surface'] {
+  border-color: #e2e2e2;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+}
+html[data-ceo-embed]:not(.dark) [data-testid='composer-surface']:focus-within {
+  border-color: #bcd5e6;
+  box-shadow: 0 0 0 3px #eaf2f8;
+}
+@media (min-width: 640px) {
+  html[data-ceo-embed] [data-testid='composer-surface'] {
+    border-radius: 14px;
+  }
+}

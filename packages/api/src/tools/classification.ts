@@ -36,10 +36,13 @@ import { supportsProgrammaticCodeExecution } from '~/code/capabilities';
 import { createContextProgrammaticBashTool } from '~/code/command';
 import { sanitizeGeminiSchema } from '~/mcp/zod';
 import { capturePersistedToolOptions } from '~/agents/options';
+import { isStrategyTool, strategyToolDefinitions } from '~/strategy/tools/catalog';
+import { STRATEGY_AGENT_ID } from '~/strategy/tools/names';
 
 export type { LCTool, LCToolRegistry, AllowedCaller, JsonSchemaType };
 
 export interface ToolDefinition {
+  toolType?: 'builtin' | 'mcp';
   name: string;
   description?: string;
   parameters?: JsonSchemaType;
@@ -156,7 +159,7 @@ export function buildToolRegistryFromAgentOptions(
       name,
       allowed_callers,
       defer_loading,
-      toolType: 'mcp',
+      toolType: tool.toolType ?? 'mcp',
     };
 
     if (description) {
@@ -296,7 +299,7 @@ function buildToolRegistry(
           description: toolDef.description,
           parameters: toolDef.parameters,
           serverName: toolDef.serverName,
-          toolType: 'mcp',
+          toolType: toolDef.toolType ?? 'mcp',
         },
         getToolApprovalBinding(toolDef),
         getToolApprovalName(toolDef),
@@ -311,6 +314,7 @@ function buildToolRegistry(
 
 /** Parameters for building tool classification and creating PTC/tool search tools */
 export interface BuildToolClassificationParams {
+  nativeToolDefinitions?: ToolDefinition[];
   /** All loaded tools (will be filtered for MCP tools) */
   loadedTools: GenericTool[];
   /** User ID for auth lookup */
@@ -414,7 +418,23 @@ export async function buildToolClassification(
   const additionalTools: GenericTool[] = [];
 
   const mcpTools = loadedTools.filter(isMCPTool);
-  if (mcpTools.length === 0) {
+  const nativeDefinitions: ToolDefinition[] =
+    agentId === STRATEGY_AGENT_ID
+      ? (params.nativeToolDefinitions ??
+        loadedTools.flatMap((tool) =>
+          isStrategyTool(tool.name)
+            ? [
+                {
+                  name: tool.name,
+                  description: strategyToolDefinitions[tool.name].description,
+                  parameters: strategyToolDefinitions[tool.name].schema as JsonSchemaType,
+                  toolType: 'builtin' as const,
+                },
+              ]
+            : [],
+        ))
+      : [];
+  if (mcpTools.length === 0 && nativeDefinitions.length === 0) {
     return {
       additionalTools,
       toolDefinitions: [],
@@ -424,7 +444,7 @@ export async function buildToolClassification(
     };
   }
 
-  const mcpToolDefs = mcpTools.map(extractMCPToolDefinition);
+  const mcpToolDefs = [...mcpTools.map(extractMCPToolDefinition), ...nativeDefinitions];
   const mcpToolAliases = collectMCPToolAliases(mcpToolDefs);
   aliasMCPToolOptions(mcpToolAliases, agentToolOptions);
   const toolRegistry: LCToolRegistry = buildToolRegistry(mcpToolDefs, agentToolOptions);

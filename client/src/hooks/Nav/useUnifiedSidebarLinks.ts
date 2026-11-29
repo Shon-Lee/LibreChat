@@ -1,13 +1,14 @@
 import { useMemo } from 'react';
 import { useRecoilValue } from 'recoil';
-import { BarChart3, MessagesSquare } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { BarChart3, Compass, MessagesSquare } from 'lucide-react';
 import { useUserKeyQuery } from 'librechat-data-provider/react-query';
 import { getConfigDefaults, getEndpointField } from 'librechat-data-provider';
 import type { TEndpointsConfig } from 'librechat-data-provider';
 import type { NavLink } from '~/common';
 import { useGetEndpointsQuery, useGetStartupConfig, useInsightsAccessQuery } from '~/data-provider';
 import ConversationsSection from '~/components/UnifiedSidebar/ConversationsSection';
+import { isUnderPath } from '~/components/UnifiedSidebar/fullPageRoutes';
 import useSideNavLinks from '~/hooks/Nav/useSideNavLinks';
 import { useAuthContext } from '~/hooks';
 import store from '~/store';
@@ -29,7 +30,7 @@ export default function useUnifiedSidebarLinks() {
     [startupConfig],
   );
   const insightsFeatureEnabled = startupConfig?.insightsEnabled === true;
-  const isInsightsRoute = location.pathname.startsWith('/insights');
+  const isInsightsRoute = isUnderPath(location.pathname, '/insights');
   const { data: insightsAccess, isLoading: isInsightsAccessLoading } = useInsightsAccessQuery(
     user?.id,
     {
@@ -72,11 +73,24 @@ export default function useUnifiedSidebarLinks() {
       Component: ConversationsSection,
     };
 
+    /** CEO OS: frontend-only Strategy area (sample data), placed right after chat history. */
+    const strategyLink: NavLink = {
+      title: 'com_strategy_nav_title',
+      label: '',
+      icon: Compass,
+      id: 'strategy',
+      onClick: () => {
+        if (!isUnderPath(location.pathname, '/strategy')) {
+          navigate('/strategy/today');
+        }
+      },
+    };
+
     if (
       !insightsFeatureEnabled ||
       (!isInsightsRoute && !isInsightsAccessLoading && insightsAccess?.access !== true)
     ) {
-      return [conversationLink, ...sideNavLinks];
+      return [conversationLink, strategyLink, ...sideNavLinks];
     }
 
     const insightsLink: NavLink = {
@@ -86,7 +100,7 @@ export default function useUnifiedSidebarLinks() {
       id: 'insights',
       disabled: !isInsightsRoute && isInsightsAccessLoading,
       onClick: () => {
-        if (!location.pathname.startsWith('/insights')) {
+        if (!isUnderPath(location.pathname, '/insights')) {
           navigate('/insights');
         }
       },
@@ -95,7 +109,7 @@ export default function useUnifiedSidebarLinks() {
     const nextLinks = [...sideNavLinks];
     nextLinks.splice(mcpIndex >= 0 ? mcpIndex + 1 : nextLinks.length, 0, insightsLink);
 
-    return [conversationLink, ...nextLinks];
+    return [conversationLink, strategyLink, ...nextLinks];
   }, [
     insightsAccess?.access,
     insightsFeatureEnabled,

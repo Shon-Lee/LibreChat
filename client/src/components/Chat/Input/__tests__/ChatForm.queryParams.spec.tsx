@@ -18,11 +18,15 @@ import type { TConversation } from 'librechat-data-provider';
 import type { Transport } from '~/hooks/Chat/contract';
 import type { ChatFormValues } from '~/common';
 import { ChatTransportContext, defaultChatTransport } from '~/Providers/ChatTransportContext';
+import { ChatSettingsContext, defaultChatSettings } from '~/Providers/ChatSettingsContext';
 import { getNewConversationDraftId, getDraft, setDraft } from '~/utils/drafts';
+import { ADVISOR_SPEC, ADVISOR_AGENT } from '~/components/Strategy/constants';
+import { advisorRecoveryByIndex } from '~/components/Strategy/recovery';
 import { ChatContext, ChatFormProvider } from '~/Providers';
 import { AuthContextProvider } from '~/hooks/AuthContext';
 import { SteerHostTestProvider } from 'test/steerHost';
 import { startupConfigKey } from '~/data-provider';
+import vi from '~/locales/vi/translation.json';
 import ChatForm from '../ChatForm';
 import store from '~/store';
 
@@ -123,6 +127,8 @@ function mountComposer(
     routePending = false,
     speechSettingsInitialized = false,
     liveRun = false,
+    advisor = false,
+    saveDrafts = true,
   } = {},
 ) {
   const queryClient = new QueryClient({
@@ -132,8 +138,30 @@ function mountComposer(
     },
   });
   queryClient.setQueryData([QueryKeys.files], []);
-  queryClient.setQueryData(startupConfigKey(true), { modelSpecs: { list: [] } });
-  queryClient.setQueryData(startupConfigKey(false), { modelSpecs: { list: [] } });
+  const startupConfig = {
+    modelSpecs: {
+      list: advisor
+        ? [
+            {
+              name: ADVISOR_SPEC,
+              label: 'Quân sư',
+              preset: { endpoint: EModelEndpoint.agents, agent_id: ADVISOR_AGENT },
+            },
+          ]
+        : [],
+    },
+  };
+  queryClient.setQueryData(startupConfigKey(true), startupConfig);
+  queryClient.setQueryData(startupConfigKey(false), startupConfig);
+  if (advisor) {
+    queryClient.setQueryData([QueryKeys.agent, ADVISOR_AGENT], {
+      id: ADVISOR_AGENT,
+      name: 'Quân sư',
+      provider: EModelEndpoint.openAI,
+      model: 'gpt-4o',
+      tools: [],
+    });
+  }
   queryClient.setQueryData([QueryKeys.fileConfig], {});
   queryClient.setQueryData([QueryKeys.tokenConfig], {});
   queryClient.setQueryData([QueryKeys.customConfigSpeech], {});
@@ -193,7 +221,9 @@ function mountComposer(
               <NavigationBridge />
               <AuthContextProvider authConfig={{ loginRedirect: '', test: true }}>
                 <ChatTransportContext.Provider value={transport}>
-                  <DndProvider backend={HTML5Backend}>{children}</DndProvider>
+                  <ChatSettingsContext.Provider value={{ ...defaultChatSettings, saveDrafts }}>
+                    <DndProvider backend={HTML5Backend}>{children}</DndProvider>
+                  </ChatSettingsContext.Provider>
                 </ChatTransportContext.Provider>
               </AuthContextProvider>
             </MemoryRouter>
@@ -212,7 +242,12 @@ function mountComposer(
       wrapper,
     },
   );
-  return { ...view, navigate: (to: string) => navigate(to), getLocation: () => location };
+  return {
+    ...view,
+    jotaiStore,
+    navigate: (to: string) => navigate(to),
+    getLocation: () => location,
+  };
 }
 
 afterEach(() => {
@@ -228,6 +263,108 @@ describe('ChatForm URL submission', () => {
 
   afterEach(() => {
     jest.useRealTimers();
+  });
+
+  it.each([false, true])('stages the Strategy prompt with auto-send %s', async (submit) => {
+    const text = `Đây là website công ty em: https://example.com\n${vi.com_strategy_handoff_start}`;
+    const conversation = {
+      ...initialConversation,
+      endpoint: EModelEndpoint.agents,
+      agent_id: ADVISOR_AGENT,
+      model: undefined,
+      spec: ADVISOR_SPEC,
+    };
+    const query = new URLSearchParams({
+      prompt: text,
+      spec: ADVISOR_SPEC,
+      agent_id: ADVISOR_AGENT,
+      submit: String(submit),
+    }).toString();
+    const view = mountComposer(conversation, { query, advisor: true });
+    await act(async () => jest.advanceTimersByTime(100));
+    if (submit) {
+      expect(ask).toHaveBeenCalledTimes(1);
+      expect(ask).toHaveBeenCalledWith(expect.objectContaining({ text }), expect.anything());
+    } else {
+      expect(ask).not.toHaveBeenCalled();
+      expect(screen.getByTestId('text-input')).toHaveValue(text);
+      fireEvent.change(screen.getByTestId('text-input'), { target: { value: 'Edited starter' } });
+      expect(screen.getByTestId('text-input')).toHaveValue('Edited starter');
+    }
+    view.rerender(<Harness conversation={conversation} />);
+    await act(async () => jest.advanceTimersByTime(5000));
+    expect(ask).toHaveBeenCalledTimes(submit ? 1 : 0);
+    expect(view.getLocation().search).toBe('');
+  });
+
+  it('keeps a refused Strategy handoff editable without replaying it', async () => {
+    ask.mockReturnValue(false);
+    const text = `Công ty em làm đồ gỗ.\n${vi.com_strategy_handoff_start}`;
+    const view = mountComposer(
+      {
+        ...initialConversation,
+        endpoint: EModelEndpoint.agents,
+        agent_id: ADVISOR_AGENT,
+        model: undefined,
+        spec: ADVISOR_SPEC,
+      },
+      {
+        query: new URLSearchParams({
+          prompt: text,
+          spec: ADVISOR_SPEC,
+          agent_id: ADVISOR_AGENT,
+          submit: 'true',
+        }).toString(),
+        advisor: true,
+      },
+    );
+    await act(async () => jest.advanceTimersByTime(5000));
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('text-input')).toHaveValue(text);
+    expect(view.getLocation().search).toBe('');
+  });
+
+  it.each([false, true])(
+    'restores a failed advisor send with saveDrafts %s',
+    async (saveDrafts) => {
+      const view = mountComposer(initialConversation, { query: '', saveDrafts });
+      await act(async () => jest.advanceTimersByTime(100));
+      await act(async () => {
+        view.jotaiStore.set(advisorRecoveryByIndex(0), {
+          conversationId: 'new',
+          text: 'Owner introduction to retry',
+        });
+      });
+      expect(screen.getByTestId('text-input')).toHaveValue('Owner introduction to retry');
+      expect(view.jotaiStore.get(advisorRecoveryByIndex(0))).toBeNull();
+      await act(async () => jest.advanceTimersByTime(5000));
+      expect(ask).not.toHaveBeenCalled();
+    },
+  );
+
+  it('preserves newer composer edits when an advisor send fails', async () => {
+    const view = mountComposer(initialConversation, { query: '', saveDrafts: false });
+    fireEvent.change(screen.getByTestId('text-input'), { target: { value: 'New owner text' } });
+    await act(async () => {
+      view.jotaiStore.set(advisorRecoveryByIndex(0), {
+        conversationId: 'new',
+        text: 'Failed introduction',
+      });
+    });
+    expect(screen.getByTestId('text-input')).toHaveValue('New owner text');
+    expect(ask).not.toHaveBeenCalled();
+  });
+
+  it('does not restore a failed advisor message into another conversation', async () => {
+    const view = mountComposer(initialConversation, { query: '' });
+    await act(async () => {
+      view.jotaiStore.set(advisorRecoveryByIndex(0), {
+        conversationId: 'other-chat',
+        text: 'Failed introduction',
+      });
+    });
+    expect(screen.getByTestId('text-input')).toHaveValue('');
+    expect(ask).not.toHaveBeenCalled();
   });
 
   it('processes a queued prompt URL after ordinary conversation navigation without remounting', async () => {

@@ -1,0 +1,346 @@
+/*
+ * Chiến lược 1 trang (màn 2 mockup v5) và khung khối dùng chung với trang Thị trường.
+ * Giá trị lấy từ <style> của cos-pl-38-ux-ui-v5.mockup.html: .cover .ovb .sec .bk .bh .cc .kern
+ * .prow .bft .sc .st. Tiền tố riêng (ceo-blk, ceo-stamp, ceo-op) để không đụng lớp đang thêm vào ceo.css.
+ * Chữ phụ dùng --muted thay --faint của mockup cho đủ tương phản.
+ */
+
+/* ---------- khối (mockup .bk), dùng chung với market.css ---------- */
+.ceo-blk {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #fff;
+  padding: 14px 16px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  position: relative;
+}
+/* Quân sư đề xuất, chưa chốt: viền đứt, nền xanh nhạt. */
+.ceo-blk.prop {
+  border-style: dashed;
+  border-color: #9fc3dc;
+  background: #f7fbfd;
+}
+.ceo-blk-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 22px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.ceo-blk-h svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.ceo .ceo-blk-h h2,
+.ceo .ceo-blk-h h3 {
+  margin: 0;
+  font: inherit;
+  color: inherit;
+}
+.ceo-blk-end {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ceo .ceo-blk-cc {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: -0.005em;
+  color: var(--ink);
+}
+.ceo .ceo-blk.lead .ceo-blk-cc {
+  font-size: 20px;
+  line-height: 1.35;
+  letter-spacing: -0.012em;
+}
+.ceo-blk-ft {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: auto;
+  border-top: 1px solid var(--line2);
+  padding-top: 9px;
+  font-size: 12.5px;
+}
+
+/* ---------- chip trạng thái (mockup .sc + .st.done) ---------- */
+.ceo-stamp {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--chip);
+  border-radius: 5px;
+  background: #fff;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink2);
+  white-space: nowrap;
+}
+.ceo-stamp svg {
+  width: 12px;
+  height: 12px;
+}
+.ceo-stamp-ok {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--green);
+  position: relative;
+}
+.ceo-stamp-ok::after {
+  content: '';
+  position: absolute;
+  left: 4.4px;
+  top: 2.6px;
+  width: 3px;
+  height: 6px;
+  border: solid #fff;
+  border-width: 0 1.6px 1.6px 0;
+  transform: rotate(45deg);
+}
+
+/* ---------- đầu trang kiểu tạp chí (mockup .cover, .ovb) ---------- */
+.ceo-op-cover {
+  height: 118px;
+  background: linear-gradient(120deg, #e8d9c4 0%, #d9c3a5 38%, #b98e62 72%, #8a5a2b 100%);
+}
+.ceo-op {
+  padding: 0 34px 34px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.ceo-op-tile {
+  position: relative;
+  width: 52px;
+  height: 52px;
+  margin-top: -26px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
+  display: grid;
+  place-items: center;
+  font-size: 22px;
+  font-weight: 700;
+  color: #8a4b16;
+}
+.ceo .ceo-op-title {
+  margin-top: 12px;
+  font-size: 26px;
+  letter-spacing: -0.015em;
+}
+.ceo-op-meta {
+  margin-top: 12px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ceo-op-meta svg {
+  width: 12px;
+  height: 12px;
+}
+.ceo-op > .ceo-callout {
+  margin-top: 16px;
+}
+
+/* ---------- mục có số (mockup .sec) ---------- */
+.ceo-op-sect {
+  margin-top: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.ceo-op-sec {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: 24px;
+}
+.ceo .ceo-op-sec h2 {
+  font-size: 15px;
+  font-weight: 600;
+}
+.ceo-op-sec .k {
+  border: 1px solid var(--chip);
+  border-radius: 4px;
+  padding: 0 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.ceo-op-sec .n {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.ceo-op-sec-end {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* ---------- nút thắt → hướng đi → không làm (mockup .kern) ---------- */
+.ceo-op-kern {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 22px minmax(0, 1fr) 22px minmax(0, 1fr);
+  align-items: stretch;
+}
+.ceo-op-ar {
+  display: grid;
+  place-items: center;
+  color: #b5b5b5;
+}
+.ceo-op-ar svg {
+  width: 14px;
+  height: 14px;
+}
+.ceo-op-kc {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: #fcfcfc;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.ceo-op-kc.prop {
+  border-style: dashed;
+  border-color: #9fc3dc;
+  background: #f7fbfd;
+}
+.ceo-op-kh {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-height: 22px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.ceo .ceo-op-kh h3 {
+  margin: 0;
+  font: inherit;
+  color: inherit;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.ceo-op-kh h3 svg {
+  width: 12px;
+  height: 12px;
+  flex: none;
+}
+.ceo-op-x {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.ceo-op-nd {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.ceo-op-nd li {
+  display: inline-flex;
+  align-items: center;
+  min-height: 22px;
+  padding: 2px 7px;
+  border: 1px solid var(--chip);
+  border-radius: 5px;
+  background: #fff;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--ink2);
+}
+/* Bản đề xuất mới nằm dưới bản đã chốt. */
+.ceo-op-prop {
+  border: 1px dashed #9fc3dc;
+  border-radius: 7px;
+  background: #f7fbfd;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ceo-op-pl {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--pri);
+}
+.ceo-op-act {
+  margin-top: auto;
+  padding-top: 2px;
+  display: flex;
+}
+
+/* ---------- thẻ đích năm (mockup .prow trong khối "Tiền dùng được") ---------- */
+.ceo-op-prow {
+  margin: 0;
+  display: grid;
+  grid-template-columns: 82px minmax(0, 1fr);
+  gap: 7px 12px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.ceo-op-prow dt {
+  color: var(--muted);
+}
+.ceo-op-prow dd {
+  margin: 0;
+  min-width: 0;
+}
+
+/* ---------- điện thoại ---------- */
+@media (max-width: 767px) {
+  .ceo-op-cover {
+    height: 72px;
+  }
+  .ceo-op {
+    padding: 0 12px 24px;
+  }
+  .ceo .ceo-op-title {
+    font-size: 22px;
+  }
+  .ceo .ceo-blk.lead .ceo-blk-cc {
+    font-size: 17px;
+  }
+  .ceo-op-kern {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ceo-op-ar {
+    height: 20px;
+  }
+  .ceo-op-ar svg {
+    transform: rotate(90deg);
+  }
+  .ceo-op-sec-end {
+    margin-left: 0;
+    width: 100%;
+  }
+}

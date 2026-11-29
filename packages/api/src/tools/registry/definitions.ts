@@ -5,6 +5,7 @@ import {
 } from '@librechat/agents';
 import type { ExtendedJsonSchema } from './schema';
 import { AskUserQuestionToolDefinition } from '~/agents/hitl/askUserQuestionTool';
+import { strategyToolDefinitions } from '~/strategy/tools/catalog';
 import { geminiToolkit } from '~/tools/toolkits/gemini';
 import { oaiToolkit } from '~/tools/toolkits/oai';
 
@@ -430,5 +431,7 @@ const agentToolDefinitions: Record<string, ToolRegistryDefinition> = {
 };
 
 export function getToolDefinition(toolName: string): ToolRegistryDefinition | undefined {
-  return toolDefinitions[toolName] ?? agentToolDefinitions[toolName];
+  return (
+    toolDefinitions[toolName] ?? agentToolDefinitions[toolName] ?? strategyToolDefinitions[toolName]
+  );
 }

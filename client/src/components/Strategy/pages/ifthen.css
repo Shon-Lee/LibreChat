@@ -1,0 +1,95 @@
+/*
+ * Rào trước (mockup v5, màn 6): thẻ .ifc / dòng .ift. Dòng nhãn dùng lưới để chữ dài
+ * xuống dòng thẳng cột thay vì chui xuống dưới nhãn như inline-block của mockup.
+ */
+.ceo-ifc {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 14px;
+}
+.ceo-ifc.hit {
+  border-color: #efb5b8;
+  background: #fffafa;
+}
+.ceo-ifc-h {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.ceo .ceo-ifc-t {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+.ceo-ift {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ceo-ift > div {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  font-size: 13.5px;
+  color: var(--ink2);
+}
+.ceo-ift dt {
+  color: var(--muted);
+  font-size: 12.5px;
+  padding-top: 1px;
+}
+.ceo-ift dd {
+  margin: 0;
+}
+.ceo-ifc-act {
+  margin-top: 2px;
+}
+.ceo-ifc-act .ceo-btn.gh {
+  color: var(--muted);
+}
+.ceo-ifc-act .ceo-btn.gh:hover {
+  color: var(--ink);
+}
+.ceo-ifc-cta {
+  display: flex;
+  justify-content: center;
+  margin-top: 10px;
+}
+.ceo-iff {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  gap: 8px 10px;
+  align-items: center;
+}
+.ceo-iff label {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.ceo-iff .ceo-in {
+  padding: 6px 10px;
+  font-size: 13.5px;
+}
+.ceo-iff .ceo-row {
+  grid-column: 2;
+}
+
+@media (max-width: 767px) {
+  .ceo-ift > div,
+  .ceo-iff {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ceo-iff {
+    gap: 4px;
+  }
+  .ceo-iff .ceo-row {
+    grid-column: 1;
+    margin-top: 6px;
+  }
+}

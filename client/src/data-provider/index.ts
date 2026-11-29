@@ -17,6 +17,7 @@ export * from './BackgroundTasks';
 export * from './PullRequest';
 export * from './Tools';
 export * from './Traces';
+export * from './Strategy';
 export * from './connection';
 export * from './Favorites';
 export * from './CodeEnvironments';

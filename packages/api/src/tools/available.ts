@@ -1,5 +1,7 @@
 import type { TCustomConfig, TPlugin } from 'librechat-data-provider';
 import { checkPluginAuth, filterUniquePlugins, getToolkitKey } from './format';
+import { strategyToolAllowed } from '~/strategy/tools/runtime';
+import { isStrategyTool } from '~/strategy/tools/catalog';
 import { filterGitHubComparePlugins } from './compare';
 
 /** A tool manifest entry: a plugin, and whether only the agents runtime can run it. */
@@ -19,6 +21,8 @@ export interface ListAvailableToolsParams {
    * `ask_user_question`), for the Assistants tool dialog.
    */
   forAssistants?: boolean;
+  agentId?: string;
+  strategyCapabilities?: readonly string[];
 }
 
 /**
@@ -32,6 +36,8 @@ export function listAvailableTools({
   toolDefinitions,
   githubCompare,
   forAssistants = false,
+  agentId,
+  strategyCapabilities,
 }: ListAvailableToolsParams): ManifestTool[] {
   const plugins: ManifestTool[] = filterUniquePlugins(
     filterGitHubComparePlugins(manifest, githubCompare),
@@ -40,6 +46,8 @@ export function listAvailableTools({
   const defined = definedKeys ? new Set(definedKeys) : null;
   const tools: ManifestTool[] = [];
   for (const plugin of plugins) {
+    if (isStrategyTool(plugin.pluginKey) && !strategyToolAllowed(agentId, strategyCapabilities))
+      continue;
     if (plugin.agentsOnly === true && forAssistants) {
       continue;
     }

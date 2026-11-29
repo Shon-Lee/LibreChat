@@ -167,5 +167,133 @@
         "optional": true
       }
     ]
+  },
+  {
+    "name": "Get Company Context",
+    "pluginKey": "get_company_context",
+    "description": "Company strategy advisor tool; restricted to the managed Quan Su agent.",
+    "icon": "",
+    "authConfig": [],
+    "agentsOnly": true
+  },
+  {
+    "name": "Update Company Profile",
+    "pluginKey": "update_company_profile",
+    "description": "Company strategy advisor tool; restricted to the managed Quan Su agent.",
+    "icon": "",
+    "authConfig": [],
+    "agentsOnly": true
+  },
+  {
+    "name": "Add Notebook Entries",
+    "pluginKey": "add_notebook_entries",
+    "description": "Company strategy advisor tool; restricted to the managed Quan Su agent.",
+    "icon": "",
+    "authConfig": [],
+    "agentsOnly": true
+  },
+  {
+    "name": "Update Notebook Entry",
+    "pluginKey": "update_notebook_entry",
+    "description": "Company strategy advisor tool; restricted to the managed Quan Su agent.",
+    "icon": "",
+    "authConfig": [],
+    "agentsOnly": true
+  },
+  {
+    "name": "Add Source",
+    "pluginKey": "add_source",
+    "description": "Company strategy advisor tool; restricted to the managed Quan Su agent.",
+    "icon": "",
+    "authConfig": [],
+    "agentsOnly": true
+  },
+  {
+    "name": "Upsert Claim",
+    "pluginKey": "upsert_claim",
+    "description": "Company strategy advisor tool; restricted to the managed Quan Su agent.",
+    "icon": "",
+    "authConfig": [],
+    "agentsOnly": true
+  },
+  {
+    "name": "Set Market",
+    "pluginKey": "set_market",
+    "description": "Company strategy advisor tool; restricted to the managed Quan Su agent.",
+    "icon": "",
+    "authConfig": [],
+    "agentsOnly": true
+  },
+  {
+    "name": "Set Goals",
+    "pluginKey": "set_goals",
+    "description": "Company strategy advisor tool; restricted to the managed Quan Su agent.",
+    "icon": "",
+    "authConfig": [],
+    "agentsOnly": true
+  },
+  {
+    "name": "Set Strategy Page",
+    "pluginKey": "set_strategy_page",
+    "description": "Company strategy advisor tool; restricted to the managed Quan Su agent.",
+    "icon": "",
+    "authConfig": [],
+    "agentsOnly": true
+  },
+  {
+    "name": "Propose Options",
+    "pluginKey": "propose_options",
+    "description": "Company strategy advisor tool; restricted to the managed Quan Su agent.",
+    "icon": "",
+    "authConfig": [],
+    "agentsOnly": true
+  },
+  {
+    "name": "Add If Then",
+    "pluginKey": "add_if_then",
+    "description": "Company strategy advisor tool; restricted to the managed Quan Su agent.",
+    "icon": "",
+    "authConfig": [],
+    "agentsOnly": true
+  },
+  {
+    "name": "Update If Then",
+    "pluginKey": "update_if_then",
+    "description": "Company strategy advisor tool; restricted to the managed Quan Su agent.",
+    "icon": "",
+    "authConfig": [],
+    "agentsOnly": true
+  },
+  {
+    "name": "Create Checkin Round",
+    "pluginKey": "create_checkin_round",
+    "description": "Company strategy advisor tool; restricted to the managed Quan Su agent.",
+    "icon": "",
+    "authConfig": [],
+    "agentsOnly": true
+  },
+  {
+    "name": "Get Checkin Answers",
+    "pluginKey": "get_checkin_answers",
+    "description": "Company strategy advisor tool; restricted to the managed Quan Su agent.",
+    "icon": "",
+    "authConfig": [],
+    "agentsOnly": true
+  },
+  {
+    "name": "Save Checkin Summary",
+    "pluginKey": "save_checkin_summary",
+    "description": "Company strategy advisor tool; restricted to the managed Quan Su agent.",
+    "icon": "",
+    "authConfig": [],
+    "agentsOnly": true
+  },
+  {
+    "name": "Set Today",
+    "pluginKey": "set_today",
+    "description": "Company strategy advisor tool; restricted to the managed Quan Su agent.",
+    "icon": "",
+    "authConfig": [],
+    "agentsOnly": true
   }
 ]

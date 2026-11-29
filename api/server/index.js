@@ -15,6 +15,9 @@ const mongoSanitize = require('express-mongo-sanitize');
 const { logger, runAsSystem } = require('@librechat/data-schemas');
 const {
   isEnabled,
+  strategyPublicHeaders,
+  createStrategyOwnerParser,
+  strategyCheckinShellHeaders,
   issueCsp,
   apiNotFound,
   createMetrics,
@@ -334,6 +337,7 @@ const startServer = async () => {
 
   const sendIndexHtml = (req, res) => {
     res.set(shellCache);
+    strategyCheckinShellHeaders(req, res, () => {});
     res.vary(QUERY_DEVTOOLS_HEADER);
 
     const lang = req.cookies.lang || req.headers['accept-language']?.split(',')[0] || 'en-US';
@@ -371,6 +375,9 @@ const startServer = async () => {
   app.use('/api/agents/chat', agentStartupIngressMiddleware);
   app.use(metricsMiddleware);
   app.use(noIndex);
+  app.use('/api/strategy/public', routes.strategyPublic);
+  app.use('/api/strategy', createStrategyOwnerParser());
+  app.use('/checkin', strategyPublicHeaders);
   app.use(excludeRumBodyParser(express.json({ limit: '3mb' })));
   app.use(excludeRumBodyParser(express.urlencoded({ extended: true, limit: '3mb' })));
   app.use(handleJsonParseError);
@@ -489,6 +496,9 @@ const startServer = async () => {
   app.use('/metrics', metricsRouter);
 
   app.use('/api', routes.openapi);
+
+  // Public requests are handled before the global parser and this owner router.
+  app.use('/api/strategy', routes.strategy);
 
   /** 404 for unmatched API routes */
   app.use('/api', apiNotFound);

@@ -1,0 +1,177 @@
+/*
+ * Thị trường: phễu 3 tầng (mockup .fun/.fr ở màn 2) và hai bảng căn cứ (màn 4, .tbw/.tb2).
+ * Khung khối (ceo-blk, ceo-stamp) nằm trong onepage.css.
+ */
+
+/* ---------- phễu 3 tầng ---------- */
+.ceo-mk-fun {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ceo-mk-fr {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr) minmax(96px, auto);
+  column-gap: 14px;
+  row-gap: 3px;
+  align-items: center;
+}
+.ceo-mk-fl {
+  min-width: 0;
+}
+.ceo .ceo-mk-fl h3 {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--ink);
+}
+.ceo-mk-fl small {
+  display: block;
+  margin-top: 1px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.ceo-mk-fb {
+  display: block;
+  height: 22px;
+  border-radius: 5px;
+  background: #f1f3f5;
+  overflow: hidden;
+}
+.ceo-mk-fb svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.ceo-mk-fr.t0 rect {
+  fill: #d3e2ec;
+}
+.ceo-mk-fr.t1 rect {
+  fill: #8fb8d6;
+}
+.ceo-mk-fr.t2 rect {
+  fill: var(--pri);
+}
+.ceo-mk-fv {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* mockup .src.none: "Chưa có số" */
+.ceo-mk-none {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid #f0d49b;
+  border-radius: 10px;
+  background: var(--amber-soft);
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: #9a5b00;
+}
+.ceo-mk-fm {
+  grid-column: 2 / 4;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.ceo-mk-fm p {
+  margin: 0;
+}
+.ceo-mk-cap {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* ---------- bảng ---------- */
+.ceo-mk-tt {
+  flex-wrap: wrap;
+}
+.ceo-mk-tt svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.ceo .ceo-mk-h {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.ceo-mk-meta {
+  margin-left: auto;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.ceo-mk-tb tbody th {
+  padding: 9px 10px;
+  border-bottom: 1px solid var(--line2);
+  background: transparent;
+  text-align: left;
+  vertical-align: top;
+  white-space: normal;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.45;
+  color: var(--ink);
+}
+.ceo-mk-tb tr:last-child th {
+  border-bottom: 0;
+}
+.ceo-blk-ft.ceo-mk-tf {
+  margin-top: 0;
+  padding: 8px 14px;
+}
+.ceo-mk-empty {
+  margin: 0;
+  padding: 14px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+/* ---------- điện thoại ---------- */
+@media (max-width: 767px) {
+  .ceo-mk-fr {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .ceo-mk-fl {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .ceo-mk-fv {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .ceo-mk-fb {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .ceo-mk-fm {
+    grid-column: 1 / -1;
+  }
+  .ceo-tb2.stack.ceo-mk-tb tbody th {
+    display: block;
+    border: 0;
+    padding: 3px 10px;
+  }
+  .ceo-tb2.stack.ceo-mk-tb tbody th[data-l]::before {
+    content: attr(data-l);
+    display: block;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--muted);
+  }
+}

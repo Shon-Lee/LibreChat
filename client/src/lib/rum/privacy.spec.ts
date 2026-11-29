@@ -204,3 +204,28 @@ it('sanitizes SDK document/referrer/network span attributes and standalone query
     count: 3,
   });
 });
+
+it('redacts public check-in bearer credentials and blocks replay during SPA navigation', () => {
+  const token = 'a'.repeat(43);
+  for (const path of [
+    `/checkin/${token}`,
+    `/app/checkin/${token}`,
+    `/api/strategy/public/checkin/${token}`,
+  ]) {
+    expect(isReplayRouteAllowed(path)).toBe(false);
+    expect(sanitizeTelemetryUrl(path)).not.toContain(token);
+    expect(
+      sanitizeSpanAttributes({ 'http.url': `https://example.com${path}` })['http.url'],
+    ).not.toContain(token);
+  }
+  expect(
+    sanitizeReplayEvent(
+      {
+        type: 4,
+        timestamp: 1,
+        data: { href: `https://example.com/checkin/${token}`, width: 360, height: 640 },
+      },
+      '/checkin/token',
+    ),
+  ).toEqual({ type: 0, timestamp: 1, data: {} });
+});

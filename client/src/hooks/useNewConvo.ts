@@ -54,6 +54,7 @@ import {
 } from '~/utils';
 import { useDeleteFilesMutation, useGetEndpointsQuery, useGetStartupConfig } from '~/data-provider';
 import { supersedeNavigation } from './Conversations/useNavigateToConvo';
+import { advisorRecoveryByIndex } from '~/components/Strategy/recovery';
 import useGetConversation from './Conversations/useGetConversation';
 import useAssistantListMap from './Assistants/useAssistantListMap';
 import { useChatSettings } from '~/Providers/ChatSettingsContext';
@@ -89,6 +90,7 @@ const useNewConvo = (index = 0) => {
   const { setConversation } = store.useSetConversationAtom(index);
   const [files, setFiles] = useAtom(filesFamily(index));
   const setSubmission = useSetAtom(submissionByIndex(index));
+  const setAdvisorRecovery = useSetAtom(advisorRecoveryByIndex(index));
   const { data: endpointsConfig = {} as TEndpointsConfig } = useGetEndpointsQuery();
   const agentsMap = useAgentsMapContext();
 
@@ -121,6 +123,7 @@ const useNewConvo = (index = 0) => {
         keepAddedConvos?: boolean,
         disableFocus?: boolean,
         _disableParams?: boolean,
+        initialPrompt?: NewConversationOptions['initialPrompt'],
       ) => {
         const modelsConfig = modelsData ?? modelsQuery.data;
         const { endpoint = null } = conversation;
@@ -276,7 +279,17 @@ const useNewConvo = (index = 0) => {
         }
 
         const getParams = (nextConversation: TConversation) => {
-          const nextParams = new URLSearchParams(searchParams);
+          const nextParams = new URLSearchParams(initialPrompt ? undefined : searchParams);
+          if (initialPrompt) {
+            nextParams.set('prompt', initialPrompt.text);
+            nextParams.set('submit', String(initialPrompt.submit === true));
+            if (nextConversation.spec) {
+              nextParams.set('spec', nextConversation.spec);
+            }
+            if (nextConversation.agent_id) {
+              nextParams.set('agent_id', nextConversation.agent_id);
+            }
+          }
           nextParams.delete('projectId');
           if (
             nextConversation.conversationId === Constants.NEW_CONVO &&
@@ -331,6 +344,7 @@ const useNewConvo = (index = 0) => {
       keepAddedConvos = false,
       keepComposerState = false,
       disableParams,
+      initialPrompt,
     }: NewConversationOptions = {}) {
       const nextConversationId = _template.conversationId ?? '';
       const keepsExistingDraft =
@@ -340,6 +354,7 @@ const useNewConvo = (index = 0) => {
           nextConversationId !== Constants.NEW_CONVO &&
           !nextConversationId.startsWith('_'));
       if (!keepsExistingDraft) {
+        setAdvisorRecovery(null);
         renewNewConversationDraftToken(index);
       }
       pauseGlobalAudio();
@@ -533,6 +548,7 @@ const useNewConvo = (index = 0) => {
         keepAddedConvos,
         disableFocus,
         disableParams,
+        initialPrompt,
       );
     },
     [
@@ -548,6 +564,7 @@ const useNewConvo = (index = 0) => {
       pauseGlobalAudio,
       switchToConversation,
       applyModelSpecEffects,
+      setAdvisorRecovery,
     ],
   );
 

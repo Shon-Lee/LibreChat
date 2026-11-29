@@ -1,0 +1,457 @@
+/*
+ * Tài liệu, Trợ lý và Cài đặt (mockup v4 màn 10, 19, 23; bố cục Clay, Plane AI, Devin).
+ * Mọi luật nằm dưới .ceo; chỉ dùng biến màu của mockup.css.
+ */
+
+/* Cỡ chữ của chủ (Cài đặt → Xưng hô và cỡ chữ): phóng cả khu Chiến lược như phóng trang. */
+.ceo.app.fs-l {
+  zoom: 1.125;
+}
+.ceo.app.fs-xl {
+  zoom: 1.25;
+}
+
+/* Thanh chọn (.seg) của mockup vẽ cho <span>; ở đây là nút và liên kết bấm được. */
+.ceo .seg > button,
+.ceo .seg > a {
+  flex: 1;
+  text-align: center;
+  font-size: 13px;
+  padding: 5px 10px;
+  border-radius: 5px;
+  color: var(--ink2);
+  white-space: nowrap;
+}
+.ceo .seg > button:hover,
+.ceo .seg > a:hover {
+  color: var(--ink);
+}
+.ceo .seg > button.on,
+.ceo .seg > a.on {
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  color: var(--ink);
+  font-weight: 500;
+}
+
+/* Sidebar theo khu: mục "Trò chuyện mới", danh sách trò chuyện, ghi chú trống. */
+.ceo .sb a.nwi:hover {
+  background: var(--hover);
+}
+.ceo .sb .chats {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+}
+.ceo .sb .sbnote {
+  padding: 4px 8px;
+}
+
+/* ---------- Tài liệu ---------- */
+.ceo .dtools {
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.ceo .dtabs {
+  flex: none;
+}
+.ceo .dsearch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 260px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--chip);
+  border-radius: 7px;
+  background: #fff;
+  color: var(--faint);
+}
+.ceo .dsearch:focus-within {
+  border-color: var(--pri);
+}
+.ceo .dsearch input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 13.5px;
+  color: var(--ink);
+}
+.ceo .dsearch input::placeholder {
+  color: var(--faint);
+}
+.ceo .tb2.docs th:nth-child(1) {
+  width: 40%;
+}
+.ceo .tb2.docs th:nth-child(3) {
+  width: 22%;
+}
+.ceo .dname {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+.ceo .dic {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: 7px;
+  background: #f4f4f4;
+  color: #555;
+  display: grid;
+  place-items: center;
+}
+.ceo .dtl {
+  font-weight: 500;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.ceo a.dtl:hover {
+  text-decoration: underline;
+}
+.ceo .dsub {
+  margin-top: 1px;
+  overflow-wrap: anywhere;
+}
+.ceo .duse .lk {
+  white-space: normal;
+}
+.ceo .dwho {
+  gap: 7px;
+  min-width: 0;
+}
+.ceo .av.web {
+  background: #6b7f99;
+}
+.ceo .av.ai {
+  background: #1a1a1a;
+  border-radius: 5px;
+}
+.ceo .dfoot {
+  padding: 8px 14px;
+  border-top: 1px solid var(--line2);
+  background: #fafafa;
+}
+
+/* ---------- Trợ lý: trang chat đầy đủ (Plane AI) ---------- */
+.ceo .asst {
+  width: min(720px, 100%);
+  margin: 0 auto;
+  padding: 11vh 16px 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.ceo .asst .ask {
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  text-align: center;
+}
+.ceo .asst .lead {
+  max-width: 560px;
+  margin: -6px auto 6px;
+  text-align: center;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.ceo .cp.cpl {
+  padding: 12px 14px 10px;
+  border-radius: 14px;
+}
+.ceo .cp.cpl:focus-within {
+  border-color: #bcd5e6;
+  box-shadow: 0 0 0 3px var(--pri-soft);
+}
+.ceo .cp .cpi {
+  width: 100%;
+  min-height: 46px;
+  max-height: 240px;
+  padding: 2px 0;
+  border: 0;
+  outline: 0;
+  resize: none;
+  background: transparent;
+  font: inherit;
+  font-size: 14.5px;
+  line-height: 1.5;
+  color: var(--ink);
+}
+.ceo .cp .cpi::placeholder {
+  color: var(--faint);
+}
+.ceo .cp .cpi:focus-visible {
+  outline: none;
+}
+.ceo .cp .seg {
+  padding: 2px;
+}
+.ceo .cp .seg > button {
+  padding: 3px 10px;
+}
+.ceo .ctx .wsav.wsm {
+  width: 14px;
+  height: 14px;
+  font-size: 8px;
+  border-radius: 4px;
+}
+.ceo button.send:disabled {
+  cursor: not-allowed;
+}
+.ceo .sug ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ceo .sugh {
+  padding: 6px 0 2px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.ceo .sug li + li {
+  border-top: 1px solid var(--line2);
+}
+.ceo .sug button {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 8px;
+  border-radius: 6px;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--ink2);
+}
+.ceo .sug button .ico {
+  margin-top: 3px;
+  color: var(--faint);
+}
+.ceo .sug button:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--ink);
+}
+.ceo .sug button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+.ceo .asst .disc {
+  text-align: center;
+  font-size: 12px;
+  color: var(--faint);
+}
+.ceo .crumb .cvt {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ceo .crumb a:hover {
+  text-decoration: underline;
+}
+.ceo .chatf {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.ceo .chatf iframe {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  border: 0;
+}
+
+/* ---------- Cài đặt (mockup v4 màn 19, hàng kiểu Devin) ---------- */
+.ceo .snav .snh {
+  gap: 9px;
+  padding: 4px 8px 6px;
+  align-items: flex-start;
+}
+.ceo .snav .snh b {
+  display: block;
+  font-size: 14px;
+}
+.ceo .snav .snh .muted {
+  display: block;
+  font-size: 12px;
+}
+.ceo .snav .i {
+  color: var(--ink);
+}
+.ceo .snav .i:hover {
+  background: var(--hover);
+}
+.ceo .snav .i.on:hover {
+  background: var(--active);
+}
+.ceo .snav .i .ico {
+  color: #555;
+}
+.ceo .scr > .pg.set {
+  padding: 20px 26px;
+}
+.ceo .scr > .pg.set.narrow {
+  width: min(860px, 100%);
+}
+.ceo .seth {
+  align-items: flex-start;
+  gap: 14px;
+}
+.ceo .seth p {
+  margin-top: 2px;
+  font-size: 13.5px;
+}
+.ceo .kp.k3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.ceo .setb {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+.ceo .setl {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ceo .setc {
+  width: 360px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ceo .card.scard {
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ceo .tb2.people td.span {
+  vertical-align: top;
+  line-height: 1.55;
+}
+.ceo .tt.tlog {
+  border-top: 1px solid var(--line2);
+}
+.ceo .tpad {
+  padding: 10px 14px;
+}
+.ceo .fseg {
+  width: 210px;
+}
+.ceo .prefs {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+}
+.ceo .pref {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line2);
+}
+.ceo .pref:last-child {
+  border-bottom: 0;
+}
+.ceo .pref > .grow b {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 500;
+}
+.ceo .pref > .grow p {
+  margin-top: 2px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.ceo .pref .pv {
+  font-size: 13.5px;
+  text-align: right;
+}
+.ceo .pref.ck {
+  align-items: flex-start;
+  font-size: 13.5px;
+}
+
+/* ---------- điện thoại ---------- */
+@media (max-width: 767px) {
+  .ceo .snav {
+    position: absolute;
+    inset: 0 auto 0 62px;
+    z-index: 30;
+    background: #fff;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.18);
+    transform: translateX(calc(-100% - 70px));
+    transition: transform 0.18s ease;
+    overflow-y: auto;
+  }
+  .ceo .snav.open {
+    transform: none;
+  }
+  .ceo .dsearch {
+    width: 100%;
+  }
+  .ceo .dtabs {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+  .ceo .tb2.docs th:nth-child(n) {
+    width: auto;
+  }
+  /* Một dòng tài liệu trên điện thoại: tên, rồi loại · ngày · từ ai trên một hàng, rồi nơi dùng. */
+  .ceo .tb2.stack.docs tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 12px;
+  }
+  .ceo .tb2.stack.docs td:nth-child(1),
+  .ceo .tb2.stack.docs td:nth-child(3) {
+    flex-basis: 100%;
+  }
+  .ceo .tb2.stack.docs td:nth-child(3) {
+    order: 1;
+  }
+  .ceo .tb2.stack.docs td:not(:nth-child(3))::before {
+    content: none;
+  }
+  .ceo .asst {
+    padding: 6vh 12px 24px;
+  }
+  .ceo .asst .ask {
+    font-size: 21px;
+  }
+  .ceo .scr > .pg.set {
+    padding: 14px 12px 24px;
+  }
+  .ceo .setb {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .ceo .setc {
+    width: auto;
+  }
+  .ceo .kp.k3 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ceo .pref {
+    flex-wrap: wrap;
+    padding: 12px;
+  }
+  .ceo .fseg {
+    width: 100%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ceo .snav {
+    transition: none;
+  }
+}

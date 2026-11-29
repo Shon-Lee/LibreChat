@@ -10,6 +10,8 @@ function normalizeSegment(segment: string, previous: string | undefined): string
     return ':conversationId';
   }
 
+  if (previous === 'checkin') return ':token';
+
   if (previous === 'share') {
     return ':shareId';
   }

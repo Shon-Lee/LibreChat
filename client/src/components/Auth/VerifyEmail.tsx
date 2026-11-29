@@ -7,7 +7,7 @@ import {
   useResendVerificationEmail,
   useConfirmEmailChangeMutation,
 } from '~/data-provider';
-import { getResponseErrorCode } from '~/utils';
+import { HOME_PATH, getResponseErrorCode } from '~/utils';
 import { useLocalize } from '~/hooks';
 
 function RequestPasswordReset() {
@@ -30,7 +30,7 @@ function RequestPasswordReset() {
       setCountdown((prevCountdown) => {
         if (prevCountdown <= 1) {
           clearInterval(timer);
-          navigate('/c/new', { replace: true });
+          navigate(HOME_PATH, { replace: true });
           return 0;
         }
         return prevCountdown - 1;

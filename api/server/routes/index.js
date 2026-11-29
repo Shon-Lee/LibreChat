@@ -45,7 +45,11 @@ const mcp = require('./mcp');
 const rum = require('./rum');
 const insights = require('./insights');
 
+const strategy = require('./strategy');
+
 module.exports = {
+  strategy,
+  strategyPublic: require('./strategyPublic'),
   pullRequests,
   insights,
   rum,

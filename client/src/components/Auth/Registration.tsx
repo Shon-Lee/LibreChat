@@ -16,6 +16,7 @@ import {
 import type { TRegisterUser, TError } from 'librechat-data-provider';
 import type { TLoginLayoutContext } from '~/common';
 import { useLocalize, TranslationKeys } from '~/hooks';
+import { HOME_PATH } from '~/utils';
 import { ErrorMessage } from './ErrorMessage';
 import LegalConsent from './LegalConsent';
 
@@ -57,7 +58,7 @@ const Registration: React.FC = () => {
         setCountdown((prevCountdown) => {
           if (prevCountdown <= 1) {
             clearInterval(timer);
-            navigate('/c/new', { replace: true });
+            navigate(HOME_PATH, { replace: true });
             return 0;
           } else {
             return prevCountdown - 1;

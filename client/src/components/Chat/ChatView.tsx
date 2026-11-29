@@ -35,6 +35,7 @@ import { OwnerTextProvider } from './Messages/PrivateText';
 import { useGetMessagesByConvoId } from '~/data-provider';
 import { AskAnswerHostProvider } from './ask/state';
 import MessagesView from './Messages/MessagesView';
+import { isEmbeddedPanel } from '~/utils/embed';
 import Presentation from './Presentation';
 import ChatForm from './Input/ChatForm';
 import { TraceSurface } from './Trace';
@@ -198,12 +199,14 @@ function ChatView({
                       <h1 className="sr-only">{pageHeading}</h1>
                       {/* Marks the header's controls as this pane's, so a pane-scoped
                         shortcut pressed from them acts here, not on the first pane. */}
-                      <div data-chat-pane-portal={index} className="contents">
-                        <Header
-                          parentConversationId={parentConversationId}
-                          readOnly={isSubagentThreadReadOnly}
-                        />
-                      </div>
+                      {!isEmbeddedPanel && (
+                        <div data-chat-pane-portal={index} className="contents">
+                          <Header
+                            parentConversationId={parentConversationId}
+                            readOnly={isSubagentThreadReadOnly}
+                          />
+                        </div>
+                      )}
                       {!isLandingPage && chatProjectId && (
                         <ProjectBadge projectId={chatProjectId} />
                       )}

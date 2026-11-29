@@ -1,0 +1,101 @@
+name: ceo-os
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: '3'
+
+services:
+  api:
+    image: ceo-os-api:${CEO_OS_TAG:?Set CEO_OS_TAG to an immutable release tag}
+    restart: unless-stopped
+    init: true
+    mem_limit: 1400m
+    mem_reservation: 900m
+    stop_grace_period: 30s
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: '3080'
+      NODE_OPTIONS: --max-old-space-size=768
+      MONGO_URI: ${MONGO_URI:?Set the app Mongo URI}
+      SEARCH: 'false'
+      MEILI_HOST: ''
+      MEILI_MASTER_KEY: ''
+      RAG_API_URL: ''
+      USE_REDIS: 'false'
+    depends_on:
+      mongo:
+        condition: service_healthy
+    ports:
+      - '127.0.0.1:3180:3080'
+    volumes:
+      - type: bind
+        source: /srv/ceo-os/librechat.yaml
+        target: /app/librechat.yaml
+        read_only: true
+        bind:
+          create_host_path: false
+      - /srv/ceo-os/uploads:/app/uploads
+      - /srv/ceo-os/images:/app/client/public/images
+      - /srv/ceo-os/logs:/app/logs
+      - /srv/ceo-os/logs:/app/api/logs
+      - app-data:/app/data
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3080/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    logging: *logging
+
+  mongo:
+    image: mongo:8.0.20
+    command: ['mongod', '--auth', '--wiredTigerCacheSizeGB', '0.5', '--bind_ip_all']
+    restart: unless-stopped
+    init: true
+    mem_limit: 1200m
+    mem_reservation: 700m
+    stop_grace_period: 60s
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USER:?Set Mongo root user}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?Set Mongo root password}
+      MONGO_INITDB_DATABASE: LibreChat
+      MONGO_APP_USER: ${MONGO_APP_USER:?Set Mongo app user}
+      MONGO_APP_PASSWORD: ${MONGO_APP_PASSWORD:?Set Mongo app password}
+      MONGO_BACKUP_USER: ${MONGO_BACKUP_USER:?Set Mongo backup user}
+      MONGO_BACKUP_PASSWORD: ${MONGO_BACKUP_PASSWORD:?Set Mongo backup password}
+    volumes:
+      - mongo-data:/data/db
+      - type: bind
+        source: /srv/ceo-os/mongo-init.js
+        target: /docker-entrypoint-initdb.d/10-ceo-os.js
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'mongosh',
+          '--quiet',
+          '--eval',
+          "const c=new Mongo('mongodb://127.0.0.1:27017'); const a=c.getDB('admin'); if(!a.auth(process.env.MONGO_INITDB_ROOT_USERNAME,process.env.MONGO_INITDB_ROOT_PASSWORD))quit(1); quit(a.runCommand({ping:1}).ok===1?0:1)",
+        ]
+      interval: 15s
+      timeout: 10s
+      retries: 15
+      start_period: 60s
+    logging: *logging
+
+volumes:
+  mongo-data:
+  app-data:

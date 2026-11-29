@@ -100,6 +100,8 @@ const { User } = require('~/db/models');
 const PluginService = require('~/server/services/PluginService');
 const { loadTools, loadToolWithAuth } = require('./handleTools');
 const { StructuredSD, availableTools, FluxAPI } = require('../');
+const { STRATEGY_TOOL_NAMES, STRATEGY_AGENT_ID } = require('@librechat/api');
+const strategyDb = require('~/models');
 
 describe('Tool Handlers', () => {
   let mongoServer;
@@ -190,6 +192,51 @@ describe('Tool Handlers', () => {
   });
 
   describe('loadTools', () => {
+    it('constructs native Strategy tools from the authenticated user and runtime conversation', async () => {
+      const user = { id: String(fakeUser._id) };
+      await strategyDb.createStrategyCompany(
+        { ownerId: user.id },
+        {
+          name: 'Strategy company',
+          industry: null,
+          region: null,
+          ownerDescription: '',
+          ownerSaidAt: new Date().toISOString(),
+          websiteText: '',
+          profileSummary: null,
+          activeAt: new Date().toISOString(),
+          websiteFetch: 'not_requested',
+        },
+      );
+      const req = {
+        user,
+        config: { endpoints: { agents: { capabilities: ['tools', 'deferred_tools'] } } },
+      };
+      const factories = await loadTools({
+        user: user.id,
+        agent: { id: STRATEGY_AGENT_ID },
+        tools: [...STRATEGY_TOOL_NAMES],
+        options: { req },
+        returnMap: true,
+      });
+      for (const name of STRATEGY_TOOL_NAMES) expect((await factories[name]()).name).toBe(name);
+      const tool = await factories.get_company_context();
+      const result = JSON.parse(
+        await tool.invoke(
+          {},
+          { configurable: { thread_id: '550e8400-e29b-41d4-a716-446655440000' } },
+        ),
+      );
+      expect(result).toMatchObject({ ok: true, data: { profile: { ownerId: user.id } } });
+      const denied = await loadTools({
+        user: user.id,
+        agent: { id: 'other-agent' },
+        tools: ['get_company_context'],
+        options: { req },
+        returnMap: true,
+      });
+      expect(await denied.get_company_context()).toBeNull();
+    });
     let toolFunctions;
     let loadTool1;
     let loadTool2;
