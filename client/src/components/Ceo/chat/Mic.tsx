@@ -1,8 +1,15 @@
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Loader2, Mic as MicIcon, MicOff, Square, X } from 'lucide-react';
 import type { PointerEvent } from 'react';
-import type { VoiceState } from '../voice/hook';
+import { VOICE_MAX_SECONDS, type VoiceState } from '../voice/hook';
 import { useLocalize } from '~/hooks';
+
+function formatTimer(seconds: number): string {
+  const s = Math.max(0, Math.min(VOICE_MAX_SECONDS, Math.floor(seconds)));
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${m}:${String(rem).padStart(2, '0')}`;
+}
 
 /** Holding the button at least this long means "talk while held": release stops listening. */
 export const HOLD_MS = 450;
@@ -86,7 +93,6 @@ export function MicButton({
     >
       {listening ? (
         <>
-          <span className="cos-mic-dot" aria-hidden="true" />
           <Square size={13} aria-hidden="true" />
           {localize('com_cos_voice_stop')}
         </>
@@ -113,6 +119,21 @@ export function VoiceNotice({
   onDismiss: () => void;
 }) {
   const localize = useLocalize();
+  const [elapsed, setElapsed] = useState(0);
+
+  useEffect(() => {
+    if (state !== 'listening') {
+      setElapsed(0);
+      return;
+    }
+    const started = Date.now();
+    setElapsed(0);
+    const id = window.setInterval(() => {
+      setElapsed(Math.min(VOICE_MAX_SECONDS, Math.floor((Date.now() - started) / 1000)));
+    }, 500);
+    return () => window.clearInterval(id);
+  }, [state]);
+
   if (state === 'idle') {
     return null;
   }
@@ -120,7 +141,10 @@ export function VoiceNotice({
     return (
       <p className="cos-voice-live" role="status">
         <span className="cos-mic-dot" aria-hidden="true" />
-        {localize('com_cos_voice_listening')}
+        <span>{localize('com_cos_voice_listening')}</span>
+        <span className="cos-muted num cos-voice-timer">
+          {formatTimer(elapsed)} / {formatTimer(VOICE_MAX_SECONDS)}
+        </span>
       </p>
     );
   }

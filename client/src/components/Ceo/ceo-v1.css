@@ -2399,6 +2399,13 @@
 .cos-voice-live .cos-spin {
   animation: cos-spin 0.8s linear infinite;
 }
+.cos-voice-timer {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.cos-settings-note {
+  margin: 6px 0 0;
+}
 .cos-mic[data-state='listening'] {
   background: var(--red-soft);
   color: var(--red);

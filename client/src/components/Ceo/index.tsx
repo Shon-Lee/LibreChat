@@ -85,10 +85,10 @@ function SettingsDialog({ company, onClose }: { company: CeoCompany; onClose: ()
           onCancel={close}
           onSubmit={(input) => patch.mutate(input, { onSuccess: close })}
         />
+        <p className="cos-muted cos-small cos-settings-note">{localize('com_cos_settings_note')}</p>
         <VoiceSetting />
       </div>
-      <div className="cos-dialog-foot cos-dialog-foot-split">
-        <span className="cos-muted cos-small">{localize('com_cos_settings_note')}</span>
+      <div className="cos-dialog-foot">
         <button type="button" className="cos-btn" onClick={() => logout()}>
           <LogOut size={16} aria-hidden="true" />
           {localize('com_cos_logout')}

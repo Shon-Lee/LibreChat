@@ -5060,7 +5060,7 @@
   "com_cos_view_week": "This week",
   "com_cos_view_week_short": "Week",
   "com_cos_views_label": "Plan views",
-  "com_cos_voice_denied": "The browser has not allowed the microphone. Click the lock icon next to the page address, choose Allow microphone, then press Speak again.",
+  "com_cos_voice_denied": "The browser has not allowed the microphone. Click the lock or site settings icon next to the page address, choose Allow microphone, then press Speak again.",
   "com_cos_voice_error": "Could not turn your voice into text. Try again, or type instead.",
   "com_cos_voice_listening": "Listening… speak Vietnamese, press Stop when done",
   "com_cos_voice_missing": "Voice input is not installed on this machine yet. Ask whoever set up CEO OS to run: npm run ceo:stt-setup",
