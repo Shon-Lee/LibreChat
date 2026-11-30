@@ -1185,6 +1185,11 @@ export const patchCeoWeeklyItem = (
   request.patch(endpoints.ceoDocItem(companyId, docId, itemId), payload);
 export const uploadCeoFile = (companyId: string, formData: FormData): Promise<ceo.CeoFile> =>
   request.postMultiPart(endpoints.ceoFiles(companyId), formData);
+export const listCeoFiles = (
+  companyId: string,
+  params: ceo.CeoFileListParams = {},
+): Promise<{ items: ceo.CeoFile[] }> =>
+  request.get(endpoints.ceoFiles(companyId, params as Record<string, unknown>));
 export const getCeoFile = (companyId: string, fileId: string): Promise<ceo.CeoFile> =>
   request.get(endpoints.ceoFile(companyId, fileId));
 

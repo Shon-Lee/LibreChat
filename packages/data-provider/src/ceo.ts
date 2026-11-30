@@ -34,6 +34,8 @@ export const CEO_HOURS_PER_PERSON_WEEK = 44;
 export const CEO_LOAD_BANDS = { over: 1.0, low: 0.55 } as const;
 /** Above this share of capacity a role is shown as near its ceiling (amber). */
 export const CEO_LOAD_NEAR = 0.8;
+/** Share of a repetitive routine that software or a template actually removes (the rest is checking). */
+export const CEO_AUTOMATION_SHARE = 0.5;
 
 const text = (max = 2000) => z.string().trim().max(max);
 const nonempty = (max = 2000) => text(max).min(1);
@@ -304,6 +306,17 @@ export interface CeoDocListParams {
   q?: string;
 }
 
+export interface CeoFileListParams {
+  q?: string;
+}
+
+/** Folded text a file is searched by: "bao-cao_kinh-doanh.xlsx" matches "bao cao kinh doanh". */
+export function ceoFileSearchText(name: string): string {
+  return foldVietnamese(name)
+    .replace(/[\s._-]+/g, ' ')
+    .trim();
+}
+
 /* ------------------------------------------------------------------------------------------ */
 /* Pure helpers shared by server and client                                                    */
 /* ------------------------------------------------------------------------------------------ */
@@ -328,6 +341,25 @@ export function ceoWeekOf(date: Date): string {
   const mm = String(day.getMonth() + 1).padStart(2, '0');
   const dd = String(day.getDate()).padStart(2, '0');
   return `${day.getFullYear()}-${mm}-${dd}`;
+}
+
+/** Month of the plan year the owner is living in: 1 before the year starts, 12 after it ends. */
+export function ceoPlanMonth(planYear: number, now: Date): number {
+  if (planYear > now.getFullYear()) {
+    return 1;
+  }
+  return planYear === now.getFullYear() ? now.getMonth() + 1 : 12;
+}
+
+/** The milestone this week's work counts toward: the first one due this month or later. */
+export function ceoCurrentMilestone(
+  target: Pick<CeoTarget, 'milestones'>,
+  planYear: number,
+  now: Date,
+): CeoMilestone | undefined {
+  const month = ceoPlanMonth(planYear, now);
+  const sorted = [...target.milestones].sort((a, b) => a.month - b.month);
+  return sorted.find((entry) => entry.month >= month) ?? sorted[sorted.length - 1];
 }
 
 export type CeoLoadStatus = 'over' | 'ok' | 'low';
@@ -536,18 +568,23 @@ export function computePlanMetrics(
     }
   }
 
-  /** Overloaded roles: move automatable routine hours off them before hiring. */
-  for (const role of roles.filter((item) => item.status === 'over')) {
-    const automatable = plan.routines
+  /**
+   * Overloaded roles: move repetitive routine hours off them before hiring. Only a share of a
+   * repetitive routine goes away, and a role the advisor already has an idea for is not counted twice.
+   */
+  const advised = new Set(plan.leanIdeas.flatMap((idea) => idea.roleKeys));
+  for (const role of roles.filter((item) => item.status === 'over' && !advised.has(item.key))) {
+    const repetitive = plan.routines
       .filter((routine) => routine.roleKey === role.key && routine.automatable)
       .reduce((sum, routine) => sum + routine.hoursPerWeek, 0);
-    if (automatable > 0) {
+    const saved = round(repetitive * CEO_AUTOMATION_SHARE);
+    if (saved > 0) {
       suggestions.push({
         kind: 'automate',
         title: `Bớt việc lặp lại cho ${role.name} trước khi tuyển`,
-        detail: `${round(automatable)} giờ/tuần là việc lặp lại làm bằng phần mềm hoặc mẫu sẵn được.`,
+        detail: `${round(repetitive)} giờ/tuần là việc lặp lại; làm bằng phần mềm hoặc mẫu sẵn thì đỡ khoảng ${saved} giờ.`,
         roleKeys: [role.key],
-        hoursSavedPerWeek: round(automatable),
+        hoursSavedPerWeek: saved,
         moneySavedPerMonth: 0,
         origin: 'computed',
       });

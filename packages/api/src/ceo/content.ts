@@ -5,6 +5,7 @@ import type {
   CeoWeeklyDraft,
   CeoWeeklyContent,
 } from 'librechat-data-provider';
+import { formatValue } from './advisor/numbers';
 
 /** Plan content with code-assigned target ids (`sales-1`, `ops-2`, ...), validated. */
 export function assignPlanIds(draft: CeoPlanDraft): CeoPlanContent {
@@ -41,3 +42,35 @@ export function weeklyTitle(weekOf: string): string {
 }
 
 export const planTitle = (year: number): string => `Kế hoạch năm ${year}`;
+
+type PlanShape = Pick<CeoPlanDraft, 'functions' | 'bottleneck'>;
+
+/**
+ * What changed between two plan versions, in numbers ("Đích Giao hàng đúng hẹn: 96% → 97%").
+ * Up to three target changes, then the bottleneck; a generic note when nothing measurable moved.
+ */
+export function planChangeNote(previous: PlanShape, next: PlanShape): string {
+  const before = new Map(
+    previous.functions.flatMap((fn) => fn.targets.map((t) => [`${fn.key}:${t.title}`, t] as const)),
+  );
+  const changes: string[] = [];
+  for (const fn of next.functions) {
+    for (const target of fn.targets) {
+      const old = before.get(`${fn.key}:${target.title}`);
+      if (!old || old.to === target.to) {
+        continue;
+      }
+      changes.push(
+        `${target.title}: ${formatValue(old.to, old.unit)} → ${formatValue(target.to, target.unit)}`,
+      );
+    }
+  }
+  const notes = changes.slice(0, 3);
+  if (changes.length > notes.length) {
+    notes.push(`và ${changes.length - notes.length} đích khác`);
+  }
+  if (previous.bottleneck !== next.bottleneck && next.bottleneck) {
+    notes.push('nút thắt tính lại');
+  }
+  return notes.length ? `Đổi ${notes.join('; ')}` : 'Lập lại kế hoạch';
+}

@@ -134,6 +134,7 @@ export type {
   CeoScope,
   CeoResult,
   CeoMethods,
+  CeoClearResult,
   CeoDocCreate,
   CeoPlanState,
   CeoFileCreate,

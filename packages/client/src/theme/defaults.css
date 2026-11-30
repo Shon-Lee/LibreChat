@@ -97,8 +97,10 @@ html {
   --ceo-amber-soft: 255 251 235;
   --ceo-red: 200 30 30;
   --ceo-red-soft: 254 242 242;
-  --ceo-violet: 109 79 194;
-  --ceo-violet-soft: 241 237 251;
+  --ceo-teal: 15 118 110;
+  --ceo-teal-soft: 240 253 250;
+  --ceo-terra: 168 72 42;
+  --ceo-terra-soft: 252 240 235;
   --ceo-card-brand: 4 98 150;
   --avatar-fill: 121 137 255;
   --avatar-text: var(--text-primary);
@@ -435,8 +437,10 @@ html {
   --ceo-amber-soft: 51 41 15;
   --ceo-red: 248 113 113;
   --ceo-red-soft: 58 26 26;
-  --ceo-violet: 185 165 245;
-  --ceo-violet-soft: 42 35 64;
+  --ceo-teal: 94 214 196;
+  --ceo-teal-soft: 18 46 44;
+  --ceo-terra: 240 152 120;
+  --ceo-terra-soft: 58 32 24;
   --avatar-fill: 121 137 255;
   --avatar-text: 255 255 255;
   --avatar-placeholder: var(--surface-tertiary);

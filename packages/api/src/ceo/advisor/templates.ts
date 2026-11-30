@@ -32,8 +32,18 @@ interface RoutineTemplate {
   automatable?: boolean;
 }
 
+/** Numbers read from the owner's uploaded files that replace the industry guesses. */
+export interface PlanFileFacts {
+  fileName: string;
+  /** Share of late orders, in percent. */
+  lateRate?: number;
+  /** Gross margin, in percent (gross profit ÷ revenue). */
+  grossMargin?: number;
+}
+
 interface TemplateContext {
   year: number;
+  facts?: PlanFileFacts;
   rev0: number;
   revT: number;
   headcount: number;
@@ -52,8 +62,8 @@ interface IndustryTemplate {
   routines: RoutineTemplate[];
   bulkTitles: { fn: CeoFunctionKey; title: string }[];
   notDo: string[];
-  /** "Nút thắt lớn nhất": one sentence with a number, from last year's revenue. */
-  bottleneck: (rev0: number) => string;
+  /** "Nút thắt lớn nhất": one sentence with a number, from last year's revenue and file facts. */
+  bottleneck: (rev0: number, facts?: PlanFileFacts) => string;
   focus: Record<CeoFunctionKey, string>;
   extraTargets: (ctx: TemplateContext) => Partial<Record<CeoFunctionKey, TargetDraft[]>>;
   leanIdeas: (owner: (slot: Slot) => string, cost: (key: string) => number) => CeoLeanIdea[];
@@ -104,10 +114,34 @@ function target(
   };
 }
 
+/** On-time delivery: from the file's late-order share when there is one, else the industry guess. */
+function onTime(facts: PlanFileFacts | undefined, ownerRole: string): TargetDraft {
+  const from = facts?.lateRate != null ? round(100 - facts.lateRate) : 88;
+  return target({
+    title: 'Giao hàng đúng hẹn',
+    metric: 'Tỷ lệ đơn giao đúng hẹn',
+    unit: '%',
+    from,
+    to: Math.max(96, Math.min(99, Math.ceil(from + 2))),
+    ownerRole,
+    budget: 60e6,
+    ...(facts?.lateRate != null
+      ? {
+          source: 'file' as const,
+          sourceNote: `Từ ${facts.fileName}: ${formatNumber(facts.lateRate)}% đơn giao trễ`,
+        }
+      : {}),
+  });
+}
+
 const manufacturing: IndustryTemplate = {
   label: 'sản xuất',
-  bottleneck: (rev0) =>
-    `Khoảng 15% đơn giao trễ (mất ~${formatMoney(roundMoney(rev0 * 0.04, 1e8))}/năm đơn lặp lại) và khâu gọi khách chốt giờ giao đang chồng chéo giữa kinh doanh và lái xe.`,
+  bottleneck: (rev0, facts) => {
+    const late = facts?.lateRate ?? 15;
+    const where = facts?.lateRate != null ? ` (theo ${facts.fileName})` : '';
+    const lost = formatMoney(roundMoney(rev0 * 0.04 * (late / 15), 1e8));
+    return `Khoảng ${formatNumber(late)}% đơn giao trễ${where}, mất ~${lost}/năm đơn lặp lại; khâu gọi khách chốt giờ giao đang chồng chéo giữa kinh doanh và lái xe.`;
+  },
   growth: 1.15,
   grossMargin: { from: 22, to: 25 },
   season: [7, 6, 8, 8, 8, 8, 8, 8, 9, 9, 10, 11],
@@ -254,7 +288,7 @@ const manufacturing: IndustryTemplate = {
     finance: 'Thu tiền nhanh hơn, giữ lãi gộp',
     people: 'Không tăng người, mỗi người làm ra nhiều hơn',
   },
-  extraTargets: ({ owner }) => ({
+  extraTargets: ({ owner, facts }) => ({
     sales: [
       target({
         title: 'Khách lớn ký hợp đồng cả năm',
@@ -269,15 +303,7 @@ const manufacturing: IndustryTemplate = {
       }),
     ],
     ops: [
-      target({
-        title: 'Giao hàng đúng hẹn',
-        metric: 'Tỷ lệ đơn giao đúng hẹn',
-        unit: '%',
-        from: 88,
-        to: 96,
-        ownerRole: owner('ops'),
-        budget: 60e6,
-      }),
+      onTime(facts, owner('ops')),
       target({
         title: 'Bớt hàng hỏng',
         metric: 'Tỷ lệ hàng hỏng',
@@ -308,7 +334,7 @@ const manufacturing: IndustryTemplate = {
       detail:
         'Đưa hóa đơn, đối chiếu ngân hàng và công nợ lên phần mềm kế toán (khoảng 10 triệu/năm); kế toán bớt chừng 20 giờ/tuần.',
       roleKeys: [owner('finance')],
-      hoursSavedPerWeek: 0,
+      hoursSavedPerWeek: 20,
       moneySavedPerMonth: cost(owner('finance')),
     },
     {
@@ -475,9 +501,10 @@ const retailFnb: IndustryTemplate = {
     {
       kind: 'no_hire',
       title: 'Không tuyển thêm kế toán khi mở quán',
-      detail: 'Máy bán hàng tự gửi doanh thu từng quán về một bảng; kế toán bớt đối chiếu tay.',
+      detail:
+        'Máy bán hàng tự gửi doanh thu từng quán về một bảng; kế toán bớt chừng 18 giờ/tuần đối chiếu tay.',
       roleKeys: [owner('finance')],
-      hoursSavedPerWeek: 0,
+      hoursSavedPerWeek: 18,
       moneySavedPerMonth: cost(owner('finance')),
     },
     {
@@ -646,9 +673,9 @@ const services: IndustryTemplate = {
       kind: 'no_hire',
       title: 'Không tuyển thêm kế toán',
       detail:
-        'Thu học phí qua mã chuyển khoản riêng từng học viên; phần mềm tự khớp, kế toán bớt đối chiếu tay.',
+        'Thu học phí qua mã chuyển khoản riêng từng học viên; phần mềm tự khớp, kế toán bớt chừng 14 giờ/tuần.',
       roleKeys: [owner('finance')],
-      hoursSavedPerWeek: 0,
+      hoursSavedPerWeek: 14,
       moneySavedPerMonth: cost(owner('finance')),
     },
     {
@@ -706,6 +733,7 @@ export interface PlanBuildOptions {
   revenueBase: number;
   revenueSource: CeoSourceKind;
   revenueNote?: string;
+  facts?: PlanFileFacts;
 }
 
 /** A complete 5-function annual plan for the company from its industry template. */
@@ -749,7 +777,8 @@ export function buildPlanDraft(company: CeoCompany, options: PlanBuildOptions): 
   const revT = rev0 * template.growth;
   const rev0Ty = round(rev0 / 1e9);
   const revTTy = round(revT / 1e9);
-  const ctx: TemplateContext = { year: options.year, rev0, revT, headcount, company, owner };
+  const facts = options.facts;
+  const ctx: TemplateContext = { year: options.year, rev0, revT, headcount, company, owner, facts };
   const extra = template.extraTargets(ctx);
   const newCustomerValue: Record<CeoIndustry, number> = {
     manufacturing: 250e6,
@@ -812,11 +841,16 @@ export function buildPlanDraft(company: CeoCompany, options: PlanBuildOptions): 
         title: 'Giữ lãi gộp',
         metric: 'Biên lãi gộp',
         unit: '%',
-        from: template.grossMargin.from,
-        to: template.grossMargin.to,
+        from: facts?.grossMargin ?? template.grossMargin.from,
+        to: Math.max(template.grossMargin.to, round((facts?.grossMargin ?? 0) + 1)),
         ownerRole: owner('finance'),
         budget: 12e6,
-        sourceNote: `Mức thường gặp của ngành ${template.label}, em ước`,
+        ...(facts?.grossMargin != null
+          ? {
+              source: 'file' as const,
+              sourceNote: `Từ ${facts.fileName}: lợi nhuận gộp ÷ doanh thu`,
+            }
+          : { sourceNote: `Mức thường gặp của ngành ${template.label}, em ước` }),
       }),
     ],
     people: [
@@ -878,10 +912,15 @@ export function buildPlanDraft(company: CeoCompany, options: PlanBuildOptions): 
       text: `Ngành ${template.label} giữ được khách cũ thường tăng khoảng ${growthPct}%/năm; em lấy mức đó`,
       source: 'estimate',
     },
-    {
-      text: `Biên lãi gộp ${template.grossMargin.from}% là mức thường gặp của ngành, em ước`,
-      source: 'estimate',
-    },
+    facts?.grossMargin != null
+      ? {
+          text: `Biên lãi gộp ${formatNumber(facts.grossMargin)}% từ ${facts.fileName}`,
+          source: 'file',
+        }
+      : {
+          text: `Biên lãi gộp ${template.grossMargin.from}% là mức thường gặp của ngành, em ước`,
+          source: 'estimate',
+        },
   ];
   if (company.monthlyFixedCost > 0) {
     assumptions.push({
@@ -893,7 +932,7 @@ export function buildPlanDraft(company: CeoCompany, options: PlanBuildOptions): 
   return {
     year: options.year,
     headline: `Năm ${options.year}: doanh thu ${formatNumber(revTTy)} tỷ (+${growthPct}%), giữ ${headcount} người, không tuyển thêm văn phòng`,
-    bottleneck: template.bottleneck(rev0).slice(0, 300),
+    bottleneck: template.bottleneck(rev0, facts).slice(0, 300),
     notDo: template.notDo.slice(0, CEO_LIMITS.notDo),
     functions,
     roles,
@@ -906,68 +945,161 @@ export function buildPlanDraft(company: CeoCompany, options: PlanBuildOptions): 
   };
 }
 
-const WEEKLY_TASKS: Record<CeoFunctionKey, { title: string; hours: number }[]> = {
+interface WeeklyTaskTemplate {
+  title: string;
+  hours: number;
+  /** Which target (folded title) this task moves; tasks are matched by meaning, never by position. */
+  match: RegExp;
+  /** The concrete thing handed in on Friday. */
+  result: string;
+}
+
+const WEEKLY_TASKS: Record<CeoFunctionKey, WeeklyTaskTemplate[]> = {
   sales: [
-    { title: 'Gọi lại 10 khách cũ lâu chưa đặt, chào đơn tháng này', hours: 6 },
-    { title: 'Hẹn gặp 2 khách lớn nhất, bàn hợp đồng cả năm', hours: 4 },
-    { title: 'Gửi báo giá mới cho 5 khách đang hỏi', hours: 3 },
+    {
+      title: 'Gọi lại 10 khách cũ lâu chưa đặt, chào đơn tháng này',
+      hours: 6,
+      match: /doanh thu nam|doanh so/,
+      result: 'Danh sách 10 khách đã gọi, khách nào đặt đơn, giá trị đơn',
+    },
+    {
+      title: 'Hẹn gặp 2 khách lớn nhất, bàn hợp đồng cả năm',
+      hours: 4,
+      match: /hop dong|khach lon|doi tac/,
+      result: 'Ghi chú 2 buổi gặp: khách nào hẹn ký, còn vướng điều gì',
+    },
+    {
+      title: 'Gửi báo giá mới cho 5 khách đang hỏi',
+      hours: 3,
+      match: /bao gia|dang ky|quay lai|tu van/,
+      result: '5 báo giá đã gửi, ngày khách hẹn trả lời',
+    },
   ],
   marketing: [
-    { title: 'Gửi mẫu và hồ sơ năng lực cho 5 khách tiềm năng', hours: 4 },
-    { title: 'Nhờ 3 khách quen giới thiệu thêm khách mới', hours: 3 },
-    { title: 'Đăng 3 bài có ảnh sản phẩm thật lên trang công ty', hours: 3 },
+    {
+      title: 'Gửi mẫu và hồ sơ năng lực cho 5 khách tiềm năng',
+      hours: 4,
+      match: /moi|tiem nang/,
+      result: 'Tên 5 khách đã nhận mẫu, người liên hệ, ngày gọi lại',
+    },
+    {
+      title: 'Nhờ 3 khách quen giới thiệu thêm khách mới',
+      hours: 3,
+      match: /gioi thieu/,
+      result: 'Tên 3 khách được giới thiệu và đã gọi chưa',
+    },
+    {
+      title: 'Đăng 3 bài có ảnh sản phẩm thật lên trang công ty',
+      hours: 3,
+      match: /trang|bai|thuong hieu/,
+      result: '3 bài đã đăng, số người nhắn hỏi',
+    },
   ],
   ops: [
-    { title: 'Họp 15 phút đầu tuần: soát việc trễ hẹn tuần trước', hours: 2 },
-    { title: 'Ghi 3 lỗi lặp lại nhiều nhất và cách chặn', hours: 4 },
-    { title: 'Soát lịch tuần tới với từng tổ', hours: 3 },
+    {
+      title: 'Họp 15 phút đầu tuần: soát việc trễ hẹn tuần trước',
+      hours: 2,
+      match: /dung hen|dung lich|nhanh hon/,
+      result: 'Danh sách việc trễ tuần trước, lý do, ai sửa',
+    },
+    {
+      title: 'Ghi 3 lỗi lặp lại nhiều nhất và cách chặn',
+      hours: 4,
+      match: /hong|loi|hao hut/,
+      result: '3 lỗi nhiều nhất, cách chặn, người giữ từng lỗi',
+    },
+    {
+      title: 'Soát lịch tuần tới với từng tổ',
+      hours: 3,
+      match: /lich|hai long|cong suat/,
+      result: 'Lịch tuần tới của từng tổ đã chốt',
+    },
   ],
   finance: [
-    { title: 'Gọi nhắc 3 khách nợ quá hạn lớn nhất', hours: 2 },
-    { title: 'Xem lại giá vốn 5 mặt hàng bán chạy', hours: 3 },
-    { title: 'Chuyển phần tiền dư vào quỹ dự phòng', hours: 1 },
+    {
+      title: 'Gọi nhắc 3 khách nợ quá hạn lớn nhất',
+      hours: 2,
+      match: /thu tien|cong no|ngay thu|hoc phi/,
+      result: 'Số tiền 3 khách hứa trả và ngày trả',
+    },
+    {
+      title: 'Xem lại giá vốn 5 mặt hàng bán chạy',
+      hours: 3,
+      match: /lai gop|gia von/,
+      result: 'Bảng giá vốn 5 mặt hàng bán chạy, mặt hàng cần chỉnh giá',
+    },
+    {
+      title: 'Chuyển phần tiền dư vào quỹ dự phòng',
+      hours: 1,
+      match: /du phong|tien mat/,
+      result: 'Số dư quỹ dự phòng sau khi chuyển',
+    },
   ],
   people: [
-    { title: 'Nói chuyện riêng với 2 người giỏi nhất về việc giữ người', hours: 2 },
-    { title: 'Giao 1 việc lặp lại cho phần mềm hoặc mẫu sẵn', hours: 3 },
-    { title: 'Người nghỉ thì chia lại việc trong tổ, chưa tuyển thay', hours: 2 },
+    {
+      title: 'Nói chuyện riêng với 2 người giỏi nhất về việc giữ người',
+      hours: 2,
+      match: /so nguoi|giu nguoi|nghi viec/,
+      result: 'Ghi chú 2 buổi nói chuyện: điều họ cần để ở lại',
+    },
+    {
+      title: 'Giao 1 việc lặp lại cho phần mềm hoặc mẫu sẵn',
+      hours: 3,
+      match: /moi nguoi|nang suat/,
+      result: 'Việc đã chuyển sang phần mềm hoặc mẫu, số giờ đỡ mỗi tuần',
+    },
+    {
+      title: 'Người nghỉ thì chia lại việc trong tổ, chưa tuyển thay',
+      hours: 2,
+      match: /chia viec|tuyen/,
+      result: 'Bảng chia việc mới trong tổ',
+    },
   ],
 };
 
-/** Month of the plan year whose milestones drive this week's tasks. */
-export function ceoPlanMonth(planYear: number, now: Date): number {
-  if (planYear > now.getFullYear()) {
-    return 1;
-  }
-  return planYear === now.getFullYear() ? now.getMonth() + 1 : 12;
+/** Pairs each target with the task that moves it; a target nothing matches takes the next free task. */
+export function matchWeeklyTasks<T extends { title: string }>(
+  fn: CeoFunctionKey,
+  targets: T[],
+): { target: T; task: WeeklyTaskTemplate }[] {
+  const pool = WEEKLY_TASKS[fn];
+  const used = new Set<number>();
+  const picks = targets.map((target) => {
+    const folded = foldVietnamese(target.title);
+    const index = pool.findIndex((task, i) => !used.has(i) && task.match.test(folded));
+    if (index >= 0) {
+      used.add(index);
+    }
+    return { target, index };
+  });
+  return picks.map(({ target, index }) => {
+    let chosen = index;
+    if (chosen < 0) {
+      chosen = pool.findIndex((_, i) => !used.has(i));
+      if (chosen >= 0) {
+        used.add(chosen);
+      }
+    }
+    return { target, task: pool[chosen >= 0 ? chosen : 0] };
+  });
 }
 
 /** This week's tasks from a plan: per function 1-3 tasks tied to the month's milestone. */
-export function buildWeeklyDraft(
-  plan: Pick<CeoPlanContent, 'year' | 'functions'>,
-  now: Date,
-): CeoWeeklyDraft {
-  const month = ceoPlanMonth(plan.year, now);
+export function buildWeeklyDraft(plan: Pick<CeoPlanContent, 'functions'>): CeoWeeklyDraft {
   const items: CeoWeeklyDraft['items'] = [];
   for (const fn of plan.functions) {
-    fn.targets.slice(0, CEO_LIMITS.weeklyItemsPerFunction).forEach((planTarget, index) => {
-      const sorted = [...planTarget.milestones].sort((a, b) => a.month - b.month);
-      const milestone = sorted.find((entry) => entry.month >= month) ?? sorted[sorted.length - 1];
-      const task = WEEKLY_TASKS[fn.key][index] ?? WEEKLY_TASKS[fn.key][0];
+    const targets = fn.targets.slice(0, CEO_LIMITS.weeklyItemsPerFunction);
+    for (const { target: planTarget, task } of matchWeeklyTasks(fn.key, targets)) {
       items.push({
         function: fn.key,
         title: task.title,
         ownerRole: planTarget.ownerRole,
-        expectedResult:
-          `Bám mốc tháng ${milestone.month} của “${planTarget.title}”: ${milestone.text}`.slice(
-            0,
-            300,
-          ),
+        expectedResult: task.result,
         hoursLimit: task.hours,
         moneyLimit: roundMoney(planTarget.budget / 52, 1e5),
         targetId: planTarget.id,
       });
-    });
+    }
   }
   return { items: items.slice(0, CEO_LIMITS.weeklyItems) };
 }

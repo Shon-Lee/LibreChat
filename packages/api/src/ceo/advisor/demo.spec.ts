@@ -4,6 +4,7 @@ import {
   ceoPlanDraftSchema,
   ceoWeeklyDraftSchema,
   computePlanMetrics,
+  ceoCurrentMilestone,
 } from 'librechat-data-provider';
 import type { CeoFile, CeoMessage } from 'librechat-data-provider';
 import { CEO_TEST_NOW, ceoTestInput, ceoTestCompany, ceoTestPlanDoc } from '../fixtures.helper';
@@ -102,23 +103,41 @@ describe('plan templates', () => {
     expect(metrics.runwayMonths).toBeGreaterThan(0);
   });
 
-  it('builds weekly tasks tied to the plan targets and the current month', () => {
+  it('builds weekly tasks tied to the plan targets, each with a concrete deliverable', () => {
     const plan = ceoTestPlanDoc(ceoTestCompany(), 'locked', 2026);
-    const weekly = buildWeeklyDraft(plan.content, CEO_TEST_NOW);
+    const weekly = buildWeeklyDraft(plan.content);
     expect(ceoWeeklyDraftSchema.safeParse(weekly).success).toBe(true);
     expect(weekly.items.length).toBeLessThanOrEqual(CEO_LIMITS.weeklyItems);
     const targetIds = new Set(plan.content.functions.flatMap((fn) => fn.targets.map((t) => t.id)));
     for (const item of weekly.items) {
       expect(targetIds.has(item.targetId ?? '')).toBe(true);
-      expect(Number(/tháng (\d+)/.exec(item.expectedResult)?.[1])).toBeGreaterThanOrEqual(11);
+      expect(item.expectedResult).not.toMatch(/Bám mốc/);
     }
     for (const key of ['sales', 'marketing', 'ops', 'finance', 'people']) {
       const count = weekly.items.filter((item) => item.function === key).length;
       expect(count).toBeGreaterThan(0);
       expect(count).toBeLessThanOrEqual(CEO_LIMITS.weeklyItemsPerFunction);
     }
-    const nextYear = buildWeeklyDraft(ceoTestPlanDoc(ceoTestCompany()).content, CEO_TEST_NOW);
-    expect(nextYear.items[0].expectedResult).toContain('tháng 1');
+    const titleOf = (id?: string) =>
+      plan.content.functions.flatMap((fn) => fn.targets).find((t) => t.id === id)?.title ?? '';
+    const finance = weekly.items.filter((item) => item.function === 'finance');
+    for (const item of finance) {
+      const target = titleOf(item.targetId);
+      if (/Thu tiền/.test(target)) {
+        expect(item.title).toMatch(/nợ quá hạn/);
+      } else if (/lãi gộp/.test(target)) {
+        expect(item.title).toMatch(/giá vốn/);
+      } else if (/dự phòng/.test(target)) {
+        expect(item.title).toMatch(/quỹ dự phòng/);
+      }
+    }
+  });
+
+  it('picks the milestone of the month the owner is living in', () => {
+    const plan = ceoTestPlanDoc(ceoTestCompany(), 'locked', 2026);
+    const target = plan.content.functions[0].targets[0];
+    expect(ceoCurrentMilestone(target, 2026, CEO_TEST_NOW)?.month).toBeGreaterThanOrEqual(11);
+    expect(ceoCurrentMilestone(target, 2099, CEO_TEST_NOW)?.month).toBe(1);
   });
 });
 
@@ -171,6 +190,53 @@ describe('demo advisor intents', () => {
     const turn = await advisor.reply(ceoTestInput('Lập kế hoạch năm 2027', { files: [file] }));
     expect(turn.text).toContain('Em đã đọc bao-cao.xlsx');
     expect(turn.plan?.functions[0].targets[0]).toMatchObject({ from: 24, source: 'file' });
+  });
+
+  it('lets the file move cash, runway and the bottleneck, and notes what changed', async () => {
+    const company = ceoTestCompany();
+    const base = ceoTestPlanDoc(company, 'locked');
+    const file: CeoFile = {
+      id: 'e'.repeat(24),
+      companyId: 'c'.repeat(24),
+      name: 'bao-cao-kinh-doanh-2026.xlsx',
+      mime: 'application/vnd.ms-excel',
+      size: 100,
+      kind: 'sheet',
+      readStatus: 'read',
+      summary: '1 bảng',
+      numbers: [
+        { label: 'Doanh thu 2026 (triệu đồng)', value: 18500, unit: 'triệu', where: 'B2' },
+        { label: 'Chi phí cố định mỗi tháng', value: 420, unit: 'triệu', where: 'B3' },
+        { label: 'Lợi nhuận gộp', value: 4070, unit: 'triệu', where: 'B4' },
+        { label: 'Tiền mặt cuối kỳ', value: 2300, unit: 'triệu', where: 'B5' },
+        { label: 'Tỷ lệ đơn giao trễ (%)', value: 7.5, unit: '%', where: 'B9' },
+      ],
+      uploadedAt: '',
+    };
+    const turn = await advisor.reply(
+      ceoTestInput('Lập lại kế hoạch năm 2027 theo file này', {
+        company,
+        plan: base,
+        files: [file],
+      }),
+    );
+    expect(turn.action).toBe('plan');
+    expect(turn.companyPatch).toMatchObject({ cashOnHand: 2.3e9, monthlyFixedCost: 420e6 });
+    expect(turn.plan?.bottleneck).toContain('7,5%');
+    const onTime = turn.plan?.functions
+      .flatMap((fn) => fn.targets)
+      .find((target) => /đúng hẹn/i.test(target.title));
+    expect(onTime).toMatchObject({ from: 92.5, source: 'file' });
+    expect(turn.text).toContain('tiền mặt 2,3 tỷ');
+    expect(turn.changeNote).toMatch(/^Đổi /);
+    expect(turn.changeNote).not.toBe('Lập lại kế hoạch');
+  });
+
+  it('never reads a revised target as last year revenue', async () => {
+    const plan = ceoTestPlanDoc(ceoTestCompany(), 'draft');
+    const turn = await advisor.reply(ceoTestInput('Tăng doanh thu lên 23 tỷ', { plan }));
+    expect(turn.action).toBe('revise_plan');
+    expect(turn.companyPatch?.revenueLastYear).toBeUndefined();
   });
 
   it('revises the plan target when the owner states a new number', async () => {

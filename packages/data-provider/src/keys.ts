@@ -74,6 +74,7 @@ export enum QueryKeys {
   ceoDocs = 'ceoDocs',
   ceoDoc = 'ceoDoc',
   ceoFile = 'ceoFile',
+  ceoFiles = 'ceoFiles',
   strategyCompanies = 'strategyCompanies',
   strategyActiveCompany = 'strategyActiveCompany',
   strategyOverview = 'strategyOverview',

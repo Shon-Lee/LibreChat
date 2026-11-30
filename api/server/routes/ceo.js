@@ -49,6 +49,7 @@ router.post(
   ceoUploadErrorHandler,
   handlers('fileUpload'),
 );
+router.get('/companies/:companyId/files', handlers('files'));
 router.get('/companies/:companyId/files/:fileId', handlers('file'));
 
 module.exports = router;

@@ -277,7 +277,8 @@ export const ceoDocTarget = (companyId: string, docId: string, targetId: string)
   `${ceoDoc(companyId, docId)}/targets/${encodeURIComponent(targetId)}`;
 export const ceoDocItem = (companyId: string, docId: string, itemId: string) =>
   `${ceoDoc(companyId, docId)}/items/${encodeURIComponent(itemId)}`;
-export const ceoFiles = (companyId: string) => `${ceoCompanyRoot(companyId)}/files`;
+export const ceoFiles = (companyId: string, params: Record<string, unknown> = {}) =>
+  `${ceoCompanyRoot(companyId)}/files${buildQuery(params)}`;
 export const ceoFile = (companyId: string, fileId: string) =>
   `${ceoFiles(companyId)}/${encodeURIComponent(fileId)}`;
 

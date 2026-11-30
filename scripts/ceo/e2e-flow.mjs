@@ -2,10 +2,13 @@
 // Full CEO OS flow in real Chrome at desktop and phone widths, with screenshots.
 // Needs the stack running (npm run ceo:backend + Vite on :3390). Usage:
 //   node scripts/ceo/e2e-flow.mjs [--base http://localhost:3390] [--out docs/ux-chat-artifact/png]
+// Runs as its own throwaway owner (CEO_OS_E2E_EMAIL, default e2e@ceo-os.local), emptied before
+// each run, so the demo owner's conversations and plan versions are never touched.
 import path from 'node:path';
 import { mkdirSync } from 'node:fs';
 import { chromium } from '@playwright/test';
 import { repoRoot } from './env.mjs';
+import { runSeed } from './seed.mjs';
 
 const arg = (name, fallback) => {
   const index = process.argv.indexOf(`--${name}`);
@@ -13,8 +16,8 @@ const arg = (name, fallback) => {
 };
 const BASE = arg('base', 'http://localhost:3390');
 const OUT = path.resolve(repoRoot, arg('out', 'docs/ux-chat-artifact/png'));
-const EMAIL = process.env.CEO_OS_DEMO_EMAIL || 'demo@ceo-os.local';
-const PASSWORD = process.env.CEO_OS_DEMO_PASSWORD || 'CeoOs!2026';
+const EMAIL = process.env.CEO_OS_E2E_EMAIL || 'e2e@ceo-os.local';
+const PASSWORD = process.env.CEO_OS_E2E_PASSWORD || 'CeoOs!2026-e2e';
 const SAMPLE = path.join(repoRoot, 'docs/ux-chat-artifact/sample/bao-cao-kinh-doanh-2026.xlsx');
 const YEAR = new Date().getFullYear() + 1;
 const VIEWPORTS = [
@@ -24,6 +27,8 @@ const VIEWPORTS = [
 const extraWidths = (arg('also', '') || '').split(',').filter(Boolean).map(Number);
 
 mkdirSync(OUT, { recursive: true });
+const resetOwner = () =>
+  runSeed({ env: { CEO_OS_DEMO_EMAIL: EMAIL, CEO_OS_DEMO_PASSWORD: PASSWORD }, reset: true });
 const results = [];
 let current = null;
 
@@ -60,6 +65,25 @@ async function shot(page, vp, name, step) {
   }
 }
 
+/**
+ * F5 on a route must land back on the same screen (never /login) and render it again.
+ * Waits for the network to settle first: under the Vite dev server every load pulls ~1,700
+ * unbundled modules, and reloading over in-flight lazy chunks exhausts Chrome's request slots
+ * (ERR_INSUFFICIENT_RESOURCES), which says nothing about the app.
+ */
+async function reloadCheck(page, selector, step, label) {
+  const before = new URL(page.url()).pathname;
+  await page.waitForLoadState('networkidle', { timeout: 30000 }).catch(() => {});
+  await page.reload({ timeout: 90000 });
+  await page.locator(selector).first().waitFor({ timeout: 45000 });
+  const after = new URL(page.url()).pathname;
+  if (after !== before) {
+    throw new Error(`reload on ${before} landed on ${after}`);
+  }
+  step.reloads.push(before);
+  step.steps.push(`reload ${label}`);
+}
+
 async function send(page, text) {
   const box = page.locator('#cos-composer-input');
   await box.fill(text);
@@ -84,6 +108,8 @@ async function openArtifactFromChat(page) {
 }
 
 async function runViewport(browser, vp) {
+  // every viewport starts from the same empty company
+  await resetOwner();
   const context = await browser.newContext({
     viewport: { width: vp.width, height: vp.height },
     deviceScaleFactor: vp.phone ? 2 : 1,
@@ -101,7 +127,14 @@ async function runViewport(browser, vp) {
       document.head.appendChild(style);
     });
   });
-  const step = { viewport: vp.name, consoleErrors: [], overflow: [], shots: [], steps: [] };
+  const step = {
+    viewport: vp.name,
+    consoleErrors: [],
+    overflow: [],
+    shots: [],
+    steps: [],
+    reloads: [],
+  };
   page.on('console', (msg) => {
     if (msg.type() === 'error') {
       step.consoleErrors.push(msg.text().slice(0, 300));
@@ -126,6 +159,7 @@ async function runViewport(browser, vp) {
   // 2. chat: new thread, ask for the year plan
   await page.goto(`${BASE}/chat`);
   await page.locator('#cos-composer-input').waitFor();
+  await reloadCheck(page, '#cos-composer-input', step, '/chat');
   await shot(page, vp, '01-chat-start', step);
   await send(page, `Lập giúp tôi kế hoạch năm ${YEAR} cho 5 mảng.`);
   mark('chat reply');
@@ -145,6 +179,7 @@ async function runViewport(browser, vp) {
       .waitFor({ timeout: 30000 });
   }
   await shot(page, vp, '03-chat-plan-locked', step);
+  await reloadCheck(page, '.cos-panel .cos-board', step, '/chat?artifact');
   mark('plan locked');
 
   // 4. evidence drawer from the canvas
@@ -165,6 +200,7 @@ async function runViewport(browser, vp) {
   // 5. /plan: year plan with lean summary
   await page.goto(`${BASE}/plan`);
   await page.locator('.cos-board').waitFor({ timeout: 30000 });
+  await reloadCheck(page, '.cos-board', step, '/plan');
   await shot(page, vp, '05-plan-year', step);
   mark('plan view');
 
@@ -186,12 +222,14 @@ async function runViewport(browser, vp) {
     await done.first().click();
     await page.locator('.cos-task[data-status="done"]').first().waitFor({ timeout: 20000 });
   }
+  await reloadCheck(page, '.cos-task', step, '/plan/week');
   await shot(page, vp, '06-plan-week', step);
   mark('weekly accept + done');
 
   // 7. /plan/org: lean org
   await page.goto(`${BASE}/plan/org`);
   await page.locator('.cos-org-kpis').waitFor({ timeout: 30000 });
+  await reloadCheck(page, '.cos-org-kpis', step, '/plan/org');
   await shot(page, vp, '07-plan-org', step);
   mark('lean org');
 
@@ -227,19 +265,25 @@ async function runViewport(browser, vp) {
   await page.goto(`${BASE}/plan/library`);
   await page.locator('.cos-lib').waitFor();
   await page.locator('.cos-doc').first().waitFor({ timeout: 20000 });
+  await reloadCheck(page, '.cos-doc', step, '/plan/library');
   await shot(page, vp, '10-library', step);
   const search = page.locator('.cos-search input');
   const filtered = page.waitForResponse(
-    (res) => res.url().includes('/docs') && res.url().includes('q=bao'),
+    (res) => res.url().includes('/files') && res.url().includes('q=bao'),
     { timeout: 20000 },
   );
   await search.fill('bao cao kinh doanh');
   await filtered;
-  await page.locator('.cos-doc').first().waitFor({ timeout: 20000 });
+  await page
+    .locator('.cos-doc-file')
+    .filter({ hasText: 'bao-cao-kinh-doanh-2026.xlsx' })
+    .first()
+    .waitFor({ timeout: 20000 });
   await shot(page, vp, '11-library-search-file', step);
-  await page.locator('.cos-doc .cos-doc-open').first().click();
+  await page.locator('.cos-doc:not(.cos-doc-file) .cos-doc-open').first().click();
   await page.locator('.cos-reader .cos-board').waitFor({ timeout: 20000 });
   await shot(page, vp, '12-library-reader', step);
+  await reloadCheck(page, '.cos-reader .cos-board', step, 'library reader');
   mark('found in Tủ hồ sơ');
 
   await context.close();
@@ -277,9 +321,10 @@ try {
       failed = true;
       await current?.page
         .screenshot({ path: path.join(OUT, `zz-fail-${vp.name}.png`) })
-        .catch(() => {});
+        .catch((shotError) => console.error(`[${vp.name}] no failure shot: ${shotError}`));
+      const where = error instanceof Error ? (error.stack ?? '').match(/e2e-flow\.mjs:\d+/) : null;
       console.error(
-        `[${vp.name}] FAILED: ${error instanceof Error ? error.message.split('\n')[0] : error}`,
+        `[${vp.name}] FAILED at ${where?.[0] ?? '?'}: ${error instanceof Error ? error.message.split('\n')[0] : error}`,
       );
     }
   }
@@ -291,6 +336,7 @@ try {
     viewports: results.map((r) => ({
       viewport: r.viewport,
       steps: r.steps,
+      reloads: r.reloads,
       consoleErrors: r.consoleErrors,
       overflow: r.overflow,
       shots: r.shots.length,

@@ -1,7 +1,10 @@
 import { z } from 'zod';
+import path from 'node:path';
 import mongoose from 'mongoose';
+import { rm } from 'node:fs/promises';
 import { SystemRoles } from 'librechat-data-provider';
 import { createModels, createMethods, tenantStorage } from '@librechat/data-schemas';
+import type { CeoClearResult } from '@librechat/data-schemas';
 import type { CeoCompany } from 'librechat-data-provider';
 import { hashSecret, compareSecret } from '../auth/hashing';
 import { ceoDefaultRoles } from './advisor/templates';
@@ -16,10 +19,44 @@ export interface CeoSeedResult {
   company: CeoCompany;
   createdUser: boolean;
   createdCompany: boolean;
+  /** Set when `reset` cleared an existing company. */
+  cleared?: CeoClearResult;
 }
 
-/** Idempotent: one verified local demo owner and one company (no plan is pre-generated). */
-export async function runCeoSeed(env: NodeJS.ProcessEnv = process.env): Promise<CeoSeedResult> {
+export interface CeoSeedOptions {
+  /** Empty an existing company (threads, docs, files and their uploads) and restore its profile. */
+  reset?: boolean;
+  /** Upload root of the running server; required with `reset` so stored files go too. */
+  uploadDir?: string;
+}
+
+const HEX_ID = /^[a-f0-9]{24}$/i;
+
+const demoCompanyFields = () => ({
+  name: CEO_DEMO_COMPANY_NAME,
+  industry: 'manufacturing' as const,
+  region: 'Bình Dương',
+  headcount: 46,
+  revenueLastYear: 18.2e9,
+  cashOnHand: 3.1e9,
+  monthlyFixedCost: 620e6,
+  description:
+    'Xưởng in và sản xuất thùng carton, túi giấy cho các nhà máy thực phẩm và đồ gia dụng ở Bình Dương. ' +
+    'Khách chính là 12 nhà máy quen, đơn hàng theo mùa, cao điểm từ tháng 8 đến Tết.',
+  roles: ceoDefaultRoles('manufacturing', 46),
+});
+
+/**
+ * Idempotent: one verified local owner (`CEO_OS_DEMO_EMAIL`, default the demo owner) and one
+ * company (no plan is pre-generated). With `reset`, an existing company is emptied first.
+ */
+export async function runCeoSeed(
+  env: NodeJS.ProcessEnv = process.env,
+  options: CeoSeedOptions = {},
+): Promise<CeoSeedResult> {
+  if (options.reset && !options.uploadDir) {
+    throw new Error('CEO_SEED_CONFIGURATION');
+  }
   const email = z
     .string()
     .trim()
@@ -76,22 +113,29 @@ export async function runCeoSeed(env: NodeJS.ProcessEnv = process.env): Promise<
         await db.awaitAuthUserDocEviction(userId);
       }
       const existing = await db.findCeoCompanyByName(userId, CEO_DEMO_COMPANY_NAME);
+      if (existing && options.reset && options.uploadDir && HEX_ID.test(existing.id)) {
+        const scope = { userId, companyId: existing.id };
+        const [cleared, company] = await Promise.all([
+          db.clearCeoCompanyContent(scope),
+          db.updateCeoCompany(scope, demoCompanyFields()),
+          rm(path.join(path.resolve(options.uploadDir), userId, existing.id), {
+            recursive: true,
+            force: true,
+          }),
+        ]);
+        return {
+          email: email.data,
+          userId,
+          company: company ?? existing,
+          createdUser,
+          createdCompany: false,
+          cleared,
+        };
+      }
       if (existing) {
         return { email: email.data, userId, company: existing, createdUser, createdCompany: false };
       }
-      const company = await db.createCeoCompany(userId, {
-        name: CEO_DEMO_COMPANY_NAME,
-        industry: 'manufacturing',
-        region: 'Bình Dương',
-        headcount: 46,
-        revenueLastYear: 18.2e9,
-        cashOnHand: 3.1e9,
-        monthlyFixedCost: 620e6,
-        description:
-          'Xưởng in và sản xuất thùng carton, túi giấy cho các nhà máy thực phẩm và đồ gia dụng ở Bình Dương. ' +
-          'Khách chính là 12 nhà máy quen, đơn hàng theo mùa, cao điểm từ tháng 8 đến Tết.',
-        roles: ceoDefaultRoles('manufacturing', 46),
-      });
+      const company = await db.createCeoCompany(userId, demoCompanyFields());
       return { email: email.data, userId, company, createdUser, createdCompany: true };
     });
   } finally {

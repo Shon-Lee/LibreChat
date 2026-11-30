@@ -54,19 +54,58 @@ if (seedCode !== 0) {
   process.exit(seedCode ?? 1);
 }
 
-const server = run([path.join(repoRoot, 'api/server/index.js')]);
+// The API is supervised: a crash (or a killed process) restarts it with a short backoff, so the
+// web app sees a few seconds of 502 instead of a dead backend. mongod is restarted the same way.
+let server = null;
 let stopping = false;
+let failures = 0;
+let startedAt = 0;
+
+const startServer = () => {
+  startedAt = Date.now();
+  server = run([path.join(repoRoot, 'api/server/index.js')]);
+  server.on('exit', (code, signal) => {
+    if (stopping) {
+      return;
+    }
+    failures = Date.now() - startedAt > 60_000 ? 1 : failures + 1;
+    const delay = Math.min(15_000, 1000 * 2 ** (failures - 1));
+    console.error(
+      `[ceo:backend] API exited (${signal ?? code}); restarting in ${Math.round(delay / 1000)}s`,
+    );
+    setTimeout(() => {
+      if (!stopping) {
+        startServer();
+      }
+    }, delay);
+  });
+};
+
+const watchMongo = (child) => {
+  child?.on('exit', async (code) => {
+    if (stopping) {
+      return;
+    }
+    console.error(`[ceo:mongo] mongod exited (${code}); restarting`);
+    try {
+      mongo = await startCeoMongo({ stdio: 'ignore' });
+      watchMongo(mongo);
+    } catch (error) {
+      console.error(`[ceo:mongo] ${error instanceof Error ? error.message : 'failed to restart'}`);
+    }
+  });
+};
+
 const stop = () => {
   if (stopping) {
     return;
   }
   stopping = true;
-  server.kill();
+  server?.kill();
   mongo?.kill();
+  setTimeout(() => process.exit(0), 500);
 };
 process.on('SIGINT', stop);
 process.on('SIGTERM', stop);
-server.on('exit', (code) => {
-  mongo?.kill();
-  process.exit(code ?? 0);
-});
+watchMongo(mongo);
+startServer();

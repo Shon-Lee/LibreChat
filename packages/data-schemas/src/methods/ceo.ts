@@ -1,5 +1,6 @@
 import {
   foldVietnamese,
+  ceoFileSearchText,
   ceoPlanContentSchema,
   ceoWeeklyContentSchema,
   ceoCompanyInputSchema,
@@ -18,6 +19,7 @@ import type {
   CeoThreadSummary,
   CeoWeeklyContent,
   CeoDocListParams,
+  CeoFileListParams,
 } from 'librechat-data-provider';
 import type { FilterQuery } from 'mongoose';
 import type {
@@ -125,6 +127,16 @@ export interface CeoMethods {
   createCeoFile(scope: CeoScope, data: CeoFileCreate): Promise<CeoFile>;
   getCeoFile(scope: CeoScope, fileId: string): Promise<CeoFile | null>;
   getCeoFiles(scope: CeoScope, fileIds: string[]): Promise<CeoFile[]>;
+  /** The company's uploaded files, newest first; `q` matches the name without accents or dashes. */
+  listCeoFiles(scope: CeoScope, params?: CeoFileListParams): Promise<CeoFile[]>;
+  /** Removes every thread, doc and file record of one company (the company itself stays). */
+  clearCeoCompanyContent(scope: CeoScope): Promise<CeoClearResult>;
+}
+
+export interface CeoClearResult {
+  threads: number;
+  docs: number;
+  files: number;
 }
 
 const OBJECT_ID = /^[a-f0-9]{24}$/i;
@@ -303,6 +315,23 @@ export function createCeoMethods(mongoose: typeof import('mongoose')): CeoMethod
   }
 
   return {
+    async clearCeoCompanyContent(scope) {
+      if (!validScope(scope)) {
+        return { threads: 0, docs: 0, files: 0 };
+      }
+      const filter = scoped(scope);
+      const [threads, docs, files] = await Promise.all([
+        CeoThread.deleteMany(filter),
+        CeoDoc.deleteMany(filter),
+        CeoFile.deleteMany(filter),
+      ]);
+      return {
+        threads: threads.deletedCount,
+        docs: docs.deletedCount,
+        files: files.deletedCount,
+      };
+    },
+
     async listCeoCompanies(userId) {
       if (!isId(userId)) {
         return [];
@@ -619,6 +648,19 @@ export function createCeoMethods(mongoose: typeof import('mongoose')): CeoMethod
       >();
       const byId = new Map(rows.map((row) => [row._id.toString(), toFile(row)]));
       return ids.flatMap((id) => (byId.has(id) ? [byId.get(id) as CeoFile] : []));
+    },
+
+    async listCeoFiles(scope, params = {}) {
+      if (!validScope(scope)) {
+        return [];
+      }
+      const rows = await CeoFile.find(scoped(scope))
+        .sort({ createdAt: -1, _id: -1 })
+        .limit(200)
+        .lean<Lean<CeoFileStorage>[]>();
+      const q = params.q ? ceoFileSearchText(params.q) : '';
+      const files = rows.map(toFile);
+      return q ? files.filter((file) => ceoFileSearchText(file.name).includes(q)) : files;
     },
   };
 }

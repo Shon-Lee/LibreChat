@@ -163,12 +163,39 @@ describe('computePlanMetrics', () => {
     const automate = metrics.suggestions.find((item) => item.kind === 'automate');
     expect(automate).toMatchObject({
       roleKeys: ['sale'],
-      hoursSavedPerWeek: 30,
+      hoursSavedPerWeek: 15,
       origin: 'computed',
     });
     expect(metrics.suggestions.find((item) => item.kind === 'no_hire')?.origin).toBe('advisor');
-    expect(metrics.hoursSavedPerWeek).toBe(30);
+    expect(metrics.hoursSavedPerWeek).toBe(15);
     expect(metrics.moneySavedPerMonth).toBe(8_000_000);
+  });
+
+  it('does not count a role twice when the advisor already has an idea for it', () => {
+    const plan = buildPlan({
+      routines: [
+        {
+          roleKey: 'sale',
+          function: 'sales',
+          title: 'Nhập đơn',
+          hoursPerWeek: 60,
+          automatable: true,
+        },
+      ],
+      leanIdeas: [
+        {
+          kind: 'no_hire',
+          title: 'Chưa tuyển thêm',
+          detail: 'Phần mềm bán hàng',
+          roleKeys: ['sale'],
+          hoursSavedPerWeek: 10,
+          moneySavedPerMonth: 0,
+        },
+      ],
+    });
+    const metrics = computePlanMetrics(plan, company);
+    expect(metrics.suggestions.filter((item) => item.kind === 'automate')).toHaveLength(0);
+    expect(metrics.hoursSavedPerWeek).toBe(10);
   });
 
   it('suggests merging two under-loaded roles that share a function', () => {

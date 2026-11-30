@@ -43,6 +43,7 @@ export type CeoOperation =
   | 'targetPatch'
   | 'itemPatch'
   | 'fileUpload'
+  | 'files'
   | 'file';
 
 export interface CeoLogger {
@@ -96,6 +97,8 @@ const docsQuery = z.object({
   q: z.string().trim().max(200).optional(),
 });
 
+const filesQuery = z.object({ q: z.string().trim().max(200).optional() });
+
 function parse<T extends z.ZodTypeAny>(schema: T, value: unknown): z.output<T> {
   const result = schema.safeParse(value ?? {});
   if (!result.success) {
@@ -145,7 +148,7 @@ export function createCeoHandlers(
     if (existing) {
       return existing;
     }
-    const content = assignWeeklyIds(draft ?? buildWeeklyDraft(plan.content, timestamp), {
+    const content = assignWeeklyIds(draft ?? buildWeeklyDraft(plan.content), {
       weekOf,
       planId: plan.id,
     });
@@ -510,6 +513,12 @@ export function createCeoHandlers(
       case 'fileUpload':
         res.status(201).json(await uploadFile(req, scope));
         return;
+      case 'files': {
+        const query = parse(filesQuery, req.query);
+        await requireCompany(scope);
+        res.json({ items: await db.listCeoFiles(scope, query) });
+        return;
+      }
       case 'file': {
         await requireCompany(scope);
         const file = await db.getCeoFile(scope, String(req.params.fileId ?? ''));

@@ -257,6 +257,13 @@ describe('CEO OS methods', () => {
     });
     expect(saved).toMatchObject({ ok: true });
     expect(await db.listCeoDocs(a, { q: 'bao cao kinh doanh' })).toHaveLength(1);
+
+    expect(await db.listCeoFiles(a, { q: 'bao cao kinh doanh' })).toEqual([
+      expect.objectContaining({ id: own.id, name: 'Báo-cáo_kinh-doanh-2026.xlsx' }),
+    ]);
+    expect(await db.listCeoFiles(a, { q: 'bi mat' })).toEqual([]);
+    expect(await db.listCeoFiles(a)).toHaveLength(1);
+    expect(await db.listCeoFiles(b)).toEqual([expect.objectContaining({ id: foreign.id })]);
   });
 
   it('caps thread history and sets the title once', async () => {
@@ -284,6 +291,45 @@ describe('CEO OS methods', () => {
         message('m2', 'x'),
       ]),
     ).toBeNull();
+  });
+
+  it('clears one company content and leaves the company and other owners untouched', async () => {
+    const a = await company(userA);
+    const other = await company(userA, 'Công ty khác');
+    const b = await company(userB);
+    for (const scope of [a, other, b]) {
+      await createPlan(scope);
+      await db.createCeoThread(scope);
+      await db.createCeoFile(scope, {
+        name: 'so-lieu.xlsx',
+        mime: 'application/vnd.ms-excel',
+        size: 10,
+        kind: 'sheet',
+        readStatus: 'read',
+        summary: '1 bảng, 2 dòng',
+        numbers: [],
+        storagePath: '/tmp/x.xlsx',
+      });
+    }
+
+    expect(await db.clearCeoCompanyContent({ userId: userB, companyId: a.companyId })).toEqual({
+      threads: 0,
+      docs: 0,
+      files: 0,
+    });
+    expect(await db.clearCeoCompanyContent(a)).toEqual({ threads: 1, docs: 1, files: 1 });
+    expect(await db.listCeoDocs(a)).toEqual([]);
+    expect(await db.listCeoThreads(a)).toEqual([]);
+    expect(await db.getCeoCompany(a)).not.toBeNull();
+    for (const scope of [other, b]) {
+      expect(await db.listCeoDocs(scope)).toHaveLength(1);
+      expect(await db.listCeoThreads(scope)).toHaveLength(1);
+    }
+    expect(await db.clearCeoCompanyContent({ userId: 'x', companyId: a.companyId })).toEqual({
+      threads: 0,
+      docs: 0,
+      files: 0,
+    });
   });
 
   it('rejects invalid doc content with an invariant error', async () => {

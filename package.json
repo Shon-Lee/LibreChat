@@ -47,6 +47,8 @@
     "ceo:mongo": "node scripts/ceo/mongo.mjs",
     "ceo:seed": "node scripts/ceo/seed.mjs",
     "ceo:backend": "node scripts/ceo/dev.mjs",
+    "ceo:demo": "node scripts/ceo/demo.mjs",
+    "ceo:e2e": "node scripts/ceo/e2e-flow.mjs --also 1366,1024",
     "backend:inspect": "cross-env NODE_ENV=production node --inspect --expose-gc api/server/index.js",
     "backend:dev": "cross-env NODE_ENV=development npx nodemon api/server/index.js",
     "redis:single": "bash scripts/redis-mode.sh single",

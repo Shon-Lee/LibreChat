@@ -10,6 +10,7 @@ import type {
   CeoFunctionKey,
 } from 'librechat-data-provider';
 import type { AdvisorInput, AdvisorTurn, CeoAdvisor, CeoCompanyNumbers } from './types';
+import type { PlanFileFacts } from './templates';
 import {
   formatMoney,
   formatValue,
@@ -20,7 +21,7 @@ import {
   parseCompanyNumbers,
 } from './numbers';
 import { buildPlanDraft, buildWeeklyDraft, CEO_TEMPLATES } from './templates';
-import { assignPlanIds } from '../content';
+import { assignPlanIds, planChangeNote } from '../content';
 
 export const CEO_ESTIMATE_REPLY = 'Em cứ ước giúp';
 export const CEO_REVENUE_REPLIES: string[] = ['Khoảng 10 tỷ', 'Khoảng 30 tỷ', CEO_ESTIMATE_REPLY];
@@ -104,6 +105,56 @@ function findFileRevenue(files: CeoFile[]): FileRevenue | undefined {
     }
   }
   return undefined;
+}
+
+interface FileFacts {
+  company: CeoCompanyNumbers;
+  plan?: PlanFileFacts;
+  lines: string[];
+}
+
+/** Company numbers (cash, fixed cost) and plan facts (late orders, margin) read from the files. */
+function readFileFacts(files: CeoFile[], revenue?: FileRevenue): FileFacts {
+  const company: CeoCompanyNumbers = {};
+  const lines: string[] = [];
+  let plan: PlanFileFacts | undefined;
+  for (const file of files) {
+    const find = (pattern: RegExp) =>
+      file.numbers.find((item) => pattern.test(foldVietnamese(item.label)));
+    const cash = find(/tien mat|tien gui|so du tien/);
+    const fixed = find(/chi phi co dinh/);
+    const late = find(/giao tre|tre hen/);
+    const gross = find(/loi nhuan gop|lai gop/);
+    if (cash && cash.value > 0 && company.cashOnHand == null) {
+      company.cashOnHand = Math.round(fileNumberToVnd(cash));
+    }
+    if (fixed && fixed.value > 0 && company.monthlyFixedCost == null) {
+      const perYear =
+        /nam/.test(foldVietnamese(fixed.label)) && !/thang/.test(foldVietnamese(fixed.label));
+      company.monthlyFixedCost = Math.round(fileNumberToVnd(fixed) / (perYear ? 12 : 1));
+    }
+    const facts: PlanFileFacts = { fileName: file.name };
+    if (late && late.value >= 0 && late.value < 100) {
+      facts.lateRate = late.value;
+    }
+    if (gross && revenue?.file.id === file.id && revenue.vnd > 0) {
+      facts.grossMargin = Math.round((fileNumberToVnd(gross) / revenue.vnd) * 1000) / 10;
+    }
+    if (!plan && (facts.lateRate != null || facts.grossMargin != null)) {
+      plan = facts;
+    }
+  }
+  if (company.cashOnHand != null && company.monthlyFixedCost) {
+    lines.push(
+      `Theo tệp: tiền mặt ${formatMoney(company.cashOnHand)}, chi phí cố định ${formatMoney(company.monthlyFixedCost)}/tháng; em đã cập nhật hồ sơ công ty và tính lại số tháng tiền mặt.`,
+    );
+  }
+  if (plan?.lateRate != null) {
+    lines.push(
+      `Đơn giao trễ ${formatNumber(plan.lateRate)}% theo tệp; nút thắt và đích giao đúng hẹn đã tính theo số này.`,
+    );
+  }
+  return { company, plan, lines };
 }
 
 function fileLines(files: CeoFile[], revenue?: FileRevenue): string[] {
@@ -207,16 +258,24 @@ export function createDemoAdvisor(): CeoAdvisor {
     mode: 'demo',
     async reply(input: AdvisorInput): Promise<AdvisorTurn> {
       const folded = foldVietnamese(input.text);
-      const companyPatch: CeoCompanyNumbers = parseCompanyNumbers(input.text);
-      const company: CeoCompany = { ...input.company, ...companyPatch };
       const revenueFromFile = findFileRevenue(input.files);
-      const prefix = fileLines(input.files, revenueFromFile);
+      const facts = readFileFacts(input.files, revenueFromFile);
+      const base = input.pendingPlan ?? input.plan;
+      const stated = parseStatedValue(input.text);
+      const revising = Boolean(base && REVISE.test(folded) && stated);
+      // Numbers the owner types win over the file; a revise ("tăng doanh thu lên 23 tỷ") is a new
+      // target, never last year's revenue.
+      const typed = parseCompanyNumbers(input.text);
+      if (revising) {
+        delete typed.revenueLastYear;
+      }
+      const companyPatch: CeoCompanyNumbers = { ...facts.company, ...typed };
+      const company: CeoCompany = { ...input.company, ...companyPatch };
+      const prefix = [...fileLines(input.files, revenueFromFile), ...facts.lines];
       const lastAdvisor = [...input.history]
         .reverse()
         .find((message) => message.role === 'advisor');
       const askedRevenue = lastAdvisor?.quickReplies?.includes(CEO_ESTIMATE_REPLY) ?? false;
-      const base = input.pendingPlan ?? input.plan;
-      const stated = parseStatedValue(input.text);
       const patch = Object.keys(companyPatch).length ? { companyPatch } : {};
       const say = (lines: (string | null | undefined)[]) =>
         [...prefix, ...lines].filter((line): line is string => Boolean(line)).join('\n\n');
@@ -235,9 +294,9 @@ export function createDemoAdvisor(): CeoAdvisor {
         if (input.plan?.status !== 'locked') {
           return {
             text: say([
-              'Cần khóa kế hoạch năm trước, rồi em mới chia việc tuần được.',
+              'Cần chốt kế hoạch năm trước, rồi em mới chia việc tuần được.',
               input.plan
-                ? `Bản nháp “${input.plan.title}” đang chờ trong Tủ hồ sơ: xem 5 mảng rồi bấm Khóa là xong.`
+                ? `Bản nháp “${input.plan.title}” đang chờ trong Tủ hồ sơ: xem 5 mảng rồi bấm “Chốt bản này” là xong.`
                 : 'Chưa có kế hoạch năm nào; em lập trong 1 phút nếu anh/chị muốn.',
             ]),
             action: 'none',
@@ -245,7 +304,7 @@ export function createDemoAdvisor(): CeoAdvisor {
             ...patch,
           };
         }
-        const weekly = buildWeeklyDraft(input.plan.content, input.now);
+        const weekly = buildWeeklyDraft(input.plan.content);
         const progress = computeWeeklyProgress({
           items: weekly.items.map((item, index) => ({
             ...item,
@@ -267,7 +326,7 @@ export function createDemoAdvisor(): CeoAdvisor {
         };
       }
 
-      if (base && REVISE.test(folded) && stated) {
+      if (base && revising && stated) {
         const fnKey = detectFunction(folded) ?? (stated.unit === 'vnd' ? 'sales' : undefined);
         const target = fnKey
           ? base.content.functions.find((fn) => fn.key === fnKey)?.targets[0]
@@ -285,7 +344,7 @@ export function createDemoAdvisor(): CeoAdvisor {
               text: say([
                 `${changeNote}.`,
                 perMonth,
-                'Mốc từng tháng đã tính lại. Bản nháp mới chờ anh/chị xem rồi bấm Khóa.',
+                'Mốc từng tháng đã tính lại. Bản nháp mới chờ anh/chị xem rồi bấm “Chốt bản này”.',
               ]),
               action: 'revise_plan',
               plan: revised.plan,
@@ -380,7 +439,14 @@ export function createDemoAdvisor(): CeoAdvisor {
             ...patch,
           };
         }
-        const plan = buildPlanDraft(company, { year, revenueBase, revenueSource, revenueNote });
+        const plan = buildPlanDraft(company, {
+          year,
+          revenueBase,
+          revenueSource,
+          revenueNote,
+          ...(facts.plan ? { facts: facts.plan } : {}),
+        });
+        const previous = base && base.content.year === year ? base.content : null;
         const metrics = computePlanMetrics(assignPlanIds(plan), company);
         const revenue = plan.functions[0].targets[0];
         const over = metrics.roles.filter((role) => role.status === 'over');
@@ -393,10 +459,11 @@ export function createDemoAdvisor(): CeoAdvisor {
             over.length
               ? `${over[0].name} đang quá tải; phần Bộ máy có cách gỡ mà không cần tuyển.`
               : null,
-            'Em để bản nháp trong Tủ hồ sơ: xem 5 mảng, sửa số nào chưa ưng rồi bấm Khóa.',
+            'Em để bản nháp trong Tủ hồ sơ: xem 5 mảng, sửa số nào chưa ưng rồi bấm “Chốt bản này”.',
           ]),
           action: 'plan',
           plan,
+          ...(previous ? { changeNote: planChangeNote(previous, plan) } : {}),
           quickReplies: [
             'Bộ máy có thừa người không?',
             `Tăng doanh thu lên ${formatNumber(Math.ceil(revenue.to + 2))} tỷ`,
