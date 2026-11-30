@@ -19,6 +19,7 @@ const invalidateCompany = (queryClient: QueryClient, companyId: string) =>
   Promise.all([
     queryClient.invalidateQueries([QueryKeys.ceoOverview, companyId]),
     queryClient.invalidateQueries([QueryKeys.ceoDocs, companyId]),
+    queryClient.invalidateQueries([QueryKeys.ceoFiles, companyId]),
   ]);
 
 const storeDoc = (queryClient: QueryClient, companyId: string, doc: CeoDoc) => {
@@ -107,7 +108,10 @@ export function useCeoUploadFileMutation(companyId: string) {
       form.append('file', file, file.name);
       return dataService.uploadCeoFile(companyId, form);
     },
-    onSuccess: (file) => queryClient.setQueryData([QueryKeys.ceoFile, companyId, file.id], file),
+    onSuccess: (file) => {
+      queryClient.setQueryData([QueryKeys.ceoFile, companyId, file.id], file);
+      return queryClient.invalidateQueries([QueryKeys.ceoFiles, companyId]);
+    },
   });
 }
 

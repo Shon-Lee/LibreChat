@@ -49,10 +49,17 @@ function RoleRow({ role, wide }: { role: CeoRoleLoad; wide: boolean }) {
   const vacantPct = role.loadHours > 0 ? 100 : 0;
   const pct = role.loadRatio == null ? vacantPct : Math.round(role.loadRatio * 100);
   const fns = role.functions.map((fn) => localize(FUNCTION_LABEL[fn])).join(', ');
+  const each = role.headcount > 1;
+  const half = (value: number) => Math.round(value * 2) / 2;
+  const load = each ? half(role.loadHours / role.headcount) : role.loadHours;
+  const cap = each ? half(role.capacityHours / role.headcount) : role.capacityHours;
   return (
     <li className="cos-load" data-band={band}>
       <div className="cos-load-who">
-        <b>{role.name}</b>
+        <div className="cos-load-name">
+          <b>{role.name}</b>
+          <span className="cos-load-band">{localize(BAND_KEY[band])}</span>
+        </div>
         <span>
           {wide
             ? localize('com_cos_people', { n: role.headcount })
@@ -71,22 +78,39 @@ function RoleRow({ role, wide }: { role: CeoRoleLoad; wide: boolean }) {
         <i style={{ width: `${Math.min(pct, 150) / 1.5}%` }} />
         <s aria-hidden="true" />
       </div>
-      <b className="cos-load-num num">
-        {hoursShort(role.loadHours)} / {hoursShort(role.capacityHours)}
-      </b>
-      <span className="cos-load-band">{localize(BAND_KEY[band])}</span>
+      <span className="cos-load-num">
+        <b className="num">
+          {hoursShort(load)} / {hoursShort(cap)}
+        </b>
+        {each && <small>{localize('com_cos_load_each')}</small>}
+      </span>
     </li>
   );
 }
 
 export function RoleList({ metrics, wide = false }: { metrics: CeoPlanMetrics; wide?: boolean }) {
+  const localize = useLocalize();
   const sorted = [...metrics.roles].sort((a, b) => (b.loadRatio ?? 9) - (a.loadRatio ?? 9));
+  const healthy = wide ? sorted.filter((role) => loadBand(role) === 'ok') : [];
+  const shown = healthy.length > 1 ? sorted.filter((role) => loadBand(role) !== 'ok') : sorted;
   return (
-    <ul className={cn('cos-loads', wide && 'cos-loads-wide')}>
-      {sorted.map((role) => (
-        <RoleRow key={role.key} role={role} wide={wide} />
-      ))}
-    </ul>
+    <>
+      <ul className={cn('cos-loads', wide && 'cos-loads-wide')}>
+        {shown.map((role) => (
+          <RoleRow key={role.key} role={role} wide={wide} />
+        ))}
+      </ul>
+      {healthy.length > 1 && (
+        <details className="cos-loads-ok">
+          <summary>{localize('com_cos_load_ok_n', { n: healthy.length })}</summary>
+          <ul className="cos-loads cos-loads-wide">
+            {healthy.map((role) => (
+              <RoleRow key={role.key} role={role} wide={wide} />
+            ))}
+          </ul>
+        </details>
+      )}
+    </>
   );
 }
 

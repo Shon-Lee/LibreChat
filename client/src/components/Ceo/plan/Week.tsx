@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Lock, MessageCircle, Pin, Share2 } from 'lucide-react';
+import { Lock, MessageCircle, Pin, Send } from 'lucide-react';
 import { CEO_FUNCTIONS, computeWeeklyProgress } from 'librechat-data-provider';
 import type {
   CeoPlanDoc,
@@ -67,21 +67,28 @@ export function WeekLock({ weekly }: { weekly: CeoWeeklyDoc }) {
   }
   const open = computeWeeklyProgress(weekly.content).suggested;
   return (
-    <button
-      type="button"
-      className="cos-btn cos-btn-sm"
-      disabled={lock.isLoading || open > 0}
-      title={open > 0 ? localize('com_cos_weekly_lock_hint') : undefined}
-      onClick={() =>
-        lock.mutate(weekly.id, {
-          onSuccess: () => toast(localize('com_cos_toast_week_locked')),
-          onError: () => toast(localize('com_cos_error_generic')),
-        })
-      }
-    >
-      <Lock size={14} aria-hidden="true" />
-      {localize('com_cos_weekly_lock')}
-    </button>
+    <>
+      {open > 0 && (
+        <span className="cos-lock-hint" id="cos-week-lock-hint">
+          {localize('com_cos_weekly_lock_left', { n: open })}
+        </span>
+      )}
+      <button
+        type="button"
+        className="cos-btn cos-btn-sm"
+        disabled={lock.isLoading || open > 0}
+        aria-describedby={open > 0 ? 'cos-week-lock-hint' : undefined}
+        onClick={() =>
+          lock.mutate(weekly.id, {
+            onSuccess: () => toast(localize('com_cos_toast_week_locked')),
+            onError: () => toast(localize('com_cos_error_generic')),
+          })
+        }
+      >
+        <Lock size={14} aria-hidden="true" />
+        {localize('com_cos_weekly_lock')}
+      </button>
+    </>
   );
 }
 
@@ -147,13 +154,17 @@ export default function WeekView({
             className="cos-btn cos-btn-sm cos-btn-pri"
             onClick={() => setExportScope('')}
           >
-            <Share2 size={14} aria-hidden="true" />
+            <Send size={14} aria-hidden="true" />
             {localize('com_cos_week_export')}
           </button>
         )}
       </div>
       {weekly && (
-        <div className="cos-pills" role="group" aria-label={localize('com_cos_week_filter')}>
+        <div
+          className="cos-pills cos-pills-scroll"
+          role="group"
+          aria-label={localize('com_cos_week_filter')}
+        >
           <button
             type="button"
             className="cos-pill"

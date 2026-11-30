@@ -41,7 +41,7 @@ export function CeoProvider({
   const toast = useCallback((text: string) => {
     setMessage(text);
     clearTimeout(timer.current);
-    timer.current = setTimeout(() => setMessage(null), 8000);
+    timer.current = setTimeout(() => setMessage(null), 4000);
   }, []);
   const value = useMemo(
     () => ({ company, mode, toast, askAdvisor, attachFile }),

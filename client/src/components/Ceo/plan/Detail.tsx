@@ -33,6 +33,8 @@ export function parseInput(raw: string, unit: string): number | null {
       value *= 1e9;
     } else if (/tri[ệe]u|tr\b/i.test(raw)) {
       value *= 1e6;
+    } else if (/ngh[ìi]n|ng[àa]n|\dk\b|\sk\b/i.test(raw)) {
+      value *= 1e3;
     }
   }
   return Number.isFinite(value) ? value : null;
@@ -268,8 +270,16 @@ export default function Detail({
     weekly?.content.items.filter((item) => item.function === fn.key && item.status !== 'skipped') ??
     [];
   const hours = items.reduce((sum, item) => sum + item.hoursLimit, 0);
-  const firstText = (chip: MonthChip) =>
-    fn.targets.flatMap((t) => t.milestones).find((m) => chip.months.includes(m.month))?.text ?? '';
+  /** The lead target's milestone at the chip's last month: "Tháng 4–12" reads the year-end total. */
+  const chipText = (chip: MonthChip) => {
+    for (const target of fn.targets) {
+      const inChip = target.milestones.filter((m) => chip.months.includes(m.month));
+      if (inChip.length) {
+        return inChip.reduce((last, m) => (m.month > last.month ? m : last)).text;
+      }
+    }
+    return '';
+  };
 
   return (
     <div
@@ -318,7 +328,7 @@ export default function Detail({
                   {chip.label}
                   {chip.live && <em>{localize('com_cos_fd_live')}</em>}
                 </span>
-                <span className="cos-mchip-text">{firstText(chip)}</span>
+                <span className="cos-mchip-text">{chipText(chip)}</span>
               </button>
             ))}
           </div>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { foldVietnamese } from 'librechat-data-provider';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { FileText, Paperclip, Plus, Users, X } from 'lucide-react';
+import { FileText, Paperclip, Search, Users, X } from 'lucide-react';
 import type { CeoOverview, CeoMessage } from 'librechat-data-provider';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import type { TranslationKeys } from '~/hooks/useLocalize';
@@ -185,6 +186,16 @@ export default function ChatScreen({
     window.addEventListener('pointerup', up);
   };
 
+  const [historyQuery, setHistoryQuery] = useState('');
+  const historyItems = useMemo(() => {
+    const items = threads.data?.items ?? [];
+    const query = foldVietnamese(historyQuery.trim());
+    if (!query) {
+      return items;
+    }
+    return items.filter((item) => foldVietnamese(`${item.title} ${item.lastText}`).includes(query));
+  }, [threads.data?.items, historyQuery]);
+
   const lastAdvisor = [...messages].reverse().find((message) => message.role === 'advisor');
   const pendingText = send.isLoading ? send.variables?.text : undefined;
   const sendError = send.isError ? errorCode(send.error) : undefined;
@@ -203,17 +214,6 @@ export default function ChatScreen({
         >
           <div className="cos-history-head">
             <h2>{localize('com_cos_history')}</h2>
-            <button
-              type="button"
-              className="cos-btn cos-btn-sm"
-              onClick={() => {
-                onHistoryOpen(false);
-                navigate(chatPath());
-              }}
-            >
-              <Plus size={15} aria-hidden="true" />
-              {localize('com_cos_new_chat')}
-            </button>
             {historyOpen && (
               <button
                 type="button"
@@ -225,11 +225,29 @@ export default function ChatScreen({
               </button>
             )}
           </div>
+          {(threads.data?.items.length ?? 0) > 0 && (
+            <label className="cos-history-search">
+              <Search size={14} aria-hidden="true" />
+              <span className="sr-only">{localize('com_cos_history_search')}</span>
+              <input
+                type="search"
+                className="cos-input"
+                value={historyQuery}
+                placeholder={localize('com_cos_history_search')}
+                onChange={(event) => setHistoryQuery(event.target.value)}
+              />
+            </label>
+          )}
           <ul className="cos-history-list">
             {threads.data?.items.length === 0 && (
               <li className="cos-muted cos-history-empty">{localize('com_cos_history_empty')}</li>
             )}
-            {threads.data?.items.map((item) => (
+            {threads.data?.items.length !== 0 && historyItems.length === 0 && (
+              <li className="cos-muted cos-history-empty">
+                {localize('com_cos_history_no_match')}
+              </li>
+            )}
+            {historyItems.map((item) => (
               <li key={item.id}>
                 <button
                   type="button"

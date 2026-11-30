@@ -111,8 +111,13 @@ export default function ExportDialog({
     return out.join('\n');
   }, [company.name, heading, statusLine, scope, plan.headline, plan.roles, lines, tasks, localize]);
 
+  /** Closing the native dialog fires `close`, which unmounts it through `onClose` exactly once. */
   const close = () => {
-    dialogRef.current?.close();
+    const dialog = dialogRef.current;
+    if (dialog?.open) {
+      dialog.close();
+      return;
+    }
     onClose();
   };
 
@@ -154,9 +159,22 @@ export default function ExportDialog({
       ref={dialogRef}
       className="cos-dialog"
       aria-labelledby="cos-export-title"
+      onClose={onClose}
       onCancel={(event) => {
         event.preventDefault();
         close();
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          close();
+        }
+      }}
+      onClick={(event) => {
+        // A click on the dialog element itself lands on the backdrop, outside the content.
+        if (event.target === event.currentTarget) {
+          close();
+        }
       }}
     >
       <div className="cos-dialog-head">
@@ -229,6 +247,10 @@ export default function ExportDialog({
         </div>
       </div>
       <div className="cos-dialog-foot">
+        <button type="button" className="cos-btn" onClick={close}>
+          {localize('com_cos_close')}
+        </button>
+        <span className="cos-grow" />
         <button type="button" className="cos-btn" onClick={() => window.print()}>
           <Printer size={16} aria-hidden="true" />
           {localize('com_cos_export_print')}

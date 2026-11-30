@@ -35,7 +35,7 @@ export default function OrgView({ doc, overview }: { doc: CeoPlanDoc; overview?:
       <div className="cos-org-kpis">
         <div className="cos-org-kpi">
           <h3>{localize('com_cos_org_k_size')}</h3>
-          <b className="num">{metrics.headcount}</b>
+          <b className="num">{localize('com_cos_people', { n: metrics.headcount })}</b>
           <span>
             {localize('com_cos_ls_payroll', { money: formatMoney(metrics.payrollMonthly) })}
           </span>

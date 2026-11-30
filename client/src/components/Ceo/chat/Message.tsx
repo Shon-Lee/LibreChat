@@ -79,7 +79,7 @@ function DocAnchor({
         <span>
           {sub}
           {sub ? '. ' : ''}
-          {localize(action === 'revised' ? 'com_cos_anchor_revised' : 'com_cos_anchor_open')}
+          {localize(doc?.status === 'old' ? 'com_cos_anchor_revised' : 'com_cos_anchor_open')}
         </span>
       </span>
     </button>

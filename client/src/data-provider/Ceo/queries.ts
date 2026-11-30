@@ -9,6 +9,7 @@ import type {
   CeoOverview,
   CeoDocListParams,
   CeoThreadSummary,
+  CeoFileListParams,
 } from 'librechat-data-provider';
 
 export function useCeoStatusQuery() {
@@ -70,6 +71,16 @@ export function useCeoDocQuery(companyId?: string, docId?: string) {
     queryFn: () => dataService.getCeoDoc(companyId ?? '', docId ?? ''),
     enabled: Boolean(companyId && docId),
     staleTime: 15_000,
+  });
+}
+
+export function useCeoFilesQuery(companyId?: string, params: CeoFileListParams = {}) {
+  return useQuery<{ items: CeoFile[] }>({
+    queryKey: [QueryKeys.ceoFiles, companyId, params],
+    queryFn: () => dataService.listCeoFiles(companyId ?? '', params),
+    enabled: Boolean(companyId),
+    staleTime: 15_000,
+    keepPreviousData: true,
   });
 }
 

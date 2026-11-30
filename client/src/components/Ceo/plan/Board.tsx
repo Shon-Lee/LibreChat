@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { CEO_FUNCTIONS } from 'librechat-data-provider';
-import { Check, FileSearch, ListChecks, Lock, Share2, UserRound, X } from 'lucide-react';
+import { ArrowLeft, Check, FileSearch, ListChecks, Lock, Send, UserRound, X } from 'lucide-react';
 import type {
   CeoPlanDoc,
   CeoOverview,
@@ -21,6 +21,7 @@ import Lean, { hoursShort, isOverloaded } from './Lean';
 import ExportDialog from './ExportDialog';
 import { usePlanState } from './state';
 import { useLocalize } from '~/hooks';
+import { usePhone } from '../hooks';
 import { useCeo } from '../context';
 import { WeekLabel } from './Week';
 import Evidence from './Evidence';
@@ -50,7 +51,8 @@ export default function Board({
   headingLevel?: 2 | 3;
 }) {
   const localize = useLocalize();
-  const { company, toast } = useCeo();
+  const phone = usePhone();
+  const { company, toast, mode } = useCeo();
   const lock = useCeoLockDocMutation(company.id);
   const { lockedPlan, weeklyPlan, weekly, metrics, pending, isRevision } = usePlanState(
     doc,
@@ -105,6 +107,12 @@ export default function Board({
     <div className="cos-board">
       <div className="cos-statusbar">
         <Heading className="sr-only">{localize('com_cos_plan_title', { year: plan.year })}</Heading>
+        {onClose && phone && (
+          <button type="button" className="cos-btn cos-btn-sm cos-btn-ghost" onClick={onClose}>
+            <ArrowLeft size={16} aria-hidden="true" />
+            {localize('com_cos_back_chat')}
+          </button>
+        )}
         {doc.status === 'locked' ? (
           <span className="cos-badge" data-status="locked">
             <Check size={13} aria-hidden="true" />
@@ -121,7 +129,8 @@ export default function Board({
             <WeekLabel weekly={weekly} />
           </span>
         )}
-        {doc.mode === 'demo' && (
+        {/* in demo mode the header already says so; only flag demo docs once AI is connected */}
+        {doc.mode === 'demo' && mode !== 'demo' && (
           <span className="cos-badge" data-status="demo">
             {localize('com_cos_demo_doc')}
           </span>
@@ -138,8 +147,8 @@ export default function Board({
           onClick={() => setExportScope('')}
           aria-label={localize('com_cos_export_open_sr')}
         >
-          <Share2 size={15} aria-hidden="true" />
-          <span className="cos-hide-narrow">{localize('com_cos_export_open')}</span>
+          <Send size={15} aria-hidden="true" />
+          {localize(phone ? 'com_cos_export_short' : 'com_cos_export_open')}
         </button>
         {doc.status === 'draft' && (
           <button
@@ -153,10 +162,10 @@ export default function Board({
             ) : (
               <Lock size={15} aria-hidden="true" />
             )}
-            {localize(isRevision ? 'com_cos_apply_change' : 'com_cos_lock')}
+            {localize('com_cos_lock')}
           </button>
         )}
-        {onClose && (
+        {onClose && !phone && (
           <button
             type="button"
             className="cos-icon-btn"
@@ -212,7 +221,7 @@ export default function Board({
         )}
         {runwayWarn && (
           <div className="cos-banner cos-banner-error" role="note">
-            {localize('com_cos_runway_warn', {
+            {localize(doc.status === 'draft' ? 'com_cos_runway_warn' : 'com_cos_runway_watch', {
               months: formatNumber(metrics.runwayMonths ?? 0),
               burn: formatMoney(metrics.monthlyBurn),
             })}
@@ -329,6 +338,7 @@ export default function Board({
                   <span className="cos-tile-target">
                     {localize('com_cos_tile_target')}{' '}
                     <b className="num">{formatValue(target.to, target.unit)}</b>
+                    <span className="cos-tile-noun">{target.title}</span>
                   </span>
                 )}
                 <span className="cos-tile-meta">

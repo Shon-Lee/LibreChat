@@ -24,8 +24,10 @@
   --amber-soft: rgb(var(--ceo-amber-soft));
   --red: rgb(var(--ceo-red));
   --red-soft: rgb(var(--ceo-red-soft));
-  --violet: rgb(var(--ceo-violet));
-  --violet-soft: rgb(var(--ceo-violet-soft));
+  --teal: rgb(var(--ceo-teal));
+  --teal-soft: rgb(var(--ceo-teal-soft));
+  --terra: rgb(var(--ceo-terra));
+  --terra-soft: rgb(var(--ceo-terra-soft));
   --shadow: 0 1px 2px rgb(var(--black) / 6%), 0 4px 16px rgb(var(--black) / 6%);
   --radius: 10px;
   position: relative;
@@ -46,7 +48,8 @@
 .cos *::after {
   box-sizing: border-box;
 }
-.cos button {
+/* zero-specificity reset: a class like .cos-btn-pri must win its colour (white on blue, AA) */
+.cos :where(button) {
   font: inherit;
   color: inherit;
 }
@@ -124,6 +127,8 @@
 .cos-main {
   flex: 1;
   min-width: 0;
+  /* without it a tall plan view pushes the phone bottom bar off screen */
+  min-height: 0;
   display: flex;
   flex-direction: column;
 }
@@ -205,6 +210,13 @@
 .cos-btn-pri:hover {
   background: var(--pri);
   filter: brightness(1.08);
+}
+.cos-btn-pri:disabled {
+  opacity: 1;
+  filter: none;
+  background: var(--hover);
+  border-color: var(--line);
+  color: var(--muted);
 }
 .cos-btn-ghost {
   border-color: transparent;
@@ -351,6 +363,22 @@
   margin: 0;
   font-size: 14px;
   flex: 1;
+}
+.cos-history-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  margin: 0 12px 8px;
+  color: var(--muted);
+}
+.cos-history-search svg {
+  position: absolute;
+  left: 10px;
+  pointer-events: none;
+}
+.cos-history-search .cos-input {
+  width: 100%;
+  padding-left: 30px;
 }
 .cos-history-list {
   flex: 1;
@@ -524,7 +552,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  max-width: 280px;
+  max-width: min(380px, 100%);
   padding: 4px 8px 4px 6px;
   border-radius: 8px;
   border: 1px solid var(--line);
@@ -556,8 +584,8 @@
   color: var(--red);
 }
 .cos-file-ext-img {
-  background: var(--violet-soft);
-  color: var(--violet);
+  background: var(--teal-soft);
+  color: var(--teal);
 }
 .cos-typing {
   display: inline-flex;
@@ -1140,8 +1168,9 @@
   color: var(--green);
 }
 .cos-tiles {
+  /* five across on the wide board, 3 + 2 at panel widths; labels and numbers never ellipsize */
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(184px, 1fr));
   gap: 8px;
 }
 .cos-tile {
@@ -1175,9 +1204,6 @@
   flex: 1;
   min-width: 0;
   font-size: 14px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .cos-tile-n {
   color: var(--faint);
@@ -1196,13 +1222,11 @@
 .cos-tile-target {
   font-size: 12.5px;
   color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .cos-tile-target b {
   color: var(--ink);
   font-size: 13.5px;
+  white-space: nowrap;
 }
 .cos-tile-meta {
   display: flex;
@@ -1300,8 +1324,9 @@
   color: var(--green);
 }
 .cos-src[data-source='estimate'] {
-  background: var(--violet-soft);
-  color: var(--violet);
+  background: var(--app);
+  color: var(--muted);
+  border: 1px dashed var(--faint);
 }
 .cos-edit {
   display: grid;
@@ -1415,7 +1440,7 @@
 }
 .cos-task {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 140px 256px 190px;
+  grid-template-columns: minmax(0, 1fr) 185px 256px 190px;
   gap: 6px 12px;
   align-items: center;
   padding: 10px 0;
@@ -1425,7 +1450,7 @@
   border-top: 0;
 }
 .cos-task-fn {
-  grid-template-columns: 110px minmax(0, 1fr) 140px 256px 190px;
+  grid-template-columns: 110px minmax(0, 1fr) 185px 256px 190px;
 }
 .cos-week-card .cos-task {
   padding: 10px 14px;
@@ -1546,8 +1571,8 @@
   color: var(--pri);
 }
 .cos-fn-tag[data-fn='marketing'] {
-  background: var(--violet-soft);
-  color: var(--violet);
+  background: var(--terra-soft);
+  color: var(--terra);
 }
 .cos-fn-tag[data-fn='ops'] {
   background: var(--amber-soft);
@@ -1559,7 +1584,7 @@
 }
 .cos-task-head-row {
   display: grid;
-  grid-template-columns: 110px minmax(0, 1fr) 140px 256px 190px;
+  grid-template-columns: 110px minmax(0, 1fr) 185px 256px 190px;
   gap: 12px;
   padding: 10px 14px 8px;
   border-bottom: 1px solid var(--line);
@@ -1582,6 +1607,19 @@
 }
 .cos-lean > .cos-block-head {
   margin-bottom: 0;
+}
+.cos-lean .cos-load + .cos-load {
+  padding-top: 8px;
+  border-top: 1px solid var(--line2);
+}
+.cos-tile-noun {
+  display: block;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.cos-lock-hint {
+  font-size: 12.5px;
+  color: var(--muted);
 }
 .cos-lean-sec {
   display: flex;
@@ -1612,7 +1650,14 @@
   font-size: 13.5px;
   font-weight: 600;
 }
-.cos-load-who span {
+.cos-load-name {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  min-width: 0;
+}
+.cos-load-who > span {
   font-size: 12px;
   color: var(--muted);
   white-space: nowrap;
@@ -1620,10 +1665,19 @@
   text-overflow: ellipsis;
 }
 .cos-load-num {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
   font-size: 13px;
-  font-weight: 650;
   text-align: right;
   white-space: nowrap;
+}
+.cos-load-num b {
+  font-weight: 650;
+}
+.cos-load-num small {
+  font-size: 11.5px;
+  color: var(--muted);
 }
 .cos-load-track {
   position: relative;
@@ -1648,7 +1702,6 @@
   background: var(--ink2);
 }
 .cos-load-band {
-  grid-column: 1 / -1;
   font-size: 12px;
   font-weight: 600;
   color: var(--muted);
@@ -1674,7 +1727,7 @@
   padding: 0 14px 14px;
 }
 .cos-loads-wide .cos-load {
-  grid-template-columns: minmax(120px, 1fr) minmax(0, 1.2fr) minmax(90px, 1.4fr) auto 90px;
+  grid-template-columns: minmax(150px, 1fr) minmax(0, 1.3fr) 160px 150px;
   gap: 4px 12px;
   padding: 8px 0;
   border-top: 1px solid var(--line2);
@@ -1682,9 +1735,22 @@
 .cos-loads-wide .cos-load:first-child {
   border-top: 0;
 }
-.cos-loads-wide .cos-load-track,
-.cos-loads-wide .cos-load-band {
+.cos-loads-wide .cos-load-track {
   grid-column: auto;
+}
+.cos-loads-ok {
+  margin: 0 14px 14px;
+  border-top: 1px solid var(--line2);
+}
+.cos-loads-ok > summary {
+  cursor: pointer;
+  padding: 10px 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.cos-loads-ok > .cos-loads-wide {
+  padding: 0;
 }
 .cos-load-fns {
   font-size: 12.5px;
@@ -1714,7 +1780,7 @@
   border-left-color: var(--pri);
 }
 .cos-idea[data-kind='automate'] {
-  border-left-color: var(--violet);
+  border-left-color: var(--teal);
 }
 .cos-idea[data-kind='no_hire'] {
   border-left-color: var(--green);
@@ -1741,7 +1807,7 @@
   color: var(--pri);
 }
 .cos-idea[data-kind='automate'] .cos-idea-kind {
-  color: var(--violet);
+  color: var(--teal);
 }
 .cos-idea[data-kind='no_hire'] .cos-idea-kind {
   color: var(--green);
@@ -2036,6 +2102,43 @@
   margin-top: auto;
   padding-top: 4px;
 }
+.cos-doc-file-name {
+  overflow-wrap: anywhere;
+}
+.cos-doc-older {
+  font-size: 13px;
+}
+.cos-doc-older summary {
+  cursor: pointer;
+  color: var(--muted);
+  min-height: 28px;
+  display: flex;
+  align-items: center;
+}
+.cos-doc-older summary:hover {
+  color: var(--ink);
+}
+.cos-doc-older ul {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 2px;
+}
+.cos-doc-older li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.cos-lib-files-h {
+  margin-top: 18px;
+}
+/* the second filter group (status) sits apart from the first (kind) */
+.cos-pills-group {
+  padding-left: 10px;
+  border-left: 1px solid var(--line);
+}
 .cos-reader {
   width: 100%;
   max-width: 1400px;
@@ -2190,6 +2293,18 @@
   align-items: baseline;
   gap: 2px 12px;
   padding: 3px 0;
+}
+.cos-src-months > summary {
+  cursor: pointer;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 3px 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.cos-src-months > summary b {
+  color: var(--ink);
 }
 .cos-src-nums small {
   display: block;
@@ -2452,23 +2567,6 @@
   .cos-hide-narrow {
     display: none !important;
   }
-  .cos-tiles {
-    display: flex;
-    overflow-x: auto;
-    padding-bottom: 2px;
-    scrollbar-width: thin;
-  }
-  .cos-tile {
-    flex: 0 0 auto;
-    max-width: 220px;
-    padding: 8px 12px;
-  }
-  .cos-tile-target {
-    display: none;
-  }
-  .cos-tile-meta > span + span {
-    display: none;
-  }
   .cos-task {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -2518,6 +2616,26 @@
     grid-column: 2;
   }
 }
+@container board (max-width: 480px) {
+  .cos-tiles {
+    display: flex;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    scroll-snap-type: x proximity;
+    scrollbar-width: thin;
+  }
+  .cos-tile {
+    flex: 0 0 auto;
+    width: max-content;
+    min-width: 168px;
+    max-width: 240px;
+    padding: 8px 12px;
+    scroll-snap-align: start;
+  }
+  .cos-tile-meta > span + span {
+    display: none;
+  }
+}
 @container view (max-width: 1080px) {
   .cos-task-fn,
   .cos-task-head-row {
@@ -2537,8 +2655,7 @@
     grid-template-columns: minmax(0, 1fr) auto;
   }
   .cos-loads-wide .cos-load-fns,
-  .cos-loads-wide .cos-load-track,
-  .cos-loads-wide .cos-load-band {
+  .cos-loads-wide .cos-load-track {
     grid-column: 1 / -1;
   }
 }
@@ -2785,15 +2902,28 @@
     background: var(--line);
     margin: 8px auto 0;
   }
+  /* two rows on phone: company name and actions, then the four views at full width */
   .cos-top-plan {
-    gap: 8px;
+    height: auto;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    padding: 6px 8px 8px 12px;
   }
-  .cos-top-plan .cos-company,
-  .cos-top-plan .cos-chip-demo {
-    display: none;
+  .cos-top-plan .cos-company {
+    order: -2;
+    flex: 1 1 0;
+  }
+  .cos-top-plan .cos-company small {
+    color: var(--ink);
+    font-size: 14.5px;
+    font-weight: 650;
+  }
+  .cos-top-plan .cos-top-actions {
+    order: -1;
+    flex: none;
   }
   .cos-top-plan .cos-seg {
-    flex: 1;
+    flex: 1 0 100%;
   }
   .cos-seg-long {
     display: none;
@@ -2821,6 +2951,23 @@
     min-width: 100%;
     order: -1;
   }
+  /* one scrolling strip per filter group instead of a stack of wrapped pills */
+  .cos-pills-scroll {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    max-width: 100%;
+  }
+  .cos-pills-scroll::-webkit-scrollbar {
+    display: none;
+  }
+  .cos-pills-scroll .cos-pill {
+    flex: none;
+  }
+  .cos-pills-group {
+    padding-left: 0;
+    border-left: 0;
+  }
   .cos-export {
     grid-template-columns: minmax(0, 1fr);
     justify-items: center;
@@ -2843,8 +2990,42 @@
     margin: auto 0 0;
     border-radius: 16px 16px 0 0;
   }
+  /* above the bottom bar and the sticky footers, never on top of a call to action */
+  .cos-toast {
+    bottom: calc(132px + env(safe-area-inset-bottom));
+    max-width: calc(100vw - 32px);
+  }
   .cos-hide-phone {
     display: none !important;
+  }
+  .cos .cos-only-phone {
+    display: inline;
+  }
+  /* label stays for screen readers, the icon carries it on screen */
+  .cos-phone-sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+}
+.cos-only-phone {
+  display: none;
+}
+/* ---------- wide screens: the open canvas folds the history into a drawer ---------- */
+@media (min-width: 1201px) {
+  .cos[data-canvas='open'] .cos-history {
+    display: none;
+  }
+  .cos[data-canvas='open'] .cos-history[data-open='true'] {
+    display: flex;
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: 15;
+    box-shadow: 8px 0 24px rgb(var(--black) / 10%);
   }
 }
 /* ---------- shell toggles (shown only where the layout needs them) ---------- */
@@ -2858,6 +3039,10 @@
   .cos-history-close {
     display: inline-grid;
   }
+}
+.cos[data-canvas='open'] .cos-history-toggle,
+.cos[data-canvas='open'] .cos-history-close {
+  display: inline-grid;
 }
 @media (max-width: 768px) {
   .cos-settings-phone {

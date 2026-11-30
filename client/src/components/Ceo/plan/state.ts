@@ -34,11 +34,14 @@ export function usePlanState(
       : (lockedPlan ?? doc);
   const current = weeklyOverride ?? overview?.weekly ?? null;
   const weekly = current && current.content.planId === weeklyPlan.id ? current : null;
+  /**
+   * One workload source for Kế hoạch năm, Bộ máy and the reader: every version of the plan series
+   * counts this week's tasks, so a draft never shows a lighter load than the plan it revises.
+   */
+  const sameSeries = weeklyPlan.id === doc.id || weeklyPlan.seriesId === doc.seriesId;
+  const load = sameSeries ? weekly?.content : null;
   const plan = doc.content;
-  const metrics = useMemo(
-    () => computePlanMetrics(plan, company, weeklyPlan.id === doc.id ? weekly?.content : null),
-    [plan, company, weekly, weeklyPlan.id, doc.id],
-  );
+  const metrics = useMemo(() => computePlanMetrics(plan, company, load), [plan, company, load]);
   const pending =
     overview?.pendingPlan && overview.pendingPlan.id !== doc.id ? overview.pendingPlan : null;
   const isRevision =
@@ -46,16 +49,14 @@ export function usePlanState(
   return { lockedPlan, weeklyPlan, weekly, metrics, pending, isRevision };
 }
 
-/** "Tuần 2 tháng 4 (06–12/04)" style label parts for a week starting on `weekOf` (Monday). */
+/** `30/11` and `06/12`: the first and last day of the week starting on `weekOf` (Monday). */
 export function weekParts(weekOf: string) {
   const [y, m, d] = weekOf.split('-').map(Number);
   const start = new Date(y, m - 1, d);
   const end = new Date(y, m - 1, d + 6);
   const pad = (n: number) => String(n).padStart(2, '0');
   return {
-    week: Math.floor((d - 1) / 7) + 1,
-    month: m,
-    from: pad(start.getDate()),
+    from: `${pad(start.getDate())}/${pad(start.getMonth() + 1)}`,
     to: `${pad(end.getDate())}/${pad(end.getMonth() + 1)}`,
   };
 }

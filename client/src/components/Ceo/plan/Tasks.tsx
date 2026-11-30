@@ -52,13 +52,13 @@ function ItemEditor({
   const [ownerRole, setOwnerRole] = useState(item.ownerRole);
   const [expectedResult, setExpected] = useState(item.expectedResult);
   const [hours, setHours] = useState(String(item.hoursLimit));
-  const [money, setMoney] = useState(String(Math.round(item.moneyLimit / 1e6)));
+  const [money, setMoney] = useState(String(item.moneyLimit / 1e6).replace('.', ','));
   const [error, setError] = useState(false);
   const id = `cos-edit-${item.id}`;
 
   const save = () => {
     const hoursLimit = Number(hours.replace(',', '.'));
-    const moneyLimit = Number(money.replace(',', '.')) * 1e6;
+    const moneyLimit = Math.round(Number(money.trim().replace(',', '.')) * 1e6);
     if (
       !title.trim() ||
       !expectedResult.trim() ||

@@ -1,15 +1,29 @@
 import { useEffect, useRef } from 'react';
 import { ArrowLeft, Globe, Paperclip, X } from 'lucide-react';
-import type { CeoPlanDoc, CeoPlanMetrics } from 'librechat-data-provider';
+import type { CeoPlanDoc, CeoFileNumber, CeoPlanMetrics } from 'librechat-data-provider';
 import { formatDate, formatMoney, formatNumber, formatValue, roleName } from '../format';
 import { useCeoFileQuery } from '~/data-provider';
-import { fileKindOf } from '../chat/FilePill';
+import { extLabel } from '../chat/FilePill';
 import { useLocalize } from '~/hooks';
 import { usePhone } from '../hooks';
 import { useCeo } from '../context';
 import { hoursShort } from './Lean';
 
-const KIND_BADGE = { sheet: 'XLS', pdf: 'PDF', image: 'IMG', other: 'FILE' } as const;
+const MONTH_LABEL = /^tháng\s*\d+/i;
+/** "Doanh thu (triệu đồng)" repeats the unit the value already carries. */
+const UNIT_SUFFIX = /\s*\((triệu|tỷ|nghìn)[^)]*\)/i;
+
+function NumberRow({ number }: { number: CeoFileNumber }) {
+  return (
+    <li>
+      <span>
+        {number.label.replace(UNIT_SUFFIX, '')}
+        {number.where ? <small>{number.where}</small> : null}
+      </span>
+      <b className="num">{formatValue(number.value, number.unit)}</b>
+    </li>
+  );
+}
 const READ_KEY = {
   read: 'com_cos_ev_read',
   partial: 'com_cos_ev_partial',
@@ -37,10 +51,13 @@ function FileSource({ fileId }: { fileId: string }) {
   const unclear = file.kind === 'image' && file.readStatus !== 'read';
   const state = unclear ? 'unclear' : file.readStatus;
   const readKey = unclear ? 'com_cos_ev_photo_unclear' : READ_KEY[file.readStatus];
+  const months = file.numbers.filter((number) => MONTH_LABEL.test(number.label));
+  const facts = months.length > 2 ? file.numbers.filter((n) => !months.includes(n)) : file.numbers;
+  const monthTotal = months.reduce((sum, number) => sum + number.value, 0);
   return (
     <article className="cos-src-card" data-state={state}>
       <header>
-        <span className="cos-src-badge">{KIND_BADGE[fileKindOf(file.name, file.mime)]}</span>
+        <span className="cos-src-badge">{extLabel(file.name)}</span>
         <b title={file.name}>{file.name}</b>
         <span className="cos-src-state">{localize(readKey)}</span>
       </header>
@@ -48,18 +65,25 @@ function FileSource({ fileId }: { fileId: string }) {
         {localize('com_cos_ev_uploaded', { date: formatDate(file.uploadedAt) })}
       </span>
       {file.summary && <p>{file.summary}</p>}
-      {file.numbers.length > 0 && (
+      {facts.length > 0 && (
         <ul className="cos-src-nums">
-          {file.numbers.map((number) => (
-            <li key={`${number.label}-${number.where}`}>
-              <span>
-                {number.label}
-                {number.where ? <small>{number.where}</small> : null}
-              </span>
-              <b className="num">{formatValue(number.value, number.unit)}</b>
-            </li>
+          {facts.map((number) => (
+            <NumberRow key={`${number.label}-${number.where}`} number={number} />
           ))}
         </ul>
+      )}
+      {months.length > 2 && (
+        <details className="cos-src-months">
+          <summary>
+            <span>{localize('com_cos_ev_months', { n: months.length })}</span>
+            <b className="num">{formatValue(monthTotal, months[0].unit)}</b>
+          </summary>
+          <ul className="cos-src-nums">
+            {months.map((number) => (
+              <NumberRow key={`${number.label}-${number.where}`} number={number} />
+            ))}
+          </ul>
+        </details>
       )}
       {file.note && <p className="cos-src-note">{file.note}</p>}
     </article>

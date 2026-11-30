@@ -14,7 +14,7 @@ import {
   useCeoCreateCompanyMutation,
   useCeoDocsQuery,
 } from '~/data-provider';
-import { chatPath, libraryDocPath, parseRoute, PLAN_PATHS } from './paths';
+import { ARTIFACT_PARAM, chatPath, libraryDocPath, parseRoute, PLAN_PATHS } from './paths';
 import { useAuthContext, useLocalize } from '~/hooks';
 import LibraryScreen from './library/LibraryScreen';
 import CompanyForm from './company/CompanyForm';
@@ -229,8 +229,9 @@ function PlanTabs({ view, overview }: { view: PlanViewKey; overview?: CeoOvervie
 function Shell({ company }: { company: CeoCompany }) {
   const localize = useLocalize();
   const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const route = parseRoute(pathname);
+  const canvasOpen = route.screen === 'chat' && new URLSearchParams(search).has(ARTIFACT_PARAM);
   const status = useCeoStatusQuery();
   const overview = useCeoOverviewQuery(company.id);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -291,7 +292,8 @@ function Shell({ company }: { company: CeoCompany }) {
   const demoChip =
     mode === 'demo' ? (
       <span className="cos-chip cos-chip-demo" title={localize('com_cos_demo_mode_hint')}>
-        {localize('com_cos_demo_mode')}
+        <span className="cos-hide-phone">{localize('com_cos_demo_mode')}</span>
+        <span className="cos-only-phone">{localize('com_cos_demo_mode_short')}</span>
       </span>
     ) : null;
 
@@ -308,7 +310,7 @@ function Shell({ company }: { company: CeoCompany }) {
 
   return (
     <CeoProvider company={company} mode={mode} askAdvisor={askAdvisor} attachFile={attachFile}>
-      <div className="cos" data-screen={route.screen}>
+      <div className="cos" data-screen={route.screen} data-canvas={canvasOpen ? 'open' : undefined}>
         <nav className="cos-rail" aria-label={localize('com_cos_nav_label')}>
           <span className="cos-logo" aria-hidden="true">
             CEO
@@ -336,8 +338,7 @@ function Shell({ company }: { company: CeoCompany }) {
                   onClick={() => askAdvisor('')}
                 >
                   <Plus size={15} aria-hidden="true" />
-                  <span className="cos-hide-phone">{localize('com_cos_ask_advisor')}</span>
-                  <span className="cos-sr-phone sr-only">{localize('com_cos_ask_advisor')}</span>
+                  <span className="cos-phone-sr">{localize('com_cos_ask_advisor')}</span>
                 </button>
                 {settingsPhone}
               </div>
@@ -363,10 +364,10 @@ function Shell({ company }: { company: CeoCompany }) {
                   type="button"
                   className="cos-btn cos-btn-sm"
                   onClick={() => navigate(chatPath())}
+                  aria-label={localize('com_cos_new_chat_sr')}
                 >
                   <Plus size={15} aria-hidden="true" />
                   <span className="cos-hide-phone">{localize('com_cos_new_chat')}</span>
-                  <span className="sr-only">{localize('com_cos_new_chat_sr')}</span>
                 </button>
                 {settingsPhone}
               </div>

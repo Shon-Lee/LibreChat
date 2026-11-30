@@ -5,7 +5,7 @@ import { formatBytes } from '../format';
 import { useLocalize } from '~/hooks';
 import { useCeo } from '../context';
 
-const EXT_CLASS: Record<CeoFileKind, string> = {
+export const EXT_CLASS: Record<CeoFileKind, string> = {
   sheet: 'cos-file-ext',
   pdf: 'cos-file-ext cos-file-ext-pdf',
   image: 'cos-file-ext cos-file-ext-img',
@@ -21,7 +21,7 @@ export function fileKindOf(name: string, mime: string): CeoFileKind {
   return 'sheet';
 }
 
-function extLabel(name: string): string {
+export function extLabel(name: string): string {
   const ext = name.split('.').pop() ?? '';
   return ext.slice(0, 4).toUpperCase();
 }
