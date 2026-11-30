@@ -101,3 +101,12 @@ first-time owner would notice; **P3** polish.
   `client/src/components/Strategy/*.css` and `client/src/utils/embed.css`, which this work doesn't touch.
 - In Vite dev the React Query devtools button sits top-right. The e2e hides it; production builds
   don't include it.
+
+## After fix pass 1 and 2 (Gemini audit)
+
+Every P1 and P2 from `review/chunk-1..3` is fixed or explained in
+[`review/fix-pass-2.md`](review/fix-pass-2.md) (finding id → fix → evidence PNG). Not done:
+voice input (C1-06), week switcher (C2-08, v1 keeps one week) and company switcher (C1-07,
+one company per account). The e2e now runs as its own owner and checks F5 on every route; the
+demo owner is reset with `npm run ceo:demo`. The "lean summary status word" item above is fixed
+(status sits inline with the role name).

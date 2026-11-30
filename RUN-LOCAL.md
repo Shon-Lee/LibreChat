@@ -39,8 +39,22 @@ Open **http://localhost:3390/chat** and sign in:
 | ------------------- | ------------ |
 | `demo@ceo-os.local` | `CeoOs!2026` |
 
-The demo company is **Bao Bì Phú An** (manufacturing, Bình Dương, 46 people). No plan is
-pre-generated: ask “Lập giúp tôi kế hoạch năm …” in chat, or use the starter card.
+The demo company is **Bao Bì Phú An** (manufacturing, Bình Dương, 46 people). A fresh seed has
+no plan: ask “Lập giúp tôi kế hoạch năm …” in chat, or use the starter card.
+
+To show the full story instead, reset the demo owner to a clean seed with the backend running:
+
+```bash
+npm run ceo:demo
+```
+
+It clears the demo owner's conversations, docs and files and rebuilds three conversations through
+the API: plan v1 (locked), the sample workbook revising it to v2 (locked, with this week's tasks),
+and a proposed v3 waiting for “Chốt bản này”. Run it again any time the demo gets messy.
+
+The backend supervises itself: if the API process exits it restarts after 1 s (doubling to 15 s on
+repeated crashes), and `mongod` is restarted the same way, so the web app sees a few seconds of 502
+rather than a dead backend. Refreshing any route (F5) keeps you signed in on the same screen.
 
 ## The `.env`
 
@@ -91,8 +105,10 @@ cd packages/data-schemas && npx tsc --noEmit
 cd packages/api && NODE_OPTIONS=--max-old-space-size=6144 npx tsc --noEmit
 cd client && NODE_OPTIONS=--max-old-space-size=6144 npx tsc --noEmit
 
-# full flow in real Chrome at 1440 and 390 (stack must be running); PNGs go to docs/ux-chat-artifact/png
-node scripts/ceo/e2e-flow.mjs --also 1366,1024
+# full flow in real Chrome at 1440 and 390, with an F5 check on every route (stack must be
+# running); PNGs go to docs/ux-chat-artifact/png. It signs in as its own throwaway owner
+# (e2e@ceo-os.local), emptied before each viewport, so the demo owner is never touched.
+npm run ceo:e2e
 ```
 
 ## Stop
