@@ -19,6 +19,9 @@ const OUT = path.resolve(repoRoot, arg('out', 'docs/ux-chat-artifact/png'));
 const EMAIL = process.env.CEO_OS_E2E_EMAIL || 'e2e@ceo-os.local';
 const PASSWORD = process.env.CEO_OS_E2E_PASSWORD || 'CeoOs!2026-e2e';
 const SAMPLE = path.join(repoRoot, 'docs/ux-chat-artifact/sample/bao-cao-kinh-doanh-2026.xlsx');
+/** Real Vietnamese speech played as the fake microphone (see scripts/ceo/fixtures/README.md). */
+const VOICE_CLIP = path.join(repoRoot, 'scripts/ceo/fixtures/voice-vi.wav');
+const VOICE_CLIP_MS = 11000;
 const YEAR = new Date().getFullYear() + 1;
 const VIEWPORTS = [
   { name: '1440', width: 1440, height: 900, phone: false },
@@ -99,6 +102,118 @@ async function send(page, text) {
   });
 }
 
+/**
+ * Voice input: the fake microphone plays a Vietnamese clip, the local model (served by the app
+ * itself) turns it into text in the input box, and nothing is sent. Also covers a blocked
+ * microphone and the Cài đặt switch. Every request must stay on the app's own origin.
+ */
+async function voiceFlow(page, vp, step, mark) {
+  const offsite = [];
+  const origin = new URL(BASE).origin;
+  const watch = (request) => {
+    const url = request.url();
+    if (!url.startsWith(origin) && !url.startsWith('blob:') && !url.startsWith('data:')) {
+      offsite.push(url);
+    }
+  };
+  page.on('request', watch);
+  page.on('worker', (worker) =>
+    worker.on('console', (msg) => {
+      if (msg.type() === 'error') {
+        step.consoleErrors.push(`worker: ${msg.text().slice(0, 300)}`);
+      }
+    }),
+  );
+  const box = page.locator('#cos-composer-input');
+  const mic = page.getByTestId('cos-mic');
+  const press = () => (vp.phone ? mic.tap() : mic.click());
+  const msgs = await page.locator('.cos-msg').count();
+
+  await mic.waitFor({ timeout: 15000 });
+  await press();
+  const started = Date.now();
+  const playFor = async (ms) => {
+    const left = started + ms - Date.now();
+    if (left > 0) {
+      await page.waitForTimeout(left);
+    }
+  };
+  await page.locator('.cos-voice-live').waitFor();
+  await page.waitForFunction(
+    () => document.querySelector('#cos-composer-input')?.value.trim().length > 0,
+    null,
+    { timeout: 45000 },
+  );
+  // the live preview refreshes every 2.5 s; shoot once it has a few words
+  await playFor(6000);
+  await shot(page, vp, '13-chat-voice-listening', step);
+  // let the whole fixture sentence (10.6 s) play before Dừng
+  await playFor(VOICE_CLIP_MS);
+  await press();
+  await page.waitForFunction(() => !document.querySelector('.cos-voice-live'), null, {
+    timeout: 60000,
+  });
+  const heard = await box.inputValue();
+  if (!/không biết|nhận ra|hàng hóa|miễn thuế/.test(heard)) {
+    throw new Error(`voice: unexpected transcript "${heard}"`);
+  }
+  if ((await page.locator('.cos-msg').count()) !== msgs) {
+    throw new Error('voice: a message was sent without pressing Gửi');
+  }
+  await box.click();
+  await box.press('Control+End');
+  await box.pressSequentially(' (sửa tay)');
+  if (!(await box.inputValue()).endsWith('(sửa tay)')) {
+    throw new Error('voice: transcript is not editable');
+  }
+  await shot(page, vp, '14-chat-voice-text', step);
+  mark('voice: heard Vietnamese into the box, editable, not sent');
+
+  // a blocked microphone explains how to allow it
+  await box.fill('');
+  await page.evaluate(() => {
+    const media = navigator.mediaDevices;
+    window.__cosGetUserMedia = media.getUserMedia.bind(media);
+    media.getUserMedia = () => Promise.reject(new DOMException('blocked', 'NotAllowedError'));
+  });
+  await press();
+  await page.locator('.cos-voice-banner[data-kind="denied"]').waitFor();
+  await shot(page, vp, '15-chat-voice-denied', step);
+  await page.locator('.cos-voice-banner').getByRole('button', { name: 'Đóng' }).click();
+  await page.evaluate(() => {
+    navigator.mediaDevices.getUserMedia = window.__cosGetUserMedia;
+  });
+  mark('voice: blocked mic explained');
+
+  // Cài đặt: privacy line and the off switch
+  await page
+    .locator(vp.phone ? '.cos-settings-phone' : '.cos-rail .cos-nav:has-text("Cài đặt")')
+    .click();
+  const dialog = page.locator('dialog.cos-dialog');
+  const section = dialog.locator('.cos-voice-setting');
+  await section.scrollIntoViewIfNeeded();
+  await section.getByText('không gửi đi đâu, không lưu file ghi âm').waitFor();
+  await shot(page, vp, '16-settings-voice', step);
+  const toggle = section.getByRole('checkbox');
+  await toggle.uncheck();
+  await dialog.getByRole('button', { name: 'Đóng' }).first().click();
+  if (await mic.count()) {
+    throw new Error('voice: mic still shown after turning voice off');
+  }
+  await page
+    .locator(vp.phone ? '.cos-settings-phone' : '.cos-rail .cos-nav:has-text("Cài đặt")')
+    .click();
+  await dialog.locator('.cos-voice-setting').getByRole('checkbox').check();
+  await dialog.getByRole('button', { name: 'Đóng' }).first().click();
+  await mic.waitFor();
+  mark('voice: Cài đặt switch hides and restores the mic');
+
+  page.off('request', watch);
+  if (offsite.length) {
+    throw new Error(`voice: requests left the app: ${offsite.slice(0, 3).join(', ')}`);
+  }
+}
+
 async function openArtifactFromChat(page) {
   const card = page.locator('.cos-msg .cos-doc-anchor').last();
   if ((await page.locator('.cos-panel .cos-board').count()) === 0 && (await card.count()) > 0) {
@@ -161,6 +276,7 @@ async function runViewport(browser, vp) {
   await page.locator('#cos-composer-input').waitFor();
   await reloadCheck(page, '#cos-composer-input', step, '/chat');
   await shot(page, vp, '01-chat-start', step);
+  await voiceFlow(page, vp, step, mark);
   await send(page, `Lập giúp tôi kế hoạch năm ${YEAR} cho 5 mảng.`);
   mark('chat reply');
   await openArtifactFromChat(page);
@@ -311,7 +427,15 @@ async function overflowSweep(browser, width) {
   return { width, routes: out, consoleErrors: errors };
 }
 
-const browser = await chromium.launch({ channel: 'chrome', headless: process.env.HEADED !== '1' });
+const browser = await chromium.launch({
+  channel: 'chrome',
+  headless: process.env.HEADED !== '1',
+  args: [
+    '--use-fake-ui-for-media-stream',
+    '--use-fake-device-for-media-stream',
+    `--use-file-for-fake-audio-capture=${VOICE_CLIP}`,
+  ],
+});
 let failed = false;
 try {
   for (const vp of VIEWPORTS) {

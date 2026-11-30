@@ -2374,6 +2374,84 @@
   gap: 6px;
   margin-left: auto;
 }
+/* ---------- composer voice input ---------- */
+.cos-voice-banner[data-kind='no_speech'] {
+  background: var(--amber-soft);
+}
+.cos-voice-banner[data-kind='no_speech'] > svg {
+  color: var(--amber);
+}
+.cos-voice-live {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 auto 6px;
+  max-width: 760px;
+  padding: 4px 10px;
+  border-radius: 10px;
+  background: var(--red-soft);
+  color: var(--ink);
+  font-size: 13.5px;
+}
+.cos-voice-live[data-state='transcribing'] {
+  background: var(--hover);
+}
+.cos-voice-live .cos-spin {
+  animation: cos-spin 0.8s linear infinite;
+}
+.cos-mic[data-state='listening'] {
+  background: var(--red-soft);
+  color: var(--red);
+}
+.cos-mic-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--red);
+  animation: cos-mic-pulse 1.2s ease-in-out infinite;
+}
+@keyframes cos-mic-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.35;
+    transform: scale(0.7);
+  }
+}
+.cos-composer textarea[readonly] {
+  cursor: default;
+}
+.cos-voice-setting {
+  display: grid;
+  gap: 6px;
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.cos-voice-setting h3 {
+  margin: 0;
+}
+.cos-voice-setting label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.cos-voice-setting input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--pri);
+}
+.cos-voice-setting p {
+  margin: 0;
+  color: var(--ink2);
+  font-size: 13.5px;
+}
 .cos-upload-undo {
   display: flex;
   align-items: center;

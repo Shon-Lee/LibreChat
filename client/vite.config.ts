@@ -42,6 +42,15 @@ const backendURL = backendHost
   ? `http://${backendHost}:${backendPort}`
   : `http://localhost:${backendPort}`;
 const buildSourceMap = process.env.NODE_ENV === 'development';
+/** Opt-in cross-origin isolation for the dev server: lets in-browser speech-to-text (CEO OS
+ *  voice input) use several CPU threads. `credentialless` keeps cross-origin images loading. */
+const crossOriginIsolation =
+  process.env.CROSS_ORIGIN_ISOLATION === 'true'
+    ? {
+        'Cross-Origin-Opener-Policy': 'same-origin',
+        'Cross-Origin-Embedder-Policy': 'credentialless',
+      }
+    : undefined;
 const QUERY_DEVTOOLS_CHUNK_MODULES = [
   '@tanstack/react-query-devtools',
   '@tanstack/match-sorter-utils',
@@ -58,6 +67,7 @@ export default defineConfig(({ command }) => ({
     host: process.env.HOST || 'localhost',
     port: (process.env.PORT && Number(process.env.PORT)) || 3090,
     strictPort: false,
+    headers: crossOriginIsolation,
     proxy: {
       '/api': {
         target: backendURL,
@@ -214,6 +224,9 @@ export default defineConfig(({ command }) => ({
       'vite-plugin-node-polyfills/shims/buffer',
       'vite-plugin-node-polyfills/shims/process',
       'vite-plugin-node-polyfills/shims/global',
+      /** Imported only by the CEO OS voice worker; pre-bundling it keeps the first use from
+       *  triggering a dependency re-optimization and page reload. */
+      '@huggingface/transformers',
     ],
   },
   publicDir: command === 'serve' ? './public' : false,

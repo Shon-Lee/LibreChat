@@ -40,7 +40,7 @@ owner stays clean.
 | C1-03 | P1 | The runway banner says "Xem lại chi tiêu trước khi chốt" only on drafts; locked plans get the watch line "Theo dõi thu công nợ hằng tuần…". The lock toast clears after 4 s. | `03-chat-plan-locked-390`, `05-plan-year-1440` |
 | C1-04 | P1 | One verb, "Chốt bản này", on every lock button, banner and advisor message. "Áp dụng thay đổi" is removed. | `02-chat-plan-draft-1440` |
 | C1-05 | P1 | At ≥1201 px the history auto-collapses while the canvas is open. A toggle opens it as an overlay drawer. | `02-chat-plan-draft-1440`, `09-evidence-file-1440` |
-| C1-06 | P2 | **Not done.** Voice input needs a speech service and a privacy decision (audio leaving the device). It is out of v1 scope; flagged for the owner. | — |
+| C1-06 | P2 | **Done in fix pass 3.** Voice input runs on the CEO's machine (Whisper in the browser, no audio leaves the device). See [`fix-pass-3.md`](fix-pass-3.md). | `13`–`16-*-voice-*` |
 | C1-07 | P2 | The phone header keeps the full company name. The demo chip is short ("Bản mẫu"). The canvas duplicate is removed. There is no company switcher (single-company accounts in v1). | `01-chat-start-390`, `03-chat-plan-locked-390` |
 | C1-08 | P2 | Toasts last 4 s. On phone they sit above the bottom bar and sticky footer (`bottom: 132px`). | `03-chat-plan-locked-390` |
 | C1-09 | P2 | "Bản n" everywhere. "Đã có bản mới hơn" appears only when the doc is old. The week label reads "Tuần 30/11 – 06/12". The diff banner is numeric (R3). | `02-chat-plan-draft-1440`, `06-plan-week-1440` |
@@ -86,8 +86,6 @@ owner stays clean.
 
 ## Not done, with reasons
 
-- **C1-06 voice input:** this needs a speech-to-text provider and an owner decision on sending
-  audio off the device.
 - **C2-08 week switcher:** v1 stores only the current week's tasks. A switcher would only ever show
   one option.
 - **C1-07 company switcher:** v1 accounts have one company.

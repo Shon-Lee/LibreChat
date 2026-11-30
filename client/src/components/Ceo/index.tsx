@@ -19,6 +19,7 @@ import { useAuthContext, useLocalize } from '~/hooks';
 import LibraryScreen from './library/LibraryScreen';
 import CompanyForm from './company/CompanyForm';
 import { CeoProvider, useCeo } from './context';
+import VoiceSetting from './voice/Setting';
 import ChatScreen from './chat/ChatScreen';
 import WeekView from './plan/Week';
 import OrgView from './plan/Org';
@@ -84,6 +85,7 @@ function SettingsDialog({ company, onClose }: { company: CeoCompany; onClose: ()
           onCancel={close}
           onSubmit={(input) => patch.mutate(input, { onSuccess: close })}
         />
+        <VoiceSetting />
       </div>
       <div className="cos-dialog-foot cos-dialog-foot-split">
         <span className="cos-muted cos-small">{localize('com_cos_settings_note')}</span>

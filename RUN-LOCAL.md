@@ -21,6 +21,10 @@ npm run build:data-schemas
 npm run build:api
 npm run build:client-package
 npm run build:chat
+
+# local speech-to-text for the mic button (~77 MB, once): downloads the Vietnamese Whisper
+# model into client/public/ceo-stt/ (gitignored). Without it the mic button stays hidden.
+npm run ceo:stt-setup
 ```
 
 ## Start (two terminals)
@@ -29,8 +33,9 @@ npm run build:chat
 # 1. backend: writes .env if missing, starts mongod on :27018, seeds the demo owner, API on :3380
 npm run ceo:backend
 
-# 2. frontend: Vite on :3390, proxying /api to :3380
-cd client && BACKEND_PORT=3380 PORT=3390 npx vite
+# 2. frontend: Vite on :3390, proxying /api to :3380. CROSS_ORIGIN_ISOLATION lets voice input use
+#    4 CPU threads (about 2x faster); without it voice still works on one thread.
+cd client && CROSS_ORIGIN_ISOLATION=true BACKEND_PORT=3380 PORT=3390 npx vite
 ```
 
 Open **http://localhost:3390/chat** and sign in:

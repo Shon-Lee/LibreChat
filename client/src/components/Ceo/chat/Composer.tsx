@@ -1,9 +1,13 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { useAtomValue } from 'jotai';
 import { CEO_LIMITS } from 'librechat-data-provider';
 import { AlertTriangle, Paperclip, SendHorizontal, X } from 'lucide-react';
 import type { CeoFile } from 'librechat-data-provider';
+import { useVoice, useVoiceAvailability } from '../voice/hook';
 import { useCeoUploadFileMutation } from '~/data-provider';
 import { FilePillView, fileKindOf } from './FilePill';
+import { MicButton, VoiceNotice } from './Mic';
+import { voiceEnabledAtom } from '../store';
 import { formatBytes } from '../format';
 import { useLocalize } from '~/hooks';
 import { useCeo } from '../context';
@@ -50,6 +54,13 @@ const Composer = forwardRef<
   const cancelled = useRef(new Set<string>());
   const textRef = useRef<HTMLTextAreaElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const textValue = useRef(text);
+  textValue.current = text;
+  const voiceEnabled = useAtomValue(voiceEnabledAtom);
+  const voiceAvailability = useVoiceAvailability();
+  const getText = useCallback(() => textValue.current, []);
+  const voice = useVoice({ getText, setText, maxChars: CEO_LIMITS.messageChars });
+  const showMic = voiceEnabled && voiceAvailability === 'ready';
 
   const resize = () => {
     const node = textRef.current;
@@ -183,7 +194,8 @@ const Composer = forwardRef<
 
   const uploading = files.some((item) => item.status === 'uploading');
   const ready = files.filter((item) => item.status === 'done' && item.file);
-  const canSend = !busy && !uploading && (text.trim().length > 0 || ready.length > 0);
+  const canSend =
+    !busy && !uploading && !voice.busy && (text.trim().length > 0 || ready.length > 0);
 
   const send = () => {
     if (!canSend) {
@@ -197,6 +209,7 @@ const Composer = forwardRef<
     if (accepted !== false) {
       setText('');
       setFiles([]);
+      voice.dismiss();
     }
   };
 
@@ -235,6 +248,20 @@ const Composer = forwardRef<
           </div>
         </div>
       )}
+      {showMic && (
+        <VoiceNotice
+          state={voice.state}
+          warming={voice.warming}
+          onRetry={() => {
+            voice.dismiss();
+            voice.start();
+          }}
+          onDismiss={() => {
+            voice.dismiss();
+            textRef.current?.focus();
+          }}
+        />
+      )}
       {removed && (
         <div className="cos-upload-undo" role="status">
           <span>{localize('com_cos_upload_removed', { name: removed.item.name })}</span>
@@ -266,10 +293,16 @@ const Composer = forwardRef<
           ref={textRef}
           rows={1}
           value={text}
+          readOnly={voice.busy}
           maxLength={CEO_LIMITS.messageChars}
           placeholder={localize('com_cos_composer_placeholder')}
           onChange={(event) => setText(event.target.value)}
           onKeyDown={(event) => {
+            if (event.key === 'Escape' && voice.listening) {
+              event.preventDefault();
+              voice.stop();
+              return;
+            }
             if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault();
               send();
@@ -292,6 +325,14 @@ const Composer = forwardRef<
             <Paperclip size={16} aria-hidden="true" />
             {localize('com_cos_attach')}
           </button>
+          {showMic && (
+            <MicButton
+              listening={voice.listening}
+              disabled={voice.state === 'transcribing'}
+              onStart={voice.start}
+              onStop={voice.stop}
+            />
+          )}
           <input
             ref={inputRef}
             type="file"

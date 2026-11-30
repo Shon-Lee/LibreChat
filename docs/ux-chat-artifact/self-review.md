@@ -106,7 +106,11 @@ first-time owner would notice; **P3** polish.
 
 Every P1 and P2 from `review/chunk-1..3` is fixed or explained in
 [`review/fix-pass-2.md`](review/fix-pass-2.md) (finding id → fix → evidence PNG). Not done:
-voice input (C1-06), week switcher (C2-08, v1 keeps one week) and company switcher (C1-07,
+week switcher (C2-08, v1 keeps one week) and company switcher (C1-07,
 one company per account). The e2e now runs as its own owner and checks F5 on every route; the
 demo owner is reset with `npm run ceo:demo`. The "lean summary status word" item above is fixed
 (status sits inline with the role name).
+
+Voice input (C1-06) shipped in [`review/fix-pass-3.md`](review/fix-pass-3.md): a Nói/Dừng
+button in the composer, speech turned into editable text on this machine (PhoWhisper-base in the
+browser, nothing sent anywhere, no recording kept), and an off switch in Cài đặt.
