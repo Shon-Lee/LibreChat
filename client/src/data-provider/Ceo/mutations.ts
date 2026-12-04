@@ -1,16 +1,22 @@
+import axios from 'axios';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { dataService, MutationKeys, QueryKeys } from 'librechat-data-provider';
+import { apiBaseUrl, dataService, MutationKeys, QueryKeys } from 'librechat-data-provider';
 import type {
   CeoDoc,
   CeoFile,
   CeoPlanDoc,
   CeoCompany,
+  CeoLeanPatch,
+  CeoSkillMode,
   CeoWeeklyDoc,
   CeoTargetPatch,
+  CeoStreamEvent,
   CeoCompanyPatch,
   CeoCompanyInput,
   CeoWeeklyItemPatch,
   CeoSendMessageResult,
+  CeoWeeklyItemCreate,
+  CeoWeeklyCreateInput,
 } from 'librechat-data-provider';
 import type { QueryClient } from '@tanstack/react-query';
 
@@ -27,17 +33,113 @@ const storeDoc = (queryClient: QueryClient, companyId: string, doc: CeoDoc) => {
   return invalidateCompany(queryClient, companyId);
 };
 
+/**
+ * Streams SSE advisor steps, AI co-cursor targets, text deltas, and final result.
+ * Falls back cleanly to standard POST if ReadableStream/SSE is unavailable in test/proxy environments.
+ */
+export async function streamCeoMessage(
+  companyId: string,
+  threadId: string,
+  body: { text: string; fileIds?: string[]; skillMode?: CeoSkillMode },
+  onEvent?: (event: CeoStreamEvent) => void,
+): Promise<CeoSendMessageResult> {
+  if (typeof fetch !== 'function') {
+    return dataService.sendCeoMessage(companyId, threadId, body);
+  }
+  const authHeader = axios.defaults.headers.common['Authorization'];
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Accept: 'text/event-stream',
+  };
+  if (typeof authHeader === 'string' && authHeader.length > 0) {
+    headers.Authorization = authHeader;
+  }
+  const streamUrl = `${apiBaseUrl()}/api/ceo/companies/${encodeURIComponent(companyId)}/threads/${encodeURIComponent(threadId)}/messages/stream`;
+  const response = await fetch(streamUrl, {
+    method: 'POST',
+    credentials: 'include',
+    headers,
+    body: JSON.stringify(body),
+  });
+  if (!response.ok || !response.body) {
+    return dataService.sendCeoMessage(companyId, threadId, body);
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let finalResult: CeoSendMessageResult | null = null;
+  let streamError: { code?: string } | null = null;
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) {
+      break;
+    }
+    buffer += decoder.decode(value, { stream: true });
+    const chunks = buffer.split('\n\n');
+    buffer = chunks.pop() ?? '';
+    for (const chunk of chunks) {
+      const dataLine = chunk
+        .split('\n')
+        .find((line) => line.startsWith('data: '))
+        ?.slice(6)
+        .trim();
+      if (!dataLine) {
+        continue;
+      }
+      try {
+        const parsed = JSON.parse(dataLine) as CeoStreamEvent;
+        onEvent?.(parsed);
+        if (parsed.type === 'done') {
+          finalResult = { thread: parsed.thread, doc: parsed.doc };
+        } else if (parsed.type === 'error') {
+          streamError = { code: parsed.code };
+        }
+      } catch {
+        /* ignore malformed chunk */
+      }
+    }
+  }
+
+  if (streamError) {
+    const err = new Error(streamError.code ?? 'CEO stream failed') as Error & {
+      response?: { data?: { code?: string } };
+    };
+    err.response = { data: { code: streamError.code } };
+    throw err;
+  }
+  if (finalResult) {
+    return finalResult;
+  }
+  return dataService.sendCeoMessage(companyId, threadId, body);
+}
+
 export function useCeoSendMessageMutation(companyId: string) {
   const queryClient = useQueryClient();
   return useMutation<
     CeoSendMessageResult,
     unknown,
-    { threadId?: string; text: string; fileIds?: string[] }
+    {
+      threadId?: string;
+      text: string;
+      fileIds?: string[];
+      skillMode?: CeoSkillMode;
+      onStreamEvent?: (event: CeoStreamEvent) => void;
+    }
   >({
     mutationKey: [MutationKeys.ceoSendMessage, companyId],
-    mutationFn: async ({ threadId, text, fileIds }) => {
+    mutationFn: async ({ threadId, text, fileIds, skillMode, onStreamEvent }) => {
       const id = threadId ?? (await dataService.createCeoThread(companyId)).id;
-      return dataService.sendCeoMessage(companyId, id, { text, fileIds });
+      const payload = {
+        text,
+        fileIds,
+        ...(skillMode && skillMode !== 'auto' ? { skillMode } : {}),
+      };
+      if (onStreamEvent) {
+        return streamCeoMessage(companyId, id, payload, onStreamEvent);
+      }
+      return dataService.sendCeoMessage(companyId, id, payload);
     },
     onSuccess: (result) => {
       queryClient.setQueryData([QueryKeys.ceoThread, companyId, result.thread.id], result.thread);
@@ -64,9 +166,18 @@ export function useCeoLockDocMutation(companyId: string) {
 
 export function useCeoCreateWeeklyMutation(companyId: string) {
   const queryClient = useQueryClient();
-  return useMutation<CeoWeeklyDoc, unknown, string>({
+  return useMutation<
+    CeoWeeklyDoc,
+    unknown,
+    string | { planId: string; input?: CeoWeeklyCreateInput }
+  >({
     mutationKey: [MutationKeys.ceoLockDoc, companyId, 'weekly'],
-    mutationFn: (planId) => dataService.createCeoWeekly(companyId, planId),
+    mutationFn: (arg) => {
+      if (typeof arg === 'string') {
+        return dataService.createCeoWeekly(companyId, arg);
+      }
+      return dataService.createCeoWeekly(companyId, arg.planId, arg.input);
+    },
     onSuccess: (doc) => storeDoc(queryClient, companyId, doc),
   });
 }
@@ -85,6 +196,15 @@ export function useCeoPatchTargetMutation(companyId: string) {
   });
 }
 
+export function useCeoPatchLeanMutation(companyId: string) {
+  const queryClient = useQueryClient();
+  return useMutation<CeoPlanDoc, unknown, { docId: string; patch: CeoLeanPatch }>({
+    mutationKey: [MutationKeys.ceoPatchTarget, companyId, 'lean'],
+    mutationFn: ({ docId, patch }) => dataService.patchCeoLean(companyId, docId, patch),
+    onSuccess: (doc) => storeDoc(queryClient, companyId, doc),
+  });
+}
+
 export function useCeoPatchItemMutation(companyId: string) {
   const queryClient = useQueryClient();
   return useMutation<
@@ -95,6 +215,24 @@ export function useCeoPatchItemMutation(companyId: string) {
     mutationKey: [MutationKeys.ceoPatchItem, companyId],
     mutationFn: ({ docId, itemId, patch }) =>
       dataService.patchCeoWeeklyItem(companyId, docId, itemId, patch),
+    onSuccess: (doc) => storeDoc(queryClient, companyId, doc),
+  });
+}
+
+export function useCeoCreateItemMutation(companyId: string) {
+  const queryClient = useQueryClient();
+  return useMutation<CeoWeeklyDoc, unknown, { docId: string; input: CeoWeeklyItemCreate }>({
+    mutationKey: [MutationKeys.ceoPatchItem, companyId, 'create'],
+    mutationFn: ({ docId, input }) => dataService.createCeoWeeklyItem(companyId, docId, input),
+    onSuccess: (doc) => storeDoc(queryClient, companyId, doc),
+  });
+}
+
+export function useCeoAcceptAllItemsMutation(companyId: string) {
+  const queryClient = useQueryClient();
+  return useMutation<CeoWeeklyDoc, unknown, string>({
+    mutationKey: [MutationKeys.ceoPatchItem, companyId, 'accept-all'],
+    mutationFn: (docId) => dataService.acceptAllCeoWeeklyItems(companyId, docId),
     onSuccess: (doc) => storeDoc(queryClient, companyId, doc),
   });
 }

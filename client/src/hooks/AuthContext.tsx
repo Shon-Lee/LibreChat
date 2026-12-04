@@ -304,6 +304,54 @@ const AuthContextProvider = ({
     [loginMutate],
   );
 
+  const tryLocalCeoDemoSession = useCallback(async (): Promise<boolean> => {
+    if (authConfig?.test === true || typeof window === 'undefined') {
+      return false;
+    }
+    const host = window.location.hostname;
+    if (host !== 'localhost' && host !== '127.0.0.1') {
+      return false;
+    }
+    const path = window.location.pathname;
+    const redirectTo = new URLSearchParams(window.location.search).get('redirect_to') ?? '';
+    const isCeoTarget =
+      path.startsWith('/chat') ||
+      path.startsWith('/plan') ||
+      (path === '/login' && (redirectTo.startsWith('/chat') || redirectTo.startsWith('/plan')));
+    if (!isCeoTarget) {
+      return false;
+    }
+    try {
+      const res = await fetch(`${apiBaseUrl()}/api/ceo/demo-session`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+      });
+      if (!res.ok) {
+        return false;
+      }
+      const data = (await res.json()) as { token?: string; user?: t.TUser };
+      if (!data.token || !data.user) {
+        return false;
+      }
+      let target = '/chat';
+      if (redirectTo && isSafeRedirect(redirectTo)) {
+        target = redirectTo;
+      } else if (isSafeRedirect(`${path}${window.location.search}`)) {
+        target = `${path}${window.location.search}`;
+      }
+      setUserContext({
+        user: data.user,
+        token: data.token,
+        isAuthenticated: true,
+        redirect: target,
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }, [authConfig?.test, setUserContext]);
+
   const silentRefresh = useCallback(() => {
     if (authConfig?.test === true) {
       return;
@@ -362,34 +410,38 @@ const AuthContextProvider = ({
           return;
         }
         console.log('Token is not present. User is not authenticated.');
-        endSessionClientState();
-        setIsAuthReady(true);
-        if (authConfig?.test === true) {
-          return;
-        }
-        if (isRequiredTwoFactorSetupRoute()) {
-          return;
-        }
-        if (authConfig?.optional !== true) {
-          navigate(buildLoginRedirectUrl());
-        }
+        void tryLocalCeoDemoSession().then((signedIn) => {
+          if (signedIn) {
+            return;
+          }
+          endSessionClientState();
+          setIsAuthReady(true);
+          if (authConfig?.test === true || isRequiredTwoFactorSetupRoute()) {
+            return;
+          }
+          if (authConfig?.optional !== true) {
+            navigate(buildLoginRedirectUrl());
+          }
+        });
       },
       onError: (error) => {
         if (isExternalRedirectRef.current) {
           return;
         }
         console.log('refreshToken mutation error:', error);
-        endSessionClientState();
-        setIsAuthReady(true);
-        if (authConfig?.test === true) {
-          return;
-        }
-        if (isRequiredTwoFactorSetupRoute()) {
-          return;
-        }
-        if (authConfig?.optional !== true) {
-          navigate(buildLoginRedirectUrl());
-        }
+        void tryLocalCeoDemoSession().then((signedIn) => {
+          if (signedIn) {
+            return;
+          }
+          endSessionClientState();
+          setIsAuthReady(true);
+          if (authConfig?.test === true || isRequiredTwoFactorSetupRoute()) {
+            return;
+          }
+          if (authConfig?.optional !== true) {
+            navigate(buildLoginRedirectUrl());
+          }
+        });
       },
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- deps are stable at mount; adding refreshToken causes infinite re-fire

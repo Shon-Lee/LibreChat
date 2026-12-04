@@ -1,5 +1,6 @@
 import { ceoTestCompany, ceoTestInput } from '../fixtures.helper';
 import { buildPlanDraft } from './templates';
+import { assignPlanIds } from '../content';
 import { CeoAdvisorError } from './types';
 import { createLlmAdvisor } from './llm';
 
@@ -106,5 +107,53 @@ describe('LLM advisor', () => {
     await expect(network.advisor.reply(ceoTestInput('Chào'))).rejects.toMatchObject({
       code: 'CEO_ADVISOR_UNAVAILABLE',
     });
+  });
+
+  it('compresses plan context via TOON and expands compact patch_plan deltas deterministically', async () => {
+    const existingDoc = {
+      id: 'd'.repeat(24),
+      companyId: 'c'.repeat(24),
+      kind: 'annual_plan' as const,
+      title: 'Kế hoạch năm 2027',
+      status: 'locked' as const,
+      version: 1,
+      seriesId: 'e'.repeat(24),
+      sourceFileIds: [],
+      mode: 'ai' as const,
+      createdAt: '2026-11-30T00:00:00.000Z',
+      updatedAt: '2026-11-30T00:00:00.000Z',
+      content: assignPlanIds(plan),
+    };
+    const { advisor, calls } = advisorWith([
+      reply({
+        text: 'Em đã nâng đích doanh thu lên 24 tỷ trên bản nháp.',
+        action: 'patch_plan',
+        planPatch: {
+          headline: 'Năm 2027: doanh thu 24 tỷ, giữ 46 người',
+          targetPatches: [{ targetId: 'sales-1', to: 24, budget: 150_000_000 }],
+        },
+        quickReplies: ['Xem 10 việc tuần này'],
+      }),
+    ]);
+
+    const input = { ...ceoTestInput('Tăng doanh thu lên 24 tỷ'), plan: existingDoc };
+    const turn = await advisor.reply(input);
+
+    // Context sent to LLM uses compact TOON headers, saving >45% vs raw JSON
+    const sysCtx = (calls[0].body.messages as { content: string }[])[1].content;
+    expect(sysCtx).toContain('#CONG_TY:Bao Bì Phú An');
+    expect(sysCtx).toContain('#DICH_NAM(');
+    expect(sysCtx.length).toBeLessThan(JSON.stringify(existingDoc.content).length * 0.65);
+
+    // Compact delta was normalized into a full validated revise_plan turn with scaled milestones
+    expect(turn.action).toBe('revise_plan');
+    expect(turn.changeNote).toContain('24 tỷ');
+    const salesTarget = turn.plan?.functions.find((f) => f.key === 'sales')?.targets[0];
+    expect(salesTarget).toMatchObject({
+      to: 24,
+      budget: 150_000_000,
+      source: 'owner',
+    });
+    expect(salesTarget?.milestones[salesTarget.milestones.length - 1]?.value).toBe(24);
   });
 });

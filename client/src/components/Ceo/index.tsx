@@ -1,7 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { FolderOpen, History, LogOut, MessageSquare, Plus, Settings, X } from 'lucide-react';
-import type { CeoCompany, CeoOverview } from 'librechat-data-provider';
+import {
+  Building2,
+  FolderOpen,
+  History,
+  LogOut,
+  MessageSquare,
+  Plus,
+  Settings,
+  ShieldCheck,
+  X,
+} from 'lucide-react';
+import type { CeoCompany, CeoFunctionKey, CeoOverview } from 'librechat-data-provider';
 import type { MouseEvent } from 'react';
 import type { TranslationKeys } from '~/hooks/useLocalize';
 import type { CeoRoute, PlanViewKey } from './paths';
@@ -15,10 +25,12 @@ import {
   useCeoDocsQuery,
 } from '~/data-provider';
 import { ARTIFACT_PARAM, chatPath, libraryDocPath, parseRoute, PLAN_PATHS } from './paths';
+import McpInspectorModal from './chat/McpInspectorModal';
 import { useAuthContext, useLocalize } from '~/hooks';
 import LibraryScreen from './library/LibraryScreen';
 import CompanyForm from './company/CompanyForm';
 import { CeoProvider, useCeo } from './context';
+import LiquidSidebar from './LiquidSidebar';
 import VoiceSetting from './voice/Setting';
 import ChatScreen from './chat/ChatScreen';
 import WeekView from './plan/Week';
@@ -27,16 +39,106 @@ import Board from './plan/Board';
 import './ceo-v1.css';
 
 const LAST_THREAD_KEY = 'cos-last-thread';
+const LARGE_FONT_KEY = 'cos-font-large';
+const ACTIVE_COMPANY_KEY = 'cos-active-company';
+const DEMO_STRIP_DISMISSED_KEY = 'cos-demo-strip-hide';
+const DEMO_COMPANY_NAME = 'Bao Bì Phú An';
 
-function readLastThread(): string | null {
+function readStoredString(key: string): string | null {
   try {
-    return localStorage.getItem(LAST_THREAD_KEY);
+    return localStorage.getItem(key);
   } catch {
     return null;
   }
 }
 
-function SettingsDialog({ company, onClose }: { company: CeoCompany; onClose: () => void }) {
+function readLastThread(): string | null {
+  return readStoredString(LAST_THREAD_KEY);
+}
+
+function readLargeFont(): boolean {
+  return readStoredString(LARGE_FONT_KEY) === '1';
+}
+
+function NewCompanyDialog({
+  onCreated,
+  onClose,
+}: {
+  onCreated: (company: CeoCompany) => void;
+  onClose: () => void;
+}) {
+  const localize = useLocalize();
+  const create = useCeoCreateCompanyMutation();
+  const ref = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    if (ref.current && !ref.current.open) {
+      ref.current.showModal();
+    }
+  }, []);
+
+  const close = () => {
+    ref.current?.close();
+    onClose();
+  };
+
+  return (
+    <dialog
+      ref={ref}
+      className="cos-dialog cos-settings-dialog"
+      aria-labelledby="cos-new-company-title"
+      onCancel={(event) => {
+        event.preventDefault();
+        close();
+      }}
+    >
+      <div className="cos-dialog-head">
+        <h2 id="cos-new-company-title">{localize('com_cos_new_company_title')}</h2>
+        <button
+          type="button"
+          className="cos-icon-btn"
+          onClick={close}
+          aria-label={localize('com_cos_close')}
+        >
+          <X size={18} aria-hidden="true" />
+        </button>
+      </div>
+      <div className="cos-dialog-body cos-onboard">
+        <p className="cos-muted cos-small">{localize('com_cos_new_company_sub')}</p>
+        <CompanyForm
+          submitLabel={localize('com_cos_onboard_submit')}
+          busy={create.isLoading}
+          error={create.isError}
+          onCancel={close}
+          onSubmit={(input) =>
+            create.mutate(input, {
+              onSuccess: (created) => {
+                ref.current?.close();
+                onCreated(created);
+              },
+            })
+          }
+        />
+      </div>
+    </dialog>
+  );
+}
+
+function SettingsDialog({
+  company,
+  companies,
+  onSelectCompany,
+  onOpenNewCompany,
+  onOpenEngine,
+  onClose,
+}: {
+  company: CeoCompany;
+  companies: CeoCompany[];
+  onSelectCompany: (companyId: string) => void;
+  onOpenNewCompany: () => void;
+  onOpenEngine: () => void;
+  onClose: () => void;
+}) {
   const localize = useLocalize();
   const { logout } = useAuthContext();
   const patch = useCeoPatchCompanyMutation(company.id);
@@ -56,9 +158,8 @@ function SettingsDialog({ company, onClose }: { company: CeoCompany; onClose: ()
   return (
     <dialog
       ref={ref}
-      className="cos-dialog"
+      className="cos-dialog cos-settings-dialog"
       aria-labelledby="cos-settings-title"
-      style={{ width: 'min(560px, calc(100vw - 32px))' }}
       onCancel={(event) => {
         event.preventDefault();
         close();
@@ -76,6 +177,41 @@ function SettingsDialog({ company, onClose }: { company: CeoCompany; onClose: ()
         </button>
       </div>
       <div className="cos-dialog-body cos-onboard">
+        <div className="cos-company-switcher">
+          <div className="cos-company-switcher-head">
+            <h3 className="cos-onboard-h">{localize('com_cos_switch_company_label')}</h3>
+            <button
+              type="button"
+              className="cos-btn cos-btn-sm"
+              onClick={() => {
+                close();
+                onOpenNewCompany();
+              }}
+            >
+              <Plus size={14} aria-hidden="true" />
+              <span>{localize('com_cos_add_company_btn')}</span>
+            </button>
+          </div>
+          {companies.length > 1 && (
+            <div className="cos-company-chips">
+              {companies.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className="cos-skill-pill"
+                  data-active={item.id === company.id ? 'true' : undefined}
+                  onClick={() => {
+                    onSelectCompany(item.id);
+                    close();
+                  }}
+                >
+                  <Building2 size={13} aria-hidden="true" />
+                  <span>{item.name}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
         <h3 className="cos-onboard-h">{localize('com_cos_company_info')}</h3>
         <CompanyForm
           initial={company}
@@ -87,6 +223,23 @@ function SettingsDialog({ company, onClose }: { company: CeoCompany; onClose: ()
         />
         <p className="cos-muted cos-small cos-settings-note">{localize('com_cos_settings_note')}</p>
         <VoiceSetting />
+        <section className="cos-settings-engine">
+          <div>
+            <strong>{localize('com_cos_settings_engine_title')}</strong>
+            <p className="cos-muted cos-small">{localize('com_cos_settings_engine_desc')}</p>
+          </div>
+          <button
+            type="button"
+            className="cos-btn cos-btn-sm"
+            onClick={() => {
+              close();
+              onOpenEngine();
+            }}
+          >
+            <ShieldCheck size={15} aria-hidden="true" />
+            <span>{localize('com_cos_settings_engine_btn')}</span>
+          </button>
+        </section>
       </div>
       <div className="cos-dialog-foot">
         <button type="button" className="cos-btn" onClick={() => logout()}>
@@ -160,6 +313,8 @@ type PlanRoute = Extract<CeoRoute, { screen: 'plan' }>;
 
 function PlanScreen({ route, overview }: { route: PlanRoute; overview?: CeoOverview }) {
   const navigate = useNavigate();
+  const { search } = useLocation();
+  const fnQuery = new URLSearchParams(search).get('fn') as CeoFunctionKey | null;
   const plan = overview?.plan ?? overview?.pendingPlan ?? null;
   if (route.view === 'library') {
     return <LibraryScreen docId={route.docId} overview={overview} />;
@@ -188,7 +343,7 @@ function PlanScreen({ route, overview }: { route: PlanRoute; overview?: CeoOverv
     <Board
       doc={plan}
       overview={overview}
-      initialFn={overview.weekly?.content.items[0]?.function}
+      initialFn={fnQuery ?? overview.weekly?.content.items[0]?.function}
       onOpenDoc={(id) => navigate(libraryDocPath(id))}
     />
   );
@@ -228,7 +383,15 @@ function PlanTabs({ view, overview }: { view: PlanViewKey; overview?: CeoOvervie
   );
 }
 
-function Shell({ company }: { company: CeoCompany }) {
+function Shell({
+  company,
+  companies,
+  onSelectCompany,
+}: {
+  company: CeoCompany;
+  companies: CeoCompany[];
+  onSelectCompany: (companyId: string) => void;
+}) {
   const localize = useLocalize();
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
@@ -238,11 +401,30 @@ function Shell({ company }: { company: CeoCompany }) {
   const overview = useCeoOverviewQuery(company.id);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [settings, setSettings] = useState(false);
+  const [newCompanyOpen, setNewCompanyOpen] = useState(false);
+  const [engineOpen, setEngineOpen] = useState(false);
+  const [demoStripHidden, setDemoStripHidden] = useState(
+    () => readStoredString(DEMO_STRIP_DISMISSED_KEY) === '1',
+  );
+  const [largeFont, setLargeFont] = useState(readLargeFont);
   const pending = useRef<PendingAsk | null>(null);
   const threadId = route.screen === 'chat' ? route.threadId : undefined;
   const mode = status.data?.mode ?? 'demo';
+  const showDemoStrip = company.name === DEMO_COMPANY_NAME && !demoStripHidden;
 
   useEffect(() => rememberThread(threadId), [threadId]);
+
+  const toggleLargeFont = useCallback(() => {
+    setLargeFont((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(LARGE_FONT_KEY, next ? '1' : '0');
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  }, []);
 
   const takePending = useCallback(() => {
     const value = pending.current;
@@ -266,7 +448,7 @@ function Shell({ company }: { company: CeoCompany }) {
     navigate(to);
   };
 
-  const nav = (
+  const phoneNav = (
     <>
       <a
         href={chatPath()}
@@ -291,14 +473,6 @@ function Shell({ company }: { company: CeoCompany }) {
     </>
   );
 
-  const demoChip =
-    mode === 'demo' ? (
-      <span className="cos-chip cos-chip-demo" title={localize('com_cos_demo_mode_hint')}>
-        <span className="cos-hide-phone">{localize('com_cos_demo_mode')}</span>
-        <span className="cos-only-phone">{localize('com_cos_demo_mode_short')}</span>
-      </span>
-    ) : null;
-
   const settingsPhone = (
     <button
       type="button"
@@ -312,19 +486,25 @@ function Shell({ company }: { company: CeoCompany }) {
 
   return (
     <CeoProvider company={company} mode={mode} askAdvisor={askAdvisor} attachFile={attachFile}>
-      <div className="cos" data-screen={route.screen} data-canvas={canvasOpen ? 'open' : undefined}>
-        <nav className="cos-rail" aria-label={localize('com_cos_nav_label')}>
-          <span className="cos-logo" aria-hidden="true">
-            CEO
-          </span>
-          {nav}
-          <span className="cos-rail-spacer" />
-          <button type="button" className="cos-nav" onClick={() => setSettings(true)}>
-            <Settings size={20} aria-hidden="true" />
-            {localize('com_cos_settings')}
-          </button>
-        </nav>
-        <div className="cos-main">
+      <div
+        className="cos"
+        data-screen={route.screen}
+        data-canvas={canvasOpen ? 'open' : undefined}
+        data-font={largeFont ? 'large' : undefined}
+      >
+        <a href="#cos-main-workspace" className="cos-skip-link">
+          {localize('com_cos_skip_link')}
+        </a>
+        <LiquidSidebar
+          company={company}
+          route={route}
+          overview={overview.data}
+          lastThreadId={readLastThread()}
+          largeFont={largeFont}
+          onToggleLargeFont={toggleLargeFont}
+          onOpenSettings={() => setSettings(true)}
+        />
+        <div className="cos-main" id="cos-main-workspace">
           {route.screen === 'plan' ? (
             <header className="cos-top cos-top-plan">
               <div className="cos-company">
@@ -333,7 +513,6 @@ function Shell({ company }: { company: CeoCompany }) {
               </div>
               <PlanTabs view={route.view} overview={overview.data} />
               <div className="cos-top-actions">
-                {demoChip}
                 <button
                   type="button"
                   className="cos-btn cos-btn-sm cos-btn-pri"
@@ -361,7 +540,6 @@ function Shell({ company }: { company: CeoCompany }) {
                 <small>{localize('com_cos_top_chat_sub')}</small>
               </div>
               <div className="cos-top-actions">
-                {demoChip}
                 <button
                   type="button"
                   className="cos-btn cos-btn-sm"
@@ -374,6 +552,36 @@ function Shell({ company }: { company: CeoCompany }) {
                 {settingsPhone}
               </div>
             </header>
+          )}
+          {showDemoStrip && (
+            <div className="cos-demo-strip" role="region" aria-label={company.name}>
+              <span className="cos-demo-strip-text">{localize('com_cos_demo_strip_msg')}</span>
+              <div className="cos-demo-strip-act">
+                <button
+                  type="button"
+                  className="cos-btn cos-btn-sm cos-btn-pri"
+                  onClick={() => setNewCompanyOpen(true)}
+                >
+                  <Plus size={14} aria-hidden="true" />
+                  <span>{localize('com_cos_demo_strip_cta')}</span>
+                </button>
+                <button
+                  type="button"
+                  className="cos-icon-btn cos-icon-btn-sm"
+                  onClick={() => {
+                    setDemoStripHidden(true);
+                    try {
+                      localStorage.setItem(DEMO_STRIP_DISMISSED_KEY, '1');
+                    } catch {
+                      /* ignore */
+                    }
+                  }}
+                  aria-label={localize('com_cos_close')}
+                >
+                  <X size={14} aria-hidden="true" />
+                </button>
+              </div>
+            </div>
           )}
           {overview.isError && (
             <div className="cos-banner cos-banner-error cos-banner-top" role="alert">
@@ -403,9 +611,29 @@ function Shell({ company }: { company: CeoCompany }) {
           )}
         </div>
         <nav className="cos-bottombar" aria-label={localize('com_cos_nav_label')}>
-          {nav}
+          {phoneNav}
         </nav>
-        {settings && <SettingsDialog company={company} onClose={() => setSettings(false)} />}
+        {settings && (
+          <SettingsDialog
+            company={company}
+            companies={companies}
+            onSelectCompany={onSelectCompany}
+            onOpenNewCompany={() => setNewCompanyOpen(true)}
+            onOpenEngine={() => setEngineOpen(true)}
+            onClose={() => setSettings(false)}
+          />
+        )}
+        {newCompanyOpen && (
+          <NewCompanyDialog
+            onCreated={(created) => {
+              setNewCompanyOpen(false);
+              onSelectCompany(created.id);
+              navigate(chatPath());
+            }}
+            onClose={() => setNewCompanyOpen(false)}
+          />
+        )}
+        <McpInspectorModal open={engineOpen} onClose={() => setEngineOpen(false)} />
       </div>
     </CeoProvider>
   );
@@ -414,6 +642,20 @@ function Shell({ company }: { company: CeoCompany }) {
 export default function CeoApp() {
   const localize = useLocalize();
   const companies = useCeoCompaniesQuery();
+  const [selectedId, setSelectedId] = useState<string | null>(() =>
+    readStoredString(ACTIVE_COMPANY_KEY),
+  );
+
+  const selectCompany = useCallback((companyId: string) => {
+    setSelectedId(companyId);
+    try {
+      localStorage.setItem(ACTIVE_COMPANY_KEY, companyId);
+      localStorage.removeItem(LAST_THREAD_KEY);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
   if (companies.isLoading) {
     return (
       <div className="cos" aria-busy="true">
@@ -437,9 +679,10 @@ export default function CeoApp() {
       </div>
     );
   }
-  const company = companies.data?.items[0];
+  const list = companies.data?.items ?? [];
+  const company = list.find((item) => item.id === selectedId) ?? list[0];
   if (!company) {
     return <Onboarding />;
   }
-  return <Shell company={company} />;
+  return <Shell company={company} companies={list} onSelectCompany={selectCompany} />;
 }

@@ -6,7 +6,9 @@ import type {
   CeoFileKind,
   CeoDocStatus,
   CeoIndustry,
+  CeoSkillMode,
   CeoFileNumber,
+  CeoAdvisorInsight,
 } from 'librechat-data-provider';
 import type { Types } from 'mongoose';
 
@@ -71,9 +73,11 @@ export interface CeoMessageStorage {
   role: 'owner' | 'advisor';
   text: string;
   fileIds: string[];
+  skillMode?: CeoSkillMode;
   docId?: string;
   docAction?: 'created' | 'revised' | 'weekly';
   quickReplies?: string[];
+  insight?: CeoAdvisorInsight;
   createdAt: Date;
 }
 
@@ -83,9 +87,11 @@ const messageSchema = new Schema<CeoMessageStorage>(
     role: { type: String, enum: ['owner', 'advisor'], required: true },
     text: { type: String, default: '', maxlength: 20000 },
     fileIds: { type: [String], default: [] },
+    skillMode: { type: String, maxlength: 32 },
     docId: { type: String, maxlength: 24 },
     docAction: { type: String, enum: ['created', 'revised', 'weekly'] },
     quickReplies: { type: [String], default: undefined },
+    insight: { type: Schema.Types.Mixed, default: undefined },
     createdAt: { type: Date, required: true },
   },
   { _id: false },

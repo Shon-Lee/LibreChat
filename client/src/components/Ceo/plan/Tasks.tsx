@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { CEO_FUNCTIONS } from 'librechat-data-provider';
 import { CalendarDays, Clock, Wallet } from 'lucide-react';
 import type {
   CeoPlanDoc,
@@ -9,6 +10,7 @@ import type {
 } from 'librechat-data-provider';
 import { FUNCTION_LABEL, formatShortDate, formatMoney, roleName } from '../format';
 import { useCeoPatchItemMutation } from '~/data-provider';
+import { FN_ACCENT } from '../LiquidSidebar';
 import { useLocalize } from '~/hooks';
 import { useCeo } from '../context';
 import { hoursShort } from './Lean';
@@ -170,9 +172,12 @@ function TaskRow({
   roles,
   onZalo,
   showFunction,
+  cardMode = false,
 }: {
   showFunction: boolean;
+  cardMode?: boolean;
   index: number;
+  plan: CeoPlanDoc;
   weekly: CeoWeeklyDoc;
   item: CeoWeeklyItem;
   roles: { key: string; name: string }[];
@@ -184,6 +189,7 @@ function TaskRow({
   const [editing, setEditing] = useState(false);
   const canEdit = weekly.status === 'draft' && item.status !== 'skipped' && item.status !== 'done';
   const owner = roleName(roles, item.ownerRole);
+
   const setStatus = (status: CeoWeeklyStatus, message?: string) =>
     mutation.mutate(
       { docId: weekly.id, itemId: item.id, patch: { status } },
@@ -194,8 +200,15 @@ function TaskRow({
     );
 
   return (
-    <li className={cn('cos-task', showFunction && 'cos-task-fn')} data-status={item.status}>
-      {showFunction && (
+    <li
+      className={cn(
+        'cos-task',
+        showFunction && !cardMode && 'cos-task-fn',
+        cardMode && 'cos-task-card',
+      )}
+      data-status={item.status}
+    >
+      {showFunction && !cardMode && (
         <span className="cos-fn-tag" data-fn={item.function}>
           {localize(FUNCTION_LABEL[item.function])}
         </span>
@@ -313,18 +326,19 @@ function TaskRow({
   );
 }
 
-/** "Đầu việc gợi ý tuần này": one function's rows on the board, or every function in the week view. */
+/** "Đầu việc gợi ý tuần này": supports both compact table rows and 5-department visual lane cards! */
 export default function Tasks({
   plan,
   weekly,
   fn,
   onZalo,
   showFunction = !fn,
+  layout = 'table',
 }: {
   showFunction?: boolean;
+  layout?: 'table' | 'lanes';
   plan: CeoPlanDoc;
   weekly: CeoWeeklyDoc;
-  /** Omitted: all functions, each row tagged with its function. */
   fn?: CeoFunctionKey;
   onZalo: (roleKey: string) => void;
 }) {
@@ -335,12 +349,60 @@ export default function Tasks({
   if (items.length === 0) {
     return <p className="cos-task-empty">{localize('com_cos_weekly_none_fn')}</p>;
   }
+
+  if (layout === 'lanes') {
+    const fns = fn ? [fn] : CEO_FUNCTIONS.filter((k) => items.some((it) => it.function === k));
+    return (
+      <div className="cos-lanes-grid">
+        {fns.map((fnKey) => {
+          const fnItems = items.filter((it) => it.function === fnKey);
+          const fnHours = fnItems
+            .filter((it) => it.status !== 'skipped')
+            .reduce((sum, it) => sum + it.hoursLimit, 0);
+          const fnDone = fnItems.filter((it) => it.status === 'done').length;
+          return (
+            <section
+              key={fnKey}
+              className="cos-lane-col"
+              style={{ '--fn-accent': FN_ACCENT[fnKey] } as React.CSSProperties}
+              aria-label={localize(FUNCTION_LABEL[fnKey])}
+            >
+              <header className="cos-lane-head">
+                <span className="cos-lane-dot" data-fn={fnKey} aria-hidden="true" />
+                <h4>{localize(FUNCTION_LABEL[fnKey])}</h4>
+                <span className="cos-lane-stat num">
+                  {fnDone}/{fnItems.length} · {hoursShort(fnHours)}
+                </span>
+              </header>
+              <ol className="cos-tasks cos-lane-tasks">
+                {fnItems.map((item, idx) => (
+                  <TaskRow
+                    key={item.id}
+                    index={idx + 1}
+                    plan={plan}
+                    weekly={weekly}
+                    item={item}
+                    roles={plan.content.roles}
+                    onZalo={onZalo}
+                    showFunction={false}
+                    cardMode
+                  />
+                ))}
+              </ol>
+            </section>
+          );
+        })}
+      </div>
+    );
+  }
+
   return (
     <ol className={cn('cos-tasks', showFunction && 'cos-tasks-all')}>
       {items.map((item, i) => (
         <TaskRow
           key={item.id}
           index={i + 1}
+          plan={plan}
           weekly={weekly}
           item={item}
           roles={plan.content.roles}

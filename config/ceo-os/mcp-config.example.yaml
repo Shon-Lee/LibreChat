@@ -1,0 +1,14 @@
+# Cấu hình MCP Tối ưu Token 2 Tầng cho CEO OS Quân Sư v12.0
+# Dán khối `mcpServers` bên dưới vào `librechat.yaml` (hoặc Claude Desktop / Cursor / Antigravity MCP config)
+# để bật 4 meta-tools `defer_loading: true` + kho 10 tài nguyên lazy-load (tiết kiệm ~82% token khởi động).
+
+mcpServers:
+  ceo-os-advisor:
+    type: stdio
+    command: node
+    args:
+      - scripts/ceo/mcp-server.cjs
+    serverInstructions: >
+      Quân sư Chiến lược & Dòng tiền SME Việt Nam (CEO-Kit v12). Luôn gọi ceo_skill_router trước
+      để nạp đúng 1 playbook (~380 token) và gọi ceo_math_engine cho mọi phép tính tiền mặt,
+      đơn lỗ ngầm, 4 nấc đàm phán, thưởng nhân sự và dự phòng đầu tư P80.

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { computeWeeklyProgress } from 'librechat-data-provider';
+import { CEO_FUNCTIONS, computeWeeklyProgress } from 'librechat-data-provider';
 import { ArrowLeft, CalendarDays, FileSpreadsheet, MessageSquare, Pin, Search } from 'lucide-react';
 import type {
   CeoDoc,
@@ -13,6 +13,7 @@ import { useCeoDocsQuery, useCeoFilesQuery } from '~/data-provider';
 import { STATUS_LABEL, formatDate, formatNumber } from '../format';
 import { chatPath, libraryDocPath, PLAN_PATHS } from '../paths';
 import { EXT_CLASS, extLabel } from '../chat/FilePill';
+import { FN_ACCENT } from '../LiquidSidebar';
 import DocView from '../plan/DocView';
 import { useLocalize } from '~/hooks';
 import { useCeo } from '../context';
@@ -20,7 +21,6 @@ import { useCeo } from '../context';
 type StatusFilter = 'all' | Exclude<CeoDocStatus, 'old'>;
 type KindFilter = 'all' | CeoDocKind | 'files';
 
-/** One card per plan series or per week: versions of the same thing never repeat in the list. */
 interface DocGroup {
   key: string;
   doc: CeoDoc;
@@ -31,7 +31,6 @@ function groupKey(doc: CeoDoc): string {
   return doc.kind === 'annual_plan' ? `plan:${doc.seriesId}` : `week:${doc.content.weekOf}`;
 }
 
-/** Docs arrive newest first; the newest of each group leads, the rest become its earlier versions. */
 export function groupDocs(docs: CeoDoc[]): DocGroup[] {
   const groups = new Map<string, DocGroup>();
   for (const doc of docs) {
@@ -44,6 +43,80 @@ export function groupDocs(docs: CeoDoc[]): DocGroup[] {
     }
   }
   return [...groups.values()];
+}
+
+/** Mini SVG Blueprint Preview so annual plans vs weekly tasks are distinguishable in 0.2s. */
+function DocMiniBlueprint({ doc }: { doc: CeoDoc }) {
+  if (doc.kind === 'annual_plan') {
+    const budgets = CEO_FUNCTIONS.map((k) => {
+      const fn = doc.content.functions.find((f) => f.key === k);
+      return fn ? fn.targets.reduce((s, t) => s + t.budget, 0) : 0;
+    });
+    const maxB = Math.max(...budgets, 1);
+    return (
+      <svg className="cos-doc-thumb" viewBox="0 0 68 36" aria-hidden="true">
+        {CEO_FUNCTIONS.map((k, idx) => {
+          const val = budgets[idx];
+          const h = budgets.some((b) => b > 0)
+            ? Math.max(7, Math.round((val / maxB) * 28))
+            : 12 + ((idx * 5) % 16);
+          return (
+            <rect
+              key={k}
+              x={4 + idx * 12.5}
+              y={33 - h}
+              width="9"
+              height={h}
+              rx="2.5"
+              fill={FN_ACCENT[k]}
+              opacity="0.88"
+            />
+          );
+        })}
+      </svg>
+    );
+  }
+
+  const p = computeWeeklyProgress(doc.content);
+  const total = Math.max(1, p.done + p.accepted + p.suggested);
+  const r = 13;
+  const c = 2 * Math.PI * r;
+  const doneLen = (p.done / total) * c;
+  const accLen = (p.accepted / total) * c;
+
+  return (
+    <svg className="cos-doc-thumb" viewBox="0 0 40 40" aria-hidden="true">
+      <circle cx="20" cy="20" r={r} fill="none" stroke="var(--line2)" strokeWidth="4.5" />
+      {doneLen > 0 && (
+        <circle
+          cx="20"
+          cy="20"
+          r={r}
+          fill="none"
+          stroke="var(--green)"
+          strokeWidth="4.5"
+          strokeDasharray={`${doneLen} ${c}`}
+          transform="rotate(-90 20 20)"
+        />
+      )}
+      {accLen > 0 && (
+        <circle
+          cx="20"
+          cy="20"
+          r={r}
+          fill="none"
+          stroke="var(--pri)"
+          strokeWidth="4.5"
+          strokeDasharray={`${accLen} ${c}`}
+          strokeDashoffset={-doneLen}
+          transform="rotate(-90 20 20)"
+        />
+      )}
+      <text x="20" y="23.5" textAnchor="middle" fontSize="9.5" fontWeight="700" fill="currentColor">
+        {p.done}/{total}
+      </text>
+    </svg>
+  );
 }
 
 function DocCard({
@@ -72,27 +145,34 @@ function DocCard({
   return (
     <article
       className="cos-doc"
+      data-kind={doc.kind}
       data-status={doc.status}
       data-pinned={pinned || undefined}
       aria-labelledby={titleId}
     >
-      <header>
-        <span className="cos-badge" data-status={doc.status}>
-          {localize(STATUS_LABEL[doc.status])}
-        </span>
-        <span className="cos-doc-kind">
-          {localize(doc.kind === 'annual_plan' ? 'com_cos_kind_plan' : 'com_cos_kind_weekly')}
-        </span>
-      </header>
-      <h3 id={titleId}>
-        <button
-          type="button"
-          className="cos-doc-open"
-          onClick={() => navigate(libraryDocPath(doc.id))}
-        >
-          {doc.title}
-        </button>
-      </h3>
+      <div className="cos-doc-toprow">
+        <div className="cos-doc-topmeta">
+          <header>
+            <span className="cos-badge" data-status={doc.status}>
+              {localize(STATUS_LABEL[doc.status])}
+            </span>
+            <span className="cos-doc-kind">
+              {localize(doc.kind === 'annual_plan' ? 'com_cos_kind_plan' : 'com_cos_kind_weekly')}
+            </span>
+          </header>
+          <h3 id={titleId}>
+            <button
+              type="button"
+              className="cos-doc-open"
+              onClick={() => navigate(libraryDocPath(doc.id))}
+            >
+              {doc.title}
+            </button>
+          </h3>
+        </div>
+        <DocMiniBlueprint doc={doc} />
+      </div>
+
       <p>{preview}</p>
       <dl className="cos-kv cos-kv-row">
         <div>
@@ -127,6 +207,7 @@ function DocCard({
                 <button
                   type="button"
                   className="cos-link"
+                  aria-label={localize('com_cos_version', { v: item.version })}
                   onClick={() => navigate(libraryDocPath(item.id))}
                 >
                   {localize('com_cos_version', { v: item.version })}
@@ -180,6 +261,16 @@ function FileCard({ file, usedBy }: { file: CeoFile; usedBy: CeoDoc[] }) {
         {file.name}
       </h3>
       <p>{file.summary}</p>
+      {file.numbers.length > 0 && (
+        <div className="cos-file-kpis num" aria-hidden="true">
+          {file.numbers.slice(0, 3).map((item, idx) => (
+            <span key={`${item.label}-${idx}`} className="cos-file-kpi">
+              <small>{item.label}</small>
+              <b>{formatNumber(item.value)}</b>
+            </span>
+          ))}
+        </div>
+      )}
       <dl className="cos-kv cos-kv-row">
         <div>
           <dt>{localize('com_cos_lib_uploaded')}</dt>
@@ -262,7 +353,7 @@ function Reader({ docId, overview }: { docId: string; overview?: CeoOverview }) 
   );
 }
 
-/** View 4 of the plan screen: everything the advisor has produced, current documents pinned first. */
+/** View 4 of the plan screen: everything the advisor has produced, with visual blueprints. */
 export default function LibraryScreen({
   docId,
   overview,

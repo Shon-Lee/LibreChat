@@ -5,7 +5,9 @@ import type {
   CeoMessage,
   CeoPlanDoc,
   CeoPlanDraft,
+  CeoSkillMode,
   CeoWeeklyDraft,
+  CeoAdvisorInsight,
 } from 'librechat-data-provider';
 
 export type CeoAdvisorAction = 'none' | 'plan' | 'weekly' | 'revise_plan' | 'lean';
@@ -24,6 +26,10 @@ export interface AdvisorTurn {
   /** At most 3 short answers the owner can tap. */
   quickReplies?: string[];
   companyPatch?: CeoCompanyNumbers;
+  /** Structured consulting verdict, Grill-me branch progress, or ceo-math breakdown card. */
+  insight?: CeoAdvisorInsight;
+  /** Live SSE step labels reflecting the active MCP skill & ceo-math engine. */
+  stepLabels?: [string, string, string];
 }
 
 export interface AdvisorInput {
@@ -32,6 +38,8 @@ export interface AdvisorInput {
   history: CeoMessage[];
   text: string;
   files: CeoFile[];
+  /** Explicit consulting skill chosen by the owner on the Composer mode bar. */
+  skillMode?: CeoSkillMode;
   /** Latest locked plan, else the latest draft, else null. */
   plan: CeoPlanDoc | null;
   /** A newer draft of the locked plan waiting for the owner, else null. */

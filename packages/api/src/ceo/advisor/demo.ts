@@ -20,6 +20,11 @@ import {
   parseStatedValue,
   parseCompanyNumbers,
 } from './numbers';
+import {
+  APPLY_VERDICT_TO_PLAN_RE,
+  executeConsultingPlaybook,
+  routeConsultingSkill,
+} from '../skills';
 import { buildPlanDraft, buildWeeklyDraft, CEO_TEMPLATES } from './templates';
 import { assignPlanIds, planChangeNote } from '../content';
 
@@ -252,6 +257,97 @@ function reviseTarget(
   return { plan, title: target.metric, oldTo, unit: target.unit };
 }
 
+function stripPlanIds(content: CeoPlanContent): CeoPlanDraft {
+  return {
+    ...content,
+    functions: content.functions.map((fn) => ({
+      key: fn.key,
+      focus: fn.focus,
+      targets: fn.targets.map(({ id: _id, ...rest }) => rest),
+    })),
+  };
+}
+
+function applyConsultingVerdictToPlan(params: { baseDraft: CeoPlanDraft; foldedText: string }): {
+  draft: CeoPlanDraft;
+  note: string;
+} {
+  const { baseDraft, foldedText } = params;
+  let fnKey: CeoFunctionKey = 'ops';
+  let title = 'Thử 2 tuần trước khi mua sắm hoặc mở rộng';
+  let metric = 'Khách đặt cọc thử nghiệm';
+  let unit = 'khách';
+  let from = 0;
+  let to = 3;
+  let budget = 15_000_000;
+  let deliverable = 'Tuần này: Đo thực tế 5 ca làm việc và thu tiền đặt cọc trước 50% từ 3 khách';
+  let month3Text = 'Xem lại tiền thực thu sau đợt thử; đủ khách đặt cọc mới đầu tư bước tiếp theo';
+  let guardrail = 'Không chi một cục tiền lớn khi chưa thử 2 tuần và chưa có khách đặt cọc';
+
+  if (/coc 50%|don lam rieng|ca voi|do thua/.test(foldedText)) {
+    fnKey = 'finance';
+    title = 'Thu đặt cọc 50% và cộng 35% phí với đơn đặt làm riêng';
+    metric = 'Tỷ lệ đơn làm riêng có đặt cọc';
+    unit = '%';
+    from = 20;
+    to = 100;
+    budget = 0;
+    deliverable = 'Tuần này: Rà lại bảng giá đơn làm riêng, áp dụng thu đặt cọc 50% trước khi làm';
+    month3Text = '100% đơn đặt làm riêng thu đủ đặt cọc trước khi sản xuất';
+    guardrail = 'Không nhận đơn đặt làm riêng nếu chưa cộng 35% phí làm riêng và đặt cọc 50%';
+  } else if (/khoan|thuong|giu nguoi|cong than/.test(foldedText)) {
+    fnKey = 'people';
+    title = 'Chia thưởng theo sức thật và giữ 30% trả sau Tết';
+    metric = 'Nhân sự chủ chốt gắn bó sau Tết';
+    unit = '%';
+    from = 80;
+    to = 95;
+    budget = 0;
+    deliverable = 'Tuần này: Trao đổi riêng 1-1 thống nhất mục tiêu năm và cách chia thưởng 2 đợt';
+    month3Text = 'Giải ngân phần thưởng gắn bó sau Tết khi bàn giao đủ danh sách khách mới';
+    guardrail = 'Không trả dứt điểm 100% thưởng trước Tết khi chưa cập nhật đủ danh sách khách mới';
+  }
+
+  const nextNotDo = [guardrail, ...baseDraft.notDo.filter((item) => item !== guardrail)].slice(
+    0,
+    3,
+  );
+  const nextFunctions = baseDraft.functions.map((fn) => {
+    if (fn.key !== fnKey) {
+      return fn;
+    }
+    const leadOwner = fn.targets[0]?.ownerRole ?? baseDraft.roles[0]?.key ?? 'owner';
+    const verdictTarget = {
+      title,
+      metric,
+      unit,
+      from,
+      to,
+      ownerRole: leadOwner,
+      budget,
+      milestones: [
+        { month: 1, text: deliverable, value: to },
+        { month: 3, text: month3Text, value: to },
+      ],
+      source: 'owner' as const,
+      sourceNote: 'Theo đề xuất đã thống nhất trong cuộc trò chuyện',
+    };
+    return {
+      ...fn,
+      targets: [verdictTarget, ...fn.targets].slice(0, 3),
+    };
+  });
+
+  return {
+    draft: {
+      ...baseDraft,
+      notDo: nextNotDo,
+      functions: nextFunctions,
+    },
+    note: `Bổ sung mục tiêu: "${title}"`,
+  };
+}
+
 /** Deterministic Vietnamese advisor for demo mode: keyword intents, no network. */
 export function createDemoAdvisor(): CeoAdvisor {
   return {
@@ -290,13 +386,70 @@ export function createDemoAdvisor(): CeoAdvisor {
         input.now,
       );
 
+      const route = routeConsultingSkill({
+        text: input.text,
+        explicitMode: input.skillMode,
+        history: input.history,
+      });
+      const explicitOrActiveGrill =
+        (input.skillMode && input.skillMode !== 'auto') ||
+        route.reason.startsWith('continue_grill_branch_');
+
+      if (explicitOrActiveGrill && route.matchedSkill) {
+        const executed = executeConsultingPlaybook({
+          route,
+          company,
+          plan: base,
+          files: input.files,
+          text: input.text,
+        });
+        if (executed) {
+          return {
+            text: say([executed.demoReply.text]),
+            action: 'none',
+            quickReplies: executed.demoReply.quickReplies,
+            insight: executed.demoReply.insight,
+            stepLabels: executed.stepLabels,
+            ...patch,
+          };
+        }
+      }
+
+      if (APPLY_VERDICT_TO_PLAN_RE.test(folded)) {
+        const fallbackRevenue =
+          company.revenueLastYear ||
+          (company.headcount || 20) * REVENUE_PER_PERSON[company.industry];
+        const startingDraft = base
+          ? stripPlanIds(base.content)
+          : buildPlanDraft(company, {
+              year,
+              revenueBase: fallbackRevenue,
+              revenueSource: company.revenueLastYear > 0 ? 'owner' : 'estimate',
+            });
+        const applied = applyConsultingVerdictToPlan({
+          baseDraft: startingDraft,
+          foldedText: folded,
+        });
+        return {
+          text: say([
+            `Em đã đưa kết luận vào Bản nháp Kế hoạch năm ${startingDraft.year}: bổ sung mục “Thử 2 tuần trước khi mua sắm hoặc mở rộng” và ghi rõ điều kiện dừng vào phần Việc dứt khoát không làm.`,
+            'Bước tiếp theo: Anh/chị xem bảng kế hoạch bên phải, rồi bấm “Chốt bản này” để tạo Việc tuần này.',
+          ]),
+          action: base ? 'revise_plan' : 'plan',
+          plan: applied.draft,
+          changeNote: 'Bổ sung mục thử 2 tuần và điều kiện dừng an toàn',
+          quickReplies: ['Việc tuần này', 'Bộ máy có thừa người không?'],
+          ...patch,
+        };
+      }
+
       if (WEEKLY.test(folded)) {
         if (input.plan?.status !== 'locked') {
           return {
             text: say([
               'Cần chốt kế hoạch năm trước, rồi em mới chia việc tuần được.',
               input.plan
-                ? `Bản nháp “${input.plan.title}” đang chờ trong Tủ hồ sơ: xem 5 mảng rồi bấm “Chốt bản này” là xong.`
+                ? `Bản nháp “${input.plan.title}” đang nằm ở mục Bản đã lưu: xem 5 mảng rồi bấm “Chốt bản này” là xong.`
                 : 'Chưa có kế hoạch năm nào; em lập trong 1 phút nếu anh/chị muốn.',
             ]),
             action: 'none',
@@ -316,9 +469,9 @@ export function createDemoAdvisor(): CeoAdvisor {
         const first = weekly.items[0];
         return {
           text: say([
-            `Tuần này ${weekly.items.length} việc, tổng ${formatNumber(progress.hours)} giờ, chi tối đa ${formatMoney(progress.money)}.`,
-            first ? `Việc đáng tiền nhất: ${first.title.toLowerCase()}.` : null,
-            'Bấm Nhận cho việc làm được, Bỏ cho việc chưa cần.',
+            `Tuần này có ${weekly.items.length} việc, tổng cộng ${formatNumber(progress.hours)} giờ làm, chi tối đa ${formatMoney(progress.money)}.`,
+            first ? `Việc ưu tiên đầu tiên: ${first.title.toLowerCase()}.` : null,
+            'Bước tiếp theo: Bấm “Nhận” cho việc tuần này làm được, hoặc “Bỏ qua” cho việc chưa cần.',
           ]),
           action: 'weekly',
           weekly,
@@ -457,9 +610,9 @@ export function createDemoAdvisor(): CeoAdvisor {
               ? `Tiền mặt đủ chi khoảng ${formatNumber(metrics.runwayMonths)} tháng nếu đơn dừng (em tính: tiền mặt ÷ chi phí cố định và ngân sách mỗi tháng).`
               : null,
             over.length
-              ? `${over[0].name} đang quá tải; phần Bộ máy có cách gỡ mà không cần tuyển.`
+              ? `${over[0].name} đang quá tải giờ làm; trang Bộ máy có gợi ý sắp xếp lại mà không cần tuyển thêm.`
               : null,
-            'Em để bản nháp trong Tủ hồ sơ: xem 5 mảng, sửa số nào chưa ưng rồi bấm “Chốt bản này”.',
+            'Bước tiếp theo: Xem bảng kế hoạch bên phải, sửa số nào chưa ưng rồi bấm “Chốt bản này” để chuyển sang Việc tuần này.',
           ]),
           action: 'plan',
           plan,
@@ -479,6 +632,26 @@ export function createDemoAdvisor(): CeoAdvisor {
           quickReplies: ['Tăng doanh thu lên 25 tỷ', 'Giảm hàng hỏng xuống 2%'],
           ...patch,
         };
+      }
+
+      if (route.matchedSkill) {
+        const executed = executeConsultingPlaybook({
+          route,
+          company,
+          plan: base,
+          files: input.files,
+          text: input.text,
+        });
+        if (executed) {
+          return {
+            text: say([executed.demoReply.text]),
+            action: 'none',
+            quickReplies: executed.demoReply.quickReplies,
+            insight: executed.demoReply.insight,
+            stepLabels: executed.stepLabels,
+            ...patch,
+          };
+        }
       }
 
       const firstTurn = !lastAdvisor;

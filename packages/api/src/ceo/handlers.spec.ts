@@ -59,11 +59,15 @@ function app(user: string, advisor: CeoAdvisor = createDemoAdvisor()) {
   server.post('/companies/:companyId/threads', handle('threadCreate'));
   server.get('/companies/:companyId/threads/:threadId', handle('thread'));
   server.post('/companies/:companyId/threads/:threadId/messages', handle('message'));
+  server.post('/companies/:companyId/threads/:threadId/messages/stream', handle('messageStream'));
   server.get('/companies/:companyId/docs', handle('docs'));
   server.get('/companies/:companyId/docs/:docId', handle('doc'));
   server.post('/companies/:companyId/docs/:docId/lock', handle('docLock'));
   server.post('/companies/:companyId/docs/:docId/weekly', handle('weekly'));
+  server.patch('/companies/:companyId/docs/:docId/lean', handle('leanPatch'));
   server.patch('/companies/:companyId/docs/:docId/targets/:targetId', handle('targetPatch'));
+  server.post('/companies/:companyId/docs/:docId/items', handle('itemCreate'));
+  server.post('/companies/:companyId/docs/:docId/items/accept-all', handle('itemsAcceptAll'));
   server.patch('/companies/:companyId/docs/:docId/items/:itemId', handle('itemPatch'));
   server.post('/companies/:companyId/files', handle('fileUpload'));
   server.get('/companies/:companyId/files/:fileId', handle('file'));
@@ -377,5 +381,108 @@ describe('CEO OS handlers', () => {
       .expect(500);
     expect(res.body).toEqual({ code: 'CEO_INTERNAL' });
     expect(JSON.stringify(logger.error.mock.calls)).not.toContain('hunter2');
+  });
+
+  it('streams SSE step, AI co-cursor, delta and done events for live canvas choreography', async () => {
+    const { owner, base, threadId } = await draftPlan();
+    await request(app(userB))
+      .post(`${base}/threads/${threadId}/messages/stream`)
+      .send({ text: 'Tăng doanh thu lên 24 tỷ' })
+      .expect(404, { code: 'CEO_NOT_FOUND' });
+
+    const res = await request(owner)
+      .post(`${base}/threads/${threadId}/messages/stream`)
+      .send({ text: 'Tăng doanh thu lên 24 tỷ' })
+      .expect(200);
+    expect(res.headers['content-type']).toContain('text/event-stream');
+
+    const events = res.text
+      .split('\n\n')
+      .map((line) => line.trim())
+      .filter((line) => line.startsWith('data: '))
+      .map((line) => JSON.parse(line.slice(6)));
+
+    const types = events.map((e) => e.type);
+    expect(types).toContain('step');
+    expect(types).toContain('cursor');
+    expect(types).toContain('delta');
+    expect(types[types.length - 1]).toBe('done');
+
+    const cursorTargets = events.filter((e) => e.type === 'cursor').map((e) => e.target);
+    expect(cursorTargets).toEqual(['runway', 'budget', 'fn-sales']);
+
+    const doneEvent = events[events.length - 1];
+    expect(doneEvent.cursorLift).toBe(true);
+    expect(doneEvent.doc).toMatchObject({ kind: 'annual_plan', version: 2, status: 'draft' });
+  });
+
+  it('supports weekly quick-add, accept-all, week switcher carry-over, and Action-Gate leanPatch', async () => {
+    const { owner, base, planId } = await draftPlan();
+
+    // 1. Patch leanDecisions on draft plan
+    const draftLean = await request(owner)
+      .patch(`${base}/docs/${planId}/lean`)
+      .send({ toggleOverlapKey: 'finance|theo doi cong no khach hang' })
+      .expect(200);
+    expect(draftLean.body.content.leanDecisions.resolvedOverlapKeys).toEqual([
+      'finance|theo doi cong no khach hang',
+    ]);
+
+    // 2. Lock v1, then call leanPatch on the locked plan -> Action Gate forks v2 draft without mutating locked v1!
+    await request(owner).post(`${base}/docs/${planId}/lock`).expect(200);
+    const forkedLean = await request(owner)
+      .patch(`${base}/docs/${planId}/lean`)
+      .send({ ideaId: 'no_hire:ke_toan:khong tuyen them ke toan', ideaState: 'applied' })
+      .expect(200);
+    expect(forkedLean.body).toMatchObject({ status: 'draft', version: 2 });
+    const lockedStill = await request(owner).get(`${base}/docs/${planId}`).expect(200);
+    expect(lockedStill.body.status).toBe('locked');
+    expect(lockedStill.body.content.leanDecisions.ideaStates).toEqual({});
+
+    // 3. Weekly quick-add (+ Thêm việc), patch targetId/function, accept-all, and next-week carry-over
+    const wk1 = await request(owner).post(`${base}/docs/${planId}/weekly`).expect(200);
+    const wk1Id = wk1.body.id as string;
+
+    const added = await request(owner)
+      .post(`${base}/docs/${wk1Id}/items`)
+      .send({
+        function: 'finance',
+        title: 'Gia hạn hạn mức tín dụng 3 tỷ',
+        ownerRole: 'giam_doc',
+        expectedResult: 'Biên bản hạn mức Q1',
+        hoursLimit: 3,
+        moneyLimit: 0,
+        targetId: 'finance-1',
+      })
+      .expect(201);
+    const lastAdded = added.body.content.items[added.body.content.items.length - 1];
+    expect(lastAdded).toMatchObject({
+      title: 'Gia hạn hạn mức tín dụng 3 tỷ',
+      targetId: 'finance-1',
+      status: 'accepted',
+      editedByOwner: true,
+    });
+
+    const bulkAccepted = await request(owner)
+      .post(`${base}/docs/${wk1Id}/items/accept-all`)
+      .expect(200);
+    expect(
+      bulkAccepted.body.content.items.every((i: { status: string }) => i.status === 'accepted'),
+    ).toBe(true);
+
+    // Create next week ('2026-12-07') carrying over unfinished items from wk1
+    const wk2 = await request(owner)
+      .post(`${base}/docs/${planId}/weekly`)
+      .send({ weekOf: '2026-12-07', carryOverFromDocId: wk1Id })
+      .expect(200);
+    expect(wk2.body.content.weekOf).toBe('2026-12-07');
+    expect(wk2.body.content.items[0].carryOver).toBe(true);
+
+    const byWeek = await request(owner)
+      .get(`${base}/docs`)
+      .query({ kind: 'weekly_tasks', weekOf: '2026-12-07' })
+      .expect(200);
+    expect(byWeek.body.items).toHaveLength(1);
+    expect(byWeek.body.items[0].id).toBe(wk2.body.id);
   });
 });

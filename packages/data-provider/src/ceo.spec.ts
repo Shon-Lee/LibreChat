@@ -2,10 +2,14 @@ import type { CeoPlanContent, CeoWeeklyItem } from './ceo';
 import {
   ceoWeekOf,
   CEO_FUNCTIONS,
+  ceoOverlapKey,
   foldVietnamese,
+  ceoSuggestionId,
   ceoPlanDraftSchema,
   computePlanMetrics,
+  formatCeoContextToon,
   computeWeeklyProgress,
+  computeDepartmentRollups,
   CEO_HOURS_PER_PERSON_WEEK,
 } from './ceo';
 
@@ -221,6 +225,137 @@ describe('computePlanMetrics', () => {
       routines: [{ roleKey: 'ghost', function: 'ops', title: 'x', hoursPerWeek: 1 }],
     });
     expect(computePlanMetrics(plan, company).unknownOwners).toEqual(['ghost']);
+  });
+
+  it('recalculates role load live when overlaps are resolved or lean ideas are applied/dismissed', () => {
+    const keToanIdea = {
+      kind: 'no_hire' as const,
+      title: 'Không tuyển thêm kế toán',
+      detail: 'Đưa lên phần mềm kế toán',
+      roleKeys: ['ke_toan'],
+      hoursSavedPerWeek: 20,
+      moneySavedPerMonth: 13_000_000,
+    };
+    const plan = buildPlan({
+      roles: [
+        { key: 'ke_toan', name: 'Kế toán', headcount: 1, monthlyCost: 13_000_000 },
+        { key: 'sale', name: 'Sale', headcount: 1, monthlyCost: 14_000_000 },
+        { key: 'admin', name: 'Admin', headcount: 1, monthlyCost: 10_000_000 },
+      ],
+      routines: [
+        {
+          roleKey: 'ke_toan',
+          function: 'finance',
+          title: 'Nhập hóa đơn thủ công',
+          hoursPerWeek: 25,
+          automatable: true,
+        },
+        {
+          roleKey: 'ke_toan',
+          function: 'finance',
+          title: 'Theo dõi công nợ khách hàng',
+          hoursPerWeek: 12,
+        },
+        {
+          roleKey: 'sale',
+          function: 'finance',
+          title: 'Theo doi cong no khach hang',
+          hoursPerWeek: 12,
+        },
+        { roleKey: 'ke_toan', function: 'finance', title: 'Sổ sách thuế', hoursPerWeek: 13 },
+      ],
+      leanIdeas: [keToanIdea],
+    });
+    const weekly = {
+      items: [weeklyItem({ id: 'w-kt', function: 'finance', ownerRole: 'ke_toan', hoursLimit: 5 })],
+    };
+
+    // Baseline: Kế toán = 50g routine + 5g weekly = 55g/44g ('over')
+    const base = computePlanMetrics(plan, company, weekly);
+    const ktBase = base.roles.find((r) => r.key === 'ke_toan')!;
+    expect(ktBase.loadHours).toBe(55);
+    expect(ktBase.status).toBe('over');
+    expect(base.overlapHoursPerWeek).toBe(12);
+
+    // Apply keToanIdea (-20g) + resolve debt overlap (-12g off secondary 'sale')
+    const ovKey = ceoOverlapKey('finance', 'Theo dõi công nợ khách hàng');
+    const sgId = ceoSuggestionId(keToanIdea);
+    const simulated = computePlanMetrics(plan, company, weekly, {
+      resolvedOverlapKeys: [ovKey],
+      ideaStates: { [sgId]: 'applied' },
+    });
+    const ktAfter = simulated.roles.find((r) => r.key === 'ke_toan')!;
+    const saleAfter = simulated.roles.find((r) => r.key === 'sale')!;
+    expect(ktAfter.loadHours).toBe(35);
+    expect(ktAfter.status).toBe('ok');
+    expect(ktAfter.nearCeiling).toBe(true);
+    expect(saleAfter.routineHours).toBe(0);
+    expect(simulated.overlapHoursPerWeek).toBe(0);
+    expect(simulated.appliedLeanCount).toBe(2);
+
+    // Dismissing an idea removes it from projected savings
+    const dismissed = computePlanMetrics(plan, company, weekly, {
+      resolvedOverlapKeys: [],
+      ideaStates: { [sgId]: 'dismissed' },
+    });
+    expect(dismissed.moneySavedPerMonth).toBe(base.moneySavedPerMonth - 13_000_000);
+    expect(dismissed.hoursSavedPerWeek).toBe(0);
+  });
+
+  it('computes 3-tier department rollups and compresses context with TOON (>45% smaller)', () => {
+    const planContent: CeoPlanContent = {
+      year: 2027,
+      headline: 'Doanh thu 21,3 tỷ, giữ 46 người',
+      bottleneck: '7,5% đơn giao trễ',
+      notDo: ['Không mua máy mới', 'Không tuyển văn phòng'],
+      ...buildPlan({
+        routines: [
+          { roleKey: 'sale', function: 'sales', title: 'Chăm khách cũ', hoursPerWeek: 45 },
+          { roleKey: 'admin', function: 'people', title: 'Chấm công', hoursPerWeek: 20 },
+        ],
+      }),
+      assumptions: [{ text: 'Giá giấy ổn định', source: 'estimate' }],
+    };
+    const weekly = { items: [weeklyItem({ id: 'w1', function: 'sales', hoursLimit: 6 })] };
+    const metrics = computePlanMetrics(planContent, company, weekly);
+    const rollups = computeDepartmentRollups(planContent, metrics, weekly);
+    const salesRollup = rollups.find((r) => r.key === 'sales')!;
+    expect(salesRollup).toMatchObject({
+      budget: 120_000_000,
+      routineHours: 45,
+      weeklyHours: 6,
+      activeTaskCount: 1,
+      overloaded: true,
+    });
+
+    const fullJson = JSON.stringify({ company, plan: planContent });
+    const toon = formatCeoContextToon({
+      today: '2026-12-03',
+      company: {
+        name: 'Bao Bì Phú An',
+        industry: 'manufacturing',
+        region: 'Bình Dương',
+        headcount: 46,
+        revenueLastYear: 18_500_000_000,
+        cashOnHand: 2_300_000_000,
+        monthlyFixedCost: 420_000_000,
+        description: 'Xưởng carton Bình Dương',
+        roles: planContent.roles,
+      },
+      plan: { status: 'draft', content: planContent },
+      lockedPlanExists: false,
+      files: [
+        {
+          name: 'bao-cao-2026.xlsx',
+          readStatus: 'read',
+          summary: '2 bảng, 23 dòng',
+          numbers: [{ label: 'Doanh thu 2026', value: 18500, unit: 'triệu', where: 'Dòng 3' }],
+        },
+      ],
+    });
+    expect(toon).toContain('#CONG_TY:Bao Bì Phú An');
+    expect(toon).toContain('sales-1|sales|Target sales-1');
+    expect(toon.length).toBeLessThan(fullJson.length * 0.65);
   });
 });
 

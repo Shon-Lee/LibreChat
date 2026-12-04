@@ -192,7 +192,7 @@ async function voiceFlow(page, vp, step, mark) {
   const dialog = page.locator('dialog.cos-dialog');
   const section = dialog.locator('.cos-voice-setting');
   await section.scrollIntoViewIfNeeded();
-  await section.getByText('không gửi đi đâu, không lưu file ghi âm').waitFor();
+  await section.getByText(/không gửi đi đâu, không lưu (file|bản) ghi âm/).waitFor();
   await shot(page, vp, '16-settings-voice', step);
   const toggle = section.getByRole('checkbox');
   await toggle.uncheck();

@@ -1,0 +1,250 @@
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import type { CeoMessage } from 'librechat-data-provider';
+import {
+  computeRcf,
+  computeRunway,
+  computeAckerman,
+  computeWeitzman,
+  formatMathToon,
+  computeRuleOfFive,
+  computeWhaleCurve,
+  detectHardCounters,
+  computeForecastSpc,
+  computeValuationRoic,
+} from '../math';
+import { ceoTestCompany, ceoTestInput } from '../fixtures.helper';
+import { createCeoMcpServer, getCeoMcpManifest } from './index';
+import { buildWeeklyDraft } from '../advisor/templates';
+import { createDemoAdvisor } from '../advisor/demo';
+import { createLlmAdvisor } from '../advisor/llm';
+import { assignPlanIds } from '../content';
+
+describe('CEO-Kit v12 deterministic math, Hard Gates, /grill-me 4-branch flow & MCP server', () => {
+  it('computes all 8 ceo-math engines deterministically and formats compact TOON', () => {
+    const rw = computeRunway({ cash: 200, burn: 900, inflow: 300, arOverdue: 500, wip: 3 });
+    expect(rw.metrics.effectiveRunwayDays).toBe(10);
+    expect(rw.metrics.alertLevel).toBe('RED_EMERGENCY');
+    expect(rw.constitutionalViolations.length).toBeGreaterThanOrEqual(2);
+    expect(formatMathToon('runway', rw as unknown as Record<string, unknown>)).toContain(
+      '#TOAN_DONG_TIEN:',
+    );
+
+    const whale = computeWhaleCurve();
+    expect(whale.curve[0].tier).toBe('WHALE_FEEDER');
+    expect(whale.curve[whale.curve.length - 1].tier).toBe('PROFIT_KILLER_WHALE');
+    expect(whale.summary.profitErodedByKillerWhales).toBeGreaterThan(0);
+
+    const ack = computeAckerman({
+      mode: 'sell',
+      target: 800_000_000,
+      floor: 770_000_000,
+      arOverdue: 620_000_000,
+    });
+    expect(ack.prerequisiteGate.locked).toBe(true);
+    expect(ack.steps).toHaveLength(4);
+    expect(ack.steps[3].amount).toBeGreaterThanOrEqual(770_000_000);
+    expect(ack.steps[3].amount).toBeLessThan(800_000_000);
+
+    const wzTruth = computeWeitzman({ baseline: 1400, pledged: 1800, actual: 1800, bonusBase: 30 });
+    const wzSandbag = computeWeitzman({
+      baseline: 1400,
+      pledged: 1500,
+      actual: 1800,
+      bonusBase: 30,
+    });
+    expect(wzTruth.result.totalBonus).toBeGreaterThan(wzSandbag.result.totalBonus);
+    expect(
+      Math.round((wzTruth.result.immediatePayout70Pct + wzTruth.result.postTetEscrow30Pct) * 100) /
+        100,
+    ).toBe(wzTruth.result.totalBonus);
+
+    const rcf = computeRcf({
+      baseCost: 12000,
+      baseMonths: 6,
+      category: 'factory_construction',
+      liquidCash: 2000,
+    });
+    expect(rcf.forecast.p80RequiredCapital).toBe(19440);
+    expect(rcf.forecast.capitalShortfallAtP80).toBeGreaterThan(0);
+
+    const rof = computeRuleOfFive({ samples: [52, 58, 61, 49, 64] });
+    expect(rof.confidenceIntervalPct).toBe(93.75);
+    expect(rof.sampleMedian).toBe(58);
+
+    const roic = computeValuationRoic({ revenue: 68000, netPpe: 14500 });
+    expect(roic.driverTree.roicPct).toBeGreaterThan(12);
+    expect(roic.workingCapitalUnlock.cashUnlocked).toBeGreaterThan(1000);
+
+    const spc = computeForecastSpc();
+    expect(spc.spc.isTrueSignal).toBe(true);
+    expect(spc.salesActivityReverse.requiredWeeklyVisits).toBeGreaterThan(0);
+  });
+
+  it('detects SME Anti-Rationalization Hard Counters automatically', () => {
+    const counters = detectHardCounters(
+      'Khách quen lâu năm khỏi cần cọc, cho nợ thêm lô mới lấy tiếng luôn em',
+    );
+    expect(counters.map((c) => c.id)).toEqual(
+      expect.arrayContaining(['PATCH_P12_NO_DEPOSIT', 'PATCH_P10_CUSTOM_TRAP']),
+    );
+  });
+
+  it('walks the 4-branch /grill-me Decision Tree 1-by-1 and locks the Decision Summary on turn 5', async () => {
+    const advisor = createDemoAdvisor();
+    const company = ceoTestCompany();
+    const history: CeoMessage[] = [];
+
+    const sendTurn = async (text: string, skillMode?: 'grill-me') => {
+      const turn = await advisor.reply({
+        ...ceoTestInput(text),
+        company,
+        history: [...history],
+        ...(skillMode ? { skillMode } : {}),
+      });
+      history.push(
+        {
+          id: `u-${history.length}`,
+          role: 'owner',
+          text,
+          fileIds: [],
+          createdAt: '2026-12-04T00:00:00.000Z',
+        },
+        {
+          id: `a-${history.length}`,
+          role: 'advisor',
+          text: turn.text,
+          fileIds: [],
+          quickReplies: turn.quickReplies,
+          insight: turn.insight,
+          createdAt: '2026-12-04T00:00:01.000Z',
+        },
+      );
+      return turn;
+    };
+
+    const b1 = await sendTurn('Anh định vay 4 tỷ mua thêm dây chuyền in mới', 'grill-me');
+    expect(b1.action).toBe('none');
+    expect(b1.insight?.grill?.branch).toBe(1);
+    expect(b1.text).toContain('Câu hỏi 1/4');
+
+    const b2 = await sendTurn('Chịu lỗ tối đa 600 triệu là dừng');
+    expect(b2.insight?.grill?.branch).toBe(2);
+    expect(b2.text).toContain('Câu hỏi 2/4');
+
+    const b3 = await sendTurn('Máy chạy thật dưới 60% thời gian');
+    expect(b3.insight?.grill?.branch).toBe(3);
+    expect(b3.text).toContain('Câu hỏi 3/4');
+
+    const b4 = await sendTurn('Đã có người phụ trách rõ ràng, cam kết kết quả tuần');
+    expect(b4.insight?.grill?.branch).toBe(4);
+    expect(b4.text).toContain('Câu hỏi 4/4');
+
+    const b5 = await sendTurn('Thuê ngoài hoặc làm thử quy mô nhỏ trước khi mua mới');
+    expect(b5.insight?.grill?.branch).toBe(5);
+    expect(b5.insight?.grill?.ifThenRules).toHaveLength(3);
+    expect(b5.insight?.grill?.applyPrompt).toContain('Kế hoạch năm');
+
+    // Step 6: Applying the locked Decision into the Annual Plan & down into Weekly Tasks!
+    const appliedTurn = await sendTurn(b5.insight!.grill!.applyPrompt!);
+    expect(appliedTurn.action).toBe('plan');
+    expect(appliedTurn.plan).toBeDefined();
+    expect(appliedTurn.plan!.notDo[0]).toContain('thử 2 tuần');
+    const weekly = buildWeeklyDraft(assignPlanIds(appliedTurn.plan!));
+    expect(weekly.items.some((i) => i.title.includes('Thử 2 tuần'))).toBe(true);
+  });
+
+  it('injects only the single lazy playbook + ceo-math TOON into LLM advisor and blocks premature plan generation during Grill-me', async () => {
+    const calls: Record<string, unknown>[] = [];
+    const advisor = createLlmAdvisor({
+      baseUrl: 'https://llm.example.test/v1',
+      apiKey: 'k',
+      model: 'm',
+      systemPrompt: 'Luật quân sư',
+      fetch: (async (_url: unknown, init?: RequestInit) => {
+        calls.push(JSON.parse(String(init?.body)));
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    text: 'Nhánh 1/4: Két tiền chịu được mức lỗ tối đa bao nhiêu nếu trễ 6 tháng?',
+                    action: 'none',
+                  }),
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }) as typeof fetch,
+    });
+
+    const turn = await advisor.reply({
+      ...ceoTestInput('Xưởng chật rồi anh muốn vay 5 tỷ xây xưởng mới'),
+      skillMode: 'grill-me',
+    });
+
+    expect(turn.action).toBe('none');
+    expect(turn.insight?.grill?.branch).toBe(1);
+    expect(turn.quickReplies?.length).toBe(3);
+
+    const sentMessages = calls[0].messages as { role: string; content: string }[];
+    const lazySystemMsg = sentMessages.find((m) =>
+      m.content.includes('KỸ NĂNG TƯ VẤN & SỐ TOÁN TẤT ĐỊNH'),
+    );
+    expect(lazySystemMsg?.content).toContain('CHẾ ĐỘ PHẢN BIỆN THẲNG');
+    expect(lazySystemMsg?.content).toContain('#TOAN_CAPEX_P80:');
+    expect(lazySystemMsg?.content).toContain('PHẢN ĐÒN NGỤY BIỆN');
+  });
+
+  it('serves all 4 deferred MCP tools and 10 lazy resources over @modelcontextprotocol/sdk InMemoryTransport', async () => {
+    const manifest = getCeoMcpManifest();
+    expect(manifest.tokenSavingsPct).toBe(82);
+    expect(manifest.tools).toHaveLength(4);
+    expect(manifest.ironLaws).toHaveLength(4);
+
+    const server = createCeoMcpServer();
+    const client = new Client({ name: 'ceo-mcp-test-client', version: '1.0.0' });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+
+    const { tools } = await client.listTools();
+    expect(tools.map((t) => t.name)).toEqual(
+      expect.arrayContaining([
+        'ceo_skill_router',
+        'ceo_math_engine',
+        'ceo_grill_step',
+        'ceo_company_toon',
+      ]),
+    );
+
+    const { resources } = await client.listResources();
+    expect(resources.length).toBeGreaterThanOrEqual(10);
+
+    const grillResource = await client.readResource({ uri: 'ceo://skills/grill-me' });
+    expect(String(grillResource.contents[0]?.text)).toContain('CHẾ ĐỘ PHẢN BIỆN THẲNG');
+
+    const mathCall = await client.callTool({
+      name: 'ceo_math_engine',
+      arguments: {
+        engine: 'ackerman',
+        params: { mode: 'sell', target: 800_000_000, floor: 770_000_000, arOverdue: 500_000_000 },
+      },
+    });
+    const mathText = (mathCall.content as { type: string; text: string }[])[0].text;
+    expect(mathText).toContain('#TOAN_DAM_PHAN:cheDo=sell|khoaNoCu=1');
+
+    const routerCall = await client.callTool({
+      name: 'ceo_skill_router',
+      arguments: { query: 'Khách quen khỏi cần cọc, cho nợ thêm lô nữa' },
+    });
+    const routerText = (routerCall.content as { type: string; text: string }[])[0].text;
+    expect(routerText).toContain('#ROUTE:skill=negotiate');
+    expect(routerText).toContain('PATCH_P12_NO_DEPOSIT');
+
+    await client.close();
+    await server.close();
+  });
+});

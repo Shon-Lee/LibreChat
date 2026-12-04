@@ -1,7 +1,13 @@
 import { useMemo, useState } from 'react';
 import { CEO_FUNCTIONS } from 'librechat-data-provider';
-import { MessageCircle, Pencil, UserRound, Wallet } from 'lucide-react';
-import type { CeoPlanDoc, CeoTarget, CeoWeeklyDoc, CeoFunctionPlan } from 'librechat-data-provider';
+import { MessageCircle, Pencil, TrendingUp, UserRound, Wallet } from 'lucide-react';
+import type {
+  CeoPlanDoc,
+  CeoTarget,
+  CeoWeeklyDoc,
+  CeoFunctionKey,
+  CeoFunctionPlan,
+} from 'librechat-data-provider';
 import {
   FUNCTION_LABEL,
   SOURCE_LABEL,
@@ -13,6 +19,7 @@ import {
 } from '../format';
 import { useCeoPatchTargetMutation } from '~/data-provider';
 import { WeekGate, WeekLabel, WeekLock } from './Week';
+import { FN_ACCENT } from '../LiquidSidebar';
 import { useLocalize } from '~/hooks';
 import { useCeo } from '../context';
 import { hoursShort } from './Lean';
@@ -143,12 +150,59 @@ function TargetEditor({
   );
 }
 
-function TargetLine({ doc, target }: { doc: CeoPlanDoc; target: CeoTarget }) {
+/** Visual Range Bullet Bar showing Baseline → Annual Target delta at a glance. */
+function TargetBullet({ target, fnKey }: { target: CeoTarget; fnKey: CeoFunctionKey }) {
+  const localize = useLocalize();
+  const from = target.from;
+  const to = target.to;
+  if (from == null || !Number.isFinite(from) || !Number.isFinite(to) || (from === 0 && to === 0)) {
+    return null;
+  }
+  const maxVal = Math.max(Math.abs(from), Math.abs(to), 1);
+  const fromPct = Math.min(92, Math.max(8, Math.round((Math.abs(from) / maxVal) * 100)));
+  const toPct = Math.min(100, Math.max(14, Math.round((Math.abs(to) / maxVal) * 100)));
+  const startPct = Math.min(fromPct, toPct);
+  const spanPct = Math.max(6, Math.abs(toPct - fromPct));
+  const deltaPct = from !== 0 ? Math.round(((to - from) / Math.abs(from)) * 100) : null;
+
+  return (
+    <div className="cos-bullet" data-fn={fnKey} aria-hidden="true">
+      <div className="cos-bullet-track">
+        <i className="cos-bullet-base" style={{ width: `${startPct}%` }} />
+        <i className="cos-bullet-delta" style={{ left: `${startPct}%`, width: `${spanPct}%` }} />
+        <span className="cos-bullet-pin" style={{ left: `${toPct}%` }} />
+      </div>
+      <div className="cos-bullet-labels num">
+        <span>
+          {localize('com_cos_bullet_now')}: <b>{formatValue(from, target.unit)}</b>
+        </span>
+        {deltaPct != null && deltaPct !== 0 && (
+          <em className="cos-bullet-pct" data-up={deltaPct > 0 || undefined}>
+            {deltaPct > 0 ? `+${deltaPct}%` : `${deltaPct}%`}
+          </em>
+        )}
+        <span>
+          {localize('com_cos_bullet_goal')}: <b>{formatValue(to, target.unit)}</b>
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function TargetLine({
+  doc,
+  target,
+  fnKey,
+}: {
+  doc: CeoPlanDoc;
+  target: CeoTarget;
+  fnKey: CeoFunctionKey;
+}) {
   const localize = useLocalize();
   const { askAdvisor } = useCeo();
   const [editing, setEditing] = useState(false);
   return (
-    <li className="cos-target">
+    <li className="cos-target" data-ai-target={`target-${target.id}`}>
       <div className="cos-target-row">
         <div className="cos-target-what">
           <span className="cos-target-metric">{target.title}</span>
@@ -158,6 +212,7 @@ function TargetLine({ doc, target }: { doc: CeoPlanDoc; target: CeoTarget }) {
           {localize(SOURCE_LABEL[target.source])}
         </span>
       </div>
+      <TargetBullet target={target} fnKey={fnKey} />
       <ul className="cos-meta">
         <li>
           <UserRound size={14} aria-hidden="true" />
@@ -200,7 +255,6 @@ interface MonthChip {
   live: boolean;
 }
 
-/** Up to three single months from the live month on, then the rest of the year as one chip. */
 function monthChips(
   fn: CeoFunctionPlan,
   year: number,
@@ -240,7 +294,131 @@ function monthChips(
   return head;
 }
 
-/** Band 3, left: the selected function's yearly target, its month milestones and this week's tasks. */
+/** Interactive SVG 12-Month Milestone Trajectory Curve. */
+function MilestoneTrajectorySvg({
+  fn,
+  selectedMonths,
+  onSelectMonth,
+}: {
+  fn: CeoFunctionPlan;
+  selectedMonths: number[];
+  onSelectMonth: (month: number) => void;
+}) {
+  const lead = fn.targets[0];
+  const accent = FN_ACCENT[fn.key];
+  const points = useMemo(() => {
+    const raw = lead?.milestones ? [...lead.milestones].sort((a, b) => a.month - b.month) : [];
+    if (raw.length === 0) {
+      return [];
+    }
+    const vals = raw.map((m, idx) =>
+      m.value != null && Number.isFinite(m.value) ? m.value : idx + 1,
+    );
+    const minV = Math.min(...vals);
+    const maxV = Math.max(...vals);
+    const span = maxV - minV || 1;
+    return raw.map((m, idx) => {
+      const x = 34 + ((m.month - 1) / 11) * 532;
+      const norm = (vals[idx] - minV) / span;
+      const y = 98 - norm * 68;
+      return {
+        month: m.month,
+        x,
+        y,
+        label: m.value != null && lead ? formatValue(m.value, lead.unit) : `T${m.month}`,
+        text: m.text,
+      };
+    });
+  }, [lead]);
+
+  if (points.length < 2) {
+    return null;
+  }
+
+  const linePath = points
+    .map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
+    .join(' ');
+  const areaPath = `${linePath} L ${points[points.length - 1].x.toFixed(1)} 110 L ${points[0].x.toFixed(1)} 110 Z`;
+  const gradId = `cos-traj-grad-${fn.key}`;
+
+  return (
+    <div className="cos-traj-wrap">
+      <svg
+        className="cos-traj-svg"
+        viewBox="0 0 600 132"
+        role="img"
+        aria-label={`Biểu đồ tiến độ 12 tháng — ${lead?.title ?? fn.focus}`}
+      >
+        <defs>
+          <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={accent} stopOpacity="0.24" />
+            <stop offset="100%" stopColor={accent} stopOpacity="0.02" />
+          </linearGradient>
+        </defs>
+        {[30, 70, 110].map((gy) => (
+          <line
+            key={gy}
+            x1="28"
+            y1={gy}
+            x2="572"
+            y2={gy}
+            stroke="currentColor"
+            strokeOpacity="0.1"
+            strokeDasharray="3 3"
+          />
+        ))}
+        <path d={areaPath} fill={`url(#${gradId})`} />
+        <path
+          d={linePath}
+          fill="none"
+          stroke={accent}
+          strokeWidth="2.6"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        {points.map((pt) => {
+          const active = selectedMonths.includes(pt.month);
+          return (
+            <g key={pt.month} className="cos-traj-node" onClick={() => onSelectMonth(pt.month)}>
+              <circle
+                cx={pt.x}
+                cy={pt.y}
+                r={active ? 7 : 4.8}
+                fill={active ? accent : '#FFFFFF'}
+                stroke={accent}
+                strokeWidth={active ? 3 : 2.2}
+              />
+              <text
+                x={pt.x}
+                y={125}
+                textAnchor="middle"
+                fontSize="10.5"
+                fontWeight={active ? '700' : '500'}
+                fill="currentColor"
+              >
+                T{pt.month}
+              </text>
+              {active && (
+                <text
+                  x={Math.min(556, Math.max(44, pt.x))}
+                  y={Math.max(15, pt.y - 11)}
+                  textAnchor="middle"
+                  fontSize="10.5"
+                  fontWeight="700"
+                  fill={accent}
+                >
+                  {pt.label}
+                </text>
+              )}
+            </g>
+          );
+        })}
+      </svg>
+    </div>
+  );
+}
+
+/** Band 3, left: the selected function's yearly target, trajectory curve, milestones and tasks. */
 export default function Detail({
   doc,
   fn,
@@ -270,7 +448,7 @@ export default function Detail({
     weekly?.content.items.filter((item) => item.function === fn.key && item.status !== 'skipped') ??
     [];
   const hours = items.reduce((sum, item) => sum + item.hoursLimit, 0);
-  /** The lead target's milestone at the chip's last month: "Tháng 4–12" reads the year-end total. */
+
   const chipText = (chip: MonthChip) => {
     for (const target of fn.targets) {
       const inChip = target.milestones.filter((m) => chip.months.includes(m.month));
@@ -281,6 +459,16 @@ export default function Detail({
     return '';
   };
 
+  const selectMonthFromChart = (month: number) => {
+    const matchingChip = chips.find((c) => c.months.includes(month));
+    if (matchingChip) {
+      setChipId(matchingChip.id);
+    } else {
+      setAllMonths(true);
+      setChipId(`m${month}`);
+    }
+  };
+
   return (
     <div
       className="cos-detail"
@@ -289,13 +477,13 @@ export default function Detail({
       aria-labelledby={`cos-fn-tab-${fn.key}`}
     >
       <header className="cos-detail-head">
-        <span className="cos-eyebrow cos-eyebrow-accent">
+        <span className="cos-eyebrow cos-eyebrow-accent" data-fn={fn.key}>
           {localize('com_cos_fd_eyebrow', { n: index, fn: fnLabel, year })}
         </span>
         <h3>{fn.focus}</h3>
         <ul className="cos-targets">
           {fn.targets.map((target) => (
-            <TargetLine key={target.id} doc={doc} target={target} />
+            <TargetLine key={target.id} doc={doc} target={target} fnKey={fn.key} />
           ))}
         </ul>
       </header>
@@ -304,7 +492,7 @@ export default function Detail({
         <section className="cos-detail-sec" aria-labelledby={`cos-months-${fn.key}`}>
           <div className="cos-sec-head">
             <h4 id={`cos-months-${fn.key}`} className="cos-eyebrow">
-              {localize('com_cos_fd_months')}
+              <TrendingUp size={13} aria-hidden="true" /> {localize('com_cos_fd_months')}
             </h4>
             <button
               type="button"
@@ -315,6 +503,13 @@ export default function Detail({
               {localize(allMonths ? 'com_cos_fd_months_less' : 'com_cos_fd_months_all')}
             </button>
           </div>
+
+          <MilestoneTrajectorySvg
+            fn={fn}
+            selectedMonths={selected.months}
+            onSelectMonth={selectMonthFromChart}
+          />
+
           <div className="cos-mchips" role="group" aria-label={localize('com_cos_fd_months')}>
             {chips.map((chip) => (
               <button

@@ -1,5 +1,5 @@
-import { MessageCircle } from 'lucide-react';
 import { CEO_HOURS_PER_PERSON_WEEK } from 'librechat-data-provider';
+import { AlertTriangle, GitCompareArrows, MessageCircle, Sparkles, Users } from 'lucide-react';
 import type { CeoPlanDoc, CeoOverview } from 'librechat-data-provider';
 import { Ideas, Overlaps, RoleList, hoursShort, isOverloaded } from './Lean';
 import { formatMoney } from '../format';
@@ -7,7 +7,7 @@ import { usePlanState } from './state';
 import { useLocalize } from '~/hooks';
 import { useCeo } from '../context';
 
-/** View 3 of the plan screen: headcount, workload per role, overlaps and the lean moves. */
+/** View 3 of the plan screen: headcount, two-tone stacked workload matrix, overlap bridges & lean impact. */
 export default function OrgView({ doc, overview }: { doc: CeoPlanDoc; overview?: CeoOverview }) {
   const localize = useLocalize();
   const { askAdvisor } = useCeo();
@@ -15,6 +15,8 @@ export default function OrgView({ doc, overview }: { doc: CeoPlanDoc; overview?:
   const roles = doc.content.roles;
   const over = metrics.roles.filter(isOverloaded);
   const busiest = [...metrics.roles].sort((a, b) => (b.loadRatio ?? 0) - (a.loadRatio ?? 0))[0];
+  const overPct =
+    metrics.roles.length > 0 ? Math.round((over.length / metrics.roles.length) * 100) : 0;
 
   return (
     <div className="cos-view">
@@ -22,6 +24,12 @@ export default function OrgView({ doc, overview }: { doc: CeoPlanDoc; overview?:
         <span className="cos-badge" data-status={doc.status}>
           {localize('com_cos_org_from_plan', { year: doc.content.year, v: doc.version })}
         </span>
+        {metrics.appliedLeanCount > 0 && (
+          <span className="cos-badge" data-status="locked">
+            <Sparkles size={12} aria-hidden="true" />{' '}
+            {localize('com_cos_org_applied_n', { n: metrics.appliedLeanCount })}
+          </span>
+        )}
         <span className="cos-grow" />
         <button
           type="button"
@@ -32,19 +40,35 @@ export default function OrgView({ doc, overview }: { doc: CeoPlanDoc; overview?:
           {localize('com_cos_org_ask')}
         </button>
       </div>
+
       <div className="cos-org-kpis">
         <div className="cos-org-kpi">
-          <h3>{localize('com_cos_org_k_size')}</h3>
+          <div className="cos-org-kpi-top">
+            <h3>{localize('com_cos_org_k_size')}</h3>
+            <Users size={16} aria-hidden="true" />
+          </div>
           <b className="num">{localize('com_cos_people', { n: metrics.headcount })}</b>
           <span>
             {localize('com_cos_ls_payroll', { money: formatMoney(metrics.payrollMonthly) })}
           </span>
         </div>
+
         <div className="cos-org-kpi" data-tone={over.length > 0 ? 'red' : undefined}>
-          <h3>{localize('com_cos_org_k_over')}</h3>
+          <div className="cos-org-kpi-top">
+            <h3>{localize('com_cos_org_k_over')}</h3>
+            <AlertTriangle size={16} aria-hidden="true" />
+          </div>
           <b className="num">
             {localize('com_cos_ls_over', { n: over.length, total: metrics.roles.length })}
           </b>
+          <div className="cos-kpi-microbar" aria-hidden="true">
+            <i
+              data-over={over.length > 0 || undefined}
+              style={{
+                width: `${Math.max(over.length > 0 ? 18 : 6, overPct)}%`,
+              }}
+            />
+          </div>
           {busiest && (
             <span>
               {localize('com_cos_ls_busiest', {
@@ -55,8 +79,15 @@ export default function OrgView({ doc, overview }: { doc: CeoPlanDoc; overview?:
             </span>
           )}
         </div>
-        <div className="cos-org-kpi" data-tone={metrics.overlaps.length > 0 ? 'amber' : undefined}>
-          <h3>{localize('com_cos_org_k_overlap')}</h3>
+
+        <div
+          className="cos-org-kpi"
+          data-tone={metrics.overlapHoursPerWeek > 0 ? 'amber' : undefined}
+        >
+          <div className="cos-org-kpi-top">
+            <h3>{localize('com_cos_org_k_overlap')}</h3>
+            <GitCompareArrows size={16} aria-hidden="true" />
+          </div>
           <b className="num">{localize('com_cos_org_overlap_n', { n: metrics.overlaps.length })}</b>
           <span>
             {localize('com_cos_org_overlap_hours', {
@@ -64,8 +95,12 @@ export default function OrgView({ doc, overview }: { doc: CeoPlanDoc; overview?:
             })}
           </span>
         </div>
+
         <div className="cos-org-kpi" data-tone="green">
-          <h3>{localize('com_cos_ls_ideas', { n: metrics.suggestions.length })}</h3>
+          <div className="cos-org-kpi-top">
+            <h3>{localize('com_cos_ls_ideas', { n: metrics.suggestions.length })}</h3>
+            <Sparkles size={16} aria-hidden="true" />
+          </div>
           <b className="num">
             {metrics.moneySavedPerMonth > 0
               ? localize('com_cos_ls_save_money', {
@@ -80,6 +115,7 @@ export default function OrgView({ doc, overview }: { doc: CeoPlanDoc; overview?:
           </span>
         </div>
       </div>
+
       <div className="cos-org-cols">
         <div className="cos-org-left">
           <section className="cos-card" aria-labelledby="cos-org-roles">
@@ -102,7 +138,7 @@ export default function OrgView({ doc, overview }: { doc: CeoPlanDoc; overview?:
                 </b>
               )}
             </header>
-            <Overlaps metrics={metrics} roles={roles} />
+            <Overlaps doc={doc} metrics={metrics} roles={roles} />
           </section>
         </div>
         <section className="cos-card" aria-labelledby="cos-org-ideas">
@@ -114,7 +150,7 @@ export default function OrgView({ doc, overview }: { doc: CeoPlanDoc; overview?:
               {localize('com_cos_org_owner_decides')}
             </span>
           </header>
-          <Ideas metrics={metrics} roles={roles} />
+          <Ideas doc={doc} metrics={metrics} roles={roles} />
         </section>
       </div>
     </div>

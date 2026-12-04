@@ -1136,6 +1136,7 @@ export function assignConversationToProject(
 
 /* CEO OS v1 */
 export const getCeoStatus = (): Promise<ceo.CeoStatus> => request.get(endpoints.ceoStatus());
+export const getCeoMcpManifest = (): Promise<ceo.CeoMcpManifest> => request.get(endpoints.ceoMcp());
 export const listCeoCompanies = (): Promise<{ items: ceo.CeoCompany[] }> =>
   request.get(endpoints.ceoCompanies());
 export const createCeoCompany = (payload: ceo.CeoCompanyInput): Promise<ceo.CeoCompany> =>
@@ -1167,8 +1168,18 @@ export const getCeoDoc = (companyId: string, docId: string): Promise<ceo.CeoDoc>
   request.get(endpoints.ceoDoc(companyId, docId));
 export const lockCeoDoc = (companyId: string, docId: string): Promise<ceo.CeoDoc> =>
   request.post(endpoints.ceoDocAction(companyId, docId, 'lock'), {});
-export const createCeoWeekly = (companyId: string, planId: string): Promise<ceo.CeoWeeklyDoc> =>
-  request.post(endpoints.ceoDocAction(companyId, planId, 'weekly'), {});
+export const createCeoWeekly = (
+  companyId: string,
+  planId: string,
+  payload: ceo.CeoWeeklyCreateInput = {},
+): Promise<ceo.CeoWeeklyDoc> =>
+  request.post(endpoints.ceoDocAction(companyId, planId, 'weekly'), payload);
+export const patchCeoLean = (
+  companyId: string,
+  docId: string,
+  payload: ceo.CeoLeanPatch,
+): Promise<ceo.CeoPlanDoc> =>
+  request.patch(endpoints.ceoDocAction(companyId, docId, 'lean'), payload);
 export const patchCeoTarget = (
   companyId: string,
   docId: string,
@@ -1176,6 +1187,15 @@ export const patchCeoTarget = (
   payload: ceo.CeoTargetPatch,
 ): Promise<ceo.CeoPlanDoc> =>
   request.patch(endpoints.ceoDocTarget(companyId, docId, targetId), payload);
+export const createCeoWeeklyItem = (
+  companyId: string,
+  docId: string,
+  payload: ceo.CeoWeeklyItemCreate,
+): Promise<ceo.CeoWeeklyDoc> => request.post(endpoints.ceoDocItems(companyId, docId), payload);
+export const acceptAllCeoWeeklyItems = (
+  companyId: string,
+  docId: string,
+): Promise<ceo.CeoWeeklyDoc> => request.post(endpoints.ceoDocItemsAcceptAll(companyId, docId), {});
 export const patchCeoWeeklyItem = (
   companyId: string,
   docId: string,

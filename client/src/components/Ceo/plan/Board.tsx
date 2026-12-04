@@ -1,6 +1,23 @@
-import { useRef, useState } from 'react';
-import { CEO_FUNCTIONS } from 'librechat-data-provider';
-import { ArrowLeft, Check, FileSearch, ListChecks, Lock, Send, UserRound, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { CEO_FUNCTIONS, computeDepartmentRollups } from 'librechat-data-provider';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  Compass,
+  FileSearch,
+  ListChecks,
+  Lock,
+  Send,
+  ShieldBan,
+  Sparkles,
+  UserRound,
+  Users,
+  Wallet,
+  X,
+} from 'lucide-react';
 import type {
   CeoPlanDoc,
   CeoOverview,
@@ -18,19 +35,19 @@ import {
 } from '../format';
 import { useCeoLockDocMutation } from '~/data-provider';
 import Lean, { hoursShort, isOverloaded } from './Lean';
+import { FN_ACCENT } from '../LiquidSidebar';
 import ExportDialog from './ExportDialog';
 import { usePlanState } from './state';
+import { PLAN_PATHS } from '../paths';
 import { useLocalize } from '~/hooks';
 import { usePhone } from '../hooks';
 import { useCeo } from '../context';
-import { WeekLabel } from './Week';
 import Evidence from './Evidence';
 import Detail from './Detail';
 
 /**
- * "Kế hoạch năm": status bar, then Band 1 (core strategy + lean summary), Band 2 (the five
- * functions) and Band 3 (the selected function's detail beside the lean panel). The same board
- * fills the chat canvas and the plan screen; container queries reflow it to the space it gets.
+ * "Kế hoạch năm": status bar, Cash Runway Timeline Gauge, Band 1 (3-card Strategy Triad + Lean Pulse),
+ * Band 2 (5-Dept Proportional Allocation Bar + Color-Accented Dept Tiles) and Band 3 (Trajectory + Lean).
  */
 export default function Board({
   doc,
@@ -43,7 +60,6 @@ export default function Board({
 }: {
   doc: CeoPlanDoc;
   overview?: CeoOverview;
-  /** A specific week's tasks (opened from Tủ hồ sơ) instead of the current week. */
   weeklyOverride?: CeoWeeklyDoc;
   initialFn?: CeoFunctionKey;
   onOpenDoc?: (docId: string) => void;
@@ -51,8 +67,9 @@ export default function Board({
   headingLevel?: 2 | 3;
 }) {
   const localize = useLocalize();
+  const navigate = useNavigate();
   const phone = usePhone();
-  const { company, toast, mode } = useCeo();
+  const { company, toast } = useCeo();
   const lock = useCeoLockDocMutation(company.id);
   const { lockedPlan, weeklyPlan, weekly, metrics, pending, isRevision } = usePlanState(
     doc,
@@ -63,13 +80,46 @@ export default function Board({
   const [evidence, setEvidence] = useState(false);
   const [exportScope, setExportScope] = useState<string | null>(null);
   const tileRefs = useRef<Partial<Record<CeoFunctionKey, HTMLButtonElement | null>>>({});
+
+  useEffect(() => {
+    if (initialFn) {
+      setFnKey(initialFn);
+    }
+  }, [initialFn]);
+
   const plan = doc.content;
   const Heading = headingLevel === 2 ? 'h2' : 'h3';
   const fn = plan.functions.find((item) => item.key === fnKey) ?? plan.functions[0];
 
+  const rollups = useMemo(
+    () => computeDepartmentRollups(plan, metrics, weekly?.content),
+    [plan, metrics, weekly?.content],
+  );
+
   const over = metrics.roles.filter(isOverloaded);
   const busiest = [...metrics.roles].sort((a, b) => (b.loadRatio ?? 0) - (a.loadRatio ?? 0))[0];
-  const runwayWarn = metrics.runwayMonths != null && metrics.runwayMonths < 6;
+  const runwayMonths = metrics.runwayMonths;
+  const runwayWarn = runwayMonths != null && runwayMonths < 6;
+  let runwayTone: 'neutral' | 'red' | 'amber' | 'green' = 'neutral';
+  if (runwayMonths != null) {
+    if (runwayMonths < 4) {
+      runwayTone = 'red';
+    } else if (runwayMonths < 6) {
+      runwayTone = 'amber';
+    } else {
+      runwayTone = 'green';
+    }
+  }
+  const runwayPct =
+    runwayMonths == null ? 0 : Math.min(100, Math.max(4, (runwayMonths / 12) * 100));
+
+  const fixedMonthly = company.monthlyFixedCost ?? metrics.payrollMonthly;
+  const planMonthly = Math.round(metrics.totalBudget / 12);
+  const burnTotal = Math.max(1, metrics.monthlyBurn || fixedMonthly + planMonthly);
+  const fixedShare = Math.min(100, Math.round((fixedMonthly / burnTotal) * 100));
+
+  const totalAllocBudget = rollups.reduce((s, r) => s + r.budget, 0);
+
   const evidenceCount =
     1 +
     doc.sourceFileIds.length +
@@ -124,17 +174,6 @@ export default function Board({
           </span>
         )}
         <span className="cos-badge">{localize('com_cos_version', { v: doc.version })}</span>
-        {weekly && (
-          <span className="cos-badge cos-hide-narrow">
-            <WeekLabel weekly={weekly} />
-          </span>
-        )}
-        {/* in demo mode the header already says so; only flag demo docs once AI is connected */}
-        {doc.mode === 'demo' && mode !== 'demo' && (
-          <span className="cos-badge" data-status="demo">
-            {localize('com_cos_demo_doc')}
-          </span>
-        )}
         <span className="cos-grow" />
         <button type="button" className="cos-btn cos-btn-sm" onClick={() => setEvidence(true)}>
           <FileSearch size={15} aria-hidden="true" />
@@ -163,6 +202,16 @@ export default function Board({
               <Lock size={15} aria-hidden="true" />
             )}
             {localize('com_cos_lock')}
+          </button>
+        )}
+        {doc.status === 'locked' && (
+          <button
+            type="button"
+            className="cos-btn cos-btn-sm cos-btn-pri"
+            onClick={() => navigate(PLAN_PATHS.week)}
+          >
+            <span>{localize('com_cos_tab_weekly')}</span>
+            <ArrowRight size={14} aria-hidden="true" />
           </button>
         )}
         {onClose && !phone && (
@@ -219,31 +268,108 @@ export default function Board({
             </button>
           </div>
         )}
-        {runwayWarn && (
-          <div className="cos-banner cos-banner-error" role="note">
-            {localize(doc.status === 'draft' ? 'com_cos_runway_warn' : 'com_cos_runway_watch', {
-              months: formatNumber(metrics.runwayMonths ?? 0),
-              burn: formatMoney(metrics.monthlyBurn),
-            })}
-          </div>
+
+        {/* VISUAL ARCHETYPE 1: Cash Runway Timeline Gauge + Burn Split Meter */}
+        {(runwayMonths != null || metrics.monthlyBurn > 0) && (
+          <section
+            className="cos-runway-card"
+            data-tone={runwayTone}
+            data-ai-target="runway"
+            aria-label={localize('com_cos_runway_title')}
+          >
+            <div className="cos-runway-left">
+              <div className="cos-runway-head">
+                <span className="cos-eyebrow">
+                  <Wallet size={13} aria-hidden="true" /> {localize('com_cos_runway_title')}
+                </span>
+                {runwayMonths != null && (
+                  <strong className="cos-runway-val num">
+                    {localize('com_cos_months_unit', { n: formatNumber(runwayMonths) })}
+                  </strong>
+                )}
+              </div>
+              {runwayMonths != null ? (
+                <div className="cos-runway-gauge-wrap">
+                  <div
+                    className="cos-runway-track"
+                    role="meter"
+                    aria-valuemin={0}
+                    aria-valuemax={12}
+                    aria-valuenow={Math.round(runwayMonths * 10) / 10}
+                    aria-label={localize('com_cos_runway_title')}
+                  >
+                    <i className="cos-runway-fill" style={{ width: `${runwayPct}%` }} />
+                    <s className="cos-runway-safe" style={{ left: '50%' }} aria-hidden="true" />
+                  </div>
+                  <div className="cos-runway-ticks num" aria-hidden="true">
+                    <span>{localize('com_cos_month_0')}</span>
+                    <span className="cos-runway-safe-lbl">
+                      {localize('com_cos_runway_safe_mark')}
+                    </span>
+                    <span>{localize('com_cos_month_12_plus')}</span>
+                  </div>
+                  {runwayWarn && (
+                    <p className="cos-runway-alert">
+                      {localize(
+                        doc.status === 'draft' ? 'com_cos_runway_warn' : 'com_cos_runway_watch',
+                        {
+                          months: formatNumber(runwayMonths),
+                          burn: formatMoney(metrics.monthlyBurn),
+                        },
+                      )}
+                    </p>
+                  )}
+                </div>
+              ) : null}
+            </div>
+
+            <div className="cos-burn-split">
+              <div className="cos-burn-head">
+                <span>{localize('com_cos_runway_total_burn')}</span>
+                <b className="num">{formatMoney(metrics.monthlyBurn)}</b>
+              </div>
+              <div className="cos-burn-bar" aria-hidden="true">
+                <i className="cos-burn-fixed" style={{ width: `${fixedShare}%` }} />
+                <i className="cos-burn-plan" style={{ width: `${100 - fixedShare}%` }} />
+              </div>
+              <div className="cos-burn-legend num">
+                <span>
+                  <i className="cos-dot-fixed" aria-hidden="true" />
+                  {localize('com_cos_runway_fixed')}: <b>{formatMoney(fixedMonthly)}</b>
+                </span>
+                <span>
+                  <i className="cos-dot-plan" aria-hidden="true" />
+                  {localize('com_cos_runway_plan_budget')}: <b>{formatMoney(planMonthly)}</b>
+                </span>
+              </div>
+            </div>
+          </section>
         )}
 
-        <div className="cos-band1">
-          <section className="cos-core" aria-label={localize('com_cos_core_label')}>
+        {/* VISUAL ARCHETYPE 2: Strategic Bento Triad + Lean Pulse Cards */}
+        <div className="cos-band1" data-ai-target="strategy">
+          <section className="cos-core cos-triad" aria-label={localize('com_cos_core_label')}>
             <div className="cos-core-col" data-tone="amber">
               <h3 className="cos-eyebrow">
+                <AlertTriangle size={13} aria-hidden="true" />
                 {localize('com_cos_core_bottleneck', { year: plan.year })}
               </h3>
               <p>{plan.bottleneck ?? localize('com_cos_core_bottleneck_none')}</p>
             </div>
             <div className="cos-core-col" data-tone="blue">
-              <h3 className="cos-eyebrow">{localize('com_cos_core_direction')}</h3>
-              <p>{plan.headline}</p>
+              <h3 className="cos-eyebrow">
+                <Compass size={13} aria-hidden="true" />
+                {localize('com_cos_core_direction', { year: plan.year })}
+              </h3>
+              <p className="cos-core-lead">{plan.headline}</p>
             </div>
             <div className="cos-core-col" data-tone="red">
-              <h3 className="cos-eyebrow">{localize('com_cos_not_do')}</h3>
+              <h3 className="cos-eyebrow">
+                <ShieldBan size={13} aria-hidden="true" />
+                {localize('com_cos_not_do')}
+              </h3>
               {plan.notDo.length > 0 ? (
-                <ul className="cos-notdo">
+                <ul className="cos-notdo cos-notdo-pills">
                   {plan.notDo.map((item) => (
                     <li key={item}>{item}</li>
                   ))}
@@ -253,9 +379,16 @@ export default function Board({
               )}
             </div>
           </section>
-          <section className="cos-leansum" aria-label={localize('com_cos_lean_title')}>
+
+          <section
+            className="cos-leansum"
+            data-ai-target="lean"
+            aria-label={localize('com_cos_lean_title')}
+          >
             <div>
-              <h3 className="cos-eyebrow">{localize('com_cos_ls_size')}</h3>
+              <h3 className="cos-eyebrow">
+                <Users size={13} aria-hidden="true" /> {localize('com_cos_ls_size')}
+              </h3>
               <b className="num">{localize('com_cos_people', { n: metrics.headcount })}</b>
               <span>
                 {localize('com_cos_ls_payroll', { money: formatMoney(metrics.payrollMonthly) })}
@@ -278,6 +411,7 @@ export default function Board({
             </div>
             <div data-tone="green">
               <h3 className="cos-eyebrow">
+                <Sparkles size={13} aria-hidden="true" />{' '}
                 {localize('com_cos_ls_ideas', { n: metrics.suggestions.length })}
               </h3>
               <b className="num">
@@ -300,14 +434,57 @@ export default function Board({
           </section>
         </div>
 
+        {/* VISUAL ARCHETYPE 3: Proportional 5-Department Budget Allocation Strip */}
+        <section
+          className="cos-alloc-card"
+          data-ai-target="budget"
+          aria-label={localize('com_cos_alloc_title')}
+        >
+          <div className="cos-alloc-head">
+            <span className="cos-eyebrow">{localize('com_cos_alloc_title')}</span>
+            <b className="num">
+              {totalAllocBudget > 0
+                ? `${formatMoney(totalAllocBudget)} / năm`
+                : localize('com_cos_alloc_no_budget')}
+            </b>
+          </div>
+          <div className="cos-alloc-bar" role="group" aria-label={localize('com_cos_alloc_title')}>
+            {rollups.map((r) => {
+              const rawPct =
+                totalAllocBudget > 0 ? Math.round((r.budget / totalAllocBudget) * 100) : 20;
+              const share = Math.max(6, rawPct);
+              const selected = fnKey === r.key;
+              return (
+                <button
+                  key={r.key}
+                  type="button"
+                  className="cos-alloc-seg"
+                  data-fn={r.key}
+                  data-active={selected || undefined}
+                  style={{ width: `${share}%` }}
+                  onClick={() => setFnKey(r.key)}
+                  aria-label={`${localize(FUNCTION_LABEL[r.key])}: ${formatMoney(r.budget)} (${rawPct}%)`}
+                  title={`${localize(FUNCTION_LABEL[r.key])}: ${formatMoney(r.budget)} (${rawPct}%)`}
+                >
+                  <span className="num">{`${rawPct}%`}</span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Color-Coded 5-Department Bento Tiles */}
         <div className="cos-tiles" role="tablist" aria-label={localize('com_cos_plan_tabs')}>
           {CEO_FUNCTIONS.map((key, i) => {
             const item = plan.functions.find((f) => f.key === key);
+            const rollup = rollups.find((r) => r.key === key);
             const target = item?.targets[0];
             const owner = target
               ? metrics.roles.find((role) => role.key === target.ownerRole)
               : undefined;
             const overloaded = owner != null && isOverloaded(owner);
+            const loadPct =
+              owner?.loadRatio != null ? Math.min(100, Math.round(owner.loadRatio * 100)) : 35;
             const tasks = weekly?.content.items.filter(
               (t) => t.function === key && t.status !== 'skipped',
             ).length;
@@ -324,6 +501,9 @@ export default function Board({
                 aria-controls={`cos-fn-panel-${key}`}
                 tabIndex={fnKey === key ? 0 : -1}
                 className="cos-tile"
+                data-fn={key}
+                data-ai-target={`fn-${key}`}
+                style={{ '--fn-accent': FN_ACCENT[key] } as React.CSSProperties}
                 onClick={() => setFnKey(key)}
                 onKeyDown={onTileKey}
               >
@@ -341,6 +521,9 @@ export default function Board({
                     <span className="cos-tile-noun">{target.title}</span>
                   </span>
                 )}
+                <span className="cos-tile-mini-bar" aria-hidden="true">
+                  <i data-over={overloaded || undefined} style={{ width: `${loadPct}%` }} />
+                </span>
                 <span className="cos-tile-meta">
                   {target && (
                     <span>
@@ -348,7 +531,10 @@ export default function Board({
                       {roleName(plan.roles, target.ownerRole)}
                     </span>
                   )}
-                  {tasks != null && (
+                  {rollup && rollup.budget > 0 && (
+                    <span className="num">{formatMoney(rollup.budget)}</span>
+                  )}
+                  {(!rollup || rollup.budget <= 0) && tasks != null && (
                     <span>
                       <ListChecks size={13} aria-hidden="true" />
                       {localize('com_cos_tile_tasks', { n: tasks })}
@@ -371,7 +557,7 @@ export default function Board({
               onZalo={setExportScope}
             />
           )}
-          <Lean metrics={metrics} roles={plan.roles} />
+          <Lean doc={doc} metrics={metrics} roles={plan.roles} />
         </div>
         <p className="cos-muted cos-board-note">{localize('com_cos_versions_note')}</p>
       </div>

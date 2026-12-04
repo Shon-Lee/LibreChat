@@ -215,9 +215,11 @@ function toMessage(row: CeoMessageStorage): CeoMessage {
     role: row.role,
     text: row.text,
     fileIds: [...(row.fileIds ?? [])],
+    ...(row.skillMode ? { skillMode: row.skillMode } : {}),
     ...(row.docId ? { docId: row.docId } : {}),
     ...(row.docAction ? { docAction: row.docAction } : {}),
     ...(row.quickReplies?.length ? { quickReplies: [...row.quickReplies] } : {}),
+    ...(row.insight ? { insight: row.insight } : {}),
     createdAt: iso(row.createdAt),
   };
 }
@@ -447,6 +449,9 @@ export function createCeoMethods(mongoose: typeof import('mongoose')): CeoMethod
       }
       if (params.status) {
         filter.status = params.status;
+      }
+      if (params.weekOf) {
+        filter.weekOf = params.weekOf;
       }
       const q = params.q ? foldVietnamese(params.q) : '';
       if (q) {

@@ -1,8 +1,25 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
 import { foldVietnamese } from 'librechat-data-provider';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { FileText, Paperclip, Search, Users, X } from 'lucide-react';
-import type { CeoOverview, CeoMessage } from 'librechat-data-provider';
+import {
+  Check,
+  FileText,
+  Flame,
+  Lock,
+  MousePointer2,
+  Paperclip,
+  Search,
+  Users,
+  X,
+} from 'lucide-react';
+import type {
+  CeoMessage,
+  CeoOverview,
+  CeoSkillMode,
+  CeoStreamEvent,
+  CeoCursorTarget,
+} from 'librechat-data-provider';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import type { TranslationKeys } from '~/hooks/useLocalize';
 import type { ComposerHandle } from './Composer';
@@ -24,7 +41,18 @@ const SEND_ERROR_KEY: Partial<Record<string, TranslationKeys>> = {
 };
 const MIN_PANEL = 520;
 const MIN_CHAT = 380;
-const RAIL = 72;
+const RAIL = 68;
+
+interface StreamStepItem {
+  index: number;
+  label: string;
+  state: 'running' | 'done';
+}
+
+interface CursorState {
+  target: CeoCursorTarget;
+  label: string;
+}
 
 function readWidth(): number {
   try {
@@ -46,6 +74,59 @@ function errorCode(error: unknown): string | undefined {
 export interface PendingAsk {
   text?: string;
   attach?: boolean;
+}
+
+function resolveTargetSelector(target: CeoCursorTarget): string {
+  return `[data-ai-target="${target}"]`;
+}
+
+/** Floating AI Co-Cursor that glides smoothly across [data-ai-target] elements on the open Canvas. */
+function AiCoCursor({
+  panelRef,
+  cursor,
+}: {
+  panelRef: React.RefObject<HTMLElement>;
+  cursor: CursorState | null;
+}) {
+  const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
+
+  useEffect(() => {
+    if (!cursor || !panelRef.current) {
+      setPos(null);
+      return;
+    }
+    const container = panelRef.current;
+    const selector = resolveTargetSelector(cursor.target);
+    const el = container.querySelector<HTMLElement>(selector);
+    if (!el) {
+      setPos({ x: 140, y: 120 });
+      return;
+    }
+    const cRect = container.getBoundingClientRect();
+    const eRect = el.getBoundingClientRect();
+    setPos({
+      x: Math.max(24, Math.min(cRect.width - 170, eRect.left - cRect.left + eRect.width * 0.45)),
+      y: Math.max(24, Math.min(cRect.height - 64, eRect.top - cRect.top + 28)),
+    });
+  }, [cursor, panelRef]);
+
+  return (
+    <AnimatePresence>
+      {cursor && pos && (
+        <motion.div
+          className="cos-ai-cursor"
+          initial={{ opacity: 0, scale: 0.9, x: pos.x, y: pos.y }}
+          animate={{ opacity: 1, scale: 1, x: pos.x, y: pos.y }}
+          exit={{ opacity: 0, scale: 0.9 }}
+          transition={{ type: 'spring', stiffness: 240, damping: 26 }}
+          aria-hidden="true"
+        >
+          <MousePointer2 size={16} className="cos-ai-cursor-ptr" />
+          <span className="cos-ai-cursor-tag">{cursor.label}</span>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
 }
 
 export default function ChatScreen({
@@ -74,9 +155,19 @@ export default function ChatScreen({
   const composer = useRef<ComposerHandle>(null);
   const streamRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
   const [width, setWidth] = useState(readWidth);
   const [dragging, setDragging] = useState(false);
-  const [lastSent, setLastSent] = useState<{ text: string; fileIds: string[] } | null>(null);
+  const [skillMode, setSkillMode] = useState<CeoSkillMode>('auto');
+  const [lastSent, setLastSent] = useState<{
+    text: string;
+    fileIds: string[];
+    skillMode?: CeoSkillMode;
+  } | null>(null);
+
+  const [streamSteps, setStreamSteps] = useState<StreamStepItem[]>([]);
+  const [streamDelta, setStreamDelta] = useState('');
+  const [cursorState, setCursorState] = useState<CursorState | null>(null);
 
   const messages: CeoMessage[] = useMemo(
     () => (threadId ? (thread.data?.messages ?? []) : []),
@@ -116,19 +207,51 @@ export default function ChatScreen({
     if (node) {
       node.scrollTop = node.scrollHeight;
     }
-  }, [messages.length, send.isLoading]);
+  }, [messages.length, send.isLoading, streamDelta, streamSteps.length]);
+
+  const handleStreamEvent = useCallback((event: CeoStreamEvent) => {
+    if (event.type === 'step') {
+      setStreamSteps((prev) => {
+        const idx = prev.findIndex((s) => s.index === event.index);
+        if (idx >= 0) {
+          const copy = [...prev];
+          copy[idx] = { index: event.index, label: event.label, state: event.state };
+          return copy;
+        }
+        return [...prev, { index: event.index, label: event.label, state: event.state }];
+      });
+    } else if (event.type === 'cursor') {
+      setCursorState({ target: event.target, label: event.label });
+    } else if (event.type === 'delta') {
+      setStreamDelta((prev) => prev + event.text);
+    }
+  }, []);
 
   const submit = useCallback(
-    (text: string, fileIds: string[]) => {
+    (text: string, fileIds: string[], activeMode?: CeoSkillMode) => {
       if (send.isLoading) {
         return false;
       }
-      setLastSent({ text, fileIds });
+      const modeToUse = activeMode ?? skillMode;
+      setLastSent({ text, fileIds, skillMode: modeToUse });
+      setStreamSteps([]);
+      setStreamDelta('');
+      setCursorState(null);
       send.mutate(
-        { threadId, text, fileIds },
+        {
+          threadId,
+          text,
+          fileIds,
+          skillMode: modeToUse,
+          onStreamEvent: handleStreamEvent,
+        },
         {
           onSuccess: (result) => {
             setLastSent(null);
+            setSkillMode('auto');
+            setStreamSteps([]);
+            setStreamDelta('');
+            setTimeout(() => setCursorState(null), 900);
             const docId = result.doc && !phone ? result.doc.id : undefined;
             if (!threadId) {
               navigate(chatPath(result.thread.id, docId), { replace: true });
@@ -136,11 +259,16 @@ export default function ChatScreen({
               setOpenDoc(docId);
             }
           },
+          onError: () => {
+            setStreamSteps([]);
+            setStreamDelta('');
+            setCursorState(null);
+          },
         },
       );
       return true;
     },
-    [send, threadId, phone, navigate, setOpenDoc],
+    [send, threadId, phone, navigate, setOpenDoc, handleStreamEvent, skillMode],
   );
 
   const askAdvisor = useCallback(
@@ -154,16 +282,8 @@ export default function ChatScreen({
   );
   const attachFile = useCallback(() => composer.current?.pickFile(), []);
 
-  /** The history column takes space only while it sits in the flow (wide screens). */
-  const inlineHistoryWidth = () => {
-    const history = bodyRef.current?.querySelector<HTMLElement>('.cos-history');
-    if (!history || getComputedStyle(history).position === 'absolute') {
-      return 0;
-    }
-    return history.offsetWidth;
-  };
   const clampWidth = (value: number) => {
-    const total = (bodyRef.current?.clientWidth ?? window.innerWidth) - inlineHistoryWidth();
+    const total = bodyRef.current?.clientWidth ?? window.innerWidth;
     return Math.round(Math.min(Math.max(value, MIN_PANEL), Math.max(MIN_PANEL, total - MIN_CHAT)));
   };
   const saveWidth = (value: number) => {
@@ -207,8 +327,9 @@ export default function ChatScreen({
   return (
     <CeoScope askAdvisor={askAdvisor} attachFile={attachFile}>
       <div className="cos-body" ref={bodyRef} data-canvas={openDocId ? 'open' : undefined}>
+        {/* Slide-over history drawer for phone/compact toggle (desktop recent threads live inside LiquidSidebar) */}
         <nav
-          className="cos-history"
+          className="cos-history cos-history-drawer"
           data-open={historyOpen}
           aria-label={localize('com_cos_history')}
         >
@@ -339,6 +460,17 @@ export default function ChatScreen({
                     <button
                       type="button"
                       className="cos-starter"
+                      onClick={() => submit(localize('com_cos_starter_grill_text'), [], 'grill-me')}
+                    >
+                      <Flame size={20} aria-hidden="true" />
+                      <span>
+                        {localize('com_cos_starter_grill')}
+                        <small>{localize('com_cos_starter_grill_sub')}</small>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      className="cos-starter"
                       onClick={() => submit(localize('com_cos_starter_org_text'), [])}
                     >
                       <Users size={20} aria-hidden="true" />
@@ -348,6 +480,10 @@ export default function ChatScreen({
                       </span>
                     </button>
                   </div>
+                  <p className="cos-privacy-note">
+                    <Lock size={13} aria-hidden="true" />
+                    <span>{localize('com_cos_privacy_trust')}</span>
+                  </p>
                 </div>
               )}
               {threadId && thread.isLoading && (
@@ -392,15 +528,35 @@ export default function ChatScreen({
                     )}
                     <div className="cos-bubble">{pendingText}</div>
                   </div>
-                  <div className="cos-typing" role="status">
-                    <span className="cos-dots" aria-hidden="true">
-                      <i />
-                      <i />
-                      <i />
-                    </span>
-                    {send.variables?.fileIds?.length
-                      ? localize('com_cos_typing_files', { n: send.variables.fileIds.length })
-                      : localize('com_cos_typing')}
+                  <div className="cos-typing cos-typing-rich" role="status">
+                    {streamSteps.length > 0 ? (
+                      <ul className="cos-tool-steps">
+                        {streamSteps.map((st) => (
+                          <li key={st.index} data-state={st.state}>
+                            {st.state === 'done' ? (
+                              <Check size={13} aria-hidden="true" />
+                            ) : (
+                              <span className="cos-spinner cos-spinner-xs" aria-hidden="true" />
+                            )}
+                            <span>{st.label}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <div className="cos-typing-line">
+                        <span className="cos-dots" aria-hidden="true">
+                          <i />
+                          <i />
+                          <i />
+                        </span>
+                        <span>
+                          {send.variables?.fileIds?.length
+                            ? localize('com_cos_typing_files', { n: send.variables.fileIds.length })
+                            : localize('com_cos_typing')}
+                        </span>
+                      </div>
+                    )}
+                    {streamDelta && <div className="cos-stream-preview">{streamDelta}</div>}
                   </div>
                 </>
               )}
@@ -412,7 +568,7 @@ export default function ChatScreen({
                   <button
                     type="button"
                     className="cos-btn cos-btn-sm"
-                    onClick={() => submit(lastSent.text, lastSent.fileIds)}
+                    onClick={() => submit(lastSent.text, lastSent.fileIds, lastSent.skillMode)}
                   >
                     {localize('com_cos_retry')}
                   </button>
@@ -420,7 +576,13 @@ export default function ChatScreen({
               )}
             </div>
           </div>
-          <Composer ref={composer} busy={send.isLoading} onSend={submit} />
+          <Composer
+            ref={composer}
+            busy={send.isLoading}
+            skillMode={skillMode}
+            onSkillModeChange={setSkillMode}
+            onSend={submit}
+          />
           {dragging && <div className="cos-drop">{localize('com_cos_drop')}</div>}
         </section>
 
@@ -451,11 +613,13 @@ export default function ChatScreen({
               onClick={() => setOpenDoc(null)}
             />
             <aside
+              ref={panelRef}
               className="cos-panel"
               style={{ width: panelWidth }}
               aria-label={localize('com_cos_panel_label')}
             >
               <span className="cos-sheet-grab" aria-hidden="true" />
+              <AiCoCursor panelRef={panelRef} cursor={cursorState} />
               <DocView
                 docId={openDocId}
                 overview={overview}

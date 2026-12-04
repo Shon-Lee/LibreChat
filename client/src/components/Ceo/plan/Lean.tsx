@@ -1,8 +1,22 @@
 import { useState } from 'react';
-import { MessageCircle, Users } from 'lucide-react';
 import { CEO_LOAD_NEAR, CEO_HOURS_PER_PERSON_WEEK } from 'librechat-data-provider';
-import type { CeoPlanMetrics, CeoRoleLoad, CeoLeanSuggestion } from 'librechat-data-provider';
+import {
+  ArrowLeftRight,
+  Check,
+  ChevronDown,
+  MessageCircle,
+  Sparkles,
+  Users,
+  Zap,
+} from 'lucide-react';
+import type {
+  CeoPlanDoc,
+  CeoRoleLoad,
+  CeoPlanMetrics,
+  CeoLeanSuggestion,
+} from 'librechat-data-provider';
 import { FUNCTION_LABEL, formatMoney, formatNumber, roleName } from '../format';
+import { useCeoPatchLeanMutation } from '~/data-provider';
 import { useLocalize } from '~/hooks';
 import { useCeo } from '../context';
 import { cn } from '~/utils';
@@ -40,11 +54,12 @@ const KIND_KEY = {
 } as const;
 
 export function hoursShort(value: number): string {
-  return `${formatNumber(value)}g`;
+  return `${formatNumber(value)} giờ`;
 }
 
 function RoleRow({ role, wide }: { role: CeoRoleLoad; wide: boolean }) {
   const localize = useLocalize();
+  const [open, setOpen] = useState(false);
   const band = loadBand(role);
   const vacantPct = role.loadHours > 0 ? 100 : 0;
   const pct = role.loadRatio == null ? vacantPct : Math.round(role.loadRatio * 100);
@@ -53,12 +68,34 @@ function RoleRow({ role, wide }: { role: CeoRoleLoad; wide: boolean }) {
   const half = (value: number) => Math.round(value * 2) / 2;
   const load = each ? half(role.loadHours / role.headcount) : role.loadHours;
   const cap = each ? half(role.capacityHours / role.headcount) : role.capacityHours;
+
+  const scaleDenom = Math.max(role.capacityHours * 1.5, role.loadHours, 1);
+  const routineWidth = Math.min(100, Math.round((role.routineHours / scaleDenom) * 100));
+  const taskWidth = Math.min(100 - routineWidth, Math.round((role.weeklyHours / scaleDenom) * 100));
+  const hasRoutines = role.routines && role.routines.length > 0;
+
   return (
     <li className="cos-load" data-band={band}>
       <div className="cos-load-who">
         <div className="cos-load-name">
           <b>{role.name}</b>
           <span className="cos-load-band">{localize(BAND_KEY[band])}</span>
+          {hasRoutines && wide && (
+            <button
+              type="button"
+              className="cos-load-expand"
+              aria-expanded={open}
+              onClick={() => setOpen(!open)}
+              aria-label={role.name}
+            >
+              <ChevronDown
+                size={13}
+                aria-hidden="true"
+                className="cos-load-chev"
+                data-open={open || undefined}
+              />
+            </button>
+          )}
         </div>
         <span>
           {wide
@@ -67,23 +104,43 @@ function RoleRow({ role, wide }: { role: CeoRoleLoad; wide: boolean }) {
         </span>
       </div>
       {wide && <span className="cos-load-fns">{fns || localize('com_cos_load_no_fn')}</span>}
+
+      {/* Two-Tone Stacked Capacity Meter: Routine (Slate) + Weekly Tasks (Maritime/Red) */}
       <div
-        className="cos-load-track"
+        className="cos-load-track cos-load-stacked"
         role="meter"
         aria-valuemin={0}
         aria-valuemax={150}
         aria-valuenow={Math.min(pct, 150)}
         aria-label={localize('com_cos_load_aria', { name: role.name, pct })}
       >
-        <i style={{ width: `${Math.min(pct, 150) / 1.5}%` }} />
-        <s aria-hidden="true" />
+        <i className="cos-load-seg-routine" style={{ width: `${routineWidth}%` }} />
+        <i className="cos-load-seg-task" style={{ width: `${taskWidth}%` }} />
+        <s aria-hidden="true" title={`100% (${hoursShort(cap)})`} />
       </div>
+
       <span className="cos-load-num">
         <b className="num">
           {hoursShort(load)} / {hoursShort(cap)}
         </b>
         {each && <small>{localize('com_cos_load_each')}</small>}
+        {!each && wide && (
+          <small className="num">
+            {hoursShort(role.routineHours)} + {hoursShort(role.weeklyHours)}
+          </small>
+        )}
       </span>
+
+      {open && hasRoutines && (
+        <div className="cos-load-ledger">
+          {role.routines.map((rt) => (
+            <span key={`${rt.function}-${rt.title}`} className="cos-routine-chip">
+              <i>{localize(FUNCTION_LABEL[rt.function])}:</i> {rt.title}{' '}
+              <b className="num">{hoursShort(rt.hoursPerWeek)}</b>
+            </span>
+          ))}
+        </div>
+      )}
     </li>
   );
 }
@@ -95,6 +152,20 @@ export function RoleList({ metrics, wide = false }: { metrics: CeoPlanMetrics; w
   const shown = healthy.length > 1 ? sorted.filter((role) => loadBand(role) !== 'ok') : sorted;
   return (
     <>
+      {wide && (
+        <div className="cos-load-legend" aria-hidden="true">
+          <span>
+            <i className="cos-lgd-routine" /> {localize('com_cos_load_routine')}
+          </span>
+          <span>
+            <i className="cos-lgd-task" /> {localize('com_cos_load_weekly')}
+          </span>
+          <span>
+            <i className="cos-lgd-cap" />{' '}
+            {localize('com_cos_lean_cap', { hours: CEO_HOURS_PER_PERSON_WEEK })}
+          </span>
+        </div>
+      )}
       <ul className={cn('cos-loads', wide && 'cos-loads-wide')}>
         {shown.map((role) => (
           <RoleRow key={role.key} role={role} wide={wide} />
@@ -114,43 +185,94 @@ export function RoleList({ metrics, wide = false }: { metrics: CeoPlanMetrics; w
   );
 }
 
-export function Overlaps({ metrics, roles }: { metrics: CeoPlanMetrics; roles: Roles }) {
+export function Overlaps({
+  doc,
+  metrics,
+  roles,
+}: {
+  doc?: CeoPlanDoc;
+  metrics: CeoPlanMetrics;
+  roles: Roles;
+}) {
   const localize = useLocalize();
-  const { askAdvisor } = useCeo();
+  const { company, askAdvisor, toast } = useCeo();
+  const patchLean = useCeoPatchLeanMutation(company.id);
+
   if (metrics.overlaps.length === 0) {
     return <p className="cos-muted cos-m0">{localize('com_cos_lean_no_overlaps')}</p>;
   }
   return (
     <ol className="cos-overlaps">
-      {metrics.overlaps.map((overlap, i) => {
+      {metrics.overlaps.map((overlap) => {
         const names = overlap.roleKeys.map((key) => roleName(roles, key));
+        const leftRole = names[0] ?? '—';
+        const rightRole = names.slice(1).join(', ') || names[0] || '—';
         return (
-          <li className="cos-overlap" key={`${overlap.function}-${overlap.title}`}>
-            <div>
-              <b>
-                {i + 1}. {overlap.title}
-              </b>
-              <span>
-                {localize('com_cos_lean_overlap_roles', {
-                  roles: names.join(` ${localize('com_cos_and')} `),
-                  hours: hoursShort(overlap.wastedHoursPerWeek),
-                })}
+          <li
+            className="cos-overlap cos-overlap-bridge"
+            data-resolved={overlap.resolved || undefined}
+            key={overlap.key}
+          >
+            <div className="cos-bridge-diagram">
+              <span className="cos-bridge-node">{leftRole}</span>
+              <span className="cos-bridge-link">
+                <ArrowLeftRight size={13} aria-hidden="true" />
+                <b className="num">
+                  {localize('com_cos_per_week_neg', {
+                    val: hoursShort(overlap.wastedHoursPerWeek),
+                  })}
+                </b>
               </span>
+              <span className="cos-bridge-node">{rightRole}</span>
             </div>
-            <button
-              type="button"
-              className="cos-btn cos-btn-xs cos-btn-soft"
-              onClick={() =>
-                askAdvisor(
-                  localize('com_cos_lean_overlap_prefill', {
-                    title: overlap.title,
-                    roles: names.join(', '),
-                  }),
-                )
-              }
-            >
-              {localize('com_cos_lean_overlap_fix')}
-            </button>
+            <div className="cos-bridge-body">
+              <div className="cos-bridge-copy">
+                <b>{overlap.title}</b>
+                <small>{localize(FUNCTION_LABEL[overlap.function])}</small>
+              </div>
+              <div className="cos-bridge-acts">
+                {doc && (
+                  <button
+                    type="button"
+                    className={cn(
+                      'cos-btn cos-btn-xs',
+                      overlap.resolved ? 'cos-btn-ghost' : 'cos-btn-soft',
+                    )}
+                    disabled={patchLean.isLoading}
+                    onClick={() =>
+                      patchLean.mutate(
+                        { docId: doc.id, patch: { toggleOverlapKey: overlap.key } },
+                        { onSuccess: () => toast(localize('com_cos_toast_lean_updated')) },
+                      )
+                    }
+                  >
+                    {overlap.resolved ? (
+                      <>
+                        <Check size={13} aria-hidden="true" /> {localize('com_cos_lean_resolved')}
+                      </>
+                    ) : (
+                      <>
+                        <Zap size={13} aria-hidden="true" /> {localize('com_cos_lean_resolve_now')}
+                      </>
+                    )}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="cos-link"
+                  onClick={() =>
+                    askAdvisor(
+                      localize('com_cos_lean_overlap_prefill', {
+                        title: overlap.title,
+                        roles: names.join(', '),
+                      }),
+                    )
+                  }
+                >
+                  {localize('com_cos_lean_overlap_fix')}
+                </button>
+              </div>
+            </div>
           </li>
         );
       })}
@@ -159,30 +281,54 @@ export function Overlaps({ metrics, roles }: { metrics: CeoPlanMetrics; roles: R
 }
 
 function Idea({
+  doc,
   idea,
   roles,
   onSkip,
 }: {
+  doc?: CeoPlanDoc;
   idea: CeoLeanSuggestion;
   roles: Roles;
   onSkip: () => void;
 }) {
   const localize = useLocalize();
-  const { askAdvisor } = useCeo();
-  const saves: string[] = [];
-  if (idea.moneySavedPerMonth > 0) {
-    saves.push(
-      localize('com_cos_lean_save_money', { money: formatMoney(idea.moneySavedPerMonth) }),
+  const { company, askAdvisor, toast } = useCeo();
+  const patchLean = useCeoPatchLeanMutation(company.id);
+  const applied = idea.state === 'applied';
+
+  const toggleApply = () => {
+    if (!doc) {
+      askAdvisor(localize('com_cos_lean_apply_prefill', { title: idea.title }));
+      return;
+    }
+    patchLean.mutate(
+      {
+        docId: doc.id,
+        patch: {
+          ideaId: idea.id,
+          ideaState: applied ? 'pending' : 'applied',
+        },
+      },
+      { onSuccess: () => toast(localize('com_cos_toast_lean_updated')) },
     );
-  }
-  if (idea.hoursSavedPerWeek > 0) {
-    saves.push(localize('com_cos_lean_save_hours', { hours: hoursShort(idea.hoursSavedPerWeek) }));
-  }
+  };
+
   return (
-    <article className="cos-idea" data-kind={idea.kind}>
+    <article className="cos-idea" data-kind={idea.kind} data-state={idea.state}>
       <header>
         <span className="cos-idea-kind">{localize(KIND_KEY[idea.kind])}</span>
-        {saves.length > 0 && <b className="num">{saves.join(', ')}</b>}
+        <div className="cos-idea-pills num">
+          {idea.moneySavedPerMonth > 0 && (
+            <span className="cos-save-pill cos-save-money">
+              {localize('com_cos_per_month_neg', { val: formatMoney(idea.moneySavedPerMonth) })}
+            </span>
+          )}
+          {idea.hoursSavedPerWeek > 0 && (
+            <span className="cos-save-pill cos-save-hours">
+              {localize('com_cos_per_week_neg', { val: hoursShort(idea.hoursSavedPerWeek) })}
+            </span>
+          )}
+        </div>
       </header>
       <h4>{idea.title}</h4>
       {idea.detail && <p>{idea.detail}</p>}
@@ -207,10 +353,20 @@ function Idea({
       <footer>
         <button
           type="button"
-          className="cos-btn cos-btn-xs cos-btn-pri"
-          onClick={() => askAdvisor(localize('com_cos_lean_apply_prefill', { title: idea.title }))}
+          className={cn('cos-btn cos-btn-xs', applied ? 'cos-btn-soft' : 'cos-btn-pri')}
+          disabled={patchLean.isLoading}
+          onClick={toggleApply}
         >
-          {localize('com_cos_lean_apply')}
+          {applied ? (
+            <>
+              <Check size={13} aria-hidden="true" /> {localize('com_cos_lean_applied')}
+            </>
+          ) : (
+            <>
+              <Sparkles size={13} aria-hidden="true" />{' '}
+              {localize(doc ? 'com_cos_lean_apply_now' : 'com_cos_lean_apply')}
+            </>
+          )}
         </button>
         <button
           type="button"
@@ -219,18 +375,28 @@ function Idea({
         >
           {localize('com_cos_lean_more')}
         </button>
-        <button type="button" className="cos-link cos-link-muted" onClick={onSkip}>
-          {localize('com_cos_lean_skip')}
-        </button>
+        {!applied && (
+          <button type="button" className="cos-link cos-link-muted" onClick={onSkip}>
+            {localize('com_cos_lean_skip')}
+          </button>
+        )}
       </footer>
     </article>
   );
 }
 
-export function Ideas({ metrics, roles }: { metrics: CeoPlanMetrics; roles: Roles }) {
+export function Ideas({
+  doc,
+  metrics,
+  roles,
+}: {
+  doc?: CeoPlanDoc;
+  metrics: CeoPlanMetrics;
+  roles: Roles;
+}) {
   const localize = useLocalize();
   const [skipped, setSkipped] = useState<string[]>([]);
-  const ideas = metrics.suggestions.filter((idea) => !skipped.includes(idea.title));
+  const ideas = metrics.suggestions.filter((idea) => !skipped.includes(idea.id));
   return (
     <div className="cos-ideas">
       {ideas.length === 0 && (
@@ -238,10 +404,11 @@ export function Ideas({ metrics, roles }: { metrics: CeoPlanMetrics; roles: Role
       )}
       {ideas.map((idea) => (
         <Idea
-          key={idea.title}
+          key={idea.id}
+          doc={doc}
           idea={idea}
           roles={roles}
-          onSkip={() => setSkipped((list) => [...list, idea.title])}
+          onSkip={() => setSkipped((list) => [...list, idea.id])}
         />
       ))}
       {skipped.length > 0 && (
@@ -254,7 +421,15 @@ export function Ideas({ metrics, roles }: { metrics: CeoPlanMetrics; roles: Role
 }
 
 /** Band 3, right on the board: who carries what this week, and the lean moves. */
-export default function Lean({ metrics, roles }: { metrics: CeoPlanMetrics; roles: Roles }) {
+export default function Lean({
+  doc,
+  metrics,
+  roles,
+}: {
+  doc?: CeoPlanDoc;
+  metrics: CeoPlanMetrics;
+  roles: Roles;
+}) {
   const localize = useLocalize();
   const { askAdvisor } = useCeo();
   return (
@@ -271,7 +446,7 @@ export default function Lean({ metrics, roles }: { metrics: CeoPlanMetrics; role
         <h4 className="cos-eyebrow">
           {localize('com_cos_lean_ideas', { n: metrics.suggestions.length })}
         </h4>
-        <Ideas metrics={metrics} roles={roles} />
+        <Ideas doc={doc} metrics={metrics} roles={roles} />
         <button
           type="button"
           className="cos-btn cos-btn-sm cos-btn-ghost"

@@ -1,8 +1,18 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { useAtomValue } from 'jotai';
 import { CEO_LIMITS } from 'librechat-data-provider';
-import { AlertTriangle, Paperclip, SendHorizontal, X } from 'lucide-react';
-import type { CeoFile } from 'librechat-data-provider';
+import {
+  AlertTriangle,
+  Check,
+  ChevronDown,
+  Compass,
+  Flame,
+  Paperclip,
+  SendHorizontal,
+  X,
+} from 'lucide-react';
+import type { CeoFile, CeoSkillMode } from 'librechat-data-provider';
+import type { TranslationKeys } from '~/hooks/useLocalize';
 import { useVoice, useVoiceAvailability } from '../voice/hook';
 import { useCeoUploadFileMutation } from '~/data-provider';
 import { FilePillView, fileKindOf } from './FilePill';
@@ -37,13 +47,41 @@ export interface ComposerHandle {
   addFiles: (files: File[]) => void;
 }
 
+const SKILL_ITEMS: {
+  mode: CeoSkillMode;
+  labelKey: TranslationKeys;
+  descKey: TranslationKeys;
+}[] = [
+  { mode: 'auto', labelKey: 'com_cos_skill_auto', descKey: 'com_cos_desc_auto' },
+  { mode: 'grill-me', labelKey: 'com_cos_skill_grill', descKey: 'com_cos_desc_grill' },
+  { mode: 'diagnose', labelKey: 'com_cos_skill_diagnose', descKey: 'com_cos_desc_diagnose' },
+  { mode: 'triage-cash', labelKey: 'com_cos_skill_cash', descKey: 'com_cos_desc_cash' },
+  { mode: 'whale-curve', labelKey: 'com_cos_skill_whale', descKey: 'com_cos_desc_whale' },
+  { mode: 'capex-gate', labelKey: 'com_cos_skill_capex', descKey: 'com_cos_desc_capex' },
+  { mode: 'negotiate', labelKey: 'com_cos_skill_negotiate', descKey: 'com_cos_desc_negotiate' },
+  { mode: 'org-bonus', labelKey: 'com_cos_skill_bonus', descKey: 'com_cos_desc_bonus' },
+];
+
+const SKILL_PLACEHOLDER: Record<CeoSkillMode, TranslationKeys> = {
+  auto: 'com_cos_composer_placeholder',
+  'grill-me': 'com_cos_placeholder_grill',
+  diagnose: 'com_cos_placeholder_diagnose',
+  'triage-cash': 'com_cos_placeholder_cash',
+  'whale-curve': 'com_cos_placeholder_whale',
+  'capex-gate': 'com_cos_placeholder_capex',
+  negotiate: 'com_cos_placeholder_negotiate',
+  'org-bonus': 'com_cos_placeholder_bonus',
+};
+
 const Composer = forwardRef<
   ComposerHandle,
   {
     busy: boolean;
-    onSend: (text: string, fileIds: string[]) => boolean | void;
+    skillMode?: CeoSkillMode;
+    onSkillModeChange?: (mode: CeoSkillMode) => void;
+    onSend: (text: string, fileIds: string[], skillMode?: CeoSkillMode) => boolean | void;
   }
->(function Composer({ busy, onSend }, ref) {
+>(function Composer({ busy, skillMode = 'auto', onSkillModeChange, onSend }, ref) {
   const localize = useLocalize();
   const { company, toast } = useCeo();
   const upload = useCeoUploadFileMutation(company.id);
@@ -51,9 +89,11 @@ const Composer = forwardRef<
   const [files, setFiles] = useState<Pending[]>([]);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [removed, setRemoved] = useState<{ item: Pending; index: number } | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
   const cancelled = useRef(new Set<string>());
   const textRef = useRef<HTMLTextAreaElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const menuWrapRef = useRef<HTMLDivElement>(null);
   const textValue = useRef(text);
   textValue.current = text;
   const voiceEnabled = useAtomValue(voiceEnabledAtom);
@@ -72,6 +112,28 @@ const Composer = forwardRef<
   };
 
   useEffect(resize, [text]);
+
+  useEffect(() => {
+    if (!menuOpen) {
+      return;
+    }
+    const onPointerDown = (event: PointerEvent) => {
+      if (menuWrapRef.current && !menuWrapRef.current.contains(event.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setMenuOpen(false);
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [menuOpen]);
 
   const addFiles = useCallback(
     (list: File[]) => {
@@ -202,16 +264,21 @@ const Composer = forwardRef<
       return;
     }
     const body = text.trim() || localize('com_cos_files_default_text');
-    const accepted = onSend(
-      body,
-      ready.map((item) => item.file?.id ?? ''),
-    );
+    const fileIds = ready.map((item) => item.file?.id ?? '');
+    const accepted =
+      skillMode !== 'auto' ? onSend(body, fileIds, skillMode) : onSend(body, fileIds);
     if (accepted !== false) {
       setText('');
       setFiles([]);
+      setMenuOpen(false);
       voice.dismiss();
+      if (skillMode !== 'auto' && onSkillModeChange) {
+        onSkillModeChange('auto');
+      }
     }
   };
+
+  const activeItem = SKILL_ITEMS.find((i) => i.mode === skillMode) ?? SKILL_ITEMS[0];
 
   return (
     <div className="cos-composer-wrap">
@@ -270,7 +337,7 @@ const Composer = forwardRef<
           </button>
         </div>
       )}
-      <div className="cos-composer">
+      <div className="cos-composer" data-skill={skillMode !== 'auto' ? skillMode : undefined}>
         {files.length > 0 && (
           <div className="cos-composer-files">
             {files.map((item) => (
@@ -295,7 +362,7 @@ const Composer = forwardRef<
           value={text}
           readOnly={voice.busy}
           maxLength={CEO_LIMITS.messageChars}
-          placeholder={localize('com_cos_composer_placeholder')}
+          placeholder={localize(SKILL_PLACEHOLDER[skillMode])}
           onChange={(event) => setText(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === 'Escape' && voice.listening) {
@@ -332,6 +399,76 @@ const Composer = forwardRef<
               onStart={voice.start}
               onStop={voice.stop}
             />
+          )}
+          {onSkillModeChange && (
+            <div className="cos-mode-picker" ref={menuWrapRef}>
+              <button
+                type="button"
+                className="cos-mode-trigger"
+                data-active={skillMode !== 'auto' ? 'true' : undefined}
+                aria-expanded={menuOpen}
+                aria-haspopup="true"
+                onClick={() => setMenuOpen((prev) => !prev)}
+              >
+                {skillMode === 'grill-me' ? (
+                  <Flame size={14} aria-hidden="true" />
+                ) : (
+                  <Compass size={14} aria-hidden="true" />
+                )}
+                <span>
+                  {localize(skillMode === 'auto' ? 'com_cos_mode_btn_auto' : activeItem.labelKey)}
+                </span>
+                <ChevronDown size={13} aria-hidden="true" />
+              </button>
+              {skillMode !== 'auto' && (
+                <button
+                  type="button"
+                  className="cos-mode-clear"
+                  onClick={() => {
+                    onSkillModeChange('auto');
+                    textRef.current?.focus();
+                  }}
+                  aria-label={localize('com_cos_mode_clear_aria')}
+                >
+                  <X size={13} aria-hidden="true" />
+                </button>
+              )}
+              {menuOpen && (
+                <div
+                  className="cos-mode-popover"
+                  role="menu"
+                  aria-label={localize('com_cos_mode_menu_heading')}
+                >
+                  <div className="cos-mode-popover-title">
+                    {localize('com_cos_mode_menu_heading')}
+                  </div>
+                  {SKILL_ITEMS.map((item) => {
+                    const selected = item.mode === skillMode;
+                    return (
+                      <button
+                        key={item.mode}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={selected}
+                        className="cos-mode-option"
+                        data-selected={selected ? 'true' : undefined}
+                        onClick={() => {
+                          onSkillModeChange(item.mode);
+                          setMenuOpen(false);
+                          textRef.current?.focus();
+                        }}
+                      >
+                        <div className="cos-mode-opt-main">
+                          <strong>{localize(item.labelKey)}</strong>
+                          <span>{localize(item.descKey)}</span>
+                        </div>
+                        {selected && <Check size={15} aria-hidden="true" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           )}
           <input
             ref={inputRef}

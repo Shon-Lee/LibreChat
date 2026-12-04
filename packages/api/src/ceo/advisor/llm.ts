@@ -1,7 +1,16 @@
 import { z } from 'zod';
-import { CEO_FUNCTIONS, ceoPlanDraftSchema, ceoWeeklyDraftSchema } from 'librechat-data-provider';
+import {
+  CEO_FUNCTIONS,
+  ceoPlanDraftSchema,
+  ceoWeeklyDraftSchema,
+  formatCeoContextToon,
+} from 'librechat-data-provider';
+import type { CeoPlanDraft, CeoPlanContent } from 'librechat-data-provider';
 import type { AdvisorInput, AdvisorTurn, CeoAdvisor } from './types';
+import { executeConsultingPlaybook, routeConsultingSkill } from '../skills';
+import { planChangeNote } from '../content';
 import { CeoAdvisorError } from './types';
+import { formatNumber } from './numbers';
 
 export interface LlmAdvisorOptions {
   baseUrl: string;
@@ -15,11 +24,55 @@ export interface LlmAdvisorOptions {
 
 const money = z.number().finite().min(0).max(1e15);
 
+export interface CeoPlanDeltaPatch {
+  headline?: string;
+  bottleneck?: string;
+  notDo?: string[];
+  targetPatches?: {
+    targetId: string;
+    title?: string;
+    to?: number;
+    budget?: number;
+    ownerRole?: string;
+  }[];
+}
+
+const planDeltaPatchSchema: z.ZodType<CeoPlanDeltaPatch> = z
+  .object({
+    headline: z.string().trim().min(1).max(300).optional(),
+    bottleneck: z.string().trim().max(300).optional(),
+    notDo: z.array(z.string().trim().min(1).max(200)).max(3).optional(),
+    targetPatches: z
+      .array(
+        z.object({
+          targetId: z.string().trim().min(1).max(40),
+          title: z.string().trim().min(1).max(200).optional(),
+          to: z.number().finite().optional(),
+          budget: money.optional(),
+          ownerRole: z.string().trim().min(1).max(40).optional(),
+        }),
+      )
+      .min(1)
+      .max(15)
+      .optional(),
+  })
+  .refine(
+    (patch) =>
+      Boolean(
+        patch.headline ||
+          patch.bottleneck !== undefined ||
+          patch.notDo?.length ||
+          patch.targetPatches?.length,
+      ),
+    'EMPTY_PLAN_PATCH',
+  );
+
 const advisorTurnSchema = z
   .object({
     text: z.string().trim().min(1).max(4000),
-    action: z.enum(['none', 'plan', 'weekly', 'revise_plan', 'lean']),
+    action: z.enum(['none', 'plan', 'weekly', 'revise_plan', 'patch_plan', 'lean']),
     plan: ceoPlanDraftSchema.nullish(),
+    planPatch: planDeltaPatchSchema.nullish(),
     weekly: ceoWeeklyDraftSchema.nullish(),
     changeNote: z.string().trim().max(600).nullish(),
     quickReplies: z.array(z.string().trim().min(1).max(80)).max(3).nullish(),
@@ -36,6 +89,9 @@ const advisorTurnSchema = z
   .superRefine((turn, ctx) => {
     if ((turn.action === 'plan' || turn.action === 'revise_plan') && !turn.plan) {
       ctx.addIssue({ code: 'custom', message: 'PLAN_REQUIRED', path: ['plan'] });
+    }
+    if (turn.action === 'patch_plan' && !turn.planPatch) {
+      ctx.addIssue({ code: 'custom', message: 'PLAN_PATCH_REQUIRED', path: ['planPatch'] });
     }
     if (turn.action === 'weekly' && !turn.weekly) {
       ctx.addIssue({ code: 'custom', message: 'WEEKLY_REQUIRED', path: ['weekly'] });
@@ -81,12 +137,35 @@ const ceoTurnJsonSchema = {
   type: 'object',
   properties: {
     text: str,
-    action: { enum: ['none', 'plan', 'weekly', 'revise_plan', 'lean'] },
+    action: { enum: ['none', 'plan', 'weekly', 'revise_plan', 'patch_plan', 'lean'] },
     changeNote: str,
     quickReplies: { type: 'array', items: str, maxItems: 3 },
     companyPatch: {
       type: 'object',
       properties: { headcount: num, revenueLastYear: num, cashOnHand: num, monthlyFixedCost: num },
+    },
+    planPatch: {
+      type: 'object',
+      properties: {
+        headline: str,
+        bottleneck: str,
+        notDo: { type: 'array', items: str, maxItems: 3 },
+        targetPatches: {
+          type: 'array',
+          maxItems: 15,
+          items: {
+            type: 'object',
+            properties: {
+              targetId: str,
+              title: str,
+              to: num,
+              budget: num,
+              ownerRole: str,
+            },
+            required: ['targetId'],
+          },
+        },
+      },
     },
     plan: {
       type: 'object',
@@ -212,7 +291,8 @@ export const CEO_OS_INSTRUCTION = `
 ## CEO OS: cách trả lời trong app này
 Luôn trả về đúng 1 đối tượng JSON theo lược đồ "ceo_turn", không kèm chữ nào ngoài JSON.
 - "text": lời em nói với chủ, theo các luật ở trên (câu đầu là kết luận, tiếng Việt đời thường).
-- "action": "plan" khi lập kế hoạch năm (kèm "plan" đủ 5 mảng sales, marketing, ops, finance, people; mỗi mảng 1–3 đích có số, vai phụ trách là "key" trong "roles", mốc theo tháng, ngân sách VND/năm; "bottleneck" là 1 câu nói nút thắt lớn nhất năm nay, có số, ví dụ "15% đơn giao trễ (mất ~4,2 tỷ) và khâu chốt giờ giao đang chồng chéo giữa bán hàng và xưởng."); "revise_plan" khi chủ đổi một đích của kế hoạch đang có (kèm "plan" đầy đủ đã sửa và "changeNote" dạng "Đổi đích Doanh thu: 21,5 tỷ → 25 tỷ"); "weekly" khi chủ hỏi việc tuần này và kế hoạch đã khóa (kèm "weekly.items", tối đa 3 việc mỗi mảng, tổng tối đa 15); "lean" khi chủ hỏi về bộ máy, tuyển người; còn lại "none".
+- "action": "plan" khi lập mới kế hoạch năm (kèm "plan" đủ 5 mảng sales, marketing, ops, finance, people; mỗi mảng 1–3 đích có số, vai phụ trách là "key" trong "roles", mốc theo tháng, ngân sách VND/năm; "bottleneck" là 1 câu nói nút thắt lớn nhất năm nay, có số); "patch_plan" (ƯU TIÊN ĐỂ TIẾT KIỆM TOKEN khi đã có kế hoạch và chỉ đổi vài đích/hướng đi/nút thắt: chỉ gửi "planPatch.targetPatches" theo "targetId" như "sales-1", không cần lặp lại cả kế hoạch); "revise_plan" khi thay đổi toàn bộ cấu trúc kế hoạch; "weekly" khi chủ hỏi việc tuần này và kế hoạch đã khóa (kèm "weekly.items", tối đa 3 việc mỗi mảng, tổng tối đa 15); "lean" khi chủ hỏi về bộ máy, tuyển người; còn lại "none".
+- Ngữ cảnh công ty & kế hoạch được nén dạng bảng TOON (#CONG_TY, #KE_HOACH, #DICH_NAM, #VIEC_DINH_KY, #SO_TU_TEP) để gọn token.
 - Không tự cộng tổng, không tính số tháng tiền còn đủ hay giờ làm của từng vai: app tự tính. Chỉ đưa số gốc (đích, ngân sách, giờ mỗi việc lặp lại).
 - Số chủ vừa nói về công ty (doanh thu năm trước, số người, tiền mặt, chi phí cố định/tháng) thì ghi vào "companyPatch" bằng VND hoặc số người.
 - "quickReplies": tối đa 3 câu trả lời ngắn chủ có thể bấm.
@@ -224,44 +304,105 @@ interface ChatMessage {
   content: string;
 }
 
-function contextMessage(input: AdvisorInput): string {
-  const current = input.pendingPlan ?? input.plan;
-  return [
-    `Hôm nay: ${input.now.toISOString().slice(0, 10)}`,
-    `Hồ sơ công ty: ${JSON.stringify({
-      name: input.company.name,
-      industry: input.company.industry,
-      region: input.company.region,
-      headcount: input.company.headcount,
-      revenueLastYear: input.company.revenueLastYear,
-      cashOnHand: input.company.cashOnHand,
-      monthlyFixedCost: input.company.monthlyFixedCost,
-      description: input.company.description,
-      roles: input.company.roles,
-    })}`,
-    current
-      ? `Kế hoạch hiện tại (${current.status === 'locked' ? 'đã khóa' : 'bản nháp'}): ${JSON.stringify(current.content)}`
-      : 'Chưa có kế hoạch năm.',
-    input.plan?.status === 'locked'
-      ? 'Kế hoạch đã khóa: được chia việc tuần.'
-      : 'Kế hoạch chưa khóa: chưa chia việc tuần.',
-    input.files.length
-      ? `File chủ vừa gửi: ${JSON.stringify(
-          input.files.map(({ name, readStatus, summary, numbers, note }) => ({
-            name,
-            readStatus,
-            summary,
-            numbers,
-            note,
-          })),
-        )}`
-      : '',
-  ]
-    .filter(Boolean)
-    .join('\n');
+/** Deterministic delta merger: expands a compact `planPatch` (~120 tokens) into a full validated `CeoPlanDraft`. */
+export function applyPlanDelta(base: CeoPlanContent, patch: CeoPlanDeltaPatch): CeoPlanDraft {
+  const byId = new Map((patch.targetPatches ?? []).map((p) => [p.targetId, p]));
+  const functions = base.functions.map((fn) => ({
+    key: fn.key,
+    focus: fn.focus,
+    targets: fn.targets.map((tg) => {
+      const hit = byId.get(tg.id);
+      const { id: _id, ...rest } = tg;
+      if (!hit) {
+        return rest;
+      }
+      const nextTo = hit.to ?? tg.to;
+      const oldTo = tg.to;
+      const from = tg.from;
+      const digits = Number.isInteger(oldTo) && Number.isInteger(nextTo) ? 0 : 1;
+      const scale = (val: number) => {
+        if (from == null) {
+          return oldTo === 0 ? val : (val * nextTo) / oldTo;
+        }
+        return oldTo === from ? val : from + ((val - from) * (nextTo - from)) / (oldTo - from);
+      };
+      const milestones =
+        hit.to !== undefined && hit.to !== oldTo
+          ? tg.milestones.map((ms) => {
+              if (ms.value == null) {
+                return ms;
+              }
+              const scaled = Math.round(scale(ms.value) * 10 ** digits) / 10 ** digits;
+              return {
+                ...ms,
+                value: scaled,
+                text: ms.text.replace(formatNumber(ms.value), formatNumber(scaled)),
+              };
+            })
+          : tg.milestones;
+      return {
+        ...rest,
+        ...(hit.title ? { title: hit.title } : {}),
+        ...(hit.to !== undefined ? { to: hit.to } : {}),
+        ...(hit.budget !== undefined ? { budget: hit.budget } : {}),
+        ...(hit.ownerRole ? { ownerRole: hit.ownerRole } : {}),
+        source: 'owner' as const,
+        milestones,
+      };
+    }),
+  }));
+
+  const nextBottleneck = patch.bottleneck ?? base.bottleneck;
+  return {
+    year: base.year,
+    headline: patch.headline ?? base.headline,
+    ...(nextBottleneck !== undefined ? { bottleneck: nextBottleneck } : {}),
+    notDo: patch.notDo ?? base.notDo,
+    functions,
+    roles: base.roles,
+    routines: base.routines,
+    leanIdeas: base.leanIdeas,
+    assumptions: base.assumptions,
+    ...(base.leanDecisions ? { leanDecisions: base.leanDecisions } : {}),
+  };
 }
 
-function normalize(turn: z.infer<typeof advisorTurnSchema>): AdvisorTurn {
+export function contextMessage(input: AdvisorInput): string {
+  const current = input.pendingPlan ?? input.plan;
+  return formatCeoContextToon({
+    today: input.now.toISOString().slice(0, 10),
+    company: input.company,
+    plan: current ? { status: current.status, content: current.content } : null,
+    lockedPlanExists: input.plan?.status === 'locked',
+    files: input.files,
+  });
+}
+
+function normalize(
+  turn: z.infer<typeof advisorTurnSchema>,
+  basePlan: CeoPlanContent | null,
+): AdvisorTurn | null {
+  if (turn.action === 'patch_plan') {
+    if (!basePlan || !turn.planPatch) {
+      return null;
+    }
+    const merged = applyPlanDelta(basePlan, turn.planPatch);
+    const parsedDraft = ceoPlanDraftSchema.safeParse(merged);
+    if (!parsedDraft.success) {
+      return null;
+    }
+    const note = turn.changeNote || planChangeNote(basePlan, parsedDraft.data);
+    return {
+      text: turn.text,
+      action: 'revise_plan',
+      plan: parsedDraft.data,
+      changeNote: note,
+      ...(turn.quickReplies?.length ? { quickReplies: turn.quickReplies } : {}),
+      ...(turn.companyPatch && Object.keys(turn.companyPatch).length
+        ? { companyPatch: turn.companyPatch }
+        : {}),
+    };
+  }
   return {
     text: turn.text,
     action: turn.action,
@@ -321,9 +462,40 @@ export function createLlmAdvisor(options: LlmAdvisorOptions): CeoAdvisor {
   return {
     mode: 'ai',
     async reply(input) {
+      const current = input.pendingPlan ?? input.plan;
+      const route = routeConsultingSkill({
+        text: input.text,
+        explicitMode: input.skillMode,
+        history: input.history,
+      });
+      const executed = executeConsultingPlaybook({
+        route,
+        company: input.company,
+        plan: current,
+        files: input.files,
+        text: input.text,
+      });
+      const grillInterviewActive = executed?.skill === 'grill-me' && (route.grillBranch ?? 1) <= 4;
+
       const messages: ChatMessage[] = [
         { role: 'system', content: `${options.systemPrompt}\n${CEO_OS_INSTRUCTION}` },
         { role: 'system', content: contextMessage(input) },
+        ...(executed
+          ? [
+              {
+                role: 'system' as const,
+                content: [
+                  '## KỸ NĂNG TƯ VẤN & SỐ TOÁN TẤT ĐỊNH ĐƯỢC MCP NẠP CHO LƯỢT NÀY',
+                  executed.playbookPrompt,
+                  grillInterviewActive
+                    ? 'BẮT BUỘC đặt "action": "none" ở lượt này vì đang phỏng vấn Phản biện thẳng (hỏi đúng 1 câu, chưa sinh kế hoạch).'
+                    : '',
+                ]
+                  .filter(Boolean)
+                  .join('\n'),
+              },
+            ]
+          : []),
         ...input.history.map(
           (message): ChatMessage => ({
             role: message.role === 'owner' ? 'user' : 'assistant',
@@ -347,7 +519,23 @@ export function createLlmAdvisor(options: LlmAdvisorOptions): CeoAdvisor {
         );
         const parsed = advisorTurnSchema.safeParse(raw);
         if (parsed.success) {
-          return normalize(parsed.data);
+          const normalized = normalize(parsed.data, current?.content ?? null);
+          if (normalized) {
+            if (executed) {
+              return {
+                ...normalized,
+                ...(grillInterviewActive
+                  ? { action: 'none', plan: undefined, weekly: undefined }
+                  : {}),
+                quickReplies: normalized.quickReplies?.length
+                  ? normalized.quickReplies
+                  : executed.demoReply.quickReplies,
+                insight: executed.demoReply.insight,
+                stepLabels: executed.stepLabels,
+              };
+            }
+            return normalized;
+          }
         }
       }
       throw new CeoAdvisorError('CEO_ADVISOR_INVALID', 'advisor reply failed validation twice');

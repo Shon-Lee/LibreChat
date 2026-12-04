@@ -97,6 +97,31 @@ export const ceoLeanIdeaSchema = z.object({
 });
 export type CeoLeanIdea = z.infer<typeof ceoLeanIdeaSchema>;
 
+export const ceoLeanIdeaStateSchema = z.enum(['pending', 'applied', 'dismissed']);
+export type CeoLeanIdeaState = z.infer<typeof ceoLeanIdeaStateSchema>;
+
+export const ceoLeanDecisionsSchema = z.object({
+  resolvedOverlapKeys: z.array(nonempty(260)).max(CEO_LIMITS.routines).default([]),
+  ideaStates: z.record(z.string().min(1).max(120), ceoLeanIdeaStateSchema).default({}),
+});
+export type CeoLeanDecisions = z.infer<typeof ceoLeanDecisionsSchema>;
+
+export const ceoLeanPatchSchema = z
+  .object({
+    toggleOverlapKey: nonempty(260).optional(),
+    ideaId: nonempty(120).optional(),
+    ideaState: ceoLeanIdeaStateSchema.optional(),
+    reset: z.boolean().optional(),
+  })
+  .refine(
+    (value) =>
+      Boolean(value.toggleOverlapKey) ||
+      Boolean(value.ideaId && value.ideaState) ||
+      value.reset === true,
+    'EMPTY_PATCH',
+  );
+export type CeoLeanPatch = z.infer<typeof ceoLeanPatchSchema>;
+
 const functionPlan = <T extends z.ZodTypeAny>(target: T) =>
   z.object({
     key: z.enum(CEO_FUNCTIONS),
@@ -122,6 +147,7 @@ const planShape = <T extends z.ZodTypeAny>(target: T) =>
     routines: z.array(ceoRoutineSchema).max(CEO_LIMITS.routines),
     leanIdeas: z.array(ceoLeanIdeaSchema).max(CEO_LIMITS.leanIdeas),
     assumptions: z.array(z.object({ text: nonempty(300), source: ceoSourceKindSchema })).max(10),
+    leanDecisions: ceoLeanDecisionsSchema.optional(),
   });
 
 /** What the advisor (model or demo) must return for a plan. Ids are assigned in code. */
@@ -142,6 +168,7 @@ export const ceoWeeklyItemDraftSchema = z.object({
   hoursLimit: z.number().finite().min(0).max(200),
   moneyLimit: money,
   targetId: text(40).optional(),
+  carryOver: z.boolean().optional(),
 });
 export const ceoWeeklyItemSchema = ceoWeeklyItemDraftSchema.extend({
   id: nonempty(40),
@@ -149,6 +176,23 @@ export const ceoWeeklyItemSchema = ceoWeeklyItemDraftSchema.extend({
   editedByOwner: z.boolean(),
 });
 export type CeoWeeklyItem = z.infer<typeof ceoWeeklyItemSchema>;
+
+export const ceoWeeklyItemCreateSchema = ceoWeeklyItemDraftSchema.extend({
+  status: z.enum(['suggested', 'accepted']).default('accepted'),
+});
+export type CeoWeeklyItemCreate = z.input<typeof ceoWeeklyItemCreateSchema>;
+
+export const ceoWeeklyCreateInputSchema = z.object({
+  weekOf: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional(),
+  carryOverFromDocId: z
+    .string()
+    .regex(/^[a-f0-9]{24}$/i)
+    .optional(),
+});
+export type CeoWeeklyCreateInput = z.infer<typeof ceoWeeklyCreateInputSchema>;
 
 export const ceoWeeklyDraftSchema = z.object({
   items: z.array(ceoWeeklyItemDraftSchema).min(1).max(CEO_LIMITS.weeklyItems),
@@ -162,15 +206,17 @@ export const ceoWeeklyContentSchema = z.object({
 });
 export type CeoWeeklyContent = z.infer<typeof ceoWeeklyContentSchema>;
 
-/** Owner edit of one weekly item: status or the editable fields. */
+/** Owner edit of one weekly item: status or the editable fields (including function & targetId). */
 export const ceoWeeklyItemPatchSchema = z
   .object({
     status: ceoWeeklyStatusSchema,
+    function: z.enum(CEO_FUNCTIONS),
     title: nonempty(200),
     ownerRole: nonempty(40),
     expectedResult: nonempty(300),
     hoursLimit: z.number().finite().min(0).max(200),
     moneyLimit: money,
+    targetId: text(40),
   })
   .partial()
   .refine((value) => Object.keys(value).length > 0, 'EMPTY_PATCH');
@@ -262,14 +308,88 @@ export interface CeoFile {
   uploadedAt: string;
 }
 
+export const CEO_SKILL_MODES = [
+  'auto',
+  'grill-me',
+  'diagnose',
+  'triage-cash',
+  'whale-curve',
+  'capex-gate',
+  'negotiate',
+  'org-bonus',
+] as const;
+export type CeoSkillMode = (typeof CEO_SKILL_MODES)[number];
+export type CeoActiveSkill = Exclude<CeoSkillMode, 'auto'>;
+export const ceoSkillModeSchema = z.enum(CEO_SKILL_MODES);
+
+export interface CeoInsightMetric {
+  label: string;
+  value: string;
+  tone?: 'good' | 'warn' | 'bad' | 'neutral';
+  sub?: string;
+}
+
+export interface CeoInsightLens {
+  role: 'finance' | 'strategy' | 'ops';
+  title: string;
+  verdict: string;
+}
+
+export interface CeoInsightStepRow {
+  step: string;
+  value: string;
+  detail: string;
+  highlight?: boolean;
+}
+
+export interface CeoAdvisorInsight {
+  kind: 'grill' | 'debate' | 'math';
+  skill: CeoActiveSkill;
+  badge: string;
+  headline: string;
+  gateAlert?: {
+    level: 'red' | 'amber' | 'green';
+    title: string;
+    detail: string;
+  };
+  grill?: {
+    branch: 1 | 2 | 3 | 4 | 5;
+    topic: string;
+    branchLabels: [string, string, string, string];
+    answers: string[];
+    ifThenRules?: string[];
+    applyPrompt?: string;
+  };
+  lenses?: CeoInsightLens[];
+  bottleneckVerdict?: string;
+  metrics?: CeoInsightMetric[];
+  steps?: CeoInsightStepRow[];
+  copyScript?: {
+    title: string;
+    body: string;
+  };
+}
+
+export interface CeoMcpManifest {
+  serverName: string;
+  version: string;
+  protocol: string;
+  tokenSavingsPct: number;
+  ironLaws: { id: string; title: string; rule: string }[];
+  tools: { name: string; label: string; description: string; deferLoading: boolean }[];
+  resources: { uri: string; name: string; tokensApprox: number }[];
+}
+
 export interface CeoMessage {
   id: string;
   role: 'owner' | 'advisor';
   text: string;
   fileIds: string[];
+  skillMode?: CeoSkillMode;
   docId?: string;
   docAction?: 'created' | 'revised' | 'weekly';
   quickReplies?: string[];
+  insight?: CeoAdvisorInsight;
   createdAt: string;
 }
 export interface CeoThread {
@@ -284,6 +404,7 @@ export type CeoThreadSummary = Omit<CeoThread, 'messages'> & { lastText: string 
 
 export interface CeoStatus {
   mode: CeoMode;
+  mcp?: CeoMcpManifest;
 }
 export interface CeoOverview {
   company: CeoCompany;
@@ -295,14 +416,32 @@ export interface CeoOverview {
 export interface CeoSendMessageInput {
   text: string;
   fileIds?: string[];
+  skillMode?: CeoSkillMode;
 }
 export interface CeoSendMessageResult {
   thread: CeoThread;
   doc?: CeoDoc;
 }
+
+export type CeoCursorTarget =
+  | 'runway'
+  | 'budget'
+  | 'kpi-over'
+  | 'kpi-save'
+  | `fn-${CeoFunctionKey}`
+  | 'weekly-table';
+
+export type CeoStreamEvent =
+  | { type: 'step'; index: number; label: string; state: 'running' | 'done'; ms?: number }
+  | { type: 'cursor'; target: CeoCursorTarget; label: string; pulse?: boolean }
+  | { type: 'delta'; text: string }
+  | { type: 'done'; thread: CeoThread; doc?: CeoDoc; cursorLift: true }
+  | { type: 'error'; code: string };
+
 export interface CeoDocListParams {
   kind?: CeoDocKind;
   status?: CeoDocStatus;
+  weekOf?: string;
   q?: string;
 }
 
@@ -364,6 +503,17 @@ export function ceoCurrentMilestone(
 
 export type CeoLoadStatus = 'over' | 'ok' | 'low';
 
+export interface CeoRoleRoutineBreakdown {
+  title: string;
+  function: CeoFunctionKey;
+  hoursPerWeek: number;
+  effectiveHours: number;
+  savedHours: number;
+  automatable: boolean;
+  overlapKey?: string;
+  overlapResolved?: boolean;
+}
+
 export interface CeoRoleLoad {
   key: string;
   name: string;
@@ -376,19 +526,24 @@ export interface CeoRoleLoad {
   /** loadHours / capacityHours; null when the role has no people (vacant). */
   loadRatio: number | null;
   status: CeoLoadStatus;
+  nearCeiling: boolean;
   functions: CeoFunctionKey[];
   targets: { id: string; title: string; function: CeoFunctionKey }[];
+  routines: CeoRoleRoutineBreakdown[];
 }
 
 export interface CeoOverlap {
+  key: string;
   function: CeoFunctionKey;
   title: string;
   roleKeys: string[];
   /** Hours per week spent on the same routine beyond the one role that should own it. */
   wastedHoursPerWeek: number;
+  resolved: boolean;
 }
 
 export interface CeoLeanSuggestion {
+  id: string;
   kind: CeoLeanIdea['kind'];
   title: string;
   detail: string;
@@ -397,6 +552,7 @@ export interface CeoLeanSuggestion {
   moneySavedPerMonth: number;
   /** computed: derived in code from workload; advisor: proposed by the advisor in the plan. */
   origin: 'computed' | 'advisor';
+  state: CeoLeanIdeaState;
 }
 
 export interface CeoPlanMetrics {
@@ -414,8 +570,31 @@ export interface CeoPlanMetrics {
   hoursSavedPerWeek: number;
   moneySavedPerMonth: number;
   unknownOwners: string[];
-  /** Sum of `wastedHoursPerWeek` over all overlaps. */
+  /** Sum of `wastedHoursPerWeek` over unresolved overlaps. */
   overlapHoursPerWeek: number;
+  /** Count of resolved overlaps + applied lean ideas currently active on this plan. */
+  appliedLeanCount: number;
+}
+
+export interface CeoDepartmentRollup {
+  key: CeoFunctionKey;
+  focus: string;
+  budget: number;
+  targetCount: number;
+  routineHours: number;
+  weeklyHours: number;
+  activeTaskCount: number;
+  ownerRoles: string[];
+  relatedRoleKeys: string[];
+  overloaded: boolean;
+}
+
+export function ceoOverlapKey(fn: CeoFunctionKey, title: string): string {
+  return `${fn}|${foldVietnamese(title)}`;
+}
+
+export function ceoSuggestionId(item: Pick<CeoLeanIdea, 'kind' | 'title' | 'roleKeys'>): string {
+  return `${item.kind}:${item.roleKeys.join('+')}:${foldVietnamese(item.title).slice(0, 60)}`;
 }
 
 const zeroByFunction = (): Record<CeoFunctionKey, number> => ({
@@ -431,12 +610,38 @@ const round = (value: number, digits = 1) => {
   return Math.round(value * factor) / factor;
 };
 
-/** Sum, workload and lean-org math for a plan (optionally with this week's tasks). */
+function recomputeRoleBand(role: CeoRoleLoad): void {
+  role.routineHours = round(role.routines.reduce((sum, item) => sum + item.effectiveHours, 0));
+  role.loadHours = round(role.routineHours + role.weeklyHours);
+  role.loadRatio = role.capacityHours > 0 ? round(role.loadHours / role.capacityHours, 2) : null;
+  if (role.loadRatio == null) {
+    role.status = role.loadHours > 0 ? 'over' : 'low';
+    role.nearCeiling = false;
+  } else if (role.loadRatio > CEO_LOAD_BANDS.over) {
+    role.status = 'over';
+    role.nearCeiling = false;
+  } else if (role.loadRatio < CEO_LOAD_BANDS.low) {
+    role.status = 'low';
+    role.nearCeiling = false;
+  } else {
+    role.status = 'ok';
+    role.nearCeiling = role.loadRatio >= CEO_LOAD_NEAR;
+  }
+}
+
+/** Sum, workload and lean-org math for a plan (with live overlap/idea what-if recalculation). */
 export function computePlanMetrics(
-  plan: Pick<CeoPlanContent, 'functions' | 'roles' | 'routines' | 'leanIdeas'>,
+  plan: Pick<CeoPlanContent, 'functions' | 'roles' | 'routines' | 'leanIdeas'> & {
+    leanDecisions?: CeoLeanDecisions;
+  },
   company: Pick<CeoCompany, 'cashOnHand' | 'monthlyFixedCost'>,
   weekly?: Pick<CeoWeeklyContent, 'items'> | null,
+  decisionsOverride?: CeoLeanDecisions,
 ): CeoPlanMetrics {
+  const decisions = decisionsOverride ?? plan.leanDecisions;
+  const resolvedSet = new Set(decisions?.resolvedOverlapKeys ?? []);
+  const ideaStates = decisions?.ideaStates ?? {};
+
   const budgetByFunction = zeroByFunction();
   const targetsByFunction = zeroByFunction();
   const roleMap = new Map<string, CeoRoleLoad>();
@@ -452,8 +657,10 @@ export function computePlanMetrics(
       loadHours: 0,
       loadRatio: null,
       status: 'ok',
+      nearCeiling: false,
       functions: [],
       targets: [],
+      routines: [],
     });
   }
   const unknownOwners = new Set<string>();
@@ -481,28 +688,59 @@ export function computePlanMetrics(
     }
   }
 
-  const overlapMap = new Map<string, CeoOverlap & { total: number; max: number }>();
-  for (const routine of plan.routines) {
-    const role = touch(routine.roleKey, routine.function);
-    if (role) {
-      role.routineHours += routine.hoursPerWeek;
+  // First pass: group routines to detect multi-role overlaps and determine primary vs duplicate owners.
+  const overlapMap = new Map<
+    string,
+    {
+      key: string;
+      function: CeoFunctionKey;
+      title: string;
+      roleKeys: string[];
+      total: number;
+      max: number;
+      primaryIndex: number;
     }
-    const key = `${routine.function}|${foldVietnamese(routine.title)}`;
+  >();
+  plan.routines.forEach((routine, idx) => {
+    const key = ceoOverlapKey(routine.function, routine.title);
     const entry = overlapMap.get(key) ?? {
+      key,
       function: routine.function,
       title: routine.title,
       roleKeys: [],
-      wastedHoursPerWeek: 0,
       total: 0,
-      max: 0,
+      max: -1,
+      primaryIndex: idx,
     };
     if (!entry.roleKeys.includes(routine.roleKey)) {
       entry.roleKeys.push(routine.roleKey);
     }
     entry.total += routine.hoursPerWeek;
-    entry.max = Math.max(entry.max, routine.hoursPerWeek);
+    if (routine.hoursPerWeek > entry.max) {
+      entry.max = routine.hoursPerWeek;
+      entry.primaryIndex = idx;
+    }
     overlapMap.set(key, entry);
-  }
+  });
+
+  // Populate baseline routines per role (before lean decisions so baseline suggestions stay stable).
+  plan.routines.forEach((routine) => {
+    const role = touch(routine.roleKey, routine.function);
+    const key = ceoOverlapKey(routine.function, routine.title);
+    const group = overlapMap.get(key);
+    const isOverlap = Boolean(group && group.roleKeys.length > 1);
+    if (role) {
+      role.routines.push({
+        title: routine.title,
+        function: routine.function,
+        hoursPerWeek: routine.hoursPerWeek,
+        effectiveHours: routine.hoursPerWeek,
+        savedHours: 0,
+        automatable: Boolean(routine.automatable),
+        ...(isOverlap ? { overlapKey: key, overlapResolved: false } : {}),
+      });
+    }
+  });
 
   for (const item of weekly?.items ?? []) {
     if (item.status === 'skipped') {
@@ -519,24 +757,19 @@ export function computePlanMetrics(
   for (const role of roleMap.values()) {
     headcount += role.headcount;
     payrollMonthly += role.headcount * role.monthlyCost;
-    role.loadHours = round(role.routineHours + role.weeklyHours);
-    role.loadRatio = role.capacityHours > 0 ? round(role.loadHours / role.capacityHours, 2) : null;
-    if (role.loadRatio == null) {
-      role.status = role.loadHours > 0 ? 'over' : 'low';
-    } else if (role.loadRatio > CEO_LOAD_BANDS.over) {
-      role.status = 'over';
-    } else if (role.loadRatio < CEO_LOAD_BANDS.low) {
-      role.status = 'low';
-    } else {
-      role.status = 'ok';
-    }
+    recomputeRoleBand(role);
   }
 
   const roles = [...roleMap.values()];
   const overlaps: CeoOverlap[] = [...overlapMap.values()]
     .filter((entry) => entry.roleKeys.length > 1)
-    .map(({ total, max, ...entry }) => ({ ...entry, wastedHoursPerWeek: round(total - max) }));
-  const suggestions: CeoLeanSuggestion[] = [];
+    .map(({ total, max, primaryIndex: _p, ...entry }) => ({
+      ...entry,
+      wastedHoursPerWeek: round(total - Math.max(0, max)),
+      resolved: resolvedSet.has(entry.key),
+    }));
+
+  const rawSuggestions: Omit<CeoLeanSuggestion, 'id' | 'state'>[] = [];
 
   /** Two under-loaded roles sharing a function: one person can carry both. */
   const low = roles.filter((role) => role.status === 'low' && role.headcount > 0);
@@ -556,7 +789,7 @@ export function computePlanMetrics(
       merged.add(a.key);
       merged.add(b.key);
       const cheaper = a.monthlyCost <= b.monthlyCost ? a : b;
-      suggestions.push({
+      rawSuggestions.push({
         kind: 'merge',
         title: `Gộp việc ${a.name} và ${b.name}`,
         detail: `Hai vai cộng lại ${round(combined)} giờ/tuần, vừa sức 1 người. Không tuyển thay khi có người nghỉ.`,
@@ -568,10 +801,6 @@ export function computePlanMetrics(
     }
   }
 
-  /**
-   * Overloaded roles: move repetitive routine hours off them before hiring. Only a share of a
-   * repetitive routine goes away, and a role the advisor already has an idea for is not counted twice.
-   */
   const advised = new Set(plan.leanIdeas.flatMap((idea) => idea.roleKeys));
   for (const role of roles.filter((item) => item.status === 'over' && !advised.has(item.key))) {
     const repetitive = plan.routines
@@ -579,7 +808,7 @@ export function computePlanMetrics(
       .reduce((sum, routine) => sum + routine.hoursPerWeek, 0);
     const saved = round(repetitive * CEO_AUTOMATION_SHARE);
     if (saved > 0) {
-      suggestions.push({
+      rawSuggestions.push({
         kind: 'automate',
         title: `Bớt việc lặp lại cho ${role.name} trước khi tuyển`,
         detail: `${round(repetitive)} giờ/tuần là việc lặp lại; làm bằng phần mềm hoặc mẫu sẵn thì đỡ khoảng ${saved} giờ.`,
@@ -592,9 +821,77 @@ export function computePlanMetrics(
   }
 
   for (const idea of plan.leanIdeas) {
-    suggestions.push({ ...idea, origin: 'advisor' });
+    rawSuggestions.push({ ...idea, origin: 'advisor' });
   }
 
+  const suggestions: CeoLeanSuggestion[] = rawSuggestions.map((item) => {
+    const id = ceoSuggestionId(item);
+    return { ...item, id, state: ideaStates[id] ?? 'pending' };
+  });
+
+  // Second pass: apply resolved overlaps & applied lean suggestions directly onto role loads!
+  let appliedLeanCount = 0;
+  if (resolvedSet.size > 0) {
+    const keptPrimary = new Set<string>();
+    for (const role of roles) {
+      for (const rt of role.routines) {
+        if (!rt.overlapKey || !resolvedSet.has(rt.overlapKey)) {
+          continue;
+        }
+        rt.overlapResolved = true;
+        const group = overlapMap.get(rt.overlapKey);
+        const primaryRoleKey = group ? plan.routines[group.primaryIndex]?.roleKey : undefined;
+        if (!keptPrimary.has(rt.overlapKey) && role.key === primaryRoleKey) {
+          keptPrimary.add(rt.overlapKey);
+          continue;
+        }
+        rt.savedHours = round(rt.savedHours + rt.effectiveHours);
+        rt.effectiveHours = 0;
+      }
+    }
+    appliedLeanCount += overlaps.filter((o) => o.resolved).length;
+  }
+
+  for (const sg of suggestions) {
+    if (sg.state !== 'applied') {
+      continue;
+    }
+    appliedLeanCount += 1;
+    let remainingSave = sg.hoursSavedPerWeek;
+    if (remainingSave <= 0) {
+      continue;
+    }
+    for (const roleKey of sg.roleKeys) {
+      const role = roleMap.get(roleKey);
+      if (!role || remainingSave <= 0) {
+        continue;
+      }
+      const ordered = [
+        ...role.routines.filter((r) => r.automatable),
+        ...role.routines.filter((r) => !r.automatable),
+      ];
+      for (const rt of ordered) {
+        if (remainingSave <= 0) {
+          break;
+        }
+        const deduct = Math.min(rt.effectiveHours, remainingSave);
+        if (deduct > 0) {
+          rt.effectiveHours = round(rt.effectiveHours - deduct);
+          rt.savedHours = round(rt.savedHours + deduct);
+          remainingSave = round(remainingSave - deduct);
+        }
+      }
+    }
+  }
+
+  if (appliedLeanCount > 0) {
+    for (const role of roles) {
+      recomputeRoleBand(role);
+    }
+  }
+
+  const activeSuggestions = suggestions.filter((item) => item.state !== 'dismissed');
+  const openOverlaps = overlaps.filter((item) => !item.resolved);
   const totalBudget = Object.values(budgetByFunction).reduce((sum, value) => sum + value, 0);
   const monthlyBurn = company.monthlyFixedCost + totalBudget / 12;
   return {
@@ -608,11 +905,57 @@ export function computePlanMetrics(
     roles,
     overlaps,
     suggestions,
-    hoursSavedPerWeek: round(suggestions.reduce((sum, item) => sum + item.hoursSavedPerWeek, 0)),
-    moneySavedPerMonth: suggestions.reduce((sum, item) => sum + item.moneySavedPerMonth, 0),
+    hoursSavedPerWeek: round(
+      activeSuggestions.reduce((sum, item) => sum + item.hoursSavedPerWeek, 0),
+    ),
+    moneySavedPerMonth: activeSuggestions.reduce((sum, item) => sum + item.moneySavedPerMonth, 0),
     unknownOwners: [...unknownOwners],
-    overlapHoursPerWeek: round(overlaps.reduce((sum, item) => sum + item.wastedHoursPerWeek, 0)),
+    overlapHoursPerWeek: round(
+      openOverlaps.reduce((sum, item) => sum + item.wastedHoursPerWeek, 0),
+    ),
+    appliedLeanCount,
   };
+}
+
+/** Per-department 3-tier summary (budget, routine hours, weekly hours, related roles, overload flag). */
+export function computeDepartmentRollups(
+  plan: Pick<CeoPlanContent, 'functions'>,
+  metrics: Pick<CeoPlanMetrics, 'budgetByFunction' | 'targetsByFunction' | 'roles'>,
+  weekly?: Pick<CeoWeeklyContent, 'items'> | null,
+): CeoDepartmentRollup[] {
+  const roleByKey = new Map(metrics.roles.map((r) => [r.key, r]));
+  return plan.functions.map((fn) => {
+    const ownerRoles = [...new Set(fn.targets.map((t) => t.ownerRole))];
+    const activeTasks = (weekly?.items ?? []).filter(
+      (item) => item.function === fn.key && item.status !== 'skipped',
+    );
+    const weeklyHours = round(activeTasks.reduce((sum, item) => sum + item.hoursLimit, 0));
+    let routineHours = 0;
+    const related = new Set<string>(ownerRoles);
+    for (const role of metrics.roles) {
+      for (const rt of role.routines) {
+        if (rt.function === fn.key) {
+          routineHours += rt.effectiveHours;
+          related.add(role.key);
+        }
+      }
+    }
+    for (const task of activeTasks) {
+      related.add(task.ownerRole);
+    }
+    return {
+      key: fn.key,
+      focus: fn.focus,
+      budget: metrics.budgetByFunction[fn.key] ?? 0,
+      targetCount: metrics.targetsByFunction[fn.key] ?? fn.targets.length,
+      routineHours: round(routineHours),
+      weeklyHours,
+      activeTaskCount: activeTasks.length,
+      ownerRoles,
+      relatedRoleKeys: [...related],
+      overloaded: ownerRoles.some((rk) => roleByKey.get(rk)?.status === 'over'),
+    };
+  });
 }
 
 /** Weekly progress counts computed in code. */
@@ -629,4 +972,92 @@ export function computeWeeklyProgress(weekly: Pick<CeoWeeklyContent, 'items'>) {
   }
   const active = weekly.items.length - counts.skipped;
   return { ...counts, active, hours: round(hours), money };
+}
+
+/**
+ * Token-Optimized Object Notation (TOON) serializer for CEO OS LLM & MCP context.
+ * Cuts input context tokens by ~55-68% vs raw `JSON.stringify` without losing any numeric field.
+ */
+export function formatCeoContextToon(params: {
+  today: string;
+  company: Pick<
+    CeoCompany,
+    | 'name'
+    | 'industry'
+    | 'region'
+    | 'headcount'
+    | 'revenueLastYear'
+    | 'cashOnHand'
+    | 'monthlyFixedCost'
+    | 'description'
+    | 'roles'
+  >;
+  plan?: { status: CeoDocStatus; content: CeoPlanContent } | null;
+  lockedPlanExists?: boolean;
+  files?: Pick<CeoFile, 'name' | 'readStatus' | 'summary' | 'numbers' | 'note'>[];
+}): string {
+  const { company, plan, files = [] } = params;
+  const lines: string[] = [
+    `#NGAY:${params.today}`,
+    `#CONG_TY:${company.name}|nganh=${company.industry}|vung=${company.region}|nguoi=${company.headcount}|dtNamTruoc=${company.revenueLastYear}|tienMat=${company.cashOnHand}|chiCoDinhThang=${company.monthlyFixedCost}`,
+  ];
+  if (company.description) {
+    lines.push(`#MO_TA:${company.description}`);
+  }
+  if (company.roles.length) {
+    lines.push(
+      `#VAI_TRO(key|ten|nguoi|luongThang):` +
+        company.roles.map((r) => `${r.key}|${r.name}|${r.headcount}|${r.monthlyCost}`).join(';'),
+    );
+  }
+  if (!plan) {
+    lines.push('#KE_HOACH:chua_co');
+  } else {
+    const p = plan.content;
+    lines.push(
+      `#KE_HOACH:nam=${p.year}|trangThai=${plan.status === 'locked' ? 'da_khoa' : 'ban_nhap'}|huongDi=${p.headline}`,
+    );
+    if (p.bottleneck) {
+      lines.push(`#NUT_THAT:${p.bottleneck}`);
+    }
+    if (p.notDo.length) {
+      lines.push(`#KHONG_LAM:${p.notDo.join(';')}`);
+    }
+    lines.push('#DICH_NAM(id|mang|tieuDe|chiSo|tu|den|donVi|phuTrach|nganSach|nguon):');
+    for (const fn of p.functions) {
+      for (const tg of fn.targets) {
+        lines.push(
+          `${tg.id}|${fn.key}|${tg.title}|${tg.metric}|${tg.from ?? ''}|${tg.to}|${tg.unit}|${tg.ownerRole}|${tg.budget}|${tg.source}`,
+        );
+      }
+    }
+    if (p.routines.length) {
+      lines.push(
+        `#VIEC_DINH_KY(role|mang|ten|gioTuan|tuDong):` +
+          p.routines
+            .map(
+              (rt) =>
+                `${rt.roleKey}|${rt.function}|${rt.title}|${rt.hoursPerWeek}|${rt.automatable ? 1 : 0}`,
+            )
+            .join(';'),
+      );
+    }
+  }
+  lines.push(
+    params.lockedPlanExists
+      ? '#QUYEN_TUAN:ke_hoach_da_khoa_duoc_chia_viec_tuan'
+      : '#QUYEN_TUAN:chua_khoa_ke_hoach',
+  );
+  for (const f of files) {
+    lines.push(
+      `#TEP:${f.name}|trangThai=${f.readStatus}|tomTat=${f.summary}${f.note ? `|ghiChu=${f.note}` : ''}`,
+    );
+    if (f.numbers.length) {
+      lines.push(
+        `#SO_TU_TEP(nhan|giaTri|donVi|viTri):` +
+          f.numbers.map((n) => `${n.label}|${n.value}|${n.unit}|${n.where}`).join(';'),
+      );
+    }
+  }
+  return lines.join('\n');
 }

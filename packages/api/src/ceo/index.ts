@@ -2,4 +2,8 @@ export * from './advisor';
 export * from './content';
 export * from './files';
 export * from './handlers';
+export * from './math';
+export * from './mcp';
 export * from './seed';
+export * from './skills';
+export * from './tools';

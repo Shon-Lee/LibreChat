@@ -259,6 +259,7 @@ const ceoRoot = `${BASE_URL}/api/ceo`;
 const ceoCompanyRoot = (companyId: string) =>
   `${ceoRoot}/companies/${encodeURIComponent(companyId)}`;
 export const ceoStatus = () => `${ceoRoot}/status`;
+export const ceoMcp = () => `${ceoRoot}/mcp`;
 export const ceoCompanies = () => `${ceoRoot}/companies`;
 export const ceoCompany = (companyId: string) => ceoCompanyRoot(companyId);
 export const ceoOverview = (companyId: string) => `${ceoCompanyRoot(companyId)}/overview`;
@@ -267,14 +268,23 @@ export const ceoThread = (companyId: string, threadId: string) =>
   `${ceoThreads(companyId)}/${encodeURIComponent(threadId)}`;
 export const ceoThreadMessages = (companyId: string, threadId: string) =>
   `${ceoThread(companyId, threadId)}/messages`;
+export const ceoThreadMessagesStream = (companyId: string, threadId: string) =>
+  `${ceoThread(companyId, threadId)}/messages/stream`;
 export const ceoDocs = (companyId: string, params: Record<string, unknown> = {}) =>
   `${ceoCompanyRoot(companyId)}/docs${buildQuery(params)}`;
 export const ceoDoc = (companyId: string, docId: string) =>
   `${ceoCompanyRoot(companyId)}/docs/${encodeURIComponent(docId)}`;
-export const ceoDocAction = (companyId: string, docId: string, action: 'lock' | 'weekly') =>
-  `${ceoDoc(companyId, docId)}/${action}`;
+export const ceoDocAction = (
+  companyId: string,
+  docId: string,
+  action: 'lock' | 'weekly' | 'lean',
+) => `${ceoDoc(companyId, docId)}/${action}`;
 export const ceoDocTarget = (companyId: string, docId: string, targetId: string) =>
   `${ceoDoc(companyId, docId)}/targets/${encodeURIComponent(targetId)}`;
+export const ceoDocItems = (companyId: string, docId: string) =>
+  `${ceoDoc(companyId, docId)}/items`;
+export const ceoDocItemsAcceptAll = (companyId: string, docId: string) =>
+  `${ceoDoc(companyId, docId)}/items/accept-all`;
 export const ceoDocItem = (companyId: string, docId: string, itemId: string) =>
   `${ceoDoc(companyId, docId)}/items/${encodeURIComponent(itemId)}`;
 export const ceoFiles = (companyId: string, params: Record<string, unknown> = {}) =>

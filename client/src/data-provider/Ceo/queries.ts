@@ -7,6 +7,7 @@ import type {
   CeoThread,
   CeoCompany,
   CeoOverview,
+  CeoMcpManifest,
   CeoDocListParams,
   CeoThreadSummary,
   CeoFileListParams,
@@ -16,6 +17,15 @@ export function useCeoStatusQuery() {
   return useQuery<CeoStatus>({
     queryKey: [QueryKeys.ceoStatus],
     queryFn: () => dataService.getCeoStatus(),
+    staleTime: 5 * 60_000,
+  });
+}
+
+export function useCeoMcpManifestQuery(enabled = true) {
+  return useQuery<CeoMcpManifest>({
+    queryKey: [QueryKeys.ceoStatus, 'mcp'],
+    queryFn: () => dataService.getCeoMcpManifest(),
+    enabled,
     staleTime: 5 * 60_000,
   });
 }

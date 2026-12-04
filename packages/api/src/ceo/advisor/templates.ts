@@ -373,7 +373,7 @@ const retailFnb: IndustryTemplate = {
     },
     {
       key: 'marketing',
-      name: 'Nhân viên marketing',
+      name: 'Nhân viên quảng cáo, tìm khách',
       headcount: 1,
       monthlyCost: 12e6,
       match: /marketing|quang cao/,
@@ -409,7 +409,12 @@ const retailFnb: IndustryTemplate = {
     { role: 'quan_ly', fn: 'ops', title: 'Họp cửa hàng trưởng', hours: 4 },
     { role: 'quan_ly', fn: 'sales', title: 'Tìm mặt bằng, đối tác', hours: 10 },
     { role: 'quan_ly', fn: 'people', title: 'Phỏng vấn quản lý', hours: 4 },
-    { role: 'cua_hang_truong', fn: 'finance', title: 'Mở ca, đóng ca, đếm két', hours: 30 },
+    {
+      role: 'cua_hang_truong',
+      fn: 'finance',
+      title: 'Mở ca, đóng ca, kiểm tiền cuối ca',
+      hours: 30,
+    },
     {
       role: 'cua_hang_truong',
       fn: 'people',
@@ -536,7 +541,7 @@ const services: IndustryTemplate = {
     },
     {
       key: 'marketing',
-      name: 'Nhân viên marketing',
+      name: 'Nhân viên quảng cáo, tìm khách',
       headcount: 1,
       monthlyCost: 13e6,
       match: /marketing|quang cao/,
@@ -1090,12 +1095,17 @@ export function buildWeeklyDraft(plan: Pick<CeoPlanContent, 'functions'>): CeoWe
   for (const fn of plan.functions) {
     const targets = fn.targets.slice(0, CEO_LIMITS.weeklyItemsPerFunction);
     for (const { target: planTarget, task } of matchWeeklyTasks(fn.key, targets)) {
+      const firstMilestone = planTarget.milestones[0]?.text ?? '';
+      const isCustomVerdictTarget =
+        planTarget.source === 'owner' && firstMilestone.startsWith('Tuần này:');
       items.push({
         function: fn.key,
-        title: task.title,
+        title: isCustomVerdictTarget ? planTarget.title : task.title,
         ownerRole: planTarget.ownerRole,
-        expectedResult: task.result,
-        hoursLimit: task.hours,
+        expectedResult: isCustomVerdictTarget
+          ? firstMilestone.replace(/^Tuần này:\s*/, '')
+          : task.result,
+        hoursLimit: isCustomVerdictTarget ? 4 : task.hours,
         moneyLimit: roundMoney(planTarget.budget / 52, 1e5),
         targetId: planTarget.id,
       });

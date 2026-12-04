@@ -4,6 +4,7 @@ import type { CeoMessage } from 'librechat-data-provider';
 import type { ReactNode } from 'react';
 import { useCeoDocQuery } from '~/data-provider';
 import { STATUS_LABEL } from '../format';
+import InsightCard from './InsightCard';
 import { useLocalize } from '~/hooks';
 import { useCeo } from '../context';
 import FilePill from './FilePill';
@@ -106,7 +107,7 @@ function Message({
       {!owner && (
         <div className="cos-who">
           <span className="cos-who-mark" aria-hidden="true">
-            QS
+            TL
           </span>
           {localize('com_cos_advisor')}
         </div>
@@ -120,6 +121,9 @@ function Message({
         </div>
       )}
       <div className="cos-bubble">{renderText(message.text)}</div>
+      {!owner && message.insight && (
+        <InsightCard insight={message.insight} onApplyPrompt={onQuickReply} />
+      )}
       {message.docId && (
         <DocAnchor
           docId={message.docId}
