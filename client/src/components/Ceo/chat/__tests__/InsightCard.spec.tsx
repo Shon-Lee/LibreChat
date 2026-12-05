@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import type { CeoAdvisorInsight } from 'librechat-data-provider';
 import InsightCard from '../InsightCard';
 
@@ -80,15 +80,25 @@ describe('InsightCard consulting & /grill-me visualizations', () => {
       ],
       bottleneckVerdict: 'Tiền bị kẹt ở nợ quá hạn',
       copyScript: {
-        title: 'Tin nhắn Zalo mẫu để gửi khách',
+        title: 'Tin nhắn Zalo mẫu gửi khách',
         body: 'Anh/chị ơi mình thanh toán khoản cũ trước Thứ Sáu nhé',
       },
     };
+
+    Object.assign(navigator, {
+      clipboard: { writeText: jest.fn().mockRejectedValueOnce(new Error('Clipboard blocked')) },
+    });
 
     render(<InsightCard insight={insight} />);
     expect(screen.getByText('Về tiền mặt')).toBeTruthy();
     expect(screen.getByText('Về khách hàng')).toBeTruthy();
     expect(screen.getByText('Về vận hành')).toBeTruthy();
-    expect(screen.getByText('Tin nhắn Zalo mẫu để gửi khách')).toBeTruthy();
+    expect(screen.getByText('Tin nhắn Zalo mẫu gửi khách')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /com_cos_insight_copy_script/i }));
+    return waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent('com_cos_zalo_script_copy_failed');
+      expect(screen.queryByText('com_cos_mcp_copied')).toBeNull();
+    });
   });
 });

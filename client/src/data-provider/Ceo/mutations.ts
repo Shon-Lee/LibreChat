@@ -33,9 +33,18 @@ const storeDoc = (queryClient: QueryClient, companyId: string, doc: CeoDoc) => {
   return invalidateCompany(queryClient, companyId);
 };
 
+const STREAM_TIMEOUT_MS = 25_000;
+
+function makeCodedError(code: string): Error {
+  const err = new Error(code) as Error & { response?: { data?: { code?: string } } };
+  err.response = { data: { code } };
+  return err;
+}
+
 /**
  * Streams SSE advisor steps, AI co-cursor targets, text deltas, and final result.
- * Falls back cleanly to standard POST if ReadableStream/SSE is unavailable in test/proxy environments.
+ * Falls back cleanly to standard POST if ReadableStream/SSE is unavailable in test/proxy environments,
+ * and aborts cleanly with CEO_CHAT_TIMEOUT if the stream stalls.
  */
 export async function streamCeoMessage(
   companyId: string,
@@ -55,64 +64,93 @@ export async function streamCeoMessage(
     headers.Authorization = authHeader;
   }
   const streamUrl = `${apiBaseUrl()}/api/ceo/companies/${encodeURIComponent(companyId)}/threads/${encodeURIComponent(threadId)}/messages/stream`;
-  const response = await fetch(streamUrl, {
-    method: 'POST',
-    credentials: 'include',
-    headers,
-    body: JSON.stringify(body),
-  });
-  if (!response.ok || !response.body) {
-    return dataService.sendCeoMessage(companyId, threadId, body);
-  }
+  const controller = new AbortController();
+  let timer = setTimeout(() => controller.abort(), STREAM_TIMEOUT_MS);
+  const resetTimer = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => controller.abort(), STREAM_TIMEOUT_MS);
+  };
 
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
-  let finalResult: CeoSendMessageResult | null = null;
-  let streamError: { code?: string } | null = null;
-
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) {
-      break;
-    }
-    buffer += decoder.decode(value, { stream: true });
-    const chunks = buffer.split('\n\n');
-    buffer = chunks.pop() ?? '';
-    for (const chunk of chunks) {
-      const dataLine = chunk
-        .split('\n')
-        .find((line) => line.startsWith('data: '))
-        ?.slice(6)
-        .trim();
-      if (!dataLine) {
-        continue;
+  try {
+    const response = await fetch(streamUrl, {
+      method: 'POST',
+      credentials: 'include',
+      headers,
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      if (response.status === 404 || response.status === 405) {
+        return dataService.sendCeoMessage(companyId, threadId, body);
       }
+      let code = 'CEO_STREAM_ERROR';
       try {
-        const parsed = JSON.parse(dataLine) as CeoStreamEvent;
-        onEvent?.(parsed);
-        if (parsed.type === 'done') {
-          finalResult = { thread: parsed.thread, doc: parsed.doc };
-        } else if (parsed.type === 'error') {
-          streamError = { code: parsed.code };
+        const errJson = (await response.json()) as { code?: unknown };
+        if (typeof errJson?.code === 'string') {
+          code = errJson.code;
         }
       } catch {
-        /* ignore malformed chunk */
+        /* non-json error body */
+      }
+      throw makeCodedError(code);
+    }
+    if (!response.body) {
+      return dataService.sendCeoMessage(companyId, threadId, body);
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let finalResult: CeoSendMessageResult | null = null;
+    let streamError: { code?: string } | null = null;
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) {
+        break;
+      }
+      resetTimer();
+      buffer += decoder.decode(value, { stream: true });
+      const chunks = buffer.split('\n\n');
+      buffer = chunks.pop() ?? '';
+      for (const chunk of chunks) {
+        const dataLine = chunk
+          .split('\n')
+          .find((line) => line.startsWith('data: '))
+          ?.slice(6)
+          .trim();
+        if (!dataLine) {
+          continue;
+        }
+        try {
+          const parsed = JSON.parse(dataLine) as CeoStreamEvent;
+          onEvent?.(parsed);
+          if (parsed.type === 'done') {
+            finalResult = { thread: parsed.thread, doc: parsed.doc };
+          } else if (parsed.type === 'error') {
+            streamError = { code: parsed.code };
+          }
+        } catch {
+          /* ignore malformed chunk */
+        }
       }
     }
-  }
 
-  if (streamError) {
-    const err = new Error(streamError.code ?? 'CEO stream failed') as Error & {
-      response?: { data?: { code?: string } };
-    };
-    err.response = { data: { code: streamError.code } };
-    throw err;
+    if (streamError) {
+      throw makeCodedError(streamError.code ?? 'CEO_STREAM_ERROR');
+    }
+    if (finalResult) {
+      return finalResult;
+    }
+    return dataService.sendCeoMessage(companyId, threadId, body);
+  } catch (error) {
+    if (controller.signal.aborted || (error instanceof Error && error.name === 'AbortError')) {
+      throw makeCodedError('CEO_CHAT_TIMEOUT');
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
   }
-  if (finalResult) {
-    return finalResult;
-  }
-  return dataService.sendCeoMessage(companyId, threadId, body);
 }
 
 export function useCeoSendMessageMutation(companyId: string) {

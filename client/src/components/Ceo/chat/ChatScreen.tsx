@@ -38,6 +38,8 @@ const WIDTH_KEY = 'cos-panel-width';
 const SEND_ERROR_KEY: Partial<Record<string, TranslationKeys>> = {
   CEO_ADVISOR_UNAVAILABLE: 'com_cos_send_error_unavailable',
   CEO_ADVISOR_INVALID: 'com_cos_send_error_invalid',
+  CEO_CHAT_TIMEOUT: 'com_cos_send_error_timeout',
+  ECONNABORTED: 'com_cos_send_error_timeout',
 };
 const MIN_PANEL = 520;
 const MIN_CHAT = 380;
@@ -67,8 +69,18 @@ function readWidth(): number {
 }
 
 function errorCode(error: unknown): string | undefined {
-  const data = (error as { response?: { data?: { code?: unknown } } } | null)?.response?.data;
-  return typeof data?.code === 'string' ? data.code : undefined;
+  const obj = error as {
+    code?: unknown;
+    name?: unknown;
+    response?: { data?: { code?: unknown } };
+  } | null;
+  if (typeof obj?.response?.data?.code === 'string') {
+    return obj.response.data.code;
+  }
+  if (obj?.code === 'ECONNABORTED' || obj?.name === 'AbortError') {
+    return 'CEO_CHAT_TIMEOUT';
+  }
+  return undefined;
 }
 
 export interface PendingAsk {
@@ -233,6 +245,7 @@ export default function ChatScreen({
         return false;
       }
       const modeToUse = activeMode ?? skillMode;
+      composer.current?.setText('');
       setLastSent({ text, fileIds, skillMode: modeToUse });
       setStreamSteps([]);
       setStreamDelta('');
@@ -263,6 +276,7 @@ export default function ChatScreen({
             setStreamSteps([]);
             setStreamDelta('');
             setCursorState(null);
+            composer.current?.setText(text);
           },
         },
       );

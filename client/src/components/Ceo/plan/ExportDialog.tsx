@@ -6,6 +6,7 @@ import { Copy, Download, Printer, X } from 'lucide-react';
 import type { CeoPlanDoc, CeoWeeklyDoc, CeoTarget, CeoFunctionKey } from 'librechat-data-provider';
 import { FUNCTION_LABEL, formatDate, formatMoney, roleName, targetRange } from '../format';
 import { useCeoFileQuery } from '~/data-provider';
+import { CEO_PRODUCT_NAME } from '../paths';
 import { useLocalize } from '~/hooks';
 import { useCeo } from '../context';
 
@@ -45,12 +46,14 @@ export default function ExportDialog({
   const { company, toast } = useCeo();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
+  const fallbackRef = useRef<HTMLTextAreaElement>(null);
   const [scope, setScope] = useState<string>(
     initialScope && doc.content.roles.some((role) => role.key === initialScope)
       ? initialScope
       : ALL,
   );
   const [busy, setBusy] = useState(false);
+  const [exportProblem, setExportProblem] = useState<'copy' | 'image' | null>(null);
   const plan = doc.content;
   const isDraft = doc.status !== 'locked';
 
@@ -122,11 +125,19 @@ export default function ExportDialog({
   };
 
   const copy = async () => {
+    setExportProblem(null);
     try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error('Clipboard unavailable');
+      }
       await navigator.clipboard.writeText(zaloText);
       toast(localize('com_cos_export_copied'));
     } catch {
-      toast(localize('com_cos_export_copy_failed'));
+      setExportProblem('copy');
+      requestAnimationFrame(() => {
+        fallbackRef.current?.scrollIntoView({ block: 'nearest' });
+        fallbackRef.current?.select();
+      });
     }
   };
 
@@ -134,6 +145,7 @@ export default function ExportDialog({
     if (!cardRef.current) {
       return;
     }
+    setExportProblem(null);
     setBusy(true);
     try {
       const url = await toPng(cardRef.current, {
@@ -148,7 +160,7 @@ export default function ExportDialog({
       link.click();
       toast(localize('com_cos_export_downloaded'));
     } catch {
-      toast(localize('com_cos_export_image_failed'));
+      setExportProblem('image');
     } finally {
       setBusy(false);
     }
@@ -190,6 +202,15 @@ export default function ExportDialog({
       </div>
       <div className="cos-dialog-body">
         {isDraft && <div className="cos-banner">{localize('com_cos_export_draft_warn')}</div>}
+        {exportProblem && (
+          <div className="cos-banner cos-banner-error" role="alert">
+            {localize(
+              exportProblem === 'copy'
+                ? 'com_cos_export_copy_failed'
+                : 'com_cos_export_image_failed',
+            )}
+          </div>
+        )}
         <div className="cos-export">
           <div
             className="cos-card916-wrap"
@@ -242,6 +263,19 @@ export default function ExportDialog({
             <p className="cos-muted cos-m0 cos-small">{localize('com_cos_export_hint')}</p>
             {lines.length === 0 && (
               <p className="cos-muted cos-m0">{localize('com_cos_export_empty_role')}</p>
+            )}
+            {exportProblem === 'copy' && (
+              <label className="cos-field">
+                {localize('com_cos_export_manual_label')}
+                <textarea
+                  ref={fallbackRef}
+                  className="cos-input"
+                  rows={5}
+                  readOnly
+                  value={zaloText}
+                  onFocus={(e) => e.currentTarget.select()}
+                />
+              </label>
             )}
           </div>
         </div>
@@ -314,7 +348,10 @@ export default function ExportDialog({
             </section>
           )}
           <p className="cos-print-foot">
-            {localize('com_cos_export_print_foot', { date: formatDate(new Date().toISOString()) })}
+            {localize('com_cos_export_print_foot', {
+              brand: CEO_PRODUCT_NAME,
+              date: formatDate(new Date().toISOString()),
+            })}
           </p>
         </div>,
         document.body,

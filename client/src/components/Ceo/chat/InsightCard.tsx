@@ -23,11 +23,21 @@ export default function InsightCard({
 }) {
   const localize = useLocalize();
   const [copied, setCopied] = useState(false);
+  const [copyError, setCopyError] = useState(false);
 
-  const handleCopy = (body: string) => {
-    void navigator.clipboard?.writeText(body);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  const handleCopy = async (body: string) => {
+    try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error('Clipboard unavailable');
+      }
+      await navigator.clipboard.writeText(body);
+      setCopyError(false);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopied(false);
+      setCopyError(true);
+    }
   };
 
   const isGrillInProgress = Boolean(insight.grill && insight.grill.branch <= 4);
@@ -201,7 +211,7 @@ export default function InsightCard({
             <button
               type="button"
               className="cos-btn cos-btn-sm"
-              onClick={() => handleCopy(insight.copyScript!.body)}
+              onClick={() => void handleCopy(insight.copyScript!.body)}
             >
               {copied ? (
                 <Check size={14} aria-hidden="true" />
@@ -211,6 +221,11 @@ export default function InsightCard({
               <span>{localize(copied ? 'com_cos_mcp_copied' : 'com_cos_insight_copy_script')}</span>
             </button>
           </div>
+          {copyError && (
+            <p className="cos-banner cos-banner-error cos-m0" role="alert">
+              {localize('com_cos_zalo_script_copy_failed')}
+            </p>
+          )}
           <pre className="cos-insight-script-body">{insight.copyScript.body}</pre>
         </div>
       )}
