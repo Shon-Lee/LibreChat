@@ -156,6 +156,21 @@ export function createCeoHandlers(
     return company;
   }
 
+  function defaultPlanningWeekOf(date: Date): string {
+    const day = date.getDay();
+    // On Saturday (6) or Sunday (0), Friday of the calendar week has already passed;
+    // start a newly created week on the upcoming Monday so its Friday deadline is never in the past.
+    if (day === 6 || day === 0) {
+      const upcomingMonday = new Date(
+        date.getFullYear(),
+        date.getMonth(),
+        date.getDate() + (day === 6 ? 2 : 1),
+      );
+      return ceoWeekOf(upcomingMonday);
+    }
+    return ceoWeekOf(date);
+  }
+
   async function ensureWeekly(
     scope: CeoScope,
     plan: CeoPlanDoc,
@@ -164,7 +179,7 @@ export function createCeoHandlers(
     options?: { weekOf?: string; carryOverFromDocId?: string },
   ): Promise<CeoWeeklyDoc> {
     const timestamp = now();
-    const weekOf = options?.weekOf ?? ceoWeekOf(timestamp);
+    const weekOf = options?.weekOf ?? defaultPlanningWeekOf(timestamp);
     const existing = await db.findCeoWeekly(scope, plan.id, weekOf);
     if (existing) {
       return existing;

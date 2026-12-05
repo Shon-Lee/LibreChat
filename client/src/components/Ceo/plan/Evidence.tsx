@@ -181,19 +181,33 @@ export default function Evidence({
               <ul className="cos-src-nums">
                 <li>
                   <span>{localize('com_cos_co_revenue')}</span>
-                  <b className="num">{formatMoney(company.revenueLastYear)}</b>
+                  <b className="num">
+                    {company.revenueLastYear > 0
+                      ? formatMoney(company.revenueLastYear)
+                      : localize('com_cos_ev_not_entered')}
+                  </b>
                 </li>
                 <li>
                   <span>{localize('com_cos_co_cash')}</span>
-                  <b className="num">{formatMoney(company.cashOnHand)}</b>
+                  <b className="num">
+                    {company.cashOnHand > 0
+                      ? formatMoney(company.cashOnHand)
+                      : localize('com_cos_ev_not_entered')}
+                  </b>
                 </li>
                 <li>
                   <span>{localize('com_cos_co_fixed')}</span>
-                  <b className="num">{formatMoney(company.monthlyFixedCost)}</b>
+                  <b className="num">
+                    {company.monthlyFixedCost > 0
+                      ? formatMoney(company.monthlyFixedCost)
+                      : localize('com_cos_ev_not_entered')}
+                  </b>
                 </li>
                 <li>
                   <span>{localize('com_cos_co_headcount')}</span>
-                  <b className="num">{company.headcount}</b>
+                  <b className="num">
+                    {company.headcount > 0 ? company.headcount : localize('com_cos_ev_not_entered')}
+                  </b>
                 </li>
               </ul>
             </article>

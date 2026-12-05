@@ -48,7 +48,11 @@ function fromMillion(raw: string): number {
 
 function inferIndustryFromName(rawName: string): CeoIndustry | null {
   const folded = foldVietnamese(rawName);
-  if (/\b(xuong|nha may|bao bi|co khi|go|det|may|nhua|in an|san xuat|gia cong)\b/.test(folded)) {
+  if (
+    /\b(xuong|nha may|bao bi|co khi|moc|noi that|go|det|may|nhua|in an|san xuat|gia cong)\b/.test(
+      folded,
+    )
+  ) {
     return 'manufacturing';
   }
   if (

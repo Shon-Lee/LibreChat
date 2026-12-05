@@ -41,7 +41,7 @@ const fakeUpload: RequestHandler = (req, _res, next) => {
   });
 };
 
-function app(user: string, advisor: CeoAdvisor = createDemoAdvisor()) {
+function app(user: string, advisor: CeoAdvisor = createDemoAdvisor(), at: Date = now) {
   const server = express();
   server.use((req, _res, next) => {
     req.user = { id: user } as Express.User;
@@ -49,7 +49,7 @@ function app(user: string, advisor: CeoAdvisor = createDemoAdvisor()) {
   });
   server.post('/companies/:companyId/files', fakeUpload, ceoUploadErrorHandler);
   server.use(express.json());
-  const handle = createCeoHandlers({ db, advisor, uploadDir, logger, now: () => now });
+  const handle = createCeoHandlers({ db, advisor, uploadDir, logger, now: () => at });
   server.get('/status', handle('status'));
   server.get('/companies', handle('companies'));
   server.post('/companies', handle('companyCreate'));
@@ -484,5 +484,29 @@ describe('CEO OS handlers', () => {
       .expect(200);
     expect(byWeek.body.items).toHaveLength(1);
     expect(byWeek.body.items[0].id).toBe(wk2.body.id);
+  });
+
+  it('starts a newly created week on upcoming Monday when today is Saturday or Sunday so Friday deadline is never in the past', async () => {
+    const satServer = app(userB, createDemoAdvisor(), new Date('2026-12-05T03:00:00.000Z'));
+    const co = await request(satServer)
+      .post('/companies')
+      .send({ name: 'Xưởng mộc Minh Anh', industry: 'manufacturing', revenueLastYear: 10e9 })
+      .expect(201);
+    const th = await request(satServer)
+      .post(`/companies/${co.body.id}/threads`)
+      .send({})
+      .expect(201);
+    const msg = await request(satServer)
+      .post(`/companies/${co.body.id}/threads/${th.body.id}/messages`)
+      .send({ text: 'Lập kế hoạch năm 2027' })
+      .expect(200);
+    const pId = msg.body.doc.id as string;
+    await request(satServer).post(`/companies/${co.body.id}/docs/${pId}/lock`).expect(200);
+    const wk = await request(satServer)
+      .post(`/companies/${co.body.id}/docs/${pId}/weekly`)
+      .send({})
+      .expect(200);
+    expect(wk.body.content.weekOf).toBe('2026-12-07');
+    expect(wk.body.title).toBe('Việc tuần 07/12');
   });
 });

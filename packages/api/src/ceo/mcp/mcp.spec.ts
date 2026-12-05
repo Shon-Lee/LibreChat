@@ -186,6 +186,49 @@ describe('CEO-Kit v12 deterministic math, Hard Gates, /grill-me 4-branch flow & 
     });
     expect(unknownTurn.text).toContain('Em chưa hiểu rõ câu này');
     expect(unknownTurn.text).not.toContain('in lại');
+
+    // Second off-topic question in a row varies wording instead of repeating verbatim
+    const unknownTurn2 = await advisor.reply({
+      company,
+      plan: null,
+      pendingPlan: null,
+      files: [],
+      history: [
+        { id: 'u1', role: 'owner', text: 'Hôm nay trời mưa?', fileIds: [], createdAt: '' },
+        { id: 'a1', role: 'advisor', text: unknownTurn.text, fileIds: [], createdAt: '' },
+      ],
+      text: 'Đội bóng nào vô địch tối qua?',
+      now: new Date('2026-12-04T00:00:00.000Z'),
+    });
+    expect(unknownTurn2.text).not.toBe(unknownTurn.text);
+
+    // Honesty rule: a company with ONLY a name (0 revenue, 0 cash, 0 fixed cost) never gets unlabeled invented figures
+    const nameOnlyCompany = ceoTestCompany('manufacturing', {
+      name: 'Xưởng mộc Minh Anh',
+      headcount: 0,
+      revenueLastYear: 0,
+      cashOnHand: 0,
+      monthlyFixedCost: 0,
+      roles: [],
+    });
+    const nameOnlyDiag = await advisor.reply({
+      company: nameOnlyCompany,
+      plan: null,
+      pendingPlan: null,
+      files: [],
+      history: [],
+      text: 'giao trễ đơn, tiền mặt còn ít. Nên làm gì trước?',
+      now: new Date('2026-12-05T00:00:00.000Z'),
+    });
+    expect(nameOnlyDiag.insight?.skill).toBe('diagnose');
+    expect(nameOnlyDiag.insight?.gateAlert?.title).toContain('Chưa có số liệu công ty');
+    expect(nameOnlyDiag.insight?.metrics?.[0]?.value).toBe('Chưa nhập số');
+    expect(nameOnlyDiag.insight?.metrics?.[1]?.value).toBe('Chưa nhập tiền mặt');
+    expect(nameOnlyDiag.text).not.toContain('456 triệu');
+    expect(nameOnlyDiag.text).not.toContain('54 ngày');
+    expect(nameOnlyDiag.text).not.toContain('23,2%');
+    expect(nameOnlyDiag.text).not.toContain('kìm');
+    expect(nameOnlyDiag.insight?.badge).not.toContain('Soi từ 3 mặt');
   });
 
   it('injects only the single lazy playbook + ceo-math TOON into LLM advisor and blocks premature plan generation during Grill-me', async () => {

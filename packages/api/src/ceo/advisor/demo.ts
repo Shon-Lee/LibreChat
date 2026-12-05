@@ -29,7 +29,7 @@ import { buildPlanDraft, buildWeeklyDraft, CEO_TEMPLATES } from './templates';
 import { assignPlanIds, planChangeNote } from '../content';
 
 export const CEO_ESTIMATE_REPLY = 'Em ước giúp';
-export const CEO_REVENUE_REPLIES: string[] = ['Khoảng 10 tỷ', 'Khoảng 25 tỷ', CEO_ESTIMATE_REPLY];
+export const CEO_REVENUE_REPLIES: string[] = [CEO_ESTIMATE_REPLY];
 
 const WEEKLY = /viec tuan|tuan nay|viec can lam/;
 const LEAN = /bo may|tinh gon|tuyen|thua nguoi|nhan su/;
@@ -695,14 +695,20 @@ export function createDemoAdvisor(): CeoAdvisor {
         };
       }
 
+      const fallbackVariants = [
+        `Em chưa hiểu rõ câu này để tính số chính xác cho ${company.name}. Anh/chị chọn một việc bên dưới, hoặc nói rõ hơn (ví dụ: đơn giao trễ, tiền mặt còn ít, khách nợ quá hạn, hay muốn lập kế hoạch năm) nhé.`,
+        `Câu này nằm ngoài phần tính kế hoạch và công việc của ${company.name} nên em chưa hỗ trợ được. Anh/chị hỏi về tiền mặt, công nợ, nhân sự quá tải hoặc chọn một việc bên dưới nhé.`,
+        `Em chỉ tính được các việc điều hành của ${company.name} (kế hoạch năm, việc tuần, tiền mặt, công nợ, nhân sự). Anh/chị chọn một mục bên dưới hoặc gõ vấn đề đang vướng nhé.`,
+      ];
+      const fallbackIdx =
+        input.history.filter((m) => m.role === 'owner').length % fallbackVariants.length;
+
       return {
-        text: say([
-          `Em chưa hiểu rõ câu này để tính số chính xác cho ${company.name}. Anh/chị chọn một việc bên dưới, hoặc nói rõ hơn (ví dụ: đơn giao trễ, tiền mặt còn ít, khách nợ quá hạn, hay muốn lập kế hoạch năm) nhé.`,
-        ]),
+        text: say([fallbackVariants[fallbackIdx]]),
         action: 'none',
         quickReplies: [
           `Lập kế hoạch năm ${year}`,
-          'Tìm việc đang kìm công ty',
+          'Tìm việc đang cản công ty',
           'Giữ tiền mặt trong 3 ngày tới',
         ],
         ...patch,

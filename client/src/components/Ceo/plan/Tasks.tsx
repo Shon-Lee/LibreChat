@@ -23,11 +23,21 @@ const STATUS_KEY = {
   done: 'com_cos_task_done',
 } as const;
 
-/** Weekly tasks are due by Friday of their week. */
-export function weekDeadline(weekOf: string): string {
+/** Weekly tasks are due by Friday of their week; if that Friday has already passed, compute upcoming Friday from today. */
+export function weekDeadline(weekOf: string, now: Date = new Date()): string {
   const [y, m, d] = weekOf.split('-').map(Number);
-  const date = new Date(y, m - 1, d + 4);
-  return formatShortDate(date.toISOString());
+  const friday = new Date(y, m - 1, d + 4);
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  if (friday < todayStart) {
+    const daysToFriday = (5 - todayStart.getDay() + 7) % 7 || 7;
+    const upcomingFriday = new Date(
+      todayStart.getFullYear(),
+      todayStart.getMonth(),
+      todayStart.getDate() + daysToFriday,
+    );
+    return formatShortDate(upcomingFriday.toISOString());
+  }
+  return formatShortDate(friday.toISOString());
 }
 
 function ItemEditor({

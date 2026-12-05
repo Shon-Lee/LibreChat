@@ -5230,8 +5230,14 @@
   "com_cos_role_over": "{{role}} overloaded",
   "com_cos_per_year": "{{money}}/yr",
   "com_cos_source_computed_owner": "Computed from your numbers",
-  "com_cos_ev_badge_computed": "COMPUTED",
+  "com_cos_ev_badge_computed": "Computed from your numbers",
   "com_cos_org_weekly_added": "Includes this week's tasks ({{hours}})",
-  "com_cos_lean_apply_new": "Apply to new version",
-  "com_cos_week_more": "More"
+  "com_cos_lean_apply_new": "Apply (new version)",
+  "com_cos_week_more": "More",
+  "com_cos_ev_not_entered": "Not entered yet",
+  "com_cos_runway_no_cash": "Cash not entered yet",
+  "com_cos_runway_no_cash_hint": "Open Settings to enter cash on hand and monthly fixed cost so runway can be calculated.",
+  "com_cos_runway_fixed_compare": "Includes monthly plan budget (fixed cost {{fixed}} alone is ~{{months}} months).",
+  "com_cos_est_short": "(estimate)",
+  "com_cos_est_edit_settings": "(estimate, edit in Settings)"
 }

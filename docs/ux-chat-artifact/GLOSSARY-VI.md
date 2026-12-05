@@ -50,34 +50,38 @@
 
 ## 3. Trò chuyện tư vấn & Hỏi kỹ trước khi chi tiền
 
-| Từ cũ (khó hiểu / kịch tính)                                                     | Từ mới đời thường                                                              |
-| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `Chọn bài tư vấn` / `Chọn kiểu Quân sư đồng hành`                                | `Chọn chủ đề cần hỏi`                                                          |
-| `Grill-me` / `Phản biện thẳng` / `Hỏi vặn để chốt quyết định`                    | `Hỏi kỹ trước khi quyết`                                                       |
-| `Nhánh 1/4 .. Nhánh 4/4` / `Cây Phản Biện` / `4 nhánh`                           | `Câu hỏi 1/4 .. Câu hỏi 4/4`                                                   |
-| `1. Đáy lỗ tiền mặt`                                                             | `1. Mức lỗ chịu được`                                                          |
-| `2. Nút thắt thật`                                                               | `2. Chỗ đang kẹt thật`                                                         |
-| `3. Người gánh & cản`                                                            | `3. Ai đứng ra làm`                                                            |
-| `4. Phép thử 14 ngày` / `phép thử 14 ngày`                                       | `4. Thử 2 tuần` / `thử 2 tuần`                                                 |
-| `Phán quyết` / `Bản Chốt Phán Quyết` / `Đã khóa phán quyết · 4/4 nhánh`          | `Kết luận`                                                                     |
-| `Chốt phán quyết luôn giúp anh`                                                  | `Xem kết luận ngay`                                                            |
-| `Dữ kiện đã khóa qua các nhánh:`                                                 | `Thông tin anh/chị đã chọn:`                                                   |
-| `3 Chốt chặn Nếu – Thì bắt buộc:` / `Điều kiện dừng (nếu … thì …):`              | `Khi nào nên dừng:`                                                            |
-| `một cục tiền lớn`                                                               | `một khoản chi lớn`                                                            |
-| `Xem căn cứ` / `nguồn web`                                                       | `Vì sao có các số này` / `thông tin lấy từ internet`                           |
-| `Lũy kế` / `T1..T12`                                                             | `Cộng dồn` / `Tháng 1..Tháng 12`                                               |
-| `Nhận` / `Nhận tất cả (10 việc)`                                                 | `Đồng ý` / `Đồng ý làm cả 10 việc`                                             |
-| `Lưu ảnh 9:16`                                                                   | `Lưu ảnh (xem trên điện thoại)`                                                |
-| `Đưa phán quyết này vào Kế hoạch năm`                                            | `Đưa vào Kế hoạch năm`                                                         |
-| `Bắt 1 cổ chai` / `Hội đồng 3 góc nhìn`                                          | `Tìm việc đang kìm công ty` / `Soi từ 3 mặt: Tiền mặt · Khách hàng · Vận hành` |
-| `Cứu dòng tiền` / `Cấp cứu dòng tiền 72 giờ` / `Phác đồ dòng tiền 72h`           | `Giữ tiền mặt trong 3 ngày tới`                                                |
-| `Soi đơn lỗ ngầm` / `Giải phẫu đơn cá voi · Bóc lỗ ngầm` / `Đơn cá voi nuốt lãi` | `Tìm đơn hàng làm cực mà lỗ` / `Đơn làm riêng tốn công, giam vốn`              |
-| `Kình ngư nuôi sống` / `Đồ thửa`                                                 | `Khách đặt đều, trả đúng hạn` / `Đơn đặt làm riêng`                            |
-| `Duyệt mua máy` / `Cổng thẩm định đầu tư` / `Dự phòng trượt giá`                 | `Tính kỹ trước khi mua sắm lớn` / `Tiền dự phòng phát sinh`                    |
-| `Đàm phán 4 nấc` / `Nấc 1..4` / `3 nhịp tin nhắn Zalo`                           | `Thương lượng giá & nhắc nợ` / `Bước 1..4` / `Tin nhắn Zalo mẫu gửi khách`     |
-| `Khoán thưởng chống giấu bài & gỡ công thần` / `2 Giỏ khách`                     | `Tính thưởng để giữ người giỏi` / `Tách khách cũ và khách mới của công ty`     |
-| `Định luật Sắt #1..#4` / `Cảnh báo Kỷ luật Sinh tồn` / `PHẢN ĐÒN NGỤY BIỆN`      | `Nguyên tắc an toàn` / `Lưu ý quan trọng trước khi quyết`                      |
-| `Bộ quy tắc bảo vệ két & Động cơ tính toán` / `Máy chủ MCP` / `token`            | `Nguyên tắc tính số liệu`                                                      |
+| Từ cũ (khó hiểu / kịch tính)                                                     | Từ mới đời thường                                                                 |
+| -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `Chọn bài tư vấn` / `Chọn kiểu Quân sư đồng hành`                                | `Chọn chủ đề cần hỏi`                                                             |
+| `Grill-me` / `Phản biện thẳng` / `Hỏi vặn để chốt quyết định`                    | `Hỏi kỹ trước khi quyết`                                                          |
+| `Nhánh 1/4 .. Nhánh 4/4` / `Cây Phản Biện` / `4 nhánh`                           | `Câu hỏi 1/4 .. Câu hỏi 4/4`                                                      |
+| `1. Đáy lỗ tiền mặt`                                                             | `1. Mức lỗ chịu được`                                                             |
+| `2. Nút thắt thật`                                                               | `2. Chỗ đang kẹt thật`                                                            |
+| `3. Người gánh & cản`                                                            | `3. Ai đứng ra làm`                                                               |
+| `4. Phép thử 14 ngày` / `phép thử 14 ngày`                                       | `4. Thử 2 tuần` / `thử 2 tuần`                                                    |
+| `Phán quyết` / `Bản Chốt Phán Quyết` / `Đã khóa phán quyết · 4/4 nhánh`          | `Kết luận`                                                                        |
+| `Chốt phán quyết luôn giúp anh`                                                  | `Xem kết luận ngay`                                                               |
+| `Dữ kiện đã khóa qua các nhánh:`                                                 | `Thông tin anh/chị đã chọn:`                                                      |
+| `3 Chốt chặn Nếu – Thì bắt buộc:` / `Điều kiện dừng (nếu … thì …):`              | `Khi nào nên dừng:`                                                               |
+| `một cục tiền lớn`                                                               | `một khoản chi lớn`                                                               |
+| `Xem căn cứ` / `nguồn web`                                                       | `Vì sao có các số này` / `thông tin lấy từ internet`                              |
+| `Lũy kế` / `T1..T12`                                                             | `Cộng dồn` / `Tháng 1..Tháng 12`                                                  |
+| `Nhận` / `Nhận tất cả (10 việc)`                                                 | `Đồng ý` / `Đồng ý làm cả 10 việc`                                                |
+| `Lưu ảnh 9:16`                                                                   | `Lưu ảnh (xem trên điện thoại)`                                                   |
+| `Đưa phán quyết này vào Kế hoạch năm`                                            | `Đưa vào Kế hoạch năm`                                                            |
+| `Bắt 1 cổ chai` / `Hội đồng 3 góc nhìn`                                          | `Tìm việc đang kìm công ty` / `Soi từ 3 mặt: Tiền mặt · Khách hàng · Vận hành`    |
+| `Cứu dòng tiền` / `Cấp cứu dòng tiền 72 giờ` / `Phác đồ dòng tiền 72h`           | `Giữ tiền mặt trong 3 ngày tới`                                                   |
+| `Soi đơn lỗ ngầm` / `Giải phẫu đơn cá voi · Bóc lỗ ngầm` / `Đơn cá voi nuốt lãi` | `Tìm đơn hàng làm cực mà lỗ` / `Đơn làm riêng tốn công, giam vốn`                 |
+| `Kình ngư nuôi sống` / `Đồ thửa`                                                 | `Khách đặt đều, trả đúng hạn` / `Đơn đặt làm riêng`                               |
+| `Duyệt mua máy` / `Cổng thẩm định đầu tư` / `Dự phòng trượt giá`                 | `Tính kỹ trước khi mua sắm lớn` / `Tiền dự phòng phát sinh`                       |
+| `Đàm phán 4 nấc` / `Nấc 1..4` / `3 nhịp tin nhắn Zalo`                           | `Thương lượng giá & nhắc nợ` / `Bước 1..4` / `Tin nhắn Zalo mẫu gửi khách`        |
+| `Khoán thưởng chống giấu bài & gỡ công thần` / `2 Giỏ khách`                     | `Tính thưởng để giữ người giỏi` / `Tách khách cũ và khách mới của công ty`        |
+| `Định luật Sắt #1..#4` / `Cảnh báo Kỷ luật Sinh tồn` / `PHẢN ĐÒN NGỤY BIỆN`      | `Nguyên tắc an toàn` / `Lưu ý quan trọng trước khi quyết`                         |
+| `Bộ quy tắc bảo vệ két & Động cơ tính toán` / `Máy chủ MCP` / `token`            | `Nguyên tắc tính số liệu`                                                         |
+| `Tìm việc đang kìm công ty` / `Soi từ 3 mặt` / `kìm`                             | `Tìm việc đang cản công ty` / `Kiểm tra Tiền mặt · Khách hàng · Vận hành` / `cản` |
+| `Áp dụng vào bản nháp` / `Áp dụng vào bản mới`                                   | `Áp dụng ngay` / `Áp dụng (tạo Lần mới)`                                          |
+| `SỐ ĐÃ NHẬP` / `TÍNH TỪ SỐ ĐÃ NHẬP` / `TỆP`                                      | `Số anh/chị nhập` / `Em tính từ số đã nhập` / `Tệp đính kèm`                      |
+| Con số chưa được chủ doanh nghiệp nhập                                           | Hiện `Chưa nhập số` / `Chưa nhập tiền mặt` hoặc ghi rõ `(tạm ước)` + nhắc sửa     |
 
 ---
 

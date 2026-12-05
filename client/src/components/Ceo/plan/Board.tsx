@@ -116,10 +116,17 @@ export default function Board({
   const runwayPct =
     runwayMonths == null ? 0 : Math.min(100, Math.max(4, (runwayMonths / 12) * 100));
 
-  const fixedMonthly = company.monthlyFixedCost ?? metrics.payrollMonthly;
+  const hasOwnerCash = company.cashOnHand > 0;
+  const hasOwnerFixed = company.monthlyFixedCost > 0;
+  const hasOwnerHeadcount = company.headcount > 0;
+  const fixedMonthly = hasOwnerFixed ? company.monthlyFixedCost : metrics.payrollMonthly;
   const planMonthly = Math.round(metrics.totalBudget / 12);
   const burnTotal = Math.max(1, metrics.monthlyBurn || fixedMonthly + planMonthly);
   const fixedShare = Math.min(100, Math.round((fixedMonthly / burnTotal) * 100));
+  const fixedOnlyMonths =
+    hasOwnerCash && fixedMonthly > 0
+      ? Math.round((company.cashOnHand / fixedMonthly) * 10) / 10
+      : null;
 
   const totalAllocBudget = rollups.reduce((s, r) => s + r.budget, 0);
 
@@ -285,13 +292,15 @@ export default function Board({
                 <span className="cos-eyebrow">
                   <Wallet size={13} aria-hidden="true" /> {localize('com_cos_runway_title')}
                 </span>
-                {runwayMonths != null && (
+                {hasOwnerCash && runwayMonths != null ? (
                   <strong className="cos-runway-val num">
                     {localize('com_cos_months_unit', { n: formatNumber(runwayMonths) })}
                   </strong>
+                ) : (
+                  <strong className="cos-runway-val">{localize('com_cos_runway_no_cash')}</strong>
                 )}
               </div>
-              {runwayMonths != null ? (
+              {hasOwnerCash && runwayMonths != null ? (
                 <div className="cos-runway-gauge-wrap">
                   <div
                     className="cos-runway-track"
@@ -311,6 +320,14 @@ export default function Board({
                     </span>
                     <span>{localize('com_cos_month_12_plus')}</span>
                   </div>
+                  {fixedOnlyMonths != null && planMonthly > 0 && (
+                    <p className="cos-muted cos-small cos-m0">
+                      {localize('com_cos_runway_fixed_compare', {
+                        fixed: formatMoney(fixedMonthly),
+                        months: formatNumber(fixedOnlyMonths),
+                      })}
+                    </p>
+                  )}
                   {runwayWarn && (
                     <p className="cos-runway-alert">
                       {localize(
@@ -323,13 +340,20 @@ export default function Board({
                     </p>
                   )}
                 </div>
-              ) : null}
+              ) : (
+                <p className="cos-muted cos-small cos-m0">
+                  {localize('com_cos_runway_no_cash_hint')}
+                </p>
+              )}
             </div>
 
             <div className="cos-burn-split">
               <div className="cos-burn-head">
                 <span>{localize('com_cos_runway_total_burn')}</span>
-                <b className="num">{formatMoney(metrics.monthlyBurn)}</b>
+                <b className="num">
+                  {formatMoney(metrics.monthlyBurn)}
+                  {!hasOwnerFixed ? ` ${localize('com_cos_est_short')}` : ''}
+                </b>
               </div>
               <div className="cos-burn-bar" aria-hidden="true">
                 <i className="cos-burn-fixed" style={{ width: `${fixedShare}%` }} />
@@ -338,7 +362,11 @@ export default function Board({
               <div className="cos-burn-legend num">
                 <span>
                   <i className="cos-dot-fixed" aria-hidden="true" />
-                  {localize('com_cos_runway_fixed')}: <b>{formatMoney(fixedMonthly)}</b>
+                  {localize('com_cos_runway_fixed')}:{' '}
+                  <b>
+                    {formatMoney(fixedMonthly)}
+                    {!hasOwnerFixed ? ` ${localize('com_cos_est_short')}` : ''}
+                  </b>
                 </span>
                 <span>
                   <i className="cos-dot-plan" aria-hidden="true" />
@@ -392,9 +420,13 @@ export default function Board({
               <h3 className="cos-eyebrow">
                 <Users size={13} aria-hidden="true" /> {localize('com_cos_ls_size')}
               </h3>
-              <b className="num">{localize('com_cos_people', { n: metrics.headcount })}</b>
+              <b className="num">
+                {localize('com_cos_people', { n: metrics.headcount })}
+                {!hasOwnerHeadcount ? ` ${localize('com_cos_est_short')}` : ''}
+              </b>
               <span>
                 {localize('com_cos_ls_payroll', { money: formatMoney(metrics.payrollMonthly) })}
+                {!hasOwnerHeadcount ? ` ${localize('com_cos_est_edit_settings')}` : ''}
               </span>
             </div>
             <div data-tone={over.length > 0 ? 'red' : undefined}>
