@@ -21,8 +21,8 @@ import type { CeoCompany, CeoFunctionKey, CeoOverview } from 'librechat-data-pro
 import type { MouseEvent } from 'react';
 import type { CeoRoute, PlanViewKey } from './paths';
 import { useCeoDocsQuery, useCeoThreadsQuery } from '~/data-provider';
+import { CEO_PRODUCT_NAME, chatPath, PLAN_PATHS } from './paths';
 import { FUNCTION_LABEL, formatShortDate } from './format';
-import { chatPath, PLAN_PATHS } from './paths';
 import { isOverloaded } from './plan/Lean';
 import { useLocalize } from '~/hooks';
 
@@ -227,7 +227,7 @@ export default function LiquidSidebar({
             <Compass size={19} strokeWidth={2.2} />
           </span>
           <div className="cos-lg-brand-copy">
-            <strong>{localize('com_cos_brand')}</strong>
+            <strong>{localize('com_cos_brand', { brand: CEO_PRODUCT_NAME })}</strong>
             <small>{company.name}</small>
           </div>
           {expanded ? (
@@ -443,7 +443,9 @@ export default function LiquidSidebar({
             >
               <Type size={16} aria-hidden="true" />
               <span>{localize('com_cos_lg_font_large')}</span>
-              <b className="cos-lg-util-pill">{largeFont ? 'Đang bật' : 'Chữ to'}</b>
+              <b className="cos-lg-util-pill">
+                {localize(largeFont ? 'com_cos_lg_font_on' : 'com_cos_lg_font_off')}
+              </b>
             </button>
           )}
           <button

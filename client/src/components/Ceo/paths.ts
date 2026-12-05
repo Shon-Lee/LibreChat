@@ -1,4 +1,7 @@
-/** The two screens: /chat (Trò chuyện) and /plan (Kế hoạch & Hồ sơ, four inline views). */
+/** Single source of truth for the user-facing product name (switchable to 'CEO OS' in one edit). */
+export const CEO_PRODUCT_NAME = 'Sổ Điều Hành';
+
+/** The two screens: /chat (Trò chuyện) and /plan (Kế hoạch & Bản lưu, four inline views). */
 export const ARTIFACT_PARAM = 'artifact';
 
 export function chatPath(threadId?: string, artifactId?: string): string {

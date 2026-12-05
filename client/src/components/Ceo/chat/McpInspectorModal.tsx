@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { Cpu, ShieldCheck, X } from 'lucide-react';
 import { useCeoMcpManifestQuery } from '~/data-provider';
+import { CEO_PRODUCT_NAME } from '../paths';
 import { useLocalize } from '~/hooks';
 
 export default function McpInspectorModal({
@@ -40,7 +41,9 @@ export default function McpInspectorModal({
       <div className="cos-dialog-head">
         <div className="cos-mcp-head-title">
           <Cpu size={18} aria-hidden="true" />
-          <h2 id="cos-mcp-dialog-title">{localize('com_cos_mcp_title')}</h2>
+          <h2 id="cos-mcp-dialog-title">
+            {localize('com_cos_mcp_title', { brand: CEO_PRODUCT_NAME })}
+          </h2>
         </div>
         <button
           type="button"

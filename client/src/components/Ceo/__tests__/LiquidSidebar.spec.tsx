@@ -2,8 +2,12 @@ import { MemoryRouter } from 'react-router-dom';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { CeoCompany } from 'librechat-data-provider';
 import LiquidSidebar from '../LiquidSidebar';
+import { CEO_PRODUCT_NAME } from '../paths';
 
-jest.mock('~/hooks', () => ({ useLocalize: () => (key: string) => key }));
+jest.mock('~/hooks', () => ({
+  useLocalize: () => (key: string, opts?: Record<string, string>) =>
+    opts?.brand ? `${key}:${opts.brand}` : key,
+}));
 jest.mock('~/data-provider', () => ({
   useCeoThreadsQuery: () => ({
     data: {
@@ -70,6 +74,8 @@ describe('LiquidSidebar proximity auto-collapse & pin', () => {
     // Pointer approaches left edge -> expands smoothly
     fireEvent.pointerEnter(edge);
     expect(nav).toHaveAttribute('data-expanded', 'true');
+    expect(screen.getByText(`com_cos_brand:${CEO_PRODUCT_NAME}`)).toBeInTheDocument();
+    expect(CEO_PRODUCT_NAME).toBe('Sổ Điều Hành');
     expect(screen.getByText('Rà kế hoạch 2027')).toBeInTheDocument();
 
     // Pointer leaves -> stays open during grace window, then collapses at 280ms
