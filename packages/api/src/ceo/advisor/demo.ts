@@ -28,13 +28,14 @@ import {
 import { buildPlanDraft, buildWeeklyDraft, CEO_TEMPLATES } from './templates';
 import { assignPlanIds, planChangeNote } from '../content';
 
-export const CEO_ESTIMATE_REPLY = 'Em cứ ước giúp';
-export const CEO_REVENUE_REPLIES: string[] = ['Khoảng 10 tỷ', 'Khoảng 30 tỷ', CEO_ESTIMATE_REPLY];
+export const CEO_ESTIMATE_REPLY = 'Em ước giúp';
+export const CEO_REVENUE_REPLIES: string[] = ['Khoảng 10 tỷ', 'Khoảng 25 tỷ', CEO_ESTIMATE_REPLY];
 
 const WEEKLY = /viec tuan|tuan nay|viec can lam/;
 const LEAN = /bo may|tinh gon|tuyen|thua nguoi|nhan su/;
 const PLAN = /ke hoach|muc tieu|\blap\b|nam toi|nam sau|nam 20\d\d/;
-const REVISE = /\b(tang|giam|doi|sua|chinh|thay|giao)\b/;
+const REVISE = /\b(tang|giam|doi|sua|chinh|thay)\b/;
+const REVISE_PLAN_OBJECT = /\b(ke hoach|muc tieu|chi tieu|ngan sach|ban nhap|con so)\b/;
 const ESTIMATE = /uoc giup|cu uoc|uoc di|tu uoc/;
 
 const FUNCTION_WORDS: [CeoFunctionKey, RegExp][] = [
@@ -53,15 +54,15 @@ const HEART_QUESTION: Record<CeoIndustry, string> = {
 
 const MONEY_LEAK: Record<CeoIndustry, { text: string; share: number }> = {
   manufacturing: {
-    text: 'Xưởng cỡ này thường mất 2–4% doanh thu vì hàng hỏng, in lại',
+    text: 'Xưởng sản xuất thường mất 2–4% doanh thu vì hàng lỗi, phải làm lại',
     share: 0.03,
   },
   retail_fnb: {
-    text: 'Quán ăn uống thường hụt 5–8% nguyên liệu nếu không kiểm kho tuần',
+    text: 'Quán ăn uống thường hụt 5–8% nguyên liệu nếu không kiểm kho hằng tuần',
     share: 0.06,
   },
   services: {
-    text: 'Trung tâm đào tạo hay mất 10–15% học phí vì học viên bỏ giữa khóa',
+    text: 'Trung tâm dịch vụ, đào tạo thường hụt 10–15% doanh thu vì khách nghỉ giữa chừng',
     share: 0.12,
   },
 };
@@ -151,12 +152,12 @@ function readFileFacts(files: CeoFile[], revenue?: FileRevenue): FileFacts {
   }
   if (company.cashOnHand != null && company.monthlyFixedCost) {
     lines.push(
-      `Theo tệp: tiền mặt ${formatMoney(company.cashOnHand)}, chi phí cố định ${formatMoney(company.monthlyFixedCost)}/tháng; em đã cập nhật hồ sơ công ty và tính lại số tháng tiền mặt.`,
+      `Theo tệp: tiền mặt ${formatMoney(company.cashOnHand)}, chi phí cố định ${formatMoney(company.monthlyFixedCost)}/tháng; em đã cập nhật thông tin công ty và tính lại số tháng đủ chi.`,
     );
   }
   if (plan?.lateRate != null) {
     lines.push(
-      `Đơn giao trễ ${formatNumber(plan.lateRate)}% theo tệp; nút thắt và đích giao đúng hẹn đã tính theo số này.`,
+      `Đơn giao trễ ${formatNumber(plan.lateRate)}% theo tệp; chỗ đang kẹt và mục tiêu giao đúng hẹn đã tính theo số này.`,
     );
   }
   return { company, plan, lines };
@@ -196,7 +197,7 @@ function runwayLine(company: Pick<CeoCompany, 'cashOnHand' | 'monthlyFixedCost'>
   }
   const months = company.cashOnHand / company.monthlyFixedCost;
   const warn = months < 3 ? ', dưới mức an toàn 3 tháng' : '';
-  return `Tiền mặt ${formatMoney(company.cashOnHand)} đủ trả chi phí cố định khoảng ${formatNumber(months)} tháng nếu đơn hàng dừng${warn} (em tính: ${formatMoney(company.cashOnHand)} ÷ ${formatMoney(company.monthlyFixedCost)}).`;
+  return `Tiền mặt ${formatMoney(company.cashOnHand)} đủ trả chi phí cố định khoảng ${formatNumber(months)} tháng nếu tạm thời chưa có đơn mới${warn} (em tính: ${formatMoney(company.cashOnHand)} ÷ ${formatMoney(company.monthlyFixedCost)}).`;
 }
 
 function detectFunction(folded: string): CeoFunctionKey | undefined {
@@ -268,21 +269,26 @@ function stripPlanIds(content: CeoPlanContent): CeoPlanDraft {
   };
 }
 
-function applyConsultingVerdictToPlan(params: { baseDraft: CeoPlanDraft; foldedText: string }): {
+function applyConsultingVerdictToPlan(params: {
+  baseDraft: CeoPlanDraft;
+  foldedText: string;
+  rawText: string;
+}): {
   draft: CeoPlanDraft;
   note: string;
 } {
-  const { baseDraft, foldedText } = params;
+  const { baseDraft, foldedText, rawText } = params;
+  const statedBudget = parseAnyMoney(rawText);
   let fnKey: CeoFunctionKey = 'ops';
   let title = 'Thử 2 tuần trước khi mua sắm hoặc mở rộng';
   let metric = 'Khách đặt cọc thử nghiệm';
   let unit = 'khách';
   let from = 0;
   let to = 3;
-  let budget = 15_000_000;
+  let budget = statedBudget && statedBudget > 0 ? statedBudget : 15_000_000;
   let deliverable = 'Tuần này: Đo thực tế 5 ca làm việc và thu tiền đặt cọc trước 50% từ 3 khách';
   let month3Text = 'Xem lại tiền thực thu sau đợt thử; đủ khách đặt cọc mới đầu tư bước tiếp theo';
-  let guardrail = 'Không chi một cục tiền lớn khi chưa thử 2 tuần và chưa có khách đặt cọc';
+  let guardrail = 'Không chi ngay một khoản chi lớn khi chưa thử 2 tuần và chưa có khách đặt cọc';
 
   if (/coc 50%|don lam rieng|ca voi|do thua/.test(foldedText)) {
     fnKey = 'finance';
@@ -429,16 +435,17 @@ export function createDemoAdvisor(): CeoAdvisor {
         const applied = applyConsultingVerdictToPlan({
           baseDraft: startingDraft,
           foldedText: folded,
+          rawText: input.text,
         });
         return {
           text: say([
-            `Em đã đưa kết luận vào Bản nháp Kế hoạch năm ${startingDraft.year}: bổ sung mục “Thử 2 tuần trước khi mua sắm hoặc mở rộng” và ghi rõ điều kiện dừng vào phần Việc dứt khoát không làm.`,
+            `Em đã đưa kết luận vào Bản nháp Kế hoạch năm ${startingDraft.year}: bổ sung mục “Thử 2 tuần trước khi mua sắm hoặc mở rộng” và ghi rõ khi nào nên dừng vào phần Việc dứt khoát không làm.`,
             'Bước tiếp theo: Anh/chị xem bảng kế hoạch bên phải, rồi bấm “Chốt bản này” để tạo Việc tuần này.',
           ]),
           action: base ? 'revise_plan' : 'plan',
           plan: applied.draft,
           changeNote: 'Bổ sung mục thử 2 tuần và điều kiện dừng an toàn',
-          quickReplies: ['Việc tuần này', 'Bộ máy có thừa người không?'],
+          quickReplies: ['Việc tuần này', 'Nhân sự & việc có ai quá tải không?'],
           ...patch,
         };
       }
@@ -488,10 +495,10 @@ export function createDemoAdvisor(): CeoAdvisor {
           const newTo = toTargetUnit(stated, target.unit);
           const revised = reviseTarget(base.content, fnKey, newTo);
           if (revised) {
-            const changeNote = `Đổi đích ${revised.title}: ${formatValue(revised.oldTo, revised.unit)} → ${formatValue(newTo, revised.unit)}`;
+            const changeNote = `Đổi mục tiêu ${revised.title}: ${formatValue(revised.oldTo, revised.unit)} → ${formatValue(newTo, revised.unit)}`;
             const perMonth =
               fnKey === 'sales' && revised.unit.startsWith('tỷ')
-                ? `Mỗi tháng phải bán thêm khoảng ${formatMoney(((newTo - revised.oldTo) * 1e9) / 12)} so với đích cũ (em tính: chênh lệch ÷ 12).`
+                ? `Mỗi tháng phải bán thêm khoảng ${formatMoney(((newTo - revised.oldTo) * 1e9) / 12)} so với mục tiêu cũ (em tính: chênh lệch ÷ 12).`
                 : null;
             return {
               text: say([
@@ -557,8 +564,10 @@ export function createDemoAdvisor(): CeoAdvisor {
       }
 
       const wantsPlan = PLAN.test(folded) || ESTIMATE.test(folded) || askedRevenue;
+      const revisePlanOnly =
+        Boolean(base) && REVISE.test(folded) && REVISE_PLAN_OBJECT.test(folded) && !stated;
       // With a plan in hand, "sửa/đổi kế hoạch" without a number asks what to change below.
-      if (wantsPlan && !(base && REVISE.test(folded))) {
+      if (wantsPlan && !revisePlanOnly) {
         let revenueBase = 0;
         let revenueSource: CeoSourceKind = 'owner';
         let revenueNote: string | undefined;
@@ -585,7 +594,7 @@ export function createDemoAdvisor(): CeoAdvisor {
         if (revenueBase <= 0) {
           return {
             text: say([
-              `Để đặt đích năm ${year}, em cần 1 con số: doanh thu năm ${year - 1} khoảng bao nhiêu?`,
+              `Doanh thu năm ${year - 1} của anh/chị khoảng bao nhiêu để em tính mục tiêu năm ${year}? Anh/chị gõ thẳng con số, hoặc chọn “Em ước giúp”.`,
             ]),
             action: 'none',
             quickReplies: CEO_REVENUE_REPLIES,
@@ -607,10 +616,10 @@ export function createDemoAdvisor(): CeoAdvisor {
           text: say([
             `Kế hoạch năm ${year}: doanh thu ${formatNumber(revenue.to)} tỷ, giữ ${metrics.headcount} người, ngân sách cả năm ${formatMoney(metrics.totalBudget)}.`,
             metrics.runwayMonths != null
-              ? `Tiền mặt đủ chi khoảng ${formatNumber(metrics.runwayMonths)} tháng nếu đơn dừng (em tính: tiền mặt ÷ chi phí cố định và ngân sách mỗi tháng).`
+              ? `Tiền mặt đủ chi khoảng ${formatNumber(metrics.runwayMonths)} tháng nếu tạm thời chưa có đơn mới (em tính: tiền mặt ÷ chi phí cố định và ngân sách mỗi tháng).`
               : null,
             over.length
-              ? `${over[0].name} đang quá tải giờ làm; trang Bộ máy có gợi ý sắp xếp lại mà không cần tuyển thêm.`
+              ? `${over[0].name} đang quá tải giờ làm; trang Nhân sự & việc có gợi ý sắp xếp lại mà không cần tuyển thêm.`
               : null,
             'Bước tiếp theo: Xem bảng kế hoạch bên phải, sửa số nào chưa ưng rồi bấm “Chốt bản này” để chuyển sang Việc tuần này.',
           ]),
@@ -618,16 +627,18 @@ export function createDemoAdvisor(): CeoAdvisor {
           plan,
           ...(previous ? { changeNote: planChangeNote(previous, plan) } : {}),
           quickReplies: [
-            'Bộ máy có thừa người không?',
+            'Nhân sự & việc có ai quá tải không?',
             `Tăng doanh thu lên ${formatNumber(Math.ceil(revenue.to + 2))} tỷ`,
           ],
           ...(Object.keys(companyPatch).length ? { companyPatch } : {}),
         };
       }
 
-      if (base && REVISE.test(folded)) {
+      if (revisePlanOnly) {
         return {
-          text: say(['Đổi đích của mảng nào, lên bao nhiêu? Ví dụ: “Tăng doanh thu lên 25 tỷ”.']),
+          text: say([
+            'Anh/chị muốn đổi mục tiêu của mảng nào, lên bao nhiêu? Ví dụ: “Tăng doanh thu lên 25 tỷ”.',
+          ]),
           action: 'none',
           quickReplies: ['Tăng doanh thu lên 25 tỷ', 'Giảm hàng hỏng xuống 2%'],
           ...patch,
@@ -654,7 +665,6 @@ export function createDemoAdvisor(): CeoAdvisor {
         }
       }
 
-      const firstTurn = !lastAdvisor;
       const noted = Object.entries(companyPatch).map(([key, value]) => {
         if (key === 'headcount') {
           return `${value} người`;
@@ -666,20 +676,35 @@ export function createDemoAdvisor(): CeoAdvisor {
         };
         return `${label[key]} ${formatMoney(Number(value))}`;
       });
-      const leak = MONEY_LEAK[company.industry];
-      const insight =
-        runwayLine(company) ??
-        (company.revenueLastYear > 0
-          ? `${leak.text}: với doanh thu ${formatMoney(company.revenueLastYear)} là khoảng ${formatMoney(company.revenueLastYear * leak.share)}/năm (em ước).`
-          : `${leak.text}.`);
+      if (noted.length > 0 || input.files.length > 0) {
+        const leak = MONEY_LEAK[company.industry];
+        const insight =
+          runwayLine(company) ??
+          (company.revenueLastYear > 0
+            ? `${leak.text}: với doanh thu ${formatMoney(company.revenueLastYear)} là khoảng ${formatMoney(company.revenueLastYear * leak.share)}/năm (tạm tính theo ngành).`
+            : `${leak.text}.`);
+        return {
+          text: say([
+            noted.length ? `Em đã ghi nhận: ${noted.join(', ')}.` : null,
+            insight,
+            !lastAdvisor ? HEART_QUESTION[company.industry] : null,
+          ]),
+          action: 'none',
+          quickReplies: [`Lập kế hoạch năm ${year}`, 'Nhân sự & việc có ai quá tải không?'],
+          ...patch,
+        };
+      }
+
       return {
         text: say([
-          noted.length ? `Em đã ghi: ${noted.join(', ')}.` : null,
-          insight,
-          firstTurn ? HEART_QUESTION[company.industry] : null,
+          `Em chưa hiểu rõ câu này để tính số chính xác cho ${company.name}. Anh/chị chọn một việc bên dưới, hoặc nói rõ hơn (ví dụ: đơn giao trễ, tiền mặt còn ít, khách nợ quá hạn, hay muốn lập kế hoạch năm) nhé.`,
         ]),
         action: 'none',
-        quickReplies: [`Lập kế hoạch năm ${year}`, 'Bộ máy có thừa người không?'],
+        quickReplies: [
+          `Lập kế hoạch năm ${year}`,
+          'Tìm việc đang kìm công ty',
+          'Giữ tiền mặt trong 3 ngày tới',
+        ],
         ...patch,
       };
     },

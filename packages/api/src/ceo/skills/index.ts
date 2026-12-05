@@ -43,8 +43,8 @@ export const GRILL_BRANCH_LABELS: [string, string, string, string] = [
 export const CEO_SKILL_CATALOG: Record<CeoActiveSkill, CeoSkillCatalogEntry> = {
   'grill-me': {
     slug: 'grill-me',
-    label: 'Hỏi vặn để chốt quyết định (4 câu hỏi ngắn)',
-    shortLabel: 'Hỏi vặn để chốt quyết định',
+    label: 'Hỏi kỹ trước khi quyết (4 câu hỏi ngắn)',
+    shortLabel: 'Hỏi kỹ trước khi quyết',
     summary:
       'Hỏi lần lượt 4 câu ngắn: Mức lỗ chịu được -> Chỗ đang kẹt thật -> Ai đứng ra làm -> Thử 2 tuần tốn ít tiền nhất.',
     whenToUse:
@@ -263,7 +263,11 @@ export function routeConsultingSkill(params: {
     return { matchedSkill: null, hardCounters: [], reason: 'standard_plan_or_weekly' };
   }
 
-  if (/phan bien|grill|van hoi|kiem loi|hoi van|phan tich rui ro y tuong/.test(folded)) {
+  if (
+    /phan bien|grill|van hoi|kiem loi|hoi van|hoi ky truoc khi|hoi ky them mot|phan tich rui ro y tuong/.test(
+      folded,
+    )
+  ) {
     return {
       matchedSkill: 'grill-me',
       grillBranch: 1,
@@ -282,24 +286,46 @@ export function routeConsultingSkill(params: {
     };
   }
 
-  if (/co chai|nut that|chan doan|bat mach|om nhieu viec|3 goc nhin/.test(folded)) {
+  if (
+    /co chai|nut that|chan doan|bat mach|om nhieu viec|3 goc nhin|nen lam gi truoc|lam gi truoc|uu tien gi|bat dau tu dau|cho dang ket|giao tre|tre don|tre hen|hang hong|hang loi/.test(
+      folded,
+    )
+  ) {
     return { matchedSkill: 'diagnose', hardCounters, reason: 'keyword_diagnose' };
   }
   if (
-    /cap cuu dong tien|dut von|can tien|thieu tien tra luong|dong tien 13 tuan|72 gio/.test(folded)
+    /cap cuu dong tien|dut von|can tien|thieu tien|tien mat con it|it tien mat|hut tien|ket tien|sap het tien|dong tien 13 tuan|72 gio|giu tien mat/.test(
+      folded,
+    )
   ) {
     return { matchedSkill: 'triage-cash', hardCounters, reason: 'keyword_triage_cash' };
   }
-  if (/ca voi|don lo ngam|bao mon lai|do thua|don le|khach nao lo/.test(folded)) {
+  if (
+    /ca voi|don lo ngam|bao mon lai|do thua|don le|don lam rieng|lam cuc ma lo|lai mong|khach nao lo/.test(
+      folded,
+    )
+  ) {
     return { matchedSkill: 'whale-curve', hardCounters, reason: 'keyword_whale_curve' };
   }
-  if (/mua may|xay xuong|mo chi nhanh|mo them quan|dau tu lon|lam erp|vay dau tu/.test(folded)) {
+  if (
+    /mua may|mua sam lon|xay xuong|mo chi nhanh|mo them quan|mo them cua hang|dau tu lon|lam erp|vay dau tu|vay them/.test(
+      folded,
+    )
+  ) {
     return { matchedSkill: 'capex-gate', hardCounters, reason: 'keyword_capex_gate' };
   }
-  if (/doi no|thu no|cong no qua han|dam phan|tra gia|ep gia|kich ban zalo/.test(folded)) {
+  if (
+    /doi no|thu no|cong no qua han|khach no|cham tra|khach chua tra|dam phan|thuong luong|tra gia|ep gia|xin giam gia|kich ban zalo|nhac no/.test(
+      folded,
+    )
+  ) {
     return { matchedSkill: 'negotiate', hardCounters, reason: 'keyword_negotiate' };
   }
-  if (/khoan thuong|thuong tet|cong than|khang cu|giau bai|chia thuong/.test(folded)) {
+  if (
+    /khoan thuong|tinh thuong|thuong tet|cong than|khang cu|giau bai|chia thuong|giu nguoi|nghi viec sau tet/.test(
+      folded,
+    )
+  ) {
     return { matchedSkill: 'org-bonus', hardCounters, reason: 'keyword_org_bonus' };
   }
 
@@ -438,21 +464,40 @@ function buildGrillBranchPayload(params: {
     };
   }
 
+  const grossCashDays = Math.max(
+    1,
+    Math.round((fin.cashMillion / Math.max(1, fin.burnMillion)) * 30),
+  );
+  const shownDays =
+    runway.metrics.effectiveRunwayDays >= 900 ? grossCashDays : runway.metrics.effectiveRunwayDays;
+  const cashMonthsText = String(
+    Math.round((fin.cashMillion / Math.max(1, fin.burnMillion)) * 10) / 10,
+  ).replace('.', ',');
+
+  const defaultTrialVnd = Math.max(
+    15_000_000,
+    Math.round((fin.burnMillion * 0.08) / 5) * 5 * 1_000_000,
+  );
+  const q4StatedVnd = answers[3] ? parseAnyMoney(answers[3]) : undefined;
+  const trialCapVnd = q4StatedVnd && q4StatedVnd > 0 ? q4StatedVnd : defaultTrialVnd;
+  const trialCapLabel = formatMoney(trialCapVnd);
+  const defaultLossCapLabel = formatMoney(Math.round(fin.cashMillion * 0.25 * 1e6));
+
   const baseMetrics = [
     {
-      label: 'Số ngày đủ trả chi phí',
-      value:
-        runway.metrics.effectiveRunwayDays >= 900
-          ? 'Thu đủ bù chi'
-          : `${runway.metrics.effectiveRunwayDays} ngày`,
+      label: 'Tiền mặt đủ trả chi phí',
+      value: `Trong ${shownDays} ngày`,
       tone: alertToTone(runway.metrics.alertLevel),
-      sub: `Tiền mặt hiện có: ${formatMoney(fin.cashMillion * 1e6)}`,
+      sub:
+        runway.metrics.effectiveRunwayDays >= 900
+          ? `Tiền mặt ${formatMoney(fin.cashMillion * 1e6)} · doanh thu đang đủ bù chi`
+          : `Tiền mặt hiện có: ${formatMoney(fin.cashMillion * 1e6)}`,
     },
     {
       label: 'Chi cố định mỗi tháng',
       value: formatMoney(fin.burnMillion * 1e6),
       tone: 'neutral' as const,
-      sub: `Mức an toàn tiền mặt: ${runway.metrics.csiScore}/100`,
+      sub: `Đủ chi khoảng ${cashMonthsText} tháng (mức an toàn từ 6 tháng)`,
     },
     {
       label: 'Vốn nên chuẩn bị (kể cả phát sinh)',
@@ -470,8 +515,8 @@ function buildGrillBranchPayload(params: {
         `Câu hỏi 1/4 — Mức lỗ chịu được: Những việc tương tự thường chậm 4–6 tháng và phát sinh thêm khoảng ${worstLoss}. Nếu bị chậm như vậy, công ty chịu lỗ tối đa bao nhiêu mà vẫn đủ trả lương đúng hạn?`,
       ].join('\n\n'),
       quickReplies: [
-        `Chịu lỗ tối đa ${formatMoney(Math.round(fin.cashMillion * 0.25 * 1e6))} là dừng`,
-        'Phát sinh quá 20% là thiếu tiền trả lương',
+        `Chịu lỗ tối đa ${defaultLossCapLabel} (bằng 25% tiền mặt hiện có)`,
+        `Chịu lỗ tối đa ${formatMoney(fin.burnMillion * 1e6)} (bằng 1 tháng chi cố định)`,
         'Xem kết luận ngay',
       ],
       insight: {
@@ -561,15 +606,14 @@ function buildGrillBranchPayload(params: {
   }
 
   if (branch === 4) {
-    const testBudget = formatMoney(Math.max(15_000_000, Math.round(fin.burnMillion * 0.08 * 1e6)));
     return {
       text: [
         `Em đã ghi nhận về người phụ trách: ${answers[2]}. Câu cuối cùng trước khi em đưa ra kết luận:`,
-        `Câu hỏi 4/4 — Thử 2 tuần: Thay vì chi ngay một cục tiền lớn, trong 2 tuần tới mình thử cách nào nhỏ gọn nhất (chi dưới ${testBudget}) để biết chắc khách chịu đặt cọc tiền thật?`,
+        `Câu hỏi 4/4 — Thử 2 tuần: Thay vì chi ngay một khoản chi lớn, trong 2 tuần tới mình thử cách nào nhỏ gọn nhất (chi tối đa ${trialCapLabel}) để biết chắc khách chịu đặt cọc tiền thật?`,
       ].join('\n\n'),
       quickReplies: [
-        'Nhận thử 5 đơn và thu đặt cọc trước 50% trong 2 tuần',
-        'Thuê ngoài hoặc làm thử quy mô nhỏ trước khi mua mới',
+        `Nhận thử 5 đơn, thu đặt cọc 50% (chi dưới ${trialCapLabel})`,
+        `Thuê ngoài làm thử 2 tuần (chi tối đa ${trialCapLabel})`,
         'Xem kết luận ngay',
       ],
       insight: {
@@ -589,30 +633,25 @@ function buildGrillBranchPayload(params: {
     };
   }
 
-  // Step 5: Plain-Vietnamese Conclusion & Stop Conditions
-  const stopCap = formatMoney(Math.round(fin.cashMillion * 0.2 * 1e6));
+  // Step 5: Plain-Vietnamese Conclusion & Stop Conditions (1 single money source of truth: trialCapLabel)
   const blockedByCash = runway.metrics.alertLevel === 'RED_EMERGENCY';
   const verdictHeadline = blockedByCash
-    ? 'Tạm dừng chi khoản lớn — ưu tiên giữ tiền mặt cho công ty trước'
-    : 'Nên thử 2 tuần quy mô nhỏ trước, chưa chi một cục tiền lớn';
+    ? 'Tạm dừng khoản chi lớn — ưu tiên giữ tiền mặt cho công ty trước'
+    : 'Nên thử 2 tuần quy mô nhỏ trước, chưa chi ngay một khoản chi lớn';
 
   const ifThenRules = [
-    `Nếu thử 2 tuần mà chưa có ít nhất 3 khách đặt cọc tiền thật thì dừng ngay (chi phí thử dưới ${stopCap}).`,
-    `Nếu tiền mặt hiện có giảm xuống dưới 1 tháng chi phí cố định (${formatMoney(fin.burnMillion * 1e6)}) thì tạm dừng mở rộng, tập trung thu hồi nợ.`,
-    `Nếu sau 2 tuần người phụ trách chưa ra kết quả cụ thể thì ngồi lại chỉnh ngay cách giao việc mỗi tuần.`,
+    `Dừng ngay nếu đã chi quá ${trialCapLabel} trong 2 tuần thử mà chưa có ít nhất 3 khách đặt cọc tiền thật.`,
+    `Tạm dừng mở rộng và ưu tiên thu nợ cũ nếu tiền mặt hiện có giảm xuống dưới ${formatMoney(fin.burnMillion * 1e6)} (1 tháng chi cố định).`,
+    `Ngồi lại chỉnh cách giao việc ngay nếu sau 2 tuần người phụ trách chưa báo được kết quả cụ thể.`,
   ];
 
   return {
     text: [
       `Kết luận: ${verdictHeadline}.`,
-      `- Mức lỗ tối đa chấp nhận: ${answers[0] ?? `Không vượt quá ${stopCap}`}.\n- Việc cần xử lý trước: ${answers[1] ?? 'Sắp xếp lại khâu hiện tại cho gọn trước khi mua sắm lớn'}.\n- Người trực tiếp làm: ${answers[2] ?? 'Giao rõ cho 1 người phụ trách báo kết quả hằng tuần'}.\n- Thử 2 tuần tới: ${answers[3] ?? 'Làm thử quy mô nhỏ, thu tiền đặt cọc trước 50% rồi mới mở rộng'}.`,
-      `Bước tiếp theo: Anh/chị bấm “Đưa vào Kế hoạch năm” trên thẻ bên dưới để lưu kết luận này thành mục tiêu và việc làm cụ thể trong tuần.`,
+      `- Mức lỗ tối đa chấp nhận: ${answers[0] ?? `Tối đa ${defaultLossCapLabel} (25% tiền mặt hiện có)`}.\n- Việc cần xử lý trước: ${answers[1] ?? 'Sắp xếp lại bước hiện tại cho gọn trước khi mua sắm lớn'}.\n- Người trực tiếp làm: ${answers[2] ?? 'Giao rõ cho 1 người phụ trách báo kết quả hằng tuần'}.\n- Thử 2 tuần tới: ${answers[3] ?? `Làm thử quy mô nhỏ, chi tối đa ${trialCapLabel}, thu đặt cọc 50%`}.`,
+      `Bước tiếp theo: Anh/chị bấm nút “Đưa vào Kế hoạch năm” trên thẻ bên dưới để lưu kết luận này thành mục tiêu và việc làm cụ thể trong tuần.`,
     ].join('\n\n'),
-    quickReplies: [
-      'Đưa kết luận vừa chốt vào Kế hoạch năm',
-      'Xem cách tính thưởng cho người phụ trách',
-      'Hỏi vặn thêm một quyết định khác',
-    ],
+    quickReplies: ['Hỏi kỹ thêm một dự định khác', 'Xem cách tính thưởng cho người phụ trách'],
     insight: {
       kind: 'grill',
       skill: 'grill-me',
@@ -626,7 +665,7 @@ function buildGrillBranchPayload(params: {
         branchLabels: GRILL_BRANCH_LABELS,
         answers,
         ifThenRules,
-        applyPrompt: `Đưa kết luận vừa chốt vào Kế hoạch năm: thử 2 tuần thu tiền đặt cọc trước, giới hạn chi thử dưới ${stopCap}`,
+        applyPrompt: `Đưa kết luận vừa chốt vào Kế hoạch năm: thử 2 tuần thu tiền đặt cọc trước, chi thử tối đa ${trialCapLabel}`,
       },
     },
   };
@@ -672,9 +711,11 @@ export function executeConsultingPlaybook(params: {
 
   switch (skill) {
     case 'grill-me': {
-      const cat = inferCapexCategory(params.text, params.company.industry);
-      const baseCost = fin.statedVnd
-        ? toMillion(fin.statedVnd, Math.round(fin.burnMillion * 3))
+      const topicText = params.route.grillTopic || params.text.trim().slice(0, 120);
+      const cat = inferCapexCategory(topicText, params.company.industry);
+      const topicStatedVnd = parseAnyMoney(topicText);
+      const baseCost = topicStatedVnd
+        ? toMillion(topicStatedVnd, Math.round(fin.burnMillion * 3))
         : Math.round(fin.burnMillion * 3);
       const rcf = computeRcf({
         baseCost,
@@ -689,7 +730,7 @@ export function executeConsultingPlaybook(params: {
       const branch = params.route.grillBranch ?? 1;
       const demoReply = buildGrillBranchPayload({
         branch,
-        topic: params.route.grillTopic || params.text.trim().slice(0, 120),
+        topic: topicText,
         answers: params.route.grillAnswers ?? [],
         company: params.company,
         fin,
@@ -730,13 +771,29 @@ export function executeConsultingPlaybook(params: {
         formatMathToon('valuation_roic', roic as unknown as Record<string, unknown>),
       ].join('\n');
 
+      const grossDaysDiag = Math.max(
+        1,
+        Math.round((fin.cashMillion / Math.max(1, fin.burnMillion)) * 30),
+      );
+      const shownDaysDiag =
+        runway.metrics.effectiveRunwayDays >= 900
+          ? grossDaysDiag
+          : runway.metrics.effectiveRunwayDays;
+      const askedFolded = foldVietnamese(params.text);
+      const mentionsLateAndCash =
+        /giao tre|tre don|tre hen/.test(askedFolded) &&
+        /tien mat|it tien|thieu tien/.test(askedFolded);
+
       const bottleneckByIndustry: Record<CeoIndustry, string> = {
-        manufacturing: `Tiền mặt đang bị kẹt ở nợ khách hàng và hàng làm lại (thu gọn được khoảng ${formatMoney(roic.workingCapitalUnlock.cashUnlocked * 1e6)} tiền mặt).`,
+        manufacturing: `Đơn giao trễ và nợ khách hàng chậm thu đang giữ lại khoảng ${formatMoney(roic.workingCapitalUnlock.cashUnlocked * 1e6)} tiền mặt.`,
         retail_fnb: `Tiền thuê mặt bằng và hao hụt nguyên liệu giờ vắng khách đang làm giảm tiền lãi thực nhận (cần kiểm kho hằng tuần và giữ khách cũ).`,
         services: `Người giỏi nhất đang mất nhiều giờ sửa lại việc cũ thay vì chăm sóc nhóm khách mang lại phần lớn doanh thu.`,
       };
-      const bottleneck =
+      let bottleneck =
         params.plan?.content.bottleneck || bottleneckByIndustry[params.company.industry];
+      if (mentionsLateAndCash) {
+        bottleneck = `Cần giữ tiền mặt trước rồi gỡ ngay đơn giao trễ (thu nợ nhanh hơn giúp lấy về khoảng ${formatMoney(roic.workingCapitalUnlock.cashUnlocked * 1e6)}).`;
+      }
 
       const insight: CeoAdvisorInsight = {
         kind: 'debate',
@@ -747,12 +804,12 @@ export function executeConsultingPlaybook(params: {
           {
             role: 'finance',
             title: 'Về tiền mặt',
-            verdict: `Tiền mặt đủ chi ${runway.metrics.effectiveRunwayDays >= 900 ? 'ổn định' : `${runway.metrics.effectiveRunwayDays} ngày`}. Thu nợ sớm hơn 14 ngày và giảm tồn kho 10 ngày sẽ thu về thêm khoảng ${formatMoney(roic.workingCapitalUnlock.cashUnlocked * 1e6)}.`,
+            verdict: `Tiền mặt hiện có đủ chi khoảng ${shownDaysDiag} ngày. Thu nợ sớm hơn 14 ngày và giảm tồn kho 10 ngày sẽ thu về thêm khoảng ${formatMoney(roic.workingCapitalUnlock.cashUnlocked * 1e6)}.`,
           },
           {
             role: 'strategy',
             title: 'Về khách hàng',
-            verdict: `Hiệu quả đồng vốn đạt ${roic.driverTree.roicPct}%/năm. Nên ưu tiên giao đúng hẹn cho nhóm khách đặt đều, giảm nhận các đơn lẻ đòi sửa riêng.`,
+            verdict: `Tiền lãi trên vốn đạt ${String(Math.round(roic.driverTree.roicPct * 10) / 10).replace('.', ',')}%/năm. Nên ưu tiên giao đúng hẹn cho nhóm khách đặt đều, giảm nhận các đơn lẻ đòi sửa riêng.`,
           },
           {
             role: 'ops',
@@ -769,10 +826,10 @@ export function executeConsultingPlaybook(params: {
             sub: 'Khi thu nợ nhanh hơn 14 ngày & giảm tồn kho',
           },
           {
-            label: 'Tỷ suất sinh lời vốn',
-            value: `${roic.driverTree.roicPct}%/năm`,
+            label: 'Lãi trên vốn bỏ ra',
+            value: `${String(Math.round(roic.driverTree.roicPct * 10) / 10).replace('.', ',')}%/năm`,
             tone: roic.driverTree.roicPct >= roic.driverTree.waccPct ? 'good' : 'bad',
-            sub: `So với lãi vay / chi phí vốn ${roic.driverTree.waccPct}%/năm`,
+            sub: `So với lãi vay ngân hàng ~${roic.driverTree.waccPct}%/năm`,
           },
           {
             label: 'Số việc lớn làm cùng lúc',
@@ -811,6 +868,17 @@ export function executeConsultingPlaybook(params: {
     case 'triage-cash': {
       const mathToon = formatMathToon('runway', runway as unknown as Record<string, unknown>);
       const levelLabel = alertToLevelLabel(runway.metrics.alertLevel);
+      const grossDaysTriage = Math.max(
+        1,
+        Math.round((fin.cashMillion / Math.max(1, fin.burnMillion)) * 30),
+      );
+      const shownDaysTriage =
+        runway.metrics.effectiveRunwayDays >= 900
+          ? grossDaysTriage
+          : runway.metrics.effectiveRunwayDays;
+      const cashMonthsTriage = String(
+        Math.round((fin.cashMillion / Math.max(1, fin.burnMillion)) * 10) / 10,
+      ).replace('.', ',');
 
       const insight: CeoAdvisorInsight = {
         kind: 'math',
@@ -827,19 +895,16 @@ export function executeConsultingPlaybook(params: {
             : undefined,
         metrics: [
           {
-            label: 'Số ngày đủ trả chi phí',
-            value:
-              runway.metrics.effectiveRunwayDays >= 900
-                ? 'Thu đủ bù chi'
-                : `${runway.metrics.effectiveRunwayDays} ngày`,
+            label: 'Tiền mặt đủ trả chi phí',
+            value: `Trong ${shownDaysTriage} ngày`,
             tone: alertToTone(runway.metrics.alertLevel),
             sub: `Chi cố định khoảng ${formatMoney(fin.burnMillion * 1e6)}/tháng`,
           },
           {
-            label: 'Mức an toàn tiền mặt',
-            value: `${runway.metrics.csiScore} / 100 điểm`,
+            label: 'Số tháng đủ chi',
+            value: `Khoảng ${cashMonthsTriage} tháng`,
             tone: csiToTone(runway.metrics.csiScore),
-            sub: 'Tính từ tiền mặt, tiền thu vào và nợ quá hạn',
+            sub: 'Mức an toàn là từ 6 tháng trở lên',
           },
           {
             label: 'Nợ khách chưa trả',
@@ -881,7 +946,7 @@ export function executeConsultingPlaybook(params: {
         playbookPrompt: [catalogEntry.playbook, ...hcLines, mathToon].join('\n'),
         demoReply: {
           text: [
-            `Tình hình tiền mặt của ${params.company.name}: ${levelLabel} (mức an toàn ${runway.metrics.csiScore}/100 điểm).`,
+            `Tình hình tiền mặt của ${params.company.name}: ${levelLabel} (đủ chi khoảng ${cashMonthsTriage} tháng, mức an toàn từ 6 tháng).`,
             `${runway.recommendedAction}`,
             `Bước tiếp theo: Em đã chia rõ việc của 3 ngày tới trên thẻ bên dưới. Anh/chị có muốn em viết sẵn tin nhắn Zalo để nhắc khách trả nợ quá hạn ngay hôm nay không?`,
           ].join('\n\n'),
@@ -1030,7 +1095,7 @@ export function executeConsultingPlaybook(params: {
         badge: `Tính kỹ trước khi chi lớn · ${rcf.referenceClass.label}`,
         headline:
           rcf.forecast.capitalShortfallAtP80 > 0
-            ? `Chưa nên chi một cục ${formatMoney(baseCost * 1e6)} — còn thiếu ${formatMoney(rcf.forecast.capitalShortfallAtP80 * 1e6)} tiền dự phòng phát sinh`
+            ? `Chưa nên chi ngay một khoản ${formatMoney(baseCost * 1e6)} — còn thiếu ${formatMoney(rcf.forecast.capitalShortfallAtP80 * 1e6)} tiền dự phòng phát sinh`
             : `Nên chia khoản ${formatMoney(baseCost * 1e6)} thành 3 bước nhỏ để giữ an toàn tiền mặt`,
         gateAlert: {
           level: rcf.forecast.capitalShortfallAtP80 > 0 ? 'red' : 'amber',
@@ -1079,10 +1144,10 @@ export function executeConsultingPlaybook(params: {
         playbookPrompt: [catalogEntry.playbook, ...hcLines, mathToon].join('\n'),
         demoReply: {
           text: [
-            `Khoan chi ngay cả cục tiền lớn anh/chị nhé. Với việc ${rcf.referenceClass.label.toLowerCase()} dự tính ${formatMoney(baseCost * 1e6)}, thực tế thường phát sinh lên khoảng ${formatMoney(rcf.forecast.p80RequiredCapital * 1e6)} và mất chừng ${rcf.forecast.realisticScheduleMonths} tháng mới ổn định.`,
+            `Khoan chi ngay cả khoản tiền lớn anh/chị nhé. Với việc ${rcf.referenceClass.label.toLowerCase()} dự tính ${formatMoney(baseCost * 1e6)}, thực tế thường phát sinh lên khoảng ${formatMoney(rcf.forecast.p80RequiredCapital * 1e6)} và mất chừng ${rcf.forecast.realisticScheduleMonths} tháng mới ổn định.`,
             rcf.forecast.capitalShortfallAtP80 > 0
               ? `- Tiền mặt hiện có khoảng ${formatMoney(fin.cashMillion * 1e6)}, tức còn thiếu ${formatMoney(rcf.forecast.capitalShortfallAtP80 * 1e6)} tiền dự phòng phát sinh — nếu làm một lần rất dễ thiếu tiền giữa chừng.`
-              : `- Dù tiền mặt hiện đủ, nếu chi một cục ngay từ đầu sẽ làm mỏng tiền mặt suốt ${rcf.forecast.realisticScheduleMonths} tháng.`,
+              : `- Dù tiền mặt hiện đủ, nếu chi dồn ngay từ đầu sẽ làm mỏng tiền mặt suốt ${rcf.forecast.realisticScheduleMonths} tháng.`,
             `Bước tiếp theo: Xem 3 bước chia nhỏ trên thẻ bên dưới — tuần này đo thử 5 ca làm việc thực tế xem máy hiện tại đã chạy quá 70% thời gian chưa rồi mới tính bước 2.`,
           ].join('\n\n'),
           quickReplies: [

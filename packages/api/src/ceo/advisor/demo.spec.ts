@@ -277,8 +277,19 @@ describe('demo advisor intents', () => {
       action: 'none',
       companyPatch: { headcount: 50, cashOnHand: 1e9 },
     });
-    expect(turn.text).toContain('Em đã ghi: tiền mặt 1 tỷ, 50 người.');
+    expect(turn.text).toContain('Em đã ghi nhận: tiền mặt 1 tỷ, 50 người.');
     expect(turn.text).toContain('dưới mức an toàn 3 tháng');
     expect(turn.quickReplies?.[0]).toBe('Lập kế hoạch năm 2027');
+  });
+
+  it('routes free-text late-orders + cash questions to a tailored answer even when a plan is locked', async () => {
+    const plan = ceoTestPlanDoc(ceoTestCompany(), 'locked');
+    const turn = await advisor.reply(
+      ceoTestInput('giao trễ đơn, tiền mặt còn ít. Nên làm gì trước?', { plan }),
+    );
+    expect(turn.action).toBe('none');
+    expect(turn.text).toMatch(/giao trễ|trễ đơn/i);
+    expect(turn.text).not.toContain('muốn đổi mục tiêu');
+    expect(turn.text).not.toMatch(/\bin lại\b/i);
   });
 });

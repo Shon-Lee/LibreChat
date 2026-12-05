@@ -94,7 +94,7 @@ function revenueMilestones(totalTy: number, season: number[]): CeoMilestone[] {
     return {
       month,
       value,
-      text: `${month === 12 ? 'Cả năm' : 'Lũy kế'} ${formatNumber(value)} tỷ`,
+      text: `${month === 12 ? 'Cả năm' : 'Cộng dồn'} ${formatNumber(value)} tỷ`,
     };
   });
 }
@@ -140,7 +140,7 @@ const manufacturing: IndustryTemplate = {
     const late = facts?.lateRate ?? 15;
     const where = facts?.lateRate != null ? ` (theo ${facts.fileName})` : '';
     const lost = formatMoney(roundMoney(rev0 * 0.04 * (late / 15), 1e8));
-    return `Khoảng ${formatNumber(late)}% đơn giao trễ${where}, mất ~${lost}/năm đơn lặp lại; khâu gọi khách chốt giờ giao đang chồng chéo giữa kinh doanh và lái xe.`;
+    return `Khoảng ${formatNumber(late)}% đơn giao trễ${where}, mất ~${lost}/năm đơn lặp lại; bước gọi khách chốt giờ giao đang làm trùng giữa kinh doanh và lái xe.`;
   },
   growth: 1.15,
   grossMargin: { from: 22, to: 25 },
@@ -268,11 +268,11 @@ const manufacturing: IndustryTemplate = {
     { role: 'lai_xe', fn: 'ops', title: 'Gọi khách chốt giờ giao', hours: 6 },
   ],
   bulkTitles: [
-    { fn: 'ops', title: 'Chạy máy in' },
-    { fn: 'ops', title: 'Cắt bế' },
-    { fn: 'ops', title: 'Dán và gấp hộp' },
+    { fn: 'ops', title: 'Đứng máy sản xuất' },
+    { fn: 'ops', title: 'Gia công, cắt gọt' },
+    { fn: 'ops', title: 'Lắp ráp, hoàn thiện' },
     { fn: 'ops', title: 'Đóng gói, dán nhãn' },
-    { fn: 'ops', title: 'Bốc xếp, cấp phôi' },
+    { fn: 'ops', title: 'Bốc xếp, cấp nguyên liệu' },
     { fn: 'ops', title: 'Vệ sinh máy cuối ca' },
     { fn: 'ops', title: 'Làm lại hàng lỗi' },
   ],
@@ -299,7 +299,7 @@ const manufacturing: IndustryTemplate = {
         ownerRole: owner('lead'),
         budget: 30e6,
         digits: 0,
-        sourceNote: 'Em ước theo cỡ xưởng bao bì 40–50 người',
+        sourceNote: 'Em ước theo mức thường gặp của xưởng sản xuất 40–50 người.',
       }),
     ],
     ops: [
@@ -341,7 +341,7 @@ const manufacturing: IndustryTemplate = {
       kind: 'automate',
       title: 'Báo giá theo mẫu sẵn',
       detail:
-        'Bảng giá theo khổ hộp và số lượng; nhân viên kinh doanh gửi trong 10 phút thay vì nửa ngày.',
+        'Bảng giá theo quy cách và số lượng đặt; nhân viên kinh doanh gửi trong 10 phút thay vì nửa ngày.',
       roleKeys: [owner('sales')],
       hoursSavedPerWeek: 10,
       moneySavedPerMonth: 0,
@@ -806,11 +806,12 @@ export function buildPlanDraft(company: CeoCompany, options: PlanBuildOptions): 
   };
   const runway =
     company.monthlyFixedCost > 0 ? round(company.cashOnHand / company.monthlyFixedCost) : null;
+  const growthPct = Math.round((template.growth - 1) * 100);
   const revenueSourceNote =
     options.revenueNote ??
     (options.revenueSource === 'estimate'
-      ? `Em ước theo cỡ ${template.label} ${headcount} người`
-      : undefined);
+      ? `Em ước theo mức thường gặp của cơ sở ${template.label} khoảng ${headcount} người.`
+      : `Em tính từ doanh thu năm ngoái (${formatMoney(rev0)}) cộng mức tăng ${growthPct}%/năm.`);
 
   const base: Record<CeoFunctionKey, TargetDraft[]> = {
     sales: [
@@ -837,7 +838,7 @@ export function buildPlanDraft(company: CeoCompany, options: PlanBuildOptions): 
         ownerRole: owner('marketing'),
         budget: roundMoney(revT * marketingShare[company.industry]),
         digits: 0,
-        sourceNote: `Em tính: một nửa phần tăng ${formatMoney(revT - rev0)} đến từ khách mới`,
+        sourceNote: `Em tính giả định một nửa phần doanh thu tăng thêm (${formatMoney(revT - rev0)}) đến từ khách mới.`,
       }),
     ],
     ops: [],
@@ -853,9 +854,9 @@ export function buildPlanDraft(company: CeoCompany, options: PlanBuildOptions): 
         ...(facts?.grossMargin != null
           ? {
               source: 'file' as const,
-              sourceNote: `Từ ${facts.fileName}: lợi nhuận gộp ÷ doanh thu`,
+              sourceNote: `Tính từ tệp ${facts.fileName} bằng lợi nhuận gộp chia cho doanh thu.`,
             }
-          : { sourceNote: `Mức thường gặp của ngành ${template.label}, em ước` }),
+          : { sourceNote: `Em ước theo mức lãi gộp thường gặp của ngành ${template.label}.` }),
       }),
     ],
     people: [
@@ -869,6 +870,7 @@ export function buildPlanDraft(company: CeoCompany, options: PlanBuildOptions): 
         budget: roundMoney(headcount * 1.5e6),
         source: 'owner',
         digits: 0,
+        sourceNote: `Lấy từ tổng số ${headcount} nhân sự anh/chị đã nhập.`,
       }),
       target({
         title: 'Doanh thu mỗi người',
@@ -879,7 +881,7 @@ export function buildPlanDraft(company: CeoCompany, options: PlanBuildOptions): 
         ownerRole: owner('lead'),
         budget: 0,
         digits: 0,
-        sourceNote: 'Em tính: doanh thu chia số người',
+        sourceNote: 'Em tính bằng doanh thu cả năm chia cho tổng số người.',
       }),
     ],
   };
@@ -894,7 +896,7 @@ export function buildPlanDraft(company: CeoCompany, options: PlanBuildOptions): 
         ownerRole: owner('lead'),
         budget: 0,
         source: 'owner',
-        sourceNote: `Em tính: ${formatMoney(company.cashOnHand)} ÷ ${formatMoney(company.monthlyFixedCost)}`,
+        sourceNote: `Em tính từ tiền mặt ${formatMoney(company.cashOnHand)} chia chi phí cố định ${formatMoney(company.monthlyFixedCost)}/tháng.`,
       }),
     );
   }
@@ -907,29 +909,28 @@ export function buildPlanDraft(company: CeoCompany, options: PlanBuildOptions): 
     };
   });
 
-  const growthPct = Math.round((template.growth - 1) * 100);
   const assumptions: CeoPlanDraft['assumptions'] = [
     {
-      text: `Doanh thu ${options.year - 1}: ${formatMoney(rev0)}`,
+      text: `Doanh thu năm ${options.year - 1}: ${formatMoney(rev0)}.`,
       source: options.revenueSource,
     },
     {
-      text: `Ngành ${template.label} giữ được khách cũ thường tăng khoảng ${growthPct}%/năm; em lấy mức đó`,
+      text: `Ngành ${template.label} giữ tốt khách cũ thường tăng khoảng ${growthPct}%/năm nên em tạm lấy mức này.`,
       source: 'estimate',
     },
     facts?.grossMargin != null
       ? {
-          text: `Biên lãi gộp ${formatNumber(facts.grossMargin)}% từ ${facts.fileName}`,
+          text: `Biên lãi gộp ${formatNumber(facts.grossMargin)}% lấy từ tệp ${facts.fileName}.`,
           source: 'file',
         }
       : {
-          text: `Biên lãi gộp ${template.grossMargin.from}% là mức thường gặp của ngành, em ước`,
+          text: `Biên lãi gộp ${template.grossMargin.from}% tạm lấy theo mức thường gặp của ngành ${template.label}.`,
           source: 'estimate',
         },
   ];
   if (company.monthlyFixedCost > 0) {
     assumptions.push({
-      text: `Chi phí cố định ${formatMoney(company.monthlyFixedCost)}/tháng, tiền mặt ${formatMoney(company.cashOnHand)}`,
+      text: `Chi phí cố định ${formatMoney(company.monthlyFixedCost)}/tháng, tiền mặt hiện có ${formatMoney(company.cashOnHand)}.`,
       source: 'owner',
     });
   }

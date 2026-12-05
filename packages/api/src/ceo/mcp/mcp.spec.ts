@@ -140,9 +140,15 @@ describe('CEO-Kit v12 deterministic math, Hard Gates, /grill-me 4-branch flow & 
     expect(b4.insight?.grill?.branch).toBe(4);
     expect(b4.text).toContain('Câu hỏi 4/4');
 
-    const b5 = await sendTurn('Thuê ngoài hoặc làm thử quy mô nhỏ trước khi mua mới');
+    const b5 = await sendTurn('Nhận thử 5 đơn, thu đặt cọc 50% (chi dưới 50 triệu)');
     expect(b5.insight?.grill?.branch).toBe(5);
     expect(b5.insight?.grill?.ifThenRules).toHaveLength(3);
+    // P1-2: Days metric always contains a numeric day count, never text-only "Thu đủ bù chi"
+    expect(b5.insight?.metrics?.[0]?.value).toMatch(/\d+\s*ngày/);
+    expect(b5.insight?.metrics?.[0]?.value).not.toContain('Thu đủ bù chi');
+    // P1-3: Single source of truth for money — echoes the owner's 50 triệu limit everywhere
+    expect(b5.insight?.grill?.ifThenRules?.[0]).toContain('50 triệu');
+    expect(b5.insight?.grill?.applyPrompt).toContain('50 triệu');
     expect(b5.insight?.grill?.applyPrompt).toContain('Kế hoạch năm');
 
     // Step 6: Applying the locked Decision into the Annual Plan & down into Weekly Tasks!
@@ -150,8 +156,36 @@ describe('CEO-Kit v12 deterministic math, Hard Gates, /grill-me 4-branch flow & 
     expect(appliedTurn.action).toBe('plan');
     expect(appliedTurn.plan).toBeDefined();
     expect(appliedTurn.plan!.notDo[0]).toContain('thử 2 tuần');
+    const opsTargets = appliedTurn.plan!.functions.find((f) => f.key === 'ops')?.targets ?? [];
+    expect(opsTargets[0]?.budget).toBe(50_000_000);
     const weekly = buildWeeklyDraft(assignPlanIds(appliedTurn.plan!));
     expect(weekly.items.some((i) => i.title.includes('Thử 2 tuần'))).toBe(true);
+
+    // P1-4: Free-text operational + cash question gets a tailored diagnosis, and unknown text gets honest fallback
+    const freeDiag = await advisor.reply({
+      company,
+      plan: null,
+      pendingPlan: null,
+      files: [],
+      history: [],
+      text: 'giao trễ đơn, tiền mặt còn ít. Nên làm gì trước?',
+      now: new Date('2026-12-04T00:00:00.000Z'),
+    });
+    expect(freeDiag.insight?.skill).toBe('diagnose');
+    expect(freeDiag.text).toContain('giao trễ');
+    expect(freeDiag.text).not.toContain('in lại');
+
+    const unknownTurn = await advisor.reply({
+      company,
+      plan: null,
+      pendingPlan: null,
+      files: [],
+      history: [],
+      text: 'Hôm nay trời mưa có nên đi đánh cầu lông không?',
+      now: new Date('2026-12-04T00:00:00.000Z'),
+    });
+    expect(unknownTurn.text).toContain('Em chưa hiểu rõ câu này');
+    expect(unknownTurn.text).not.toContain('in lại');
   });
 
   it('injects only the single lazy playbook + ceo-math TOON into LLM advisor and blocks premature plan generation during Grill-me', async () => {
@@ -224,7 +258,10 @@ describe('CEO-Kit v12 deterministic math, Hard Gates, /grill-me 4-branch flow & 
     expect(resources.length).toBeGreaterThanOrEqual(10);
 
     const grillResource = await client.readResource({ uri: 'ceo://skills/grill-me' });
-    expect(String(grillResource.contents[0]?.text)).toContain('CHẾ ĐỘ PHẢN BIỆN THẲNG');
+    const firstContent = grillResource.contents[0];
+    expect(firstContent && 'text' in firstContent ? firstContent.text : '').toContain(
+      'CHẾ ĐỘ PHẢN BIỆN THẲNG',
+    );
 
     const mathCall = await client.callTool({
       name: 'ceo_math_engine',
