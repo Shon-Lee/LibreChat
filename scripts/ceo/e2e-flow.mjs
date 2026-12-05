@@ -301,7 +301,7 @@ async function runViewport(browser, vp) {
   // 4. evidence drawer from the canvas
   await page
     .locator('.cos-panel')
-    .getByRole('button', { name: /Xem căn cứ/ })
+    .getByRole('button', { name: /Xem căn cứ|Vì sao có các số này/ })
     .first()
     .click();
   await page.locator('.cos-drawer').waitFor();
@@ -328,7 +328,7 @@ async function runViewport(browser, vp) {
     await create.click();
   }
   await page.locator('.cos-task').first().waitFor({ timeout: 60000 });
-  const accept = page.locator('.cos-task').getByRole('button', { name: 'Nhận', exact: true });
+  const accept = page.locator('.cos-task').getByRole('button', { name: /^(Nhận|Đồng ý)$/ });
   if (await accept.count()) {
     await accept.first().click();
     await page.waitForTimeout(800);
@@ -365,7 +365,7 @@ async function runViewport(browser, vp) {
   await openArtifactFromChat(page);
   await page
     .locator('.cos-panel')
-    .getByRole('button', { name: /Xem căn cứ/ })
+    .getByRole('button', { name: /Xem căn cứ|Vì sao có các số này/ })
     .first()
     .click();
   await page.locator('.cos-drawer .cos-src-card').first().waitFor();

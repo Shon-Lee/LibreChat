@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { CEO_FUNCTIONS } from 'librechat-data-provider';
-import { CalendarDays, Clock, Wallet } from 'lucide-react';
+import { CalendarDays, Clock, UserRound, Wallet } from 'lucide-react';
 import type {
   CeoPlanDoc,
   CeoWeeklyDoc,
@@ -28,12 +28,6 @@ export function weekDeadline(weekOf: string): string {
   const [y, m, d] = weekOf.split('-').map(Number);
   const date = new Date(y, m - 1, d + 4);
   return formatShortDate(date.toISOString());
-}
-
-function initials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  const letters = parts.slice(0, 2).map((part) => part[0]);
-  return (letters.join('') || '?').toUpperCase();
 }
 
 function ItemEditor({
@@ -221,10 +215,8 @@ function TaskRow({
           <b>{localize('com_cos_task_result_short')}</b> {item.expectedResult}
         </p>
       </div>
-      <div className="cos-task-who">
-        <span className="cos-avatar" aria-hidden="true">
-          {initials(owner)}
-        </span>
+      <div className="cos-task-who" title={owner}>
+        <UserRound size={14} aria-hidden="true" />
         <span>
           <span className="sr-only">{localize('com_cos_task_owner')}: </span>
           {owner}
@@ -243,7 +235,9 @@ function TaskRow({
             <CalendarDays size={13} aria-hidden="true" />
             <span className="sr-only">{localize('com_cos_task_deadline')}</span>
           </dt>
-          <dd>{weekDeadline(weekly.content.weekOf)}</dd>
+          <dd>
+            {localize('com_cos_task_due_friday', { date: weekDeadline(weekly.content.weekOf) })}
+          </dd>
         </div>
         {item.moneyLimit > 0 && (
           <div title={localize('com_cos_task_money')}>
@@ -251,7 +245,7 @@ function TaskRow({
               <Wallet size={13} aria-hidden="true" />
               <span className="sr-only">{localize('com_cos_task_money')}</span>
             </dt>
-            <dd>≤ {formatMoney(item.moneyLimit)}</dd>
+            <dd>{localize('com_cos_task_money_max', { money: formatMoney(item.moneyLimit) })}</dd>
           </div>
         )}
       </dl>

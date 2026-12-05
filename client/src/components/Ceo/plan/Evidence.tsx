@@ -200,7 +200,13 @@ export default function Evidence({
             {ownerTargets.map((target) => (
               <article className="cos-src-card" data-state="owner" key={target.id}>
                 <header>
-                  <span className="cos-src-badge">{localize('com_cos_ev_badge_owner')}</span>
+                  <span className="cos-src-badge">
+                    {localize(
+                      target.sourceNote?.startsWith('Em tính')
+                        ? 'com_cos_ev_badge_computed'
+                        : 'com_cos_ev_badge_owner',
+                    )}
+                  </span>
                   <b title={target.title}>{target.title}</b>
                 </header>
                 {target.sourceNote && <p>{target.sourceNote}</p>}

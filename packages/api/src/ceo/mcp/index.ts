@@ -208,8 +208,8 @@ export function createCeoMcpServer(options: CeoMcpServerOptions = {}): McpServer
       const b = branch as 1 | 2 | 3 | 4 | 5;
       const focus =
         b <= 4
-          ? `Nhánh ${b}/4 (${GRILL_BRANCH_LABELS[b - 1]})`
-          : 'Bước 5/5: Khóa Bản Chốt Phán Quyết + 3 Rào trước Nếu–Thì';
+          ? `Câu hỏi ${b}/4 (${GRILL_BRANCH_LABELS[b - 1]})`
+          : 'Bước 5/5: Kết luận & Khi nào nên dừng';
       const text = [
         `#GRILL_STEP:branch=${b}|focus=${focus}|topic=${topic}`,
         ...(answers?.length ? [`#DA_TRA_LOI:${answers.join(' | ')}`] : []),

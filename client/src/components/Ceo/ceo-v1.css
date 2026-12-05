@@ -3329,7 +3329,7 @@
 }
 .cos-lg-slot {
   flex: none;
-  width: 74px;
+  width: 82px;
   transition: width 260ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .cos-lg-slot[data-pinned='true'] {
@@ -3341,8 +3341,8 @@
   bottom: 10px;
   left: 8px;
   z-index: 45;
-  width: 58px;
-  padding: 10px 7px;
+  width: 66px;
+  padding: 10px 4px;
   align-items: stretch;
   gap: 6px;
   border-radius: 20px;
@@ -5296,6 +5296,94 @@
     padding: 0 2px;
     font-size: 10.5px;
   }
+  .cos-settings-dialog .cos-edit {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.cos-rail.cos-lg-sidebar[data-expanded='false'] .cos-lg-item {
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  min-height: 54px;
+  padding: 6px 2px;
+}
+.cos-rail-cap {
+  font-size: 10px;
+  line-height: 1.15;
+  font-weight: 600;
+  color: var(--ink2);
+  text-align: center;
+  max-width: 60px;
+  white-space: nowrap;
+}
+.cos-tech-details {
+  margin-top: 10px;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.cos-tech-details > summary {
+  cursor: pointer;
+  font-size: 12.5px;
+  color: var(--muted);
+  user-select: none;
+}
+.cos-tech-details[open] > summary {
+  margin-bottom: 8px;
+}
+.cos-more-menu {
+  position: relative;
+}
+.cos-more-menu > summary {
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+}
+.cos-more-menu > summary::-webkit-details-marker {
+  display: none;
+}
+.cos-more-pop {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 30;
+  min-width: 190px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+}
+.cos-more-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 13.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.cos-more-item:hover {
+  background: var(--hover);
+}
+.cos .cos-task-state {
+  border: 0;
+  background: transparent;
+  padding: 0 4px;
+  font-weight: 600;
+  font-size: 12.5px;
+}
+.cos-demo-strip {
+  padding: 6px 14px;
+  font-size: 13px;
 }
 @media print {
   body * {

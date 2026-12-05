@@ -209,7 +209,11 @@ function TargetLine({
           <b className="num">{targetRange(target)}</b>
         </div>
         <span className="cos-src" data-source={target.source} title={target.sourceNote}>
-          {localize(SOURCE_LABEL[target.source])}
+          {localize(
+            target.source === 'owner' && target.sourceNote?.startsWith('Em tính')
+              ? 'com_cos_source_computed_owner'
+              : SOURCE_LABEL[target.source],
+          )}
         </span>
       </div>
       <TargetBullet target={target} fnKey={fnKey} />
@@ -325,7 +329,7 @@ function MilestoneTrajectorySvg({
         month: m.month,
         x,
         y,
-        label: m.value != null && lead ? formatValue(m.value, lead.unit) : `T${m.month}`,
+        label: m.value != null && lead ? formatValue(m.value, lead.unit) : `Tháng ${m.month}`,
         text: m.text,
       };
     });
@@ -392,11 +396,11 @@ function MilestoneTrajectorySvg({
                 x={pt.x}
                 y={125}
                 textAnchor="middle"
-                fontSize="10.5"
+                fontSize="8.8"
                 fontWeight={active ? '700' : '500'}
                 fill="currentColor"
               >
-                T{pt.month}
+                {`Tháng ${pt.month}`}
               </text>
               {active && (
                 <text
@@ -504,11 +508,13 @@ export default function Detail({
             </button>
           </div>
 
-          <MilestoneTrajectorySvg
-            fn={fn}
-            selectedMonths={selected.months}
-            onSelectMonth={selectMonthFromChart}
-          />
+          {allMonths && (
+            <MilestoneTrajectorySvg
+              fn={fn}
+              selectedMonths={selected.months}
+              onSelectMonth={selectMonthFromChart}
+            />
+          )}
 
           <div className="cos-mchips" role="group" aria-label={localize('com_cos_fd_months')}>
             {chips.map((chip) => (

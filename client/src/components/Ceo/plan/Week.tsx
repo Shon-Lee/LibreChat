@@ -92,29 +92,28 @@ export function WeekLock({ weekly }: { weekly: CeoWeeklyDoc }) {
     return null;
   }
   const open = computeWeeklyProgress(weekly.content).suggested;
+  if (open > 0) {
+    return (
+      <span className="cos-lock-hint" id="cos-week-lock-hint">
+        {localize('com_cos_weekly_lock_left', { n: open })}
+      </span>
+    );
+  }
   return (
-    <>
-      {open > 0 && (
-        <span className="cos-lock-hint" id="cos-week-lock-hint">
-          {localize('com_cos_weekly_lock_left', { n: open })}
-        </span>
-      )}
-      <button
-        type="button"
-        className={open === 0 ? 'cos-btn cos-btn-sm cos-btn-pri' : 'cos-btn cos-btn-sm'}
-        disabled={lock.isLoading || open > 0}
-        aria-describedby={open > 0 ? 'cos-week-lock-hint' : undefined}
-        onClick={() =>
-          lock.mutate(weekly.id, {
-            onSuccess: () => toast(localize('com_cos_toast_week_locked')),
-            onError: () => toast(localize('com_cos_error_generic')),
-          })
-        }
-      >
-        <Lock size={14} aria-hidden="true" />
-        {localize('com_cos_weekly_lock')}
-      </button>
-    </>
+    <button
+      type="button"
+      className="cos-btn cos-btn-sm cos-btn-pri"
+      disabled={lock.isLoading}
+      onClick={() =>
+        lock.mutate(weekly.id, {
+          onSuccess: () => toast(localize('com_cos_toast_week_locked')),
+          onError: () => toast(localize('com_cos_error_generic')),
+        })
+      }
+    >
+      <Lock size={14} aria-hidden="true" />
+      {localize('com_cos_weekly_lock')}
+    </button>
   );
 }
 
@@ -226,7 +225,7 @@ function WeeklyCockpit({ weekly }: { weekly: CeoWeeklyDoc }) {
         <div className="cos-cap-meter">
           <div className="cos-cap-head">
             <span>{localize('com_cos_week_budget_cap')}</span>
-            <b>{totalMoney > 0 ? `≤ ${formatMoney(totalMoney)}` : localize('com_cos_no_money')}</b>
+            <b>{totalMoney > 0 ? formatMoney(totalMoney) : localize('com_cos_no_money')}</b>
           </div>
           <div className="cos-cap-bar cos-cap-bar-teal" aria-hidden="true">
             <i
@@ -458,6 +457,8 @@ export default function WeekView({
 
         <span className="cos-grow" />
 
+        {weekly && <WeekLock weekly={weekly} />}
+
         {weekly && weekly.status === 'draft' && suggestedCount > 0 && (
           <button
             type="button"
@@ -474,30 +475,49 @@ export default function WeekView({
           </button>
         )}
 
-        {weekly && weekly.status === 'draft' && (
+        {weekly && weekly.status === 'locked' && (
           <button
             type="button"
-            className="cos-btn cos-btn-sm"
-            onClick={() => setAdding(!adding)}
-            aria-expanded={adding}
-          >
-            <Plus size={14} aria-hidden="true" />
-            {localize('com_cos_week_add_task')}
-          </button>
-        )}
-
-        {weekly && <WeekLock weekly={weekly} />}
-        {weekly && (
-          <button
-            type="button"
-            className={
-              weekly.status === 'locked' ? 'cos-btn cos-btn-sm cos-btn-pri' : 'cos-btn cos-btn-sm'
-            }
+            className="cos-btn cos-btn-sm cos-btn-pri"
             onClick={() => setExportScope('')}
           >
             <Send size={14} aria-hidden="true" />
             {localize('com_cos_week_export')}
           </button>
+        )}
+
+        {weekly && weekly.status === 'draft' && (
+          <details className="cos-more-menu">
+            <summary className="cos-btn cos-btn-sm">{localize('com_cos_week_more')}</summary>
+            <div className="cos-more-pop">
+              <button
+                type="button"
+                className="cos-more-item"
+                onClick={(e) => {
+                  (
+                    e.currentTarget.closest('details') as HTMLDetailsElement | null
+                  )?.removeAttribute('open');
+                  setAdding(!adding);
+                }}
+              >
+                <Plus size={14} aria-hidden="true" />
+                {localize('com_cos_week_add_task')}
+              </button>
+              <button
+                type="button"
+                className="cos-more-item"
+                onClick={(e) => {
+                  (
+                    e.currentTarget.closest('details') as HTMLDetailsElement | null
+                  )?.removeAttribute('open');
+                  setExportScope('');
+                }}
+              >
+                <Send size={14} aria-hidden="true" />
+                {localize('com_cos_week_export')}
+              </button>
+            </div>
+          </details>
         )}
       </div>
 
@@ -615,6 +635,7 @@ export default function WeekView({
         <ExportDialog
           doc={weeklyPlan}
           weekly={weekly}
+          mode="weekly"
           initialScope={exportScope || undefined}
           onClose={() => setExportScope(null)}
         />

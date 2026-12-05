@@ -216,9 +216,14 @@ export default function ChatScreen({
 
   useEffect(() => {
     const node = streamRef.current;
-    if (node) {
-      node.scrollTop = node.scrollHeight;
+    if (!node) {
+      return;
     }
+    if (messages.length === 0 && !send.isLoading) {
+      node.scrollTop = 0;
+      return;
+    }
+    node.scrollTop = node.scrollHeight;
   }, [messages.length, send.isLoading, streamDelta, streamSteps.length]);
 
   const handleStreamEvent = useCallback((event: CeoStreamEvent) => {
@@ -474,7 +479,10 @@ export default function ChatScreen({
                     <button
                       type="button"
                       className="cos-starter"
-                      onClick={() => submit(localize('com_cos_starter_grill_text'), [], 'grill-me')}
+                      onClick={() => {
+                        setSkillMode('grill-me');
+                        composer.current?.focus();
+                      }}
                     >
                       <Flame size={20} aria-hidden="true" />
                       <span>

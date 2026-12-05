@@ -17,6 +17,7 @@ export default function OrgView({ doc, overview }: { doc: CeoPlanDoc; overview?:
   const busiest = [...metrics.roles].sort((a, b) => (b.loadRatio ?? 0) - (a.loadRatio ?? 0))[0];
   const overPct =
     metrics.roles.length > 0 ? Math.round((over.length / metrics.roles.length) * 100) : 0;
+  const weeklyAddedHours = metrics.roles.reduce((sum, role) => sum + role.weeklyHours, 0);
 
   return (
     <div className="cos-view">
@@ -24,6 +25,11 @@ export default function OrgView({ doc, overview }: { doc: CeoPlanDoc; overview?:
         <span className="cos-badge" data-status={doc.status}>
           {localize('com_cos_org_from_plan', { year: doc.content.year, v: doc.version })}
         </span>
+        {weeklyAddedHours > 0 && (
+          <span className="cos-muted cos-small">
+            {localize('com_cos_org_weekly_added', { hours: hoursShort(weeklyAddedHours) })}
+          </span>
+        )}
         {metrics.appliedLeanCount > 0 && (
           <span className="cos-badge" data-status="locked">
             <Sparkles size={12} aria-hidden="true" />{' '}

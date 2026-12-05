@@ -332,24 +332,14 @@ function Idea({
       </header>
       <h4>{idea.title}</h4>
       {idea.detail && <p>{idea.detail}</p>}
-      <dl className="cos-kv">
-        {idea.roleKeys.length > 0 && (
+      {idea.roleKeys.length > 0 && (
+        <dl className="cos-kv">
           <div>
             <dt>{localize('com_cos_lean_roles')}</dt>
             <dd>{idea.roleKeys.map((key) => roleName(roles, key)).join(', ')}</dd>
           </div>
-        )}
-        <div>
-          <dt>{localize('com_cos_lean_origin')}</dt>
-          <dd>
-            {localize(
-              idea.origin === 'computed'
-                ? 'com_cos_lean_origin_computed'
-                : 'com_cos_lean_origin_advisor',
-            )}
-          </dd>
-        </div>
-      </dl>
+        </dl>
+      )}
       <footer>
         <button
           type="button"
@@ -363,8 +353,11 @@ function Idea({
             </>
           ) : (
             <>
-              <Sparkles size={13} aria-hidden="true" />{' '}
-              {localize(doc ? 'com_cos_lean_apply_now' : 'com_cos_lean_apply')}
+              <Sparkles size={13} aria-hidden="true" /> {!doc && localize('com_cos_lean_apply')}
+              {doc &&
+                localize(
+                  doc.status === 'locked' ? 'com_cos_lean_apply_new' : 'com_cos_lean_apply_now',
+                )}
             </>
           )}
         </button>

@@ -228,7 +228,7 @@ async function ensureDraftPlan(
     mode: 'ai',
     seriesId: state.plan.seriesId,
     sourceFileIds: state.plan.sourceFileIds,
-    changeNote: 'Bản nháp mới từ Quân sư',
+    changeNote: 'Bản nháp mới từ Trợ lý',
   })) as CeoPlanDoc;
   return { draft: forked, lockedExists: true };
 }

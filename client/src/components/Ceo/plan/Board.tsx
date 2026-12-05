@@ -78,7 +78,10 @@ export default function Board({
   );
   const [fnKey, setFnKey] = useState<CeoFunctionKey>(initialFn ?? 'sales');
   const [evidence, setEvidence] = useState(false);
-  const [exportScope, setExportScope] = useState<string | null>(null);
+  const [exportState, setExportState] = useState<{
+    scope: string;
+    mode: 'plan' | 'weekly';
+  } | null>(null);
   const tileRefs = useRef<Partial<Record<CeoFunctionKey, HTMLButtonElement | null>>>({});
 
   useEffect(() => {
@@ -183,7 +186,7 @@ export default function Board({
         <button
           type="button"
           className="cos-btn cos-btn-sm"
-          onClick={() => setExportScope('')}
+          onClick={() => setExportState({ scope: '', mode: 'plan' })}
           aria-label={localize('com_cos_export_open_sr')}
         >
           <Send size={15} aria-hidden="true" />
@@ -512,7 +515,11 @@ export default function Board({
                     <span className="cos-tile-n">{i + 1}. </span>
                     {localize(FUNCTION_LABEL[key])}
                   </b>
-                  {overloaded && <span className="cos-flag">{localize('com_cos_load_over')}</span>}
+                  {overloaded && owner && (
+                    <span className="cos-flag">
+                      {localize('com_cos_role_over', { role: owner.name })}
+                    </span>
+                  )}
                 </span>
                 {target && (
                   <span className="cos-tile-target">
@@ -532,7 +539,9 @@ export default function Board({
                     </span>
                   )}
                   {rollup && rollup.budget > 0 && (
-                    <span className="num">{formatMoney(rollup.budget)}</span>
+                    <span className="num">
+                      {localize('com_cos_per_year', { money: formatMoney(rollup.budget) })}
+                    </span>
                   )}
                   {(!rollup || rollup.budget <= 0) && tasks != null && (
                     <span>
@@ -554,7 +563,7 @@ export default function Board({
               fn={fn}
               weeklyPlan={weeklyPlan}
               weekly={weekly}
-              onZalo={setExportScope}
+              onZalo={(scope) => setExportState({ scope, mode: 'weekly' })}
             />
           )}
           <Lean doc={doc} metrics={metrics} roles={plan.roles} />
@@ -562,12 +571,13 @@ export default function Board({
         <p className="cos-muted cos-board-note">{localize('com_cos_versions_note')}</p>
       </div>
       {evidence && <Evidence doc={doc} metrics={metrics} onClose={() => setEvidence(false)} />}
-      {exportScope != null && (
+      {exportState != null && (
         <ExportDialog
           doc={doc}
           weekly={weekly}
-          initialScope={exportScope || undefined}
-          onClose={() => setExportScope(null)}
+          mode={exportState.mode}
+          initialScope={exportState.scope || undefined}
+          onClose={() => setExportState(null)}
         />
       )}
     </div>

@@ -22,7 +22,6 @@ import {
   useCeoCompaniesQuery,
   useCeoPatchCompanyMutation,
   useCeoCreateCompanyMutation,
-  useCeoDocsQuery,
 } from '~/data-provider';
 import {
   ARTIFACT_PARAM,
@@ -230,23 +229,26 @@ function SettingsDialog({
         />
         <p className="cos-muted cos-small cos-settings-note">{localize('com_cos_settings_note')}</p>
         <VoiceSetting />
-        <section className="cos-settings-engine">
-          <div>
-            <strong>{localize('com_cos_settings_engine_title')}</strong>
-            <p className="cos-muted cos-small">{localize('com_cos_settings_engine_desc')}</p>
-          </div>
-          <button
-            type="button"
-            className="cos-btn cos-btn-sm"
-            onClick={() => {
-              close();
-              onOpenEngine();
-            }}
-          >
-            <ShieldCheck size={15} aria-hidden="true" />
-            <span>{localize('com_cos_settings_engine_btn')}</span>
-          </button>
-        </section>
+        <details className="cos-tech-details">
+          <summary>{localize('com_cos_settings_tech_toggle')}</summary>
+          <section className="cos-settings-engine">
+            <div>
+              <strong>{localize('com_cos_settings_engine_title')}</strong>
+              <p className="cos-muted cos-small">{localize('com_cos_settings_engine_desc')}</p>
+            </div>
+            <button
+              type="button"
+              className="cos-btn cos-btn-sm"
+              onClick={() => {
+                close();
+                onOpenEngine();
+              }}
+            >
+              <ShieldCheck size={15} aria-hidden="true" />
+              <span>{localize('com_cos_settings_engine_btn')}</span>
+            </button>
+          </section>
+        </details>
       </div>
       <div className="cos-dialog-foot">
         <button type="button" className="cos-btn" onClick={() => logout()}>
@@ -369,15 +371,9 @@ function PlanScreen({ route, overview }: { route: PlanRoute; overview?: CeoOverv
   );
 }
 
-function PlanTabs({ view, overview }: { view: PlanViewKey; overview?: CeoOverview }) {
+function PlanTabs({ view }: { view: PlanViewKey }) {
   const localize = useLocalize();
   const navigate = useNavigate();
-  const { company } = useCeo();
-  const docs = useCeoDocsQuery(company.id, {});
-  const count: Partial<Record<PlanViewKey, number>> = {
-    week: overview?.weekly?.content.items.filter((item) => item.status !== 'skipped').length,
-    library: docs.data?.items.length,
-  };
   return (
     <nav className="cos-seg" aria-label={localize('com_cos_views_label')}>
       {VIEW_TABS.map((tab) => (
@@ -396,7 +392,6 @@ function PlanTabs({ view, overview }: { view: PlanViewKey; overview?: CeoOvervie
           <span className="cos-seg-short" aria-hidden="true">
             {localize(tab.short)}
           </span>
-          {count[tab.key] != null && <span className="cos-count num">{count[tab.key]}</span>}
         </a>
       ))}
     </nav>
@@ -430,7 +425,9 @@ function Shell({
   const pending = useRef<PendingAsk | null>(null);
   const threadId = route.screen === 'chat' ? route.threadId : undefined;
   const mode = status.data?.mode ?? 'demo';
-  const showDemoStrip = company.name === DEMO_COMPANY_NAME && !demoStripHidden;
+  const onDemoStripRoute =
+    (route.screen === 'chat' && !threadId) || (route.screen === 'plan' && route.view === 'plan');
+  const showDemoStrip = company.name === DEMO_COMPANY_NAME && !demoStripHidden && onDemoStripRoute;
 
   useEffect(() => rememberThread(threadId), [threadId]);
 
@@ -531,7 +528,7 @@ function Shell({
                 <h1>{localize('com_cos_nav_plan')}</h1>
                 <small>{company.name}</small>
               </div>
-              <PlanTabs view={route.view} overview={overview.data} />
+              <PlanTabs view={route.view} />
               <div className="cos-top-actions">
                 <button
                   type="button"
@@ -579,7 +576,7 @@ function Shell({
               <div className="cos-demo-strip-act">
                 <button
                   type="button"
-                  className="cos-btn cos-btn-sm cos-btn-pri"
+                  className="cos-btn cos-btn-sm"
                   onClick={() => setNewCompanyOpen(true)}
                 >
                   <Plus size={14} aria-hidden="true" />

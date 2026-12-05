@@ -827,8 +827,8 @@ export function computeValuationRoic({
 
   const verdict =
     roicPct < Number(waccPct)
-      ? `TĂNG TRƯỞNG ĐỐT TIỀN (Sinh lời vốn ${roicPct}% < Lãi vốn ${waccPct}%): Càng bơm doanh thu lúc này càng âm tiền mặt (${economicProfit} tr/năm). Phải rút ngắn ngày thu nợ và tồn kho trước.`
-      : `SINH LỜI TỐT (Sinh lời vốn ${roicPct}% > Lãi vốn ${waccPct}%): Nếu rút bớt 14 ngày nợ khách và 10 ngày tồn kho, công ty rút về ngay +${cashUnlocked} tr tiền tươi trong két.`;
+      ? `CẦN THU HỒI VỐN TRƯỚC (Sinh lời vốn ${roicPct}% < Chi phí vốn ${waccPct}%): Mở rộng lúc này làm hụt tiền mặt (${economicProfit} triệu/năm). Cần thu nợ sớm hơn và giảm tồn kho trước.`
+      : `SINH LỜI TỐT (Sinh lời vốn ${roicPct}% > Chi phí vốn ${waccPct}%): Nếu thu nợ sớm hơn 14 ngày và giảm 10 ngày tồn kho, công ty có thêm khoảng +${cashUnlocked} triệu tiền mặt hiện có.`;
 
   return {
     module: 'valuation-roic',

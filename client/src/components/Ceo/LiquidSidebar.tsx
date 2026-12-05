@@ -189,7 +189,8 @@ export default function LiquidSidebar({
       key: 'org',
       label: localize('com_cos_view_org'),
       icon: Network,
-      badge: overRoles.length > 0 ? `${overRoles.length}!` : undefined,
+      badge:
+        overRoles.length > 0 ? localize('com_cos_lg_over_n', { n: overRoles.length }) : undefined,
       warn: overRoles.length > 0,
     },
     {
@@ -294,6 +295,11 @@ export default function LiquidSidebar({
                 }
               >
                 <MessageSquare size={19} aria-hidden="true" />
+                {!expanded && (
+                  <small className="cos-rail-cap" aria-hidden="true">
+                    {localize('com_cos_nav_chat')}
+                  </small>
+                )}
                 <span className="cos-lg-label">{localize('com_cos_nav_chat')}</span>
               </a>
               {expanded && (
@@ -337,6 +343,11 @@ export default function LiquidSidebar({
               onClick={(event) => go(event, PLAN_PATHS.plan)}
             >
               <FolderOpen size={19} aria-hidden="true" />
+              {!expanded && (
+                <small className="cos-rail-cap" aria-hidden="true">
+                  {localize('com_cos_view_plan_short')}
+                </small>
+              )}
               <span className="cos-lg-label">{localize('com_cos_nav_plan')}</span>
               {!expanded && overRoles.length > 0 && (
                 <span className="cos-lg-pip" aria-hidden="true" />
@@ -455,6 +466,11 @@ export default function LiquidSidebar({
             title={!expanded ? localize('com_cos_settings') : undefined}
           >
             <Settings size={19} aria-hidden="true" />
+            {!expanded && (
+              <small className="cos-rail-cap" aria-hidden="true">
+                {localize('com_cos_settings')}
+              </small>
+            )}
             <span className="cos-lg-label">{localize('com_cos_settings')}</span>
           </button>
         </div>

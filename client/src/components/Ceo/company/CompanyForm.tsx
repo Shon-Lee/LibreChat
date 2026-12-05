@@ -14,7 +14,10 @@ export const INDUSTRY_LABEL: Record<CeoIndustry, TranslationKeys> = {
 const MILLION = 1e6;
 
 function toMillion(value?: number): string {
-  return value ? String(Math.round(value / MILLION)) : '';
+  if (!value) {
+    return '';
+  }
+  return formatMoney(value);
 }
 
 function fromMillion(raw: string): number {
@@ -36,6 +39,9 @@ function fromMillion(raw: string): number {
   }
   if (/\bty\b|\d+ty/.test(folded)) {
     return Math.round(num * 1e9);
+  }
+  if (/\b(nghin|ngan)\b/.test(folded)) {
+    return Math.round(num * 1e3);
   }
   return Math.round(num * MILLION);
 }

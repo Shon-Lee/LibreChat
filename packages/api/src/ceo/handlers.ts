@@ -313,7 +313,7 @@ export function createCeoHandlers(
     ];
     const title = thread.title
       ? undefined
-      : (body.text || files[0]?.name || 'Hỏi quân sư').slice(0, 60);
+      : (body.text || files[0]?.name || 'Cuộc trò chuyện mới').slice(0, 60);
     const updated = await db.appendCeoMessages(scope, thread.id, messages, title);
     if (!updated) {
       throw notFound();

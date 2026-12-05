@@ -67,10 +67,10 @@ export function planChangeNote(previous: PlanShape, next: PlanShape): string {
   }
   const notes = changes.slice(0, 3);
   if (changes.length > notes.length) {
-    notes.push(`và ${changes.length - notes.length} đích khác`);
+    notes.push(`và ${changes.length - notes.length} mục tiêu khác`);
   }
   if (previous.bottleneck !== next.bottleneck && next.bottleneck) {
-    notes.push('nút thắt tính lại');
+    notes.push('cập nhật lại chỗ đang kẹt');
   }
   return notes.length ? `Đổi ${notes.join('; ')}` : 'Lập lại kế hoạch';
 }

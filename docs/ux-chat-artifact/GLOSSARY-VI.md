@@ -20,9 +20,10 @@
 | `playbook` / `bài tư vấn`                                                                | `chủ đề cần hỏi`                    | Cách gọi các nhóm câu hỏi hỗ trợ chủ doanh nghiệp                                                                                               |
 | `Tính toán nội bộ · Bảo mật trên máy` / `Bảo mật nội bộ` (nhãn cam trên thanh đầu trang) | _(Bỏ khỏi thanh đầu trang)_         | Giảm nhiễu thị giác; câu cam kết bảo mật đặt gọn dưới màn chào mừng và trong `Cài đặt`                                                          |
 | `Marketing`                                                                              | `Tìm khách mới`                     | Tên mảng thứ 2 trong 5 mảng công việc (thay từ tiếng Anh)                                                                                       |
-| `Nhân sự/bộ máy`                                                                         | `Nhân sự`                           | Tên mảng thứ 5 ngắn gọn; `Bộ máy` dành riêng cho trang xem khối lượng việc                                                                      |
+| `Nhân sự/bộ máy` / `Bộ máy`                                                              | `Nhân sự` / `Nhân sự & việc`        | Mảng thứ 5 là `Nhân sự`; tab xem khối lượng việc là `Nhân sự & việc`                                                                            |
 | `Bán lẻ / F&B`                                                                           | `Bán lẻ, ăn uống`                   | Bỏ viết tắt tiếng Anh `F&B`                                                                                                                     |
-| `ON` / `A+`                                                                              | `Đang bật` / `Chữ to`               | Nút cỡ chữ trong thanh bên                                                                                                                      |
+| `ON` / `A+` / `Đang bật` / `Chữ to`                                                      | `Cỡ chữ lớn` (`Bật` / `Tắt`)        | Nút cỡ chữ rõ trạng thái `Bật` / `Tắt`                                                                                                          |
+| `Bản 1`, `Bản số 1`                                                                      | `Lần 1`, `Lần soạn`                 | Giữ `Bản nháp` / `Đã chốt` cho trạng thái; số thứ tự viết `Lần 1` để không trùng với `Bản đã lưu`                                               |
 | `tệp` / `file` (dùng lẫn lộn)                                                            | `tệp số liệu` (hoặc `tệp`)          | Thống nhất cách gọi tệp Excel, PDF, ảnh tải lên                                                                                                 |
 
 ---
@@ -52,16 +53,21 @@
 | Từ cũ (khó hiểu / kịch tính)                                                     | Từ mới đời thường                                                              |
 | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
 | `Chọn bài tư vấn` / `Chọn kiểu Quân sư đồng hành`                                | `Chọn chủ đề cần hỏi`                                                          |
-| `Grill-me` / `Phản biện thẳng` / `Hỏi xoáy chốt quyết định` / `Vặn giả định`     | `Hỏi vặn để chốt quyết định`                                                   |
+| `Grill-me` / `Phản biện thẳng` / `Hỏi vặn để chốt quyết định`                    | `Hỏi kỹ trước khi quyết`                                                       |
 | `Nhánh 1/4 .. Nhánh 4/4` / `Cây Phản Biện` / `4 nhánh`                           | `Câu hỏi 1/4 .. Câu hỏi 4/4`                                                   |
 | `1. Đáy lỗ tiền mặt`                                                             | `1. Mức lỗ chịu được`                                                          |
 | `2. Nút thắt thật`                                                               | `2. Chỗ đang kẹt thật`                                                         |
 | `3. Người gánh & cản`                                                            | `3. Ai đứng ra làm`                                                            |
 | `4. Phép thử 14 ngày` / `phép thử 14 ngày`                                       | `4. Thử 2 tuần` / `thử 2 tuần`                                                 |
-| `Phán quyết` / `Bản Chốt Phán Quyết` / `Đã khóa phán quyết · 4/4 nhánh`          | `Kết luận` / `Kết luận sau 4 câu hỏi`                                          |
+| `Phán quyết` / `Bản Chốt Phán Quyết` / `Đã khóa phán quyết · 4/4 nhánh`          | `Kết luận`                                                                     |
 | `Chốt phán quyết luôn giúp anh`                                                  | `Xem kết luận ngay`                                                            |
 | `Dữ kiện đã khóa qua các nhánh:`                                                 | `Thông tin anh/chị đã chọn:`                                                   |
-| `3 Chốt chặn Nếu – Thì bắt buộc:` / `Rào trước Nếu–Thì`                          | `Điều kiện dừng (nếu … thì …):`                                                |
+| `3 Chốt chặn Nếu – Thì bắt buộc:` / `Điều kiện dừng (nếu … thì …):`              | `Khi nào nên dừng:`                                                            |
+| `một cục tiền lớn`                                                               | `một khoản chi lớn`                                                            |
+| `Xem căn cứ` / `nguồn web`                                                       | `Vì sao có các số này` / `thông tin lấy từ internet`                           |
+| `Lũy kế` / `T1..T12`                                                             | `Cộng dồn` / `Tháng 1..Tháng 12`                                               |
+| `Nhận` / `Nhận tất cả (10 việc)`                                                 | `Đồng ý` / `Đồng ý làm cả 10 việc`                                             |
+| `Lưu ảnh 9:16`                                                                   | `Lưu ảnh (xem trên điện thoại)`                                                |
 | `Đưa phán quyết này vào Kế hoạch năm`                                            | `Đưa vào Kế hoạch năm`                                                         |
 | `Bắt 1 cổ chai` / `Hội đồng 3 góc nhìn`                                          | `Tìm việc đang kìm công ty` / `Soi từ 3 mặt: Tiền mặt · Khách hàng · Vận hành` |
 | `Cứu dòng tiền` / `Cấp cứu dòng tiền 72 giờ` / `Phác đồ dòng tiền 72h`           | `Giữ tiền mặt trong 3 ngày tới`                                                |
