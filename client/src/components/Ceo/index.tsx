@@ -24,7 +24,14 @@ import {
   useCeoCreateCompanyMutation,
   useCeoDocsQuery,
 } from '~/data-provider';
-import { ARTIFACT_PARAM, chatPath, libraryDocPath, parseRoute, PLAN_PATHS } from './paths';
+import {
+  ARTIFACT_PARAM,
+  CEO_PRODUCT_NAME,
+  chatPath,
+  libraryDocPath,
+  parseRoute,
+  PLAN_PATHS,
+} from './paths';
 import McpInspectorModal from './chat/McpInspectorModal';
 import { useAuthContext, useLocalize } from '~/hooks';
 import LibraryScreen from './library/LibraryScreen';
@@ -257,6 +264,9 @@ function Onboarding() {
   return (
     <div className="cos">
       <main className="cos-onboard">
+        <span className="cos-eyebrow">
+          {localize('com_cos_brand', { brand: CEO_PRODUCT_NAME })}
+        </span>
         <h1 className="cos-onboard-title">{localize('com_cos_onboard_title')}</h1>
         <p className="cos-muted cos-onboard-sub">{localize('com_cos_onboard_body')}</p>
         <CompanyForm
@@ -288,15 +298,25 @@ const VIEW_TABS: { key: PlanViewKey; label: TranslationKeys; short: TranslationK
   { key: 'library', label: 'com_cos_view_library', short: 'com_cos_view_library_short' },
 ];
 
-function PlanEmpty() {
+const EMPTY_PLAN_COPY: Record<
+  Exclude<PlanViewKey, 'library'>,
+  { title: TranslationKeys; body: TranslationKeys }
+> = {
+  plan: { title: 'com_cos_plan_empty_title', body: 'com_cos_plan_empty_body' },
+  week: { title: 'com_cos_week_empty_title', body: 'com_cos_week_empty_body' },
+  org: { title: 'com_cos_org_empty_title', body: 'com_cos_org_empty_body' },
+};
+
+function PlanEmpty({ view = 'plan' }: { view?: Exclude<PlanViewKey, 'library'> }) {
   const localize = useLocalize();
   const { askAdvisor } = useCeo();
   const year = new Date().getMonth() >= 8 ? new Date().getFullYear() + 1 : new Date().getFullYear();
+  const copy = EMPTY_PLAN_COPY[view];
   return (
     <div className="cos-view">
       <section className="cos-card cos-empty-card">
-        <h2>{localize('com_cos_plan_empty_title')}</h2>
-        <p>{localize('com_cos_plan_empty_body')}</p>
+        <h2>{localize(copy.title)}</h2>
+        <p>{localize(copy.body)}</p>
         <button
           type="button"
           className="cos-btn cos-btn-pri"
@@ -331,7 +351,7 @@ function PlanScreen({ route, overview }: { route: PlanRoute; overview?: CeoOverv
     );
   }
   if (!plan) {
-    return <PlanEmpty />;
+    return <PlanEmpty view={route.view} />;
   }
   if (route.view === 'week') {
     return <WeekView doc={plan} overview={overview} onOpenPlan={() => navigate(PLAN_PATHS.plan)} />;
@@ -670,7 +690,7 @@ export default function CeoApp() {
     return (
       <div className="cos">
         <div className="cos-empty" role="alert">
-          <h2>{localize('com_cos_load_error_title')}</h2>
+          <h2>{localize('com_cos_load_error_title', { brand: CEO_PRODUCT_NAME })}</h2>
           <p>{localize('com_cos_load_error_body')}</p>
           <button type="button" className="cos-btn cos-btn-pri" onClick={() => companies.refetch()}>
             {localize('com_cos_retry')}

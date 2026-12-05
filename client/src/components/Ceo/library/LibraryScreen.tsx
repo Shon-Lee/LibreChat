@@ -362,7 +362,8 @@ export default function LibraryScreen({
   overview?: CeoOverview;
 }) {
   const localize = useLocalize();
-  const { company } = useCeo();
+  const { company, askAdvisor } = useCeo();
+  const year = new Date().getMonth() >= 8 ? new Date().getFullYear() + 1 : new Date().getFullYear();
   const [status, setStatus] = useState<StatusFilter>('all');
   const [kind, setKind] = useState<KindFilter>('all');
   const [search, setSearch] = useState('');
@@ -456,35 +457,37 @@ export default function LibraryScreen({
             </span>
           )}
         </div>
-        <div className="cos-filters" role="group" aria-label={localize('com_cos_lib_filters')}>
-          <div className="cos-search">
-            <Search size={16} aria-hidden="true" />
-            <label htmlFor="cos-lib-search" className="sr-only">
-              {localize('com_cos_lib_search')}
-            </label>
-            <input
-              id="cos-lib-search"
-              className="cos-input"
-              type="search"
-              value={search}
-              placeholder={localize('com_cos_lib_search')}
-              onChange={(event) => setSearch(event.target.value)}
-            />
-          </div>
-          <div className="cos-pills cos-pills-scroll">
-            {pill<KindFilter>('all', kind, setKind, localize('com_cos_lib_all_kinds'))}
-            {pill<KindFilter>('annual_plan', kind, setKind, localize('com_cos_kind_plan'))}
-            {pill<KindFilter>('weekly_tasks', kind, setKind, localize('com_cos_kind_weekly'))}
-            {pill<KindFilter>('files', kind, setKind, localize('com_cos_kind_files'))}
-          </div>
-          {kind !== 'files' && (
-            <div className="cos-pills cos-pills-scroll cos-pills-group">
-              {pill<StatusFilter>('all', status, setStatus, localize('com_cos_lib_all'))}
-              {pill<StatusFilter>('locked', status, setStatus, localize('com_cos_status_locked'))}
-              {pill<StatusFilter>('draft', status, setStatus, localize('com_cos_status_draft'))}
+        {(filtered || !loaded || total > 0) && (
+          <div className="cos-filters" role="group" aria-label={localize('com_cos_lib_filters')}>
+            <div className="cos-search">
+              <Search size={16} aria-hidden="true" />
+              <label htmlFor="cos-lib-search" className="sr-only">
+                {localize('com_cos_lib_search')}
+              </label>
+              <input
+                id="cos-lib-search"
+                className="cos-input"
+                type="search"
+                value={search}
+                placeholder={localize('com_cos_lib_search')}
+                onChange={(event) => setSearch(event.target.value)}
+              />
             </div>
-          )}
-        </div>
+            <div className="cos-pills cos-pills-scroll">
+              {pill<KindFilter>('all', kind, setKind, localize('com_cos_lib_all_kinds'))}
+              {pill<KindFilter>('annual_plan', kind, setKind, localize('com_cos_kind_plan'))}
+              {pill<KindFilter>('weekly_tasks', kind, setKind, localize('com_cos_kind_weekly'))}
+              {pill<KindFilter>('files', kind, setKind, localize('com_cos_kind_files'))}
+            </div>
+            {kind !== 'files' && (
+              <div className="cos-pills cos-pills-scroll cos-pills-group">
+                {pill<StatusFilter>('all', status, setStatus, localize('com_cos_lib_all'))}
+                {pill<StatusFilter>('locked', status, setStatus, localize('com_cos_status_locked'))}
+                {pill<StatusFilter>('draft', status, setStatus, localize('com_cos_status_draft'))}
+              </div>
+            )}
+          </div>
+        )}
         {docs.isError && (
           <div className="cos-banner cos-banner-error" role="alert">
             <span className="cos-grow">{localize('com_cos_lib_error')}</span>
@@ -501,7 +504,7 @@ export default function LibraryScreen({
         )}
         {loaded && rest.length === 0 && fileList.length === 0 && (
           <div className="cos-card cos-empty-card">
-            {filtered ? (
+            {filtered && (
               <>
                 <p>{localize('com_cos_lib_none_filtered')}</p>
                 <button
@@ -516,8 +519,20 @@ export default function LibraryScreen({
                   {localize('com_cos_lib_clear')}
                 </button>
               </>
-            ) : (
-              <p>{localize(groups.length > 0 ? 'com_cos_lib_only_pinned' : 'com_cos_lib_empty')}</p>
+            )}
+            {!filtered && groups.length > 0 && <p>{localize('com_cos_lib_only_pinned')}</p>}
+            {!filtered && groups.length === 0 && (
+              <>
+                <h3>{localize('com_cos_lib_empty_title')}</h3>
+                <p>{localize('com_cos_lib_empty')}</p>
+                <button
+                  type="button"
+                  className="cos-btn cos-btn-pri"
+                  onClick={() => askAdvisor(localize('com_cos_starter_plan_text', { year }))}
+                >
+                  {localize('com_cos_lib_ask_plan')}
+                </button>
+              </>
             )}
           </div>
         )}

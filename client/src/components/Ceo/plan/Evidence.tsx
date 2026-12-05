@@ -41,7 +41,7 @@ function FileSource({ fileId }: { fileId: string }) {
     return (
       <article className="cos-src-card" data-state="removed">
         <header>
-          <span className="cos-src-badge">FILE</span>
+          <span className="cos-src-badge">{localize('com_cos_ev_file_badge')}</span>
           <s>{localize('com_cos_ev_file_removed_name')}</s>
         </header>
         <p>{localize('com_cos_ev_file_removed')}</p>

@@ -32,7 +32,19 @@ export default function DocView({
     return (
       <div className="cos-board-scroll">
         <div className="cos-banner cos-banner-error" role="alert">
-          {localize('com_cos_doc_load_error')}
+          <span className="cos-grow">{localize('com_cos_doc_load_error')}</span>
+          <button
+            type="button"
+            className="cos-btn cos-btn-sm"
+            onClick={() => {
+              void docQuery.refetch();
+              if (planId) {
+                void planQuery.refetch();
+              }
+            }}
+          >
+            {localize('com_cos_retry')}
+          </button>
         </div>
       </div>
     );

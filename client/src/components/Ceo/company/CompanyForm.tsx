@@ -170,7 +170,7 @@ export default function CompanyForm({
           {localize('com_cos_co_revenue_m')}
           <input
             className="cos-input"
-            placeholder="VD: 16000 hoặc 16 tỷ"
+            placeholder={localize('com_cos_co_revenue_ph')}
             value={revenue}
             onChange={(e) => setRevenue(e.target.value)}
           />
@@ -180,7 +180,7 @@ export default function CompanyForm({
           {localize('com_cos_co_cash_m')}
           <input
             className="cos-input"
-            placeholder="VD: 2400 hoặc 2,4 tỷ"
+            placeholder={localize('com_cos_co_cash_ph')}
             value={cash}
             onChange={(e) => setCash(e.target.value)}
           />
@@ -190,7 +190,7 @@ export default function CompanyForm({
           {localize('com_cos_co_fixed_m')}
           <input
             className="cos-input"
-            placeholder="VD: 480"
+            placeholder={localize('com_cos_co_fixed_ph')}
             value={fixed}
             onChange={(e) => setFixed(e.target.value)}
           />
@@ -209,7 +209,7 @@ export default function CompanyForm({
       </label>
       {error && (
         <div className="cos-banner cos-banner-error" role="alert">
-          {localize('com_cos_error_generic')}
+          {localize('com_cos_co_save_error')}
         </div>
       )}
       <div className="cos-edit-actions">

@@ -283,6 +283,7 @@ function QuickAddTask({
           toast(localize('com_cos_toast_saved_edit'));
           onDone();
         },
+        onError: () => toast(localize('com_cos_edit_error')),
       },
     );
   };
@@ -308,7 +309,7 @@ function QuickAddTask({
         <input
           className="cos-input"
           value={title}
-          placeholder="VD: Chốt danh sách 20 đại lý ưu tiên gọi lại"
+          placeholder={localize('com_cos_task_title_ph')}
           onChange={(e) => setTitle(e.target.value)}
         />
       </label>
@@ -317,7 +318,7 @@ function QuickAddTask({
         <input
           className="cos-input"
           value={expectedResult}
-          placeholder="VD: Có lịch hẹn 8 đại lý trước chiều thứ Sáu"
+          placeholder={localize('com_cos_task_result_ph')}
           onChange={(e) => setExpectedResult(e.target.value)}
         />
       </label>
