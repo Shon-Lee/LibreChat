@@ -138,9 +138,11 @@ const manufacturing: IndustryTemplate = {
   label: 'sản xuất',
   bottleneck: (rev0, facts) => {
     const late = facts?.lateRate ?? 15;
-    const where = facts?.lateRate != null ? ` (theo ${facts.fileName})` : '';
     const lost = formatMoney(roundMoney(rev0 * 0.04 * (late / 15), 1e8));
-    return `Khoảng ${formatNumber(late)}% đơn giao trễ${where}, mất ~${lost}/năm đơn lặp lại; bước gọi khách chốt giờ giao đang làm trùng giữa kinh doanh và lái xe.`;
+    if (facts?.lateRate != null) {
+      return `Khoảng ${formatNumber(late)}% đơn giao trễ (theo ${facts.fileName}), mất ~${lost}/năm đơn lặp lại; bước gọi khách chốt giờ giao đang làm trùng giữa kinh doanh và lái xe.`;
+    }
+    return `Khoảng ${formatNumber(late)}% đơn giao trễ (mức thường gặp của ngành, tạm ước), dễ mất ~${lost}/năm đơn lặp lại (tạm ước); bước gọi khách chốt giờ giao thường bị làm trùng giữa kinh doanh và lái xe.`;
   },
   growth: 1.15,
   grossMargin: { from: 22, to: 25 },
@@ -352,7 +354,7 @@ const manufacturing: IndustryTemplate = {
 const retailFnb: IndustryTemplate = {
   label: 'bán lẻ, quán ăn uống',
   bottleneck: (rev0) =>
-    `Hụt khoảng 6% nguyên liệu (~${formatMoney(roundMoney(rev0 * 0.06, 1e8))}/năm) vì chưa kiểm kho hằng tuần, và giờ cao điểm thiếu người đứng quầy.`,
+    `Hụt khoảng 6% nguyên liệu (~${formatMoney(roundMoney(rev0 * 0.06, 1e8))}/năm, tạm ước theo ngành) nếu chưa kiểm kho hằng tuần, và giờ cao điểm dễ thiếu người đứng quầy.`,
   growth: 1.18,
   grossMargin: { from: 55, to: 60 },
   season: [9, 7, 8, 8, 8, 8, 8, 8, 8, 8, 9, 11],
@@ -526,7 +528,7 @@ const retailFnb: IndustryTemplate = {
 const services: IndustryTemplate = {
   label: 'dịch vụ, đào tạo',
   bottleneck: (rev0) =>
-    `Khoảng 12% học viên bỏ giữa khóa (mất ~${formatMoney(roundMoney(rev0 * 0.12, 1e8))}/năm học phí) và chưa ai phụ trách gọi lại học viên vắng.`,
+    `Khoảng 12% học viên bỏ giữa khóa (~${formatMoney(roundMoney(rev0 * 0.12, 1e8))}/năm học phí, tạm ước theo ngành) và chưa có người phụ trách gọi lại học viên vắng.`,
   growth: 1.25,
   grossMargin: { from: 45, to: 50 },
   season: [6, 7, 9, 9, 8, 10, 10, 8, 9, 8, 8, 8],

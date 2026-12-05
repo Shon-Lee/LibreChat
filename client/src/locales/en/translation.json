@@ -5239,5 +5239,7 @@
   "com_cos_runway_no_cash_hint": "Open Settings to enter cash on hand and monthly fixed cost so runway can be calculated.",
   "com_cos_runway_fixed_compare": "Includes monthly plan budget (fixed cost {{fixed}} alone is ~{{months}} months).",
   "com_cos_est_short": "(estimate)",
-  "com_cos_est_edit_settings": "(estimate, edit in Settings)"
+  "com_cos_est_edit_settings": "(estimate, edit in Settings)",
+  "com_cos_est_template": "(industry template, estimate)",
+  "com_cos_org_template_banner": "Roles, weekly hours, and savings below are estimated from an industry template — update your real team numbers in Settings."
 }

@@ -321,6 +321,7 @@ function Idea({
           {idea.moneySavedPerMonth > 0 && (
             <span className="cos-save-pill cos-save-money">
               {localize('com_cos_per_month_neg', { val: formatMoney(idea.moneySavedPerMonth) })}
+              {company.roles.length === 0 ? ` ${localize('com_cos_est_short')}` : ''}
             </span>
           )}
           {idea.hoursSavedPerWeek > 0 && (

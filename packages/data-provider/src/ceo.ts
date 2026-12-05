@@ -974,6 +974,101 @@ export function computeWeeklyProgress(weekly: Pick<CeoWeeklyContent, 'items'>) {
   return { ...counts, active, hours: round(hours), money };
 }
 
+export const CEO_INDUSTRY_REVENUE_PER_PERSON: Record<CeoIndustry, number> = {
+  manufacturing: 400_000_000,
+  retail_fnb: 350_000_000,
+  services: 500_000_000,
+};
+
+export interface CeoResolvedFinancials {
+  hasOwnerRevenue: boolean;
+  hasOwnerCash: boolean;
+  hasOwnerFixed: boolean;
+  hasOwnerHeadcount: boolean;
+  hasOwnerRoles: boolean;
+  hasAnyOwnerMoney: boolean;
+  annualRevenueVnd: number;
+  revenueEstimated: boolean;
+  monthlyFixedCostVnd: number;
+  fixedCostEstimated: boolean;
+  cashOnHandVnd: number;
+  cashEstimated: boolean;
+  planMonthlyBudgetVnd: number;
+  totalMonthlySpendVnd: number;
+  totalSpendEstimated: boolean;
+  runwayMonths: number | null;
+  fixedOnlyRunwayMonths: number | null;
+}
+
+/**
+ * Single source of truth for owner-entered vs estimated company figures across chat cards,
+ * the 4-question result card, the annual plan board, and the evidence drawer.
+ * Guarantees `totalMonthlySpendVnd >= monthlyFixedCostVnd` and identical fixed-cost figures everywhere.
+ */
+export function resolveCeoCompanyFinancials(
+  company: Pick<
+    CeoCompany,
+    'industry' | 'headcount' | 'revenueLastYear' | 'cashOnHand' | 'monthlyFixedCost' | 'roles'
+  >,
+  totalPlanBudgetVnd = 0,
+): CeoResolvedFinancials {
+  const hasOwnerRevenue = company.revenueLastYear > 0;
+  const hasOwnerCash = company.cashOnHand > 0;
+  const hasOwnerFixed = company.monthlyFixedCost > 0;
+  const hasOwnerHeadcount = company.headcount > 0;
+  const hasOwnerRoles = company.roles.length > 0;
+  const hasAnyOwnerMoney = hasOwnerRevenue || hasOwnerCash || hasOwnerFixed;
+
+  const estHeadcount = hasOwnerHeadcount ? company.headcount : 20;
+  const annualRevenueVnd = hasOwnerRevenue
+    ? company.revenueLastYear
+    : estHeadcount * CEO_INDUSTRY_REVENUE_PER_PERSON[company.industry];
+  const revenueEstimated = !hasOwnerRevenue;
+
+  const estFixedMillion = Math.max(1, Math.round(((annualRevenueVnd / 1_000_000) * 0.78) / 12));
+  const monthlyFixedCostVnd = hasOwnerFixed
+    ? company.monthlyFixedCost
+    : estFixedMillion * 1_000_000;
+  const fixedCostEstimated = !hasOwnerFixed;
+
+  const estCashMillion = Math.max(1, Math.round((monthlyFixedCostVnd / 1_000_000) * 1.8));
+  const cashOnHandVnd = hasOwnerCash ? company.cashOnHand : estCashMillion * 1_000_000;
+  const cashEstimated = !hasOwnerCash;
+
+  const planMonthlyBudgetVnd = Math.max(0, Math.round(totalPlanBudgetVnd / 12));
+  const totalMonthlySpendVnd = monthlyFixedCostVnd + planMonthlyBudgetVnd;
+  const totalSpendEstimated = fixedCostEstimated;
+
+  const runwayMonths =
+    hasOwnerCash && totalMonthlySpendVnd > 0
+      ? round(company.cashOnHand / totalMonthlySpendVnd)
+      : null;
+  const fixedOnlyRunwayMonths =
+    hasOwnerCash && monthlyFixedCostVnd > 0
+      ? round(company.cashOnHand / monthlyFixedCostVnd)
+      : null;
+
+  return {
+    hasOwnerRevenue,
+    hasOwnerCash,
+    hasOwnerFixed,
+    hasOwnerHeadcount,
+    hasOwnerRoles,
+    hasAnyOwnerMoney,
+    annualRevenueVnd,
+    revenueEstimated,
+    monthlyFixedCostVnd,
+    fixedCostEstimated,
+    cashOnHandVnd,
+    cashEstimated,
+    planMonthlyBudgetVnd,
+    totalMonthlySpendVnd,
+    totalSpendEstimated,
+    runwayMonths,
+    fixedOnlyRunwayMonths,
+  };
+}
+
 /**
  * Token-Optimized Object Notation (TOON) serializer for CEO OS LLM & MCP context.
  * Cuts input context tokens by ~55-68% vs raw `JSON.stringify` without losing any numeric field.

@@ -11,6 +11,7 @@ import {
   computeWeeklyProgress,
   computeDepartmentRollups,
   CEO_HOURS_PER_PERSON_WEEK,
+  resolveCeoCompanyFinancials,
 } from './ceo';
 
 type Plan = Pick<CeoPlanContent, 'functions' | 'roles' | 'routines' | 'leanIdeas'>;
@@ -409,5 +410,60 @@ describe('helpers', () => {
       assumptions: [],
     };
     expect(ceoPlanDraftSchema.safeParse(draft).success).toBe(false);
+  });
+
+  it('guarantees totalMonthlySpendVnd >= monthlyFixedCostVnd across name-only, revenue-only, and full input', () => {
+    const planBudget = 321_600_000; // ~26,8 triệu/tháng
+
+    // 1. Name-only
+    const nameOnly = resolveCeoCompanyFinancials(
+      {
+        industry: 'manufacturing',
+        headcount: 0,
+        revenueLastYear: 0,
+        cashOnHand: 0,
+        monthlyFixedCost: 0,
+        roles: [],
+      },
+      planBudget,
+    );
+    expect(nameOnly.fixedCostEstimated).toBe(true);
+    expect(nameOnly.monthlyFixedCostVnd).toBe(520_000_000);
+    expect(nameOnly.totalMonthlySpendVnd).toBeGreaterThanOrEqual(nameOnly.monthlyFixedCostVnd);
+    expect(nameOnly.runwayMonths).toBeNull();
+
+    // 2. Revenue-only (5 tỷ)
+    const revOnly = resolveCeoCompanyFinancials(
+      {
+        industry: 'manufacturing',
+        headcount: 0,
+        revenueLastYear: 5_000_000_000,
+        cashOnHand: 0,
+        monthlyFixedCost: 0,
+        roles: [],
+      },
+      326_400_000,
+    );
+    expect(revOnly.fixedCostEstimated).toBe(true);
+    expect(revOnly.monthlyFixedCostVnd).toBe(325_000_000);
+    expect(revOnly.totalMonthlySpendVnd).toBeGreaterThanOrEqual(revOnly.monthlyFixedCostVnd);
+    expect(revOnly.runwayMonths).toBeNull();
+
+    // 3. Full input
+    const full = resolveCeoCompanyFinancials(
+      {
+        industry: 'manufacturing',
+        headcount: 46,
+        revenueLastYear: 18_200_000_000,
+        cashOnHand: 3_100_000_000,
+        monthlyFixedCost: 620_000_000,
+        roles: [{ key: 'gd', name: 'Giám đốc', headcount: 1, monthlyCost: 40_000_000 }],
+      },
+      465_600_000,
+    );
+    expect(full.fixedCostEstimated).toBe(false);
+    expect(full.monthlyFixedCostVnd).toBe(620_000_000);
+    expect(full.totalMonthlySpendVnd).toBeGreaterThanOrEqual(full.monthlyFixedCostVnd);
+    expect(full.runwayMonths).toBe(4.7);
   });
 });

@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { CEO_FUNCTIONS, computeDepartmentRollups } from 'librechat-data-provider';
+import {
+  CEO_FUNCTIONS,
+  computeDepartmentRollups,
+  resolveCeoCompanyFinancials,
+} from 'librechat-data-provider';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -101,7 +105,8 @@ export default function Board({
 
   const over = metrics.roles.filter(isOverloaded);
   const busiest = [...metrics.roles].sort((a, b) => (b.loadRatio ?? 0) - (a.loadRatio ?? 0))[0];
-  const runwayMonths = metrics.runwayMonths;
+  const resolved = resolveCeoCompanyFinancials(company, metrics.totalBudget);
+  const runwayMonths = resolved.runwayMonths;
   const runwayWarn = runwayMonths != null && runwayMonths < 6;
   let runwayTone: 'neutral' | 'red' | 'amber' | 'green' = 'neutral';
   if (runwayMonths != null) {
@@ -116,17 +121,15 @@ export default function Board({
   const runwayPct =
     runwayMonths == null ? 0 : Math.min(100, Math.max(4, (runwayMonths / 12) * 100));
 
-  const hasOwnerCash = company.cashOnHand > 0;
-  const hasOwnerFixed = company.monthlyFixedCost > 0;
-  const hasOwnerHeadcount = company.headcount > 0;
-  const fixedMonthly = hasOwnerFixed ? company.monthlyFixedCost : metrics.payrollMonthly;
-  const planMonthly = Math.round(metrics.totalBudget / 12);
-  const burnTotal = Math.max(1, metrics.monthlyBurn || fixedMonthly + planMonthly);
+  const hasOwnerCash = resolved.hasOwnerCash;
+  const hasOwnerFixed = resolved.hasOwnerFixed;
+  const hasOwnerHeadcount = resolved.hasOwnerHeadcount;
+  const isOrgEstimated = !resolved.hasOwnerRoles;
+  const fixedMonthly = resolved.monthlyFixedCostVnd;
+  const planMonthly = resolved.planMonthlyBudgetVnd;
+  const burnTotal = Math.max(1, resolved.totalMonthlySpendVnd);
   const fixedShare = Math.min(100, Math.round((fixedMonthly / burnTotal) * 100));
-  const fixedOnlyMonths =
-    hasOwnerCash && fixedMonthly > 0
-      ? Math.round((company.cashOnHand / fixedMonthly) * 10) / 10
-      : null;
+  const fixedOnlyMonths = resolved.fixedOnlyRunwayMonths;
 
   const totalAllocBudget = rollups.reduce((s, r) => s + r.budget, 0);
 
@@ -334,7 +337,7 @@ export default function Board({
                         doc.status === 'draft' ? 'com_cos_runway_warn' : 'com_cos_runway_watch',
                         {
                           months: formatNumber(runwayMonths),
-                          burn: formatMoney(metrics.monthlyBurn),
+                          burn: formatMoney(burnTotal),
                         },
                       )}
                     </p>
@@ -351,7 +354,7 @@ export default function Board({
               <div className="cos-burn-head">
                 <span>{localize('com_cos_runway_total_burn')}</span>
                 <b className="num">
-                  {formatMoney(metrics.monthlyBurn)}
+                  {formatMoney(burnTotal)}
                   {!hasOwnerFixed ? ` ${localize('com_cos_est_short')}` : ''}
                 </b>
               </div>
@@ -422,17 +425,18 @@ export default function Board({
               </h3>
               <b className="num">
                 {localize('com_cos_people', { n: metrics.headcount })}
-                {!hasOwnerHeadcount ? ` ${localize('com_cos_est_short')}` : ''}
+                {!hasOwnerHeadcount || isOrgEstimated ? ` ${localize('com_cos_est_short')}` : ''}
               </b>
               <span>
                 {localize('com_cos_ls_payroll', { money: formatMoney(metrics.payrollMonthly) })}
-                {!hasOwnerHeadcount ? ` ${localize('com_cos_est_edit_settings')}` : ''}
+                {isOrgEstimated ? ` ${localize('com_cos_est_edit_settings')}` : ''}
               </span>
             </div>
             <div data-tone={over.length > 0 ? 'red' : undefined}>
               <h3 className="cos-eyebrow">{localize('com_cos_ls_load')}</h3>
               <b className="num">
                 {localize('com_cos_ls_over', { n: over.length, total: metrics.roles.length })}
+                {isOrgEstimated ? ` ${localize('com_cos_est_template')}` : ''}
               </b>
               {busiest && (
                 <span>
@@ -441,6 +445,7 @@ export default function Board({
                     load: hoursShort(busiest.loadHours),
                     cap: hoursShort(busiest.capacityHours),
                   })}
+                  {isOrgEstimated ? ` ${localize('com_cos_est_short')}` : ''}
                 </span>
               )}
             </div>
@@ -457,6 +462,7 @@ export default function Board({
                   : localize('com_cos_ls_save_hours', {
                       hours: hoursShort(metrics.hoursSavedPerWeek),
                     })}
+                {isOrgEstimated ? ` ${localize('com_cos_est_short')}` : ''}
               </b>
               <span>
                 {metrics.moneySavedPerMonth > 0 && metrics.hoursSavedPerWeek > 0

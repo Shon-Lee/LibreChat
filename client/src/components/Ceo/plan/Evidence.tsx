@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { ArrowLeft, Globe, Paperclip, X } from 'lucide-react';
+import { resolveCeoCompanyFinancials } from 'librechat-data-provider';
 import type { CeoPlanDoc, CeoFileNumber, CeoPlanMetrics } from 'librechat-data-provider';
 import { formatDate, formatMoney, formatNumber, formatValue, roleName } from '../format';
 import { useCeoFileQuery } from '~/data-provider';
@@ -115,6 +116,10 @@ export default function Evidence({
   const busiest = [...metrics.roles]
     .filter((role) => role.loadRatio != null)
     .sort((a, b) => (b.loadRatio ?? 0) - (a.loadRatio ?? 0))[0];
+  const resolved = resolveCeoCompanyFinancials(company, metrics.totalBudget);
+  const fixedText = `${formatMoney(resolved.monthlyFixedCostVnd)}${resolved.fixedCostEstimated ? ` ${localize('com_cos_est_short')}` : ''}`;
+  const burnText = `${formatMoney(resolved.totalMonthlySpendVnd)}${resolved.totalSpendEstimated ? ` ${localize('com_cos_est_short')}` : ''}`;
+  const payrollText = `${formatMoney(metrics.payrollMonthly)}${!resolved.hasOwnerRoles ? ` ${localize('com_cos_est_short')}` : ''}`;
 
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
@@ -243,18 +248,18 @@ export default function Evidence({
           </div>
           <div className="cos-formula">
             {localize('com_cos_ev_f_burn', {
-              fixed: formatMoney(company.monthlyFixedCost),
+              fixed: fixedText,
               budget: formatMoney(metrics.totalBudget),
-              burn: formatMoney(metrics.monthlyBurn),
+              burn: burnText,
             })}
           </div>
           <div className="cos-formula">
-            {metrics.runwayMonths == null
+            {resolved.runwayMonths == null
               ? localize('com_cos_ev_f_runway_none')
               : localize('com_cos_ev_f_runway', {
                   cash: formatMoney(company.cashOnHand),
-                  burn: formatMoney(metrics.monthlyBurn),
-                  months: formatNumber(metrics.runwayMonths),
+                  burn: burnText,
+                  months: formatNumber(resolved.runwayMonths),
                 })}
           </div>
           {busiest && (
@@ -271,7 +276,7 @@ export default function Evidence({
           <div className="cos-formula">
             {localize('com_cos_ev_f_payroll', {
               n: metrics.headcount,
-              money: formatMoney(metrics.payrollMonthly),
+              money: payrollText,
             })}
           </div>
           <p className="cos-muted cos-m0 cos-small">{localize('com_cos_ev_formula_note')}</p>

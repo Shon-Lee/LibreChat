@@ -355,12 +355,17 @@ export function computeAckerman({
   const floorNum = Math.max(0, Math.min(targetNum, Number(floor)));
   const arNum = Math.max(0, Number(arOverdue));
 
+  const fmtArLabel =
+    arNum >= 1_000_000_000
+      ? `${String(Math.round((arNum / 1_000_000_000) * 10) / 10).replace('.', ',')} tỷ`
+      : `${String(Math.round((arNum / 1_000_000) * 10) / 10).replace('.', ',')} triệu`;
+
   const prerequisiteGate =
     arNum > 0
       ? {
           locked: true,
           rule: 'PATCH_P12_AR_PREREQUISITE_LOCK',
-          mandatoryCondition: `Chưa giao thêm hàng mới: khách đang nợ quá hạn ${arNum.toLocaleString('vi-VN')} đồng. Chỉ giảm giá hoặc giao đơn mới khi khách trả nợ cũ và đặt cọc ít nhất 40% trước 16h Thứ Sáu.`,
+          mandatoryCondition: `Chưa giao thêm hàng mới khi khách còn nợ quá hạn (mức tính thử ${fmtArLabel}). Chỉ giảm giá hoặc giao đơn mới khi khách trả nợ cũ và đặt cọc ít nhất 40% trước 16h Thứ Sáu.`,
         }
       : {
           locked: false,

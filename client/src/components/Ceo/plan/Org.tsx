@@ -10,8 +10,9 @@ import { useCeo } from '../context';
 /** View 3 of the plan screen: headcount, two-tone stacked workload matrix, overlap bridges & lean impact. */
 export default function OrgView({ doc, overview }: { doc: CeoPlanDoc; overview?: CeoOverview }) {
   const localize = useLocalize();
-  const { askAdvisor } = useCeo();
+  const { company, askAdvisor } = useCeo();
   const { metrics } = usePlanState(doc, overview);
+  const isOrgEstimated = company.roles.length === 0;
   const roles = doc.content.roles;
   const over = metrics.roles.filter(isOverloaded);
   const busiest = [...metrics.roles].sort((a, b) => (b.loadRatio ?? 0) - (a.loadRatio ?? 0))[0];
@@ -47,15 +48,26 @@ export default function OrgView({ doc, overview }: { doc: CeoPlanDoc; overview?:
         </button>
       </div>
 
+      {isOrgEstimated && (
+        <div className="cos-banner" role="note">
+          <AlertTriangle size={16} aria-hidden="true" />
+          <span>{localize('com_cos_org_template_banner')}</span>
+        </div>
+      )}
+
       <div className="cos-org-kpis">
         <div className="cos-org-kpi">
           <div className="cos-org-kpi-top">
             <h3>{localize('com_cos_org_k_size')}</h3>
             <Users size={16} aria-hidden="true" />
           </div>
-          <b className="num">{localize('com_cos_people', { n: metrics.headcount })}</b>
+          <b className="num">
+            {localize('com_cos_people', { n: metrics.headcount })}
+            {isOrgEstimated || company.headcount <= 0 ? ` ${localize('com_cos_est_short')}` : ''}
+          </b>
           <span>
             {localize('com_cos_ls_payroll', { money: formatMoney(metrics.payrollMonthly) })}
+            {isOrgEstimated ? ` ${localize('com_cos_est_edit_settings')}` : ''}
           </span>
         </div>
 
@@ -66,6 +78,7 @@ export default function OrgView({ doc, overview }: { doc: CeoPlanDoc; overview?:
           </div>
           <b className="num">
             {localize('com_cos_ls_over', { n: over.length, total: metrics.roles.length })}
+            {isOrgEstimated ? ` ${localize('com_cos_est_template')}` : ''}
           </b>
           <div className="cos-kpi-microbar" aria-hidden="true">
             <i
@@ -82,6 +95,7 @@ export default function OrgView({ doc, overview }: { doc: CeoPlanDoc; overview?:
                 load: hoursShort(busiest.loadHours),
                 cap: hoursShort(busiest.capacityHours),
               })}
+              {isOrgEstimated ? ` ${localize('com_cos_est_short')}` : ''}
             </span>
           )}
         </div>
@@ -94,7 +108,10 @@ export default function OrgView({ doc, overview }: { doc: CeoPlanDoc; overview?:
             <h3>{localize('com_cos_org_k_overlap')}</h3>
             <GitCompareArrows size={16} aria-hidden="true" />
           </div>
-          <b className="num">{localize('com_cos_org_overlap_n', { n: metrics.overlaps.length })}</b>
+          <b className="num">
+            {localize('com_cos_org_overlap_n', { n: metrics.overlaps.length })}
+            {isOrgEstimated ? ` ${localize('com_cos_est_short')}` : ''}
+          </b>
           <span>
             {localize('com_cos_org_overlap_hours', {
               hours: hoursShort(metrics.overlapHoursPerWeek),
@@ -113,6 +130,7 @@ export default function OrgView({ doc, overview }: { doc: CeoPlanDoc; overview?:
                   money: formatMoney(metrics.moneySavedPerMonth),
                 })
               : localize('com_cos_ls_save_hours', { hours: hoursShort(metrics.hoursSavedPerWeek) })}
+            {isOrgEstimated ? ` ${localize('com_cos_est_short')}` : ''}
           </b>
           <span>
             {metrics.moneySavedPerMonth > 0 && metrics.hoursSavedPerWeek > 0

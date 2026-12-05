@@ -1,5 +1,6 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { computePlanMetrics, resolveCeoCompanyFinancials } from 'librechat-data-provider';
 import type { CeoMessage } from 'librechat-data-provider';
 import {
   computeRcf,
@@ -13,11 +14,12 @@ import {
   computeForecastSpc,
   computeValuationRoic,
 } from '../math';
+import { CEO_ESTIMATE_REPLY, createDemoAdvisor } from '../advisor/demo';
 import { ceoTestCompany, ceoTestInput } from '../fixtures.helper';
 import { createCeoMcpServer, getCeoMcpManifest } from './index';
 import { buildWeeklyDraft } from '../advisor/templates';
-import { createDemoAdvisor } from '../advisor/demo';
 import { createLlmAdvisor } from '../advisor/llm';
+import { formatMoney } from '../advisor/numbers';
 import { assignPlanIds } from '../content';
 
 describe('CEO-Kit v12 deterministic math, Hard Gates, /grill-me 4-branch flow & MCP server', () => {
@@ -229,6 +231,131 @@ describe('CEO-Kit v12 deterministic math, Hard Gates, /grill-me 4-branch flow & 
     expect(nameOnlyDiag.text).not.toContain('23,2%');
     expect(nameOnlyDiag.text).not.toContain('kìm');
     expect(nameOnlyDiag.insight?.badge).not.toContain('Soi từ 3 mặt');
+
+    // N1 + N2 + N4: Cross-screen consistency for name-only, revenue-only, and full input
+    const scenarios = [
+      {
+        label: 'name-only',
+        co: nameOnlyCompany,
+        expectedFixed: '520 triệu (tạm ước)',
+      },
+      {
+        label: 'revenue-only',
+        co: ceoTestCompany('manufacturing', {
+          name: 'Cơ khí Minh Long',
+          headcount: 0,
+          revenueLastYear: 5_000_000_000,
+          cashOnHand: 0,
+          monthlyFixedCost: 0,
+          roles: [],
+        }),
+        expectedFixed: '325 triệu (tạm ước)',
+      },
+      {
+        label: 'full-input',
+        co: company,
+        expectedFixed: '620 triệu',
+      },
+    ];
+
+    for (const sc of scenarios) {
+      // 1) Result card (grill-me)
+      const g1 = await advisor.reply({
+        company: sc.co,
+        plan: null,
+        pendingPlan: null,
+        files: [],
+        history: [],
+        text: 'Anh định mua thêm máy khoảng 3 tỷ',
+        skillMode: 'grill-me',
+        now: new Date('2026-12-05T00:00:00.000Z'),
+      });
+      const grillFixedTile = g1.insight?.metrics?.[1]?.value;
+      expect(grillFixedTile).toBe(sc.expectedFixed);
+
+      // 2) Chat card (triage-cash)
+      const cashTurn = await advisor.reply({
+        company: sc.co,
+        plan: null,
+        pendingPlan: null,
+        files: [],
+        history: [],
+        text: 'Giữ tiền mặt trong 3 ngày tới',
+        now: new Date('2026-12-05T00:00:00.000Z'),
+      });
+      expect(cashTurn.insight?.metrics?.[1]?.value).toBe(sc.expectedFixed);
+
+      // 3) Annual plan page (totalMonthlySpendVnd >= monthlyFixedCostVnd & identical fixed-cost figure)
+      let planTurn = await advisor.reply({
+        company: sc.co,
+        plan: null,
+        pendingPlan: null,
+        files: [],
+        history: [],
+        text: 'Lập kế hoạch năm 2027',
+        now: new Date('2026-12-05T00:00:00.000Z'),
+      });
+      if (planTurn.action === 'none') {
+        planTurn = await advisor.reply({
+          company: sc.co,
+          plan: null,
+          pendingPlan: null,
+          files: [],
+          history: [
+            { id: 'p1', role: 'owner', text: 'Lập kế hoạch năm 2027', fileIds: [], createdAt: '' },
+            {
+              id: 'p2',
+              role: 'advisor',
+              text: planTurn.text,
+              fileIds: [],
+              quickReplies: planTurn.quickReplies,
+              createdAt: '',
+            },
+          ],
+          text: CEO_ESTIMATE_REPLY,
+          now: new Date('2026-12-05T00:00:00.000Z'),
+        });
+      }
+      expect(planTurn.plan).toBeDefined();
+      const pMetrics = computePlanMetrics(assignPlanIds(planTurn.plan!), sc.co);
+      const pResolved = resolveCeoCompanyFinancials(sc.co, pMetrics.totalBudget);
+      expect(pResolved.totalMonthlySpendVnd).toBeGreaterThanOrEqual(pResolved.monthlyFixedCostVnd);
+      const planFixedLabel = `${formatMoney(pResolved.monthlyFixedCostVnd)}${pResolved.fixedCostEstimated ? ' (tạm ước)' : ''}`;
+      expect(planFixedLabel).toBe(sc.expectedFixed);
+    }
+
+    // N4 specific checks on revenue-only (5 tỷ): derived figures labelled + no garbled cash sentence + no raw 9-digit VND
+    const revOnlyCo = scenarios[1].co;
+    const revOnlyDiag = await advisor.reply({
+      company: revOnlyCo,
+      plan: null,
+      pendingPlan: null,
+      files: [],
+      history: [],
+      text: 'giao trễ đơn, tiền mặt còn ít. Nên làm gì trước?',
+      now: new Date('2026-12-05T00:00:00.000Z'),
+    });
+    expect(revOnlyDiag.text).toContain('(tạm ước)');
+    expect(revOnlyDiag.insight?.lenses?.[0]?.verdict).toContain(
+      'Chưa nhập tiền mặt nên chưa tính được đủ chi mấy tháng.',
+    );
+    expect(revOnlyDiag.insight?.lenses?.[0]?.verdict).not.toContain(
+      'đủ chi chưa nhập tiền mặt hiện có',
+    );
+    expect(revOnlyDiag.insight?.lenses?.[1]?.verdict).toContain('tạm ước theo ngành');
+
+    const revOnlyDebt = await advisor.reply({
+      company: revOnlyCo,
+      plan: null,
+      pendingPlan: null,
+      files: [],
+      history: [],
+      text: 'Khách nợ quá hạn chưa trả, viết tin nhắn Zalo nhắc nợ',
+      now: new Date('2026-12-05T00:00:00.000Z'),
+    });
+    expect(revOnlyDebt.text).toContain('tạm ước');
+    expect(revOnlyDebt.insight?.headline).not.toMatch(/\d{3}\.\d{3}\.\d{3}/);
+    expect(revOnlyDebt.insight?.copyScript?.body).toContain('tạm ước');
   });
 
   it('injects only the single lazy playbook + ceo-math TOON into LLM advisor and blocks premature plan generation during Grill-me', async () => {

@@ -1401,7 +1401,7 @@
   "com_cos_ev_f_budget": "Tổng ngân sách năm = cộng ngân sách của 5 mảng = {{total}}",
   "com_cos_ev_f_burn": "Tổng chi mỗi tháng = chi phí cố định {{fixed}} + ngân sách năm {{budget}} ÷ 12 = {{burn}}",
   "com_cos_ev_f_load": "Giờ làm của {{name}} = {{load}} / ({{n}} người × 44 giờ) = {{load}} / {{cap}} ({{pct}}%)",
-  "com_cos_ev_f_payroll": "Tiền lương mỗi tháng = {{n}} người = {{money}}/tháng",
+  "com_cos_ev_f_payroll": "Tổng tiền lương của {{n}} nhân sự (cộng theo từng vị trí) = {{money}}/tháng",
   "com_cos_ev_f_runway": "Số tháng đủ chi = tiền mặt {{cash}} ÷ tổng chi mỗi tháng {{burn}} = {{months}} tháng",
   "com_cos_ev_f_runway_none": "Số tháng đủ chi: chưa tính được (chi phí mỗi tháng đang bằng 0).",
   "com_cos_ev_file_removed": "Tệp này đã gỡ, các con số đọc được trước đó vẫn giữ trong kế hoạch.",
@@ -1865,5 +1865,7 @@
   "com_cos_runway_no_cash_hint": "Bấm Cài đặt để nhập tiền mặt & chi phí cố định, em sẽ tính đúng số tháng đủ chi.",
   "com_cos_runway_fixed_compare": "Đã cộng cả ngân sách kế hoạch mỗi tháng (riêng chi cố định {{fixed}} là khoảng {{months}} tháng).",
   "com_cos_est_short": "(tạm ước)",
-  "com_cos_est_edit_settings": "(tạm ước, sửa ở Cài đặt)"
+  "com_cos_est_edit_settings": "(tạm ước, sửa ở Cài đặt)",
+  "com_cos_est_template": "(mẫu ngành, tạm ước)",
+  "com_cos_org_template_banner": "Bảng phân vai, số giờ làm và mức tiết kiệm bên dưới đang tạm ước theo mẫu ngành — anh/chị dùng để tham khảo cách sắp xếp việc, hoặc cập nhật thông tin thực tế ở Cài đặt."
 }
