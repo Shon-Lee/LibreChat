@@ -428,9 +428,7 @@ export default function Board({
               </b>
               <span>
                 {localize('com_cos_ls_payroll', { money: formatMoney(metrics.payrollMonthly) })}
-                {!resolved.headcountEstimated && isOrgEstimated
-                  ? ` ${localize('com_cos_est_edit_settings')}`
-                  : ''}
+                {isOrgEstimated ? ` ${localize('com_cos_est_edit_settings')}` : ''}
               </span>
             </div>
             <div data-tone={over.length > 0 ? 'red' : undefined}>

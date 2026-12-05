@@ -67,9 +67,7 @@ export default function OrgView({ doc, overview }: { doc: CeoPlanDoc; overview?:
           </b>
           <span>
             {localize('com_cos_ls_payroll', { money: formatMoney(metrics.payrollMonthly) })}
-            {isOrgEstimated && company.headcount > 0
-              ? ` ${localize('com_cos_est_edit_settings')}`
-              : ''}
+            {isOrgEstimated ? ` ${localize('com_cos_est_edit_settings')}` : ''}
           </span>
         </div>
 
