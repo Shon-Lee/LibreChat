@@ -342,7 +342,9 @@ describe('CEO-Kit v12 deterministic math, Hard Gates, /grill-me 4-branch flow & 
     expect(revOnlyDiag.insight?.lenses?.[0]?.verdict).not.toContain(
       'đủ chi chưa nhập tiền mặt hiện có',
     );
-    expect(revOnlyDiag.insight?.lenses?.[1]?.verdict).toContain('tạm ước theo ngành');
+    expect(revOnlyDiag.insight?.lenses?.[1]?.verdict).toContain(
+      'Lãi trên vốn thường gặp trong ngành khoảng 23,2%/năm (tạm ước theo ngành)',
+    );
 
     const revOnlyDebt = await advisor.reply({
       company: revOnlyCo,
@@ -354,8 +356,119 @@ describe('CEO-Kit v12 deterministic math, Hard Gates, /grill-me 4-branch flow & 
       now: new Date('2026-12-05T00:00:00.000Z'),
     });
     expect(revOnlyDebt.text).toContain('tạm ước');
+    expect(revOnlyDebt.insight?.headline).toContain('(tạm ước)');
     expect(revOnlyDebt.insight?.headline).not.toMatch(/\d{3}\.\d{3}\.\d{3}/);
-    expect(revOnlyDebt.insight?.copyScript?.body).toContain('tạm ước');
+    expect(revOnlyDebt.insight?.gateAlert?.title).toContain('Con số ví dụ tạm ước');
+    // F3: Negotiate card drops repeated "(ví dụ tạm ước)" under its banner
+    for (const m of revOnlyDebt.insight?.metrics ?? []) {
+      expect(m.value).not.toContain('(ví dụ tạm ước)');
+    }
+    for (const s of revOnlyDebt.insight?.steps ?? []) {
+      expect(s.value).not.toContain('(ví dụ tạm ước)');
+    }
+    expect(revOnlyDebt.insight?.copyScript?.body).not.toContain('(ví dụ tạm ước)');
+
+    // F1 + F2 + F3 + F4: Single headcount (20), honest name-only plan notes, Grill Q1 industry label, and zero "))" across all outputs
+    let nameOnlyPlanTurn = await advisor.reply({
+      company: nameOnlyCompany,
+      plan: null,
+      pendingPlan: null,
+      files: [],
+      history: [],
+      text: 'Lập kế hoạch năm 2027',
+      now: new Date('2026-12-05T00:00:00.000Z'),
+    });
+    nameOnlyPlanTurn = await advisor.reply({
+      company: nameOnlyCompany,
+      plan: null,
+      pendingPlan: null,
+      files: [],
+      history: [
+        { id: 'np1', role: 'owner', text: 'Lập kế hoạch năm 2027', fileIds: [], createdAt: '' },
+        {
+          id: 'np2',
+          role: 'advisor',
+          text: nameOnlyPlanTurn.text,
+          fileIds: [],
+          quickReplies: nameOnlyPlanTurn.quickReplies,
+          createdAt: '',
+        },
+      ],
+      text: CEO_ESTIMATE_REPLY,
+      now: new Date('2026-12-05T00:00:00.000Z'),
+    });
+    const nmPlan = nameOnlyPlanTurn.plan!;
+    const nmMetrics = computePlanMetrics(assignPlanIds(nmPlan), nameOnlyCompany);
+    expect(nmMetrics.headcount).toBe(20);
+    expect(nmPlan.headline).toContain('giữ 20 người (tạm ước)');
+    const peopleTarget = nmPlan.functions
+      .find((f) => f.key === 'people')
+      ?.targets.find((t) => t.title === 'Giữ nguyên số người');
+    expect(peopleTarget?.source).toBe('estimate');
+    expect(peopleTarget?.sourceNote).toBe('Lấy từ số nhân sự tạm ước 20 người.');
+    for (const fn of nmPlan.functions) {
+      for (const tg of fn.targets) {
+        expect(tg.sourceNote ?? '').not.toContain('anh/chị đã nhập');
+        expect(tg.sourceNote ?? '').not.toContain('))');
+      }
+    }
+    expect(nmPlan.bottleneck ?? '').not.toContain('))');
+
+    // F4: Grill Q1 labels the 4-6 month / overrun industry figure even when capital is stated
+    const grillStatedCap = await advisor.reply({
+      company: nameOnlyCompany,
+      plan: null,
+      pendingPlan: null,
+      files: [],
+      history: [],
+      text: 'Tôi đang tính vay thêm 3 tỷ để mua máy mới, mở rộng xưởng',
+      skillMode: 'grill-me',
+      now: new Date('2026-12-05T00:00:00.000Z'),
+    });
+    expect(grillStatedCap.text).toContain('chậm 4–6 tháng và phát sinh thêm khoảng');
+    expect(grillStatedCap.text).toContain('(tạm ước theo ngành)');
+
+    // F3: Sweep every skill & mode across all 3 company profiles and assert ZERO strings contain "))"
+    const prompts: {
+      text: string;
+      mode?:
+        | 'grill-me'
+        | 'diagnose'
+        | 'triage-cash'
+        | 'whale-curve'
+        | 'capex-gate'
+        | 'negotiate'
+        | 'org-bonus';
+    }[] = [
+      { text: 'giao trễ đơn, tiền mặt còn ít. Nên làm gì trước?', mode: 'diagnose' },
+      { text: 'Giữ tiền mặt trong 3 ngày tới', mode: 'triage-cash' },
+      { text: 'Đơn hàng nào làm cực mà lỗ?', mode: 'whale-curve' },
+      { text: 'Định mua thêm máy mới', mode: 'capex-gate' },
+      { text: 'Tháng này tôi nên đòi nợ khách nào trước?', mode: 'negotiate' },
+      { text: 'Chia thưởng giữ người sau Tết', mode: 'org-bonus' },
+      { text: 'Tôi đang tính vay thêm 3 tỷ mua máy mới', mode: 'grill-me' },
+      { text: 'Nhân sự có ai quá tải không?' },
+    ];
+    for (const sc of scenarios) {
+      for (const pr of prompts) {
+        const turn = await advisor.reply({
+          company: sc.co,
+          plan: null,
+          pendingPlan: null,
+          files: [],
+          history: [],
+          text: pr.text,
+          ...(pr.mode ? { skillMode: pr.mode } : {}),
+          now: new Date('2026-12-05T00:00:00.000Z'),
+        });
+        const dump = JSON.stringify({
+          text: turn.text,
+          quickReplies: turn.quickReplies,
+          insight: turn.insight,
+        });
+        expect(dump).not.toContain('))');
+      }
+    }
   });
 
   it('injects only the single lazy playbook + ceo-math TOON into LLM advisor and blocks premature plan generation during Grill-me', async () => {

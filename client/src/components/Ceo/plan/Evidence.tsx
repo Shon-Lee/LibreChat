@@ -119,7 +119,7 @@ export default function Evidence({
   const resolved = resolveCeoCompanyFinancials(company, metrics.totalBudget);
   const fixedText = `${formatMoney(resolved.monthlyFixedCostVnd)}${resolved.fixedCostEstimated ? ` ${localize('com_cos_est_short')}` : ''}`;
   const burnText = `${formatMoney(resolved.totalMonthlySpendVnd)}${resolved.totalSpendEstimated ? ` ${localize('com_cos_est_short')}` : ''}`;
-  const payrollText = `${formatMoney(metrics.payrollMonthly)}${!resolved.hasOwnerRoles ? ` ${localize('com_cos_est_short')}` : ''}`;
+  const payrollText = `${formatMoney(metrics.payrollMonthly)}/tháng${!resolved.hasOwnerRoles ? ` ${localize('com_cos_est_short')}` : ''}`;
 
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;

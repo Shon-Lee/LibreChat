@@ -63,11 +63,13 @@ export default function OrgView({ doc, overview }: { doc: CeoPlanDoc; overview?:
           </div>
           <b className="num">
             {localize('com_cos_people', { n: metrics.headcount })}
-            {isOrgEstimated || company.headcount <= 0 ? ` ${localize('com_cos_est_short')}` : ''}
+            {isOrgEstimated && company.headcount <= 0 ? ` ${localize('com_cos_est_short')}` : ''}
           </b>
           <span>
             {localize('com_cos_ls_payroll', { money: formatMoney(metrics.payrollMonthly) })}
-            {isOrgEstimated ? ` ${localize('com_cos_est_edit_settings')}` : ''}
+            {isOrgEstimated && company.headcount > 0
+              ? ` ${localize('com_cos_est_edit_settings')}`
+              : ''}
           </span>
         </div>
 
@@ -78,7 +80,7 @@ export default function OrgView({ doc, overview }: { doc: CeoPlanDoc; overview?:
           </div>
           <b className="num">
             {localize('com_cos_ls_over', { n: over.length, total: metrics.roles.length })}
-            {isOrgEstimated ? ` ${localize('com_cos_est_template')}` : ''}
+            {isOrgEstimated ? ` ${localize('com_cos_est_short')}` : ''}
           </b>
           <div className="cos-kpi-microbar" aria-hidden="true">
             <i
@@ -95,7 +97,6 @@ export default function OrgView({ doc, overview }: { doc: CeoPlanDoc; overview?:
                 load: hoursShort(busiest.loadHours),
                 cap: hoursShort(busiest.capacityHours),
               })}
-              {isOrgEstimated ? ` ${localize('com_cos_est_short')}` : ''}
             </span>
           )}
         </div>

@@ -1,4 +1,9 @@
-import { CEO_LIMITS, CEO_FUNCTIONS, foldVietnamese } from 'librechat-data-provider';
+import {
+  CEO_LIMITS,
+  CEO_FUNCTIONS,
+  foldVietnamese,
+  CEO_DEFAULT_ESTIMATED_HEADCOUNT,
+} from 'librechat-data-provider';
 import type {
   CeoRole,
   CeoCompany,
@@ -142,7 +147,7 @@ const manufacturing: IndustryTemplate = {
     if (facts?.lateRate != null) {
       return `Khoảng ${formatNumber(late)}% đơn giao trễ (theo ${facts.fileName}), mất ~${lost}/năm đơn lặp lại; bước gọi khách chốt giờ giao đang làm trùng giữa kinh doanh và lái xe.`;
     }
-    return `Khoảng ${formatNumber(late)}% đơn giao trễ (mức thường gặp của ngành, tạm ước), dễ mất ~${lost}/năm đơn lặp lại (tạm ước); bước gọi khách chốt giờ giao thường bị làm trùng giữa kinh doanh và lái xe.`;
+    return `Khoảng ${formatNumber(late)}% đơn giao trễ, dễ mất ~${lost}/năm đơn lặp lại (tạm ước theo ngành); bước gọi khách chốt giờ giao thường bị làm trùng giữa kinh doanh và lái xe.`;
   },
   growth: 1.15,
   grossMargin: { from: 22, to: 25 },
@@ -301,7 +306,7 @@ const manufacturing: IndustryTemplate = {
         ownerRole: owner('lead'),
         budget: 30e6,
         digits: 0,
-        sourceNote: 'Em ước theo mức thường gặp của xưởng sản xuất 40–50 người.',
+        sourceNote: 'Em ước theo mức thường gặp của xưởng sản xuất vừa và nhỏ.',
       }),
     ],
     ops: [
@@ -354,7 +359,7 @@ const manufacturing: IndustryTemplate = {
 const retailFnb: IndustryTemplate = {
   label: 'bán lẻ, quán ăn uống',
   bottleneck: (rev0) =>
-    `Hụt khoảng 6% nguyên liệu (~${formatMoney(roundMoney(rev0 * 0.06, 1e8))}/năm, tạm ước theo ngành) nếu chưa kiểm kho hằng tuần, và giờ cao điểm dễ thiếu người đứng quầy.`,
+    `Hụt khoảng 6% nguyên liệu, tương đương ~${formatMoney(roundMoney(rev0 * 0.06, 1e8))}/năm (tạm ước theo ngành) nếu chưa kiểm kho hằng tuần, và giờ cao điểm dễ thiếu người đứng quầy.`,
   growth: 1.18,
   grossMargin: { from: 55, to: 60 },
   season: [9, 7, 8, 8, 8, 8, 8, 8, 8, 8, 9, 11],
@@ -528,7 +533,7 @@ const retailFnb: IndustryTemplate = {
 const services: IndustryTemplate = {
   label: 'dịch vụ, đào tạo',
   bottleneck: (rev0) =>
-    `Khoảng 12% học viên bỏ giữa khóa (~${formatMoney(roundMoney(rev0 * 0.12, 1e8))}/năm học phí, tạm ước theo ngành) và chưa có người phụ trách gọi lại học viên vắng.`,
+    `Khoảng 12% học viên bỏ giữa khóa, hụt ~${formatMoney(roundMoney(rev0 * 0.12, 1e8))}/năm học phí (tạm ước theo ngành) và chưa có người phụ trách gọi lại học viên vắng.`,
   growth: 1.25,
   grossMargin: { from: 45, to: 50 },
   season: [6, 7, 9, 9, 8, 10, 10, 8, 9, 8, 8, 8],
@@ -746,8 +751,11 @@ export interface PlanBuildOptions {
 /** A complete 5-function annual plan for the company from its industry template. */
 export function buildPlanDraft(company: CeoCompany, options: PlanBuildOptions): CeoPlanDraft {
   const template = CEO_TEMPLATES[company.industry];
+  const hasOwnerHeadcount = company.headcount > 0 || company.roles.length > 0;
+  const targetHeadcount =
+    company.headcount > 0 ? company.headcount : CEO_DEFAULT_ESTIMATED_HEADCOUNT;
   const roles: CeoRole[] = (
-    company.roles.length ? company.roles : ceoDefaultRoles(company.industry, company.headcount)
+    company.roles.length ? company.roles : ceoDefaultRoles(company.industry, targetHeadcount)
   ).slice(0, CEO_LIMITS.roles);
   const keys = new Set(roles.map((role) => role.key));
   const owner = (slot: Slot): string => {
@@ -870,9 +878,11 @@ export function buildPlanDraft(company: CeoCompany, options: PlanBuildOptions): 
         to: headcount,
         ownerRole: owner('people'),
         budget: roundMoney(headcount * 1.5e6),
-        source: 'owner',
+        source: hasOwnerHeadcount ? 'owner' : 'estimate',
         digits: 0,
-        sourceNote: `Lấy từ tổng số ${headcount} nhân sự anh/chị đã nhập.`,
+        sourceNote: hasOwnerHeadcount
+          ? `Lấy từ tổng số ${headcount} nhân sự anh/chị đã nhập.`
+          : `Lấy từ số nhân sự tạm ước ${headcount} người.`,
       }),
       target({
         title: 'Doanh thu mỗi người',
@@ -913,7 +923,10 @@ export function buildPlanDraft(company: CeoCompany, options: PlanBuildOptions): 
 
   const assumptions: CeoPlanDraft['assumptions'] = [
     {
-      text: `Doanh thu năm ${options.year - 1}: ${formatMoney(rev0)}.`,
+      text:
+        options.revenueSource === 'estimate'
+          ? `Doanh thu năm ${options.year - 1}: tạm ước ${formatMoney(rev0)} theo cỡ ngành.`
+          : `Doanh thu năm ${options.year - 1}: ${formatMoney(rev0)}.`,
       source: options.revenueSource,
     },
     {
@@ -937,9 +950,13 @@ export function buildPlanDraft(company: CeoCompany, options: PlanBuildOptions): 
     });
   }
 
+  const headcountGoal = hasOwnerHeadcount
+    ? `giữ ${headcount} người`
+    : `giữ ${headcount} người (tạm ước)`;
+
   return {
     year: options.year,
-    headline: `Năm ${options.year}: doanh thu ${formatNumber(revTTy)} tỷ (+${growthPct}%), giữ ${headcount} người, không tuyển thêm văn phòng`,
+    headline: `Năm ${options.year}: doanh thu ${formatNumber(revTTy)} tỷ (+${growthPct}%), ${headcountGoal}, không tuyển thêm văn phòng`,
     bottleneck: template.bottleneck(rev0, facts).slice(0, 300),
     notDo: template.notDo.slice(0, CEO_LIMITS.notDo),
     functions,

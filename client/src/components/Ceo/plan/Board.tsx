@@ -123,7 +123,6 @@ export default function Board({
 
   const hasOwnerCash = resolved.hasOwnerCash;
   const hasOwnerFixed = resolved.hasOwnerFixed;
-  const hasOwnerHeadcount = resolved.hasOwnerHeadcount;
   const isOrgEstimated = !resolved.hasOwnerRoles;
   const fixedMonthly = resolved.monthlyFixedCostVnd;
   const planMonthly = resolved.planMonthlyBudgetVnd;
@@ -425,11 +424,13 @@ export default function Board({
               </h3>
               <b className="num">
                 {localize('com_cos_people', { n: metrics.headcount })}
-                {!hasOwnerHeadcount || isOrgEstimated ? ` ${localize('com_cos_est_short')}` : ''}
+                {resolved.headcountEstimated ? ` ${localize('com_cos_est_short')}` : ''}
               </b>
               <span>
                 {localize('com_cos_ls_payroll', { money: formatMoney(metrics.payrollMonthly) })}
-                {isOrgEstimated ? ` ${localize('com_cos_est_edit_settings')}` : ''}
+                {!resolved.headcountEstimated && isOrgEstimated
+                  ? ` ${localize('com_cos_est_edit_settings')}`
+                  : ''}
               </span>
             </div>
             <div data-tone={over.length > 0 ? 'red' : undefined}>
@@ -445,7 +446,6 @@ export default function Board({
                     load: hoursShort(busiest.loadHours),
                     cap: hoursShort(busiest.capacityHours),
                   })}
-                  {isOrgEstimated ? ` ${localize('com_cos_est_short')}` : ''}
                 </span>
               )}
             </div>
@@ -562,7 +562,12 @@ export default function Board({
                 {target && (
                   <span className="cos-tile-target">
                     {localize('com_cos_tile_target')}{' '}
-                    <b className="num">{formatValue(target.to, target.unit)}</b>
+                    <b className="num">
+                      {formatValue(target.to, target.unit)}
+                      {key === 'people' && target.source === 'estimate'
+                        ? ` ${localize('com_cos_est_short')}`
+                        : ''}
+                    </b>
                     <span className="cos-tile-noun">{target.title}</span>
                   </span>
                 )}

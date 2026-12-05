@@ -428,6 +428,8 @@ describe('helpers', () => {
       planBudget,
     );
     expect(nameOnly.fixedCostEstimated).toBe(true);
+    expect(nameOnly.headcount).toBe(20);
+    expect(nameOnly.headcountEstimated).toBe(true);
     expect(nameOnly.monthlyFixedCostVnd).toBe(520_000_000);
     expect(nameOnly.totalMonthlySpendVnd).toBeGreaterThanOrEqual(nameOnly.monthlyFixedCostVnd);
     expect(nameOnly.runwayMonths).toBeNull();
@@ -445,6 +447,8 @@ describe('helpers', () => {
       326_400_000,
     );
     expect(revOnly.fixedCostEstimated).toBe(true);
+    expect(revOnly.headcount).toBe(20);
+    expect(revOnly.headcountEstimated).toBe(true);
     expect(revOnly.monthlyFixedCostVnd).toBe(325_000_000);
     expect(revOnly.totalMonthlySpendVnd).toBeGreaterThanOrEqual(revOnly.monthlyFixedCostVnd);
     expect(revOnly.runwayMonths).toBeNull();
@@ -462,6 +466,7 @@ describe('helpers', () => {
       465_600_000,
     );
     expect(full.fixedCostEstimated).toBe(false);
+    expect(full.headcountEstimated).toBe(false);
     expect(full.monthlyFixedCostVnd).toBe(620_000_000);
     expect(full.totalMonthlySpendVnd).toBeGreaterThanOrEqual(full.monthlyFixedCostVnd);
     expect(full.runwayMonths).toBe(4.7);

@@ -974,6 +974,8 @@ export function computeWeeklyProgress(weekly: Pick<CeoWeeklyContent, 'items'>) {
   return { ...counts, active, hours: round(hours), money };
 }
 
+export const CEO_DEFAULT_ESTIMATED_HEADCOUNT = 20;
+
 export const CEO_INDUSTRY_REVENUE_PER_PERSON: Record<CeoIndustry, number> = {
   manufacturing: 400_000_000,
   retail_fnb: 350_000_000,
@@ -987,6 +989,8 @@ export interface CeoResolvedFinancials {
   hasOwnerHeadcount: boolean;
   hasOwnerRoles: boolean;
   hasAnyOwnerMoney: boolean;
+  headcount: number;
+  headcountEstimated: boolean;
   annualRevenueVnd: number;
   revenueEstimated: boolean;
   monthlyFixedCostVnd: number;
@@ -1003,7 +1007,7 @@ export interface CeoResolvedFinancials {
 /**
  * Single source of truth for owner-entered vs estimated company figures across chat cards,
  * the 4-question result card, the annual plan board, and the evidence drawer.
- * Guarantees `totalMonthlySpendVnd >= monthlyFixedCostVnd` and identical fixed-cost figures everywhere.
+ * Guarantees `totalMonthlySpendVnd >= monthlyFixedCostVnd` and identical fixed-cost & headcount figures everywhere.
  */
 export function resolveCeoCompanyFinancials(
   company: Pick<
@@ -1019,7 +1023,10 @@ export function resolveCeoCompanyFinancials(
   const hasOwnerRoles = company.roles.length > 0;
   const hasAnyOwnerMoney = hasOwnerRevenue || hasOwnerCash || hasOwnerFixed;
 
-  const estHeadcount = hasOwnerHeadcount ? company.headcount : 20;
+  const rolesHeadcount = company.roles.reduce((sum, role) => sum + role.headcount, 0);
+  const estHeadcount = hasOwnerHeadcount ? company.headcount : CEO_DEFAULT_ESTIMATED_HEADCOUNT;
+  const headcount = rolesHeadcount > 0 ? rolesHeadcount : estHeadcount;
+  const headcountEstimated = !hasOwnerHeadcount && !hasOwnerRoles;
   const annualRevenueVnd = hasOwnerRevenue
     ? company.revenueLastYear
     : estHeadcount * CEO_INDUSTRY_REVENUE_PER_PERSON[company.industry];
@@ -1055,6 +1062,8 @@ export function resolveCeoCompanyFinancials(
     hasOwnerHeadcount,
     hasOwnerRoles,
     hasAnyOwnerMoney,
+    headcount,
+    headcountEstimated,
     annualRevenueVnd,
     revenueEstimated,
     monthlyFixedCostVnd,

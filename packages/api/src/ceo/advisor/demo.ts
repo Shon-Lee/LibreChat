@@ -1,4 +1,10 @@
-import { foldVietnamese, computePlanMetrics, computeWeeklyProgress } from 'librechat-data-provider';
+import {
+  foldVietnamese,
+  computePlanMetrics,
+  computeWeeklyProgress,
+  resolveCeoCompanyFinancials,
+  CEO_DEFAULT_ESTIMATED_HEADCOUNT,
+} from 'librechat-data-provider';
 import type {
   CeoFile,
   CeoCompany,
@@ -424,7 +430,8 @@ export function createDemoAdvisor(): CeoAdvisor {
       if (APPLY_VERDICT_TO_PLAN_RE.test(folded)) {
         const fallbackRevenue =
           company.revenueLastYear ||
-          (company.headcount || 20) * REVENUE_PER_PERSON[company.industry];
+          (company.headcount || CEO_DEFAULT_ESTIMATED_HEADCOUNT) *
+            REVENUE_PER_PERSON[company.industry];
         const startingDraft = base
           ? stripPlanIds(base.content)
           : buildPlanDraft(company, {
@@ -523,11 +530,13 @@ export function createDemoAdvisor(): CeoAdvisor {
                 year,
                 revenueBase:
                   company.revenueLastYear ||
-                  company.headcount * REVENUE_PER_PERSON[company.industry],
+                  (company.headcount || CEO_DEFAULT_ESTIMATED_HEADCOUNT) *
+                    REVENUE_PER_PERSON[company.industry],
                 revenueSource: company.revenueLastYear ? 'owner' : 'estimate',
               }),
             );
         const metrics = computePlanMetrics(content, company);
+        const hcEst = company.headcount > 0 || company.roles.length > 0 ? '' : ' (tạm ước)';
         const over = metrics.roles.filter((role) => role.status === 'over');
         const merges = metrics.suggestions.filter(
           (item) => item.kind === 'merge' && item.origin === 'computed',
@@ -552,8 +561,8 @@ export function createDemoAdvisor(): CeoAdvisor {
             ? `${formatNumber(automate.reduce((sum, item) => sum + item.hoursSavedPerWeek, 0))} giờ/tuần việc lặp lại chuyển sang phần mềm hoặc mẫu sẵn được.`
             : null,
           base
-            ? `Em tính theo “${base.title}”, ${metrics.headcount} người, lương ${formatMoney(metrics.payrollMonthly)}/tháng.`
-            : `Chưa có kế hoạch năm nên em tính theo bộ máy thường gặp của ngành, ${metrics.headcount} người.`,
+            ? `Em tính theo “${base.title}”, ${metrics.headcount} người${hcEst}, lương ${formatMoney(metrics.payrollMonthly)}/tháng.`
+            : `Chưa có kế hoạch năm nên em tính theo bộ máy thường gặp của ngành, ${metrics.headcount} người${hcEst}.`,
           'Trong mấy vai văn phòng, có ai sắp nghỉ không?',
         ];
         let quickReplies: string[] | undefined = [`Lập kế hoạch năm ${year}`];
@@ -587,9 +596,13 @@ export function createDemoAdvisor(): CeoAdvisor {
         } else if (company.revenueLastYear > 0) {
           revenueBase = company.revenueLastYear;
         } else if (ESTIMATE.test(folded)) {
-          revenueBase = (company.headcount || 20) * REVENUE_PER_PERSON[company.industry];
+          const estPeople = company.headcount || CEO_DEFAULT_ESTIMATED_HEADCOUNT;
+          revenueBase = estPeople * REVENUE_PER_PERSON[company.industry];
           revenueSource = 'estimate';
-          revenueNote = `Em ước: ${company.headcount || 20} người × ${formatMoney(REVENUE_PER_PERSON[company.industry])}/người/năm, mức thường gặp của ngành ${CEO_TEMPLATES[company.industry].label}`;
+          revenueNote =
+            company.headcount > 0
+              ? `Em ước: ${estPeople} người × ${formatMoney(REVENUE_PER_PERSON[company.industry])}/người/năm, mức thường gặp của ngành ${CEO_TEMPLATES[company.industry].label}.`
+              : `Em ước: ${estPeople} người (tạm ước) × ${formatMoney(REVENUE_PER_PERSON[company.industry])}/người/năm, mức thường gặp của ngành ${CEO_TEMPLATES[company.industry].label}.`;
         }
         if (revenueBase <= 0) {
           return {
@@ -610,13 +623,18 @@ export function createDemoAdvisor(): CeoAdvisor {
         });
         const previous = base && base.content.year === year ? base.content : null;
         const metrics = computePlanMetrics(assignPlanIds(plan), company);
+        const resolved = resolveCeoCompanyFinancials(company, metrics.totalBudget);
+        const hcGoalChat =
+          company.headcount > 0 || company.roles.length > 0
+            ? `giữ ${metrics.headcount} người`
+            : `giữ ${metrics.headcount} người (tạm ước)`;
         const revenue = plan.functions[0].targets[0];
         const over = metrics.roles.filter((role) => role.status === 'over');
         return {
           text: say([
-            `Kế hoạch năm ${year}: doanh thu ${formatNumber(revenue.to)} tỷ, giữ ${metrics.headcount} người, ngân sách cả năm ${formatMoney(metrics.totalBudget)}.`,
-            metrics.runwayMonths != null
-              ? `Tiền mặt đủ chi khoảng ${formatNumber(metrics.runwayMonths)} tháng nếu tạm thời chưa có đơn mới (em tính: tiền mặt ÷ chi phí cố định và ngân sách mỗi tháng).`
+            `Kế hoạch năm ${year}: doanh thu ${formatNumber(revenue.to)} tỷ, ${hcGoalChat}, ngân sách cả năm ${formatMoney(metrics.totalBudget)}.`,
+            resolved.runwayMonths != null
+              ? `Tiền mặt đủ chi khoảng ${formatNumber(resolved.runwayMonths)} tháng nếu tạm thời chưa có đơn mới (em tính: tiền mặt ÷ chi phí cố định và ngân sách mỗi tháng).`
               : null,
             over.length
               ? `${over[0].name} đang quá tải giờ làm; trang Nhân sự & việc có gợi ý sắp xếp lại mà không cần tuyển thêm.`
