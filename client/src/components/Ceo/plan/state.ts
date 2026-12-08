@@ -33,7 +33,12 @@ export function usePlanState(
       ? doc
       : (lockedPlan ?? doc);
   const current = weeklyOverride ?? overview?.weekly ?? null;
-  const weekly = current && current.content.planId === weeklyPlan.id ? current : null;
+  const weekly =
+    current &&
+    (current.content.planId === weeklyPlan.id ||
+      (current === overview?.weekly && Boolean(weeklyPlan.seriesId)))
+      ? current
+      : null;
   /**
    * One workload source for Kế hoạch năm, Bộ máy and the reader: every version of the plan series
    * counts this week's tasks, so a draft never shows a lighter load than the plan it revises.

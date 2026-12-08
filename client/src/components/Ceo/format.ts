@@ -1,4 +1,5 @@
 import type {
+  CeoIndustry,
   CeoFunctionKey,
   CeoDocStatus,
   CeoSourceKind,
@@ -82,6 +83,12 @@ export const FUNCTION_LABEL: Record<CeoFunctionKey, TranslationKeys> = {
   ops: 'com_cos_fn_ops',
   finance: 'com_cos_fn_finance',
   people: 'com_cos_fn_people',
+};
+
+export const INDUSTRY_SHORT: Record<CeoIndustry, TranslationKeys> = {
+  manufacturing: 'com_cos_ind_short_manufacturing',
+  retail_fnb: 'com_cos_ind_short_retail_fnb',
+  services: 'com_cos_ind_short_services',
 };
 
 export const STATUS_LABEL: Record<CeoDocStatus, TranslationKeys> = {

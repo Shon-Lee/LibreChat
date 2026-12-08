@@ -1,39 +1,88 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { CEO_FUNCTIONS, computePlanMetrics, foldVietnamese } from 'librechat-data-provider';
+import { foldVietnamese, resolveCeoCompanyFinancials } from 'librechat-data-provider';
 import {
-  CalendarCheck2,
-  ChevronDown,
   ChevronRight,
   Compass,
-  FolderKanban,
-  FolderOpen,
+  Database,
+  GitBranch,
   MessageSquare,
-  Network,
-  Pin,
-  PinOff,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plus,
   Search,
   Settings,
+  SquarePen,
   Type,
 } from 'lucide-react';
 import type { CeoCompany, CeoFunctionKey, CeoOverview } from 'librechat-data-provider';
-import type { MouseEvent } from 'react';
-import type { CeoRoute, PlanViewKey } from './paths';
+import type { MouseEvent, ReactNode } from 'react';
+import type { CeoRoute } from './paths';
 import { useCeoDocsQuery, useCeoThreadsQuery } from '~/data-provider';
 import { CEO_PRODUCT_NAME, chatPath, PLAN_PATHS } from './paths';
-import { FUNCTION_LABEL, formatShortDate } from './format';
-import { isOverloaded } from './plan/Lean';
+import { INDUSTRY_SHORT, formatShortDate } from './format';
 import { useLocalize } from '~/hooks';
 
 const PIN_KEY = 'cos-lg-pinned';
+const LEAVE_GRACE_MS = 280;
+/** Hover intent on the 64px rail before it peeks open (avoids accidental fly-through opens). */
+export const PEEK_INTENT_MS = 140;
+const MAX_THREADS = 40;
 
+/**
+ * Lean shell copy. Defaults are the shipped Vietnamese wording; the host passes localized
+ * strings through `labels` once these keys land in the translation files.
+ */
+export type SidebarLabels = {
+  newChat: string;
+  workspaceTitle: string;
+  plan: string;
+  planCap: string;
+  flows: string;
+  flowsCap: string;
+  data: string;
+  dataCap: string;
+  threadsTitle: string;
+  threadsEmpty: string;
+  searchEmpty: string;
+};
+
+export const SIDEBAR_LABELS: SidebarLabels = {
+  newChat: 'Trò chuyện mới',
+  workspaceTitle: 'Không gian làm việc',
+  plan: 'Bức tranh & Kế hoạch',
+  planCap: 'Kế hoạch',
+  flows: 'Luồng việc & Việc tuần',
+  flowsCap: 'Luồng việc',
+  data: 'Kho dữ liệu chung',
+  dataCap: 'Dữ liệu',
+  threadsTitle: 'Các chủ đề đã lưu',
+  threadsEmpty: 'Chưa có chủ đề nào. Bấm “Trò chuyện mới” để bắt đầu.',
+  searchEmpty: 'Không tìm thấy chủ đề phù hợp.',
+};
+
+/** Pinned open (260px, pushes the workspace) by default: only an explicit unpin ('0') collapses to the 64px rail. */
 function readPinned(): boolean {
   try {
-    return localStorage.getItem(PIN_KEY) === '1';
+    return localStorage.getItem(PIN_KEY) !== '0';
   } catch {
-    return false;
+    return true;
   }
+}
+
+/** Keeps the most recent thread per folded title so the same topic never lists twice. */
+export function dedupeThreadsByTitle<T extends { title: string }>(items: T[]): T[] {
+  const seen = new Set<string>();
+  const out: T[] = [];
+  for (const item of items) {
+    const key = foldVietnamese(item.title.trim().replace(/\s+/g, ' '));
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    out.push(item);
+  }
+  return out;
 }
 
 export const FN_ACCENT: Record<CeoFunctionKey, string> = {
@@ -44,37 +93,100 @@ export const FN_ACCENT: Record<CeoFunctionKey, string> = {
   people: '#9A3412',
 };
 
+function NavItem({
+  href,
+  active,
+  expanded,
+  icon,
+  label,
+  cap,
+  badge,
+  onNavigate,
+}: {
+  href: string;
+  active: boolean;
+  expanded: boolean;
+  icon: ReactNode;
+  label: string;
+  cap: string;
+  badge?: string | number;
+  onNavigate: (event: MouseEvent<HTMLAnchorElement>) => void;
+}) {
+  return (
+    <a
+      href={href}
+      className="cos-nav cos-lg-item"
+      aria-current={active ? 'page' : undefined}
+      title={!expanded ? label : undefined}
+      onClick={onNavigate}
+    >
+      <span className="cos-lg-item-ic" aria-hidden="true">
+        {icon}
+      </span>
+      {!expanded && (
+        <small className="cos-rail-cap" aria-hidden="true">
+          {cap}
+        </small>
+      )}
+      <span className="cos-lg-label">{label}</span>
+      {expanded && badge != null && badge !== '' && <b className="cos-lg-badge num">{badge}</b>}
+    </a>
+  );
+}
+
 export default function LiquidSidebar({
   company,
   route,
-  overview,
-  lastThreadId,
   largeFont,
   onToggleLargeFont,
   onOpenSettings,
+  companies,
+  onSelectCompany,
+  onOpenNewCompany,
+  onNewChat,
+  flowsHref,
+  flowsCount,
+  flowsActive,
+  labels,
 }: {
   company: CeoCompany;
   route: CeoRoute;
+  /** Kept for host compatibility; the lean shell no longer renders plan rollups. */
   overview?: CeoOverview;
+  /** Kept for host compatibility; the thread list already links every saved topic. */
   lastThreadId?: string | null;
   largeFont: boolean;
   onToggleLargeFont: () => void;
   onOpenSettings: () => void;
+  companies?: CeoCompany[];
+  onSelectCompany?: (companyId: string) => void;
+  onOpenNewCompany?: () => void;
+  /** Starts a fresh topic; defaults to opening the empty chat. */
+  onNewChat?: () => void;
+  /** Points "Luồng việc & Việc tuần" at the flows screen once it exists (else the weekly view). */
+  flowsHref?: string;
+  flowsCount?: number;
+  flowsActive?: boolean;
+  labels?: Partial<SidebarLabels>;
 }) {
   const localize = useLocalize();
   const navigate = useNavigate();
-  const { pathname, search } = useLocation();
+  const { pathname } = useLocation();
+  const copy = useMemo(() => ({ ...SIDEBAR_LABELS, ...labels }), [labels]);
   const [pinned, setPinned] = useState(readPinned);
   const [hovered, setHovered] = useState(false);
   const [searchFocused, setSearchFocused] = useState(false);
-  const [deptsOpen, setDeptsOpen] = useState(true);
   const [query, setQuery] = useState('');
   const leaveTimer = useRef<ReturnType<typeof setTimeout>>();
+  const intentTimer = useRef<ReturnType<typeof setTimeout>>();
+  /** Set by |< and nav clicks: the pointer is still over the rail, so hover must not re-open it. */
+  const suppressHoverUntilLeaveRef = useRef(false);
 
   const threads = useCeoThreadsQuery(company.id);
   const docs = useCeoDocsQuery(company.id, {});
 
   const expanded = pinned || hovered || searchFocused;
+  const peeking = expanded && !pinned;
 
   const clearLeave = useCallback(() => {
     if (leaveTimer.current) {
@@ -83,52 +195,69 @@ export default function LiquidSidebar({
     }
   }, []);
 
-  const openProximity = useCallback(() => {
-    clearLeave();
-    setHovered(true);
-  }, [clearLeave]);
+  const clearIntent = useCallback(() => {
+    if (intentTimer.current) {
+      clearTimeout(intentTimer.current);
+      intentTimer.current = undefined;
+    }
+  }, []);
 
-  const scheduleClose = useCallback(() => {
+  const closePeek = useCallback(() => {
+    clearIntent();
+    clearLeave();
+    setHovered(false);
+    setSearchFocused(false);
+  }, [clearIntent, clearLeave]);
+
+  const onRailEnter = useCallback(() => {
+    clearLeave();
+    if (pinned || suppressHoverUntilLeaveRef.current || intentTimer.current) {
+      return;
+    }
+    intentTimer.current = setTimeout(() => {
+      intentTimer.current = undefined;
+      setHovered(true);
+    }, PEEK_INTENT_MS);
+  }, [pinned, clearLeave]);
+
+  const onRailLeave = useCallback(() => {
+    suppressHoverUntilLeaveRef.current = false;
+    clearIntent();
     if (leaveTimer.current) {
       return;
     }
     leaveTimer.current = setTimeout(() => {
       leaveTimer.current = undefined;
       setHovered(false);
-    }, 220);
-  }, []);
+    }, LEAVE_GRACE_MS);
+  }, [clearIntent]);
 
-  useEffect(() => () => clearLeave(), [clearLeave]);
-
-  useEffect(() => {
-    if (!hovered || pinned) {
-      return;
-    }
-    const onMove = (event: MouseEvent | globalThis.MouseEvent) => {
-      if (event.clientX > 286) {
-        scheduleClose();
-      } else {
-        clearLeave();
-      }
-    };
-    window.addEventListener('mousemove', onMove, { passive: true });
-    return () => window.removeEventListener('mousemove', onMove);
-  }, [hovered, pinned, scheduleClose, clearLeave]);
+  useEffect(
+    () => () => {
+      clearLeave();
+      clearIntent();
+    },
+    [clearLeave, clearIntent],
+  );
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !pinned && (hovered || searchFocused)) {
-        setHovered(false);
-        setSearchFocused(false);
+        closePeek();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [pinned, hovered, searchFocused]);
+  }, [pinned, hovered, searchFocused, closePeek]);
 
   const togglePin = () => {
     const next = !pinned;
     setPinned(next);
+    if (!next) {
+      // |< collapses to the 64px rail at once; hover stays off until the pointer leaves the rail.
+      suppressHoverUntilLeaveRef.current = true;
+      closePeek();
+    }
     try {
       localStorage.setItem(PIN_KEY, next ? '1' : '0');
     } catch {
@@ -136,100 +265,118 @@ export default function LiquidSidebar({
     }
   };
 
-  const plan = overview?.plan ?? overview?.pendingPlan ?? null;
-  const metrics = useMemo(
-    () => (plan ? computePlanMetrics(plan.content, company, overview?.weekly?.content) : null),
-    [plan, company, overview?.weekly?.content],
-  );
-  const overRoles = useMemo(() => (metrics ? metrics.roles.filter(isOverloaded) : []), [metrics]);
+  /** Navigation retracts a hover-peek immediately so the page underneath is never left covered. */
+  const retractPeek = () => {
+    if (!pinned) {
+      suppressHoverUntilLeaveRef.current = true;
+      closePeek();
+    }
+  };
+
+  const goTo = (to: string) => {
+    retractPeek();
+    navigate(to);
+  };
+
+  const go = (event: MouseEvent<HTMLAnchorElement>, to: string) => {
+    event.preventDefault();
+    goTo(to);
+  };
+
+  const startNewChat = () => {
+    retractPeek();
+    if (onNewChat) {
+      onNewChat();
+      return;
+    }
+    navigate(chatPath());
+  };
+
+  const resolved = useMemo(() => resolveCeoCompanyFinancials(company, 0), [company]);
 
   const q = foldVietnamese(query.trim());
   const match = useCallback((label: string) => !q || foldVietnamese(label).includes(q), [q]);
 
-  const recentThreads = useMemo(() => {
-    const all = threads.data?.items ?? [];
+  const allThreads = threads.data?.items;
+  const topicThreads = useMemo(() => {
+    const all = allThreads ?? [];
     const filtered = q
       ? all.filter((item) => foldVietnamese(`${item.title} ${item.lastText}`).includes(q))
       : all;
-    return filtered.slice(0, 5);
-  }, [threads.data?.items, q]);
+    return dedupeThreadsByTitle(filtered).slice(0, MAX_THREADS);
+  }, [allThreads, q]);
+  const hasAnyThread = (allThreads?.length ?? 0) > 0;
 
-  const activeFnParam = new URLSearchParams(search).get('fn') as CeoFunctionKey | null;
-  const weekCount = overview?.weekly?.content.items.filter((i) => i.status !== 'skipped').length;
+  const view = route.screen === 'plan' ? route.view : null;
+  const others = (companies ?? []).filter((item) => item.id !== company.id);
+  const industry = localize(INDUSTRY_SHORT[company.industry]);
+  const subtitle =
+    resolved.headcount > 0
+      ? `${industry} · ${localize('com_cos_lg_headcount', { n: resolved.headcount })}`
+      : industry;
   const libCount = docs.data?.items.length;
 
-  const go = (event: MouseEvent<HTMLAnchorElement>, to: string) => {
-    event.preventDefault();
-    navigate(to);
-  };
-
-  const jumpDept = (fn: CeoFunctionKey) => {
-    navigate(`${PLAN_PATHS.plan}?fn=${fn}`);
-  };
-
-  const subViews: {
-    key: PlanViewKey;
+  const workspaces: Array<{
+    key: string;
+    href: string;
+    active: boolean;
+    icon: ReactNode;
     label: string;
-    icon: typeof FolderKanban;
-    badge?: number | string;
-    warn?: boolean;
-  }[] = [
+    cap: string;
+    badge?: number;
+  }> = [
     {
       key: 'plan',
-      label: localize('com_cos_view_plan'),
-      icon: FolderKanban,
+      href: PLAN_PATHS.strategy,
+      active: view === 'strategy' || view === 'plan',
+      icon: <Compass size={18} strokeWidth={1.5} />,
+      label: copy.plan,
+      cap: copy.planCap,
     },
     {
-      key: 'week',
-      label: localize('com_cos_view_week'),
-      icon: CalendarCheck2,
-      badge: weekCount,
+      key: 'flows',
+      href: flowsHref ?? PLAN_PATHS.week,
+      active: flowsActive === true || view === 'week' || view === 'org',
+      icon: <GitBranch size={18} strokeWidth={1.5} />,
+      label: copy.flows,
+      cap: copy.flowsCap,
+      badge: flowsCount,
     },
     {
-      key: 'org',
-      label: localize('com_cos_view_org'),
-      icon: Network,
-      badge:
-        overRoles.length > 0 ? localize('com_cos_lg_over_n', { n: overRoles.length }) : undefined,
-      warn: overRoles.length > 0,
-    },
-    {
-      key: 'library',
-      label: localize('com_cos_view_library'),
-      icon: FolderOpen,
+      key: 'data',
+      href: PLAN_PATHS.library,
+      active: view === 'library',
+      icon: <Database size={18} strokeWidth={1.5} />,
+      label: copy.data,
+      cap: copy.dataCap,
       badge: libCount,
     },
   ];
+  const visibleWorkspaces = workspaces.filter((w) => match(w.label));
 
-  const activeThreadId = route.screen === 'chat' ? route.threadId : undefined;
+  const newChatActive = route.screen === 'chat' && !route.threadId && pathname === chatPath();
 
   return (
     <>
-      {/* Left-edge proximity hover zone: glides open when pointer approaches within 20px */}
-      <div
-        className="cos-lg-edge"
-        aria-hidden="true"
-        onPointerEnter={openProximity}
-        onPointerLeave={scheduleClose}
-      />
-      {/* Spacer reserves compact 68px rail width (or 276px when pinned) so floating expand causes zero layout reflow */}
+      {/* Docked slot: reserves 64px (rail) or 260px (pinned) so the workspace is pushed, never covered */}
       <div className="cos-lg-slot" data-pinned={pinned || undefined} aria-hidden="true" />
+      {peeking && <div className="cos-lg-scrim" aria-hidden="true" onClick={closePeek} />}
 
       <nav
         className="cos-rail cos-lg-sidebar"
         data-expanded={expanded ? 'true' : 'false'}
         data-pinned={pinned ? 'true' : 'false'}
+        data-peek={peeking ? 'true' : 'false'}
         aria-label={localize('com_cos_nav_label')}
-        onPointerEnter={openProximity}
-        onPointerLeave={scheduleClose}
+        onPointerEnter={onRailEnter}
+        onPointerLeave={onRailLeave}
       >
         <div className="cos-lg-head">
           <span className="cos-logo cos-lg-brand" aria-hidden="true">
-            <Compass size={19} strokeWidth={2.2} />
+            <Compass size={18} strokeWidth={1.75} />
           </span>
           <div className="cos-lg-brand-copy">
             <strong>{localize('com_cos_brand', { brand: CEO_PRODUCT_NAME })}</strong>
-            <small>{company.name}</small>
           </div>
           {expanded ? (
             <button
@@ -241,27 +388,75 @@ export default function LiquidSidebar({
               title={localize(pinned ? 'com_cos_lg_unpin' : 'com_cos_lg_pin')}
             >
               {pinned ? (
-                <PinOff size={15} aria-hidden="true" />
+                <PanelLeftClose size={16} strokeWidth={1.5} aria-hidden="true" />
               ) : (
-                <Pin size={15} aria-hidden="true" />
+                <PanelLeftOpen size={16} strokeWidth={1.5} aria-hidden="true" />
               )}
             </button>
           ) : (
             <button
               type="button"
               className="cos-icon-btn cos-lg-expand-btn"
-              onClick={() => setHovered(true)}
+              onClick={() => {
+                suppressHoverUntilLeaveRef.current = false;
+                clearIntent();
+                setHovered(true);
+              }}
               aria-label={localize('com_cos_lg_expand')}
               title={localize('com_cos_lg_expand')}
             >
-              <ChevronRight size={15} aria-hidden="true" />
+              <ChevronRight size={15} strokeWidth={1.5} aria-hidden="true" />
             </button>
           )}
         </div>
 
         {expanded && (
+          <section className="cos-lg-company" aria-label={localize('com_cos_lg_company_card')}>
+            <div className="cos-lg-company-id">
+              <strong className="cos-lg-company-name" title={company.name}>
+                {company.name}
+              </strong>
+              <small className="num">{subtitle}</small>
+            </div>
+            {(others.length > 0 || onOpenNewCompany) && (
+              <div className="cos-lg-company-pills">
+                {others.slice(0, 1).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className="cos-lg-pill"
+                    title={item.name}
+                    onClick={() => onSelectCompany?.(item.id)}
+                  >
+                    {item.name}
+                  </button>
+                ))}
+                {onOpenNewCompany && (
+                  <button type="button" className="cos-lg-pill" onClick={onOpenNewCompany}>
+                    <Plus size={12} strokeWidth={1.5} aria-hidden="true" />
+                    {localize('com_cos_lg_new_company')}
+                  </button>
+                )}
+              </div>
+            )}
+          </section>
+        )}
+
+        <button
+          type="button"
+          className="cos-lg-newchat"
+          data-active={newChatActive || undefined}
+          onClick={startNewChat}
+          aria-label={copy.newChat}
+          title={!expanded ? copy.newChat : undefined}
+        >
+          <SquarePen size={16} strokeWidth={1.5} aria-hidden="true" />
+          {expanded && <span aria-hidden="true">{copy.newChat}</span>}
+        </button>
+
+        {expanded && (
           <label className="cos-lg-search">
-            <Search size={14} aria-hidden="true" />
+            <Search size={14} strokeWidth={1.5} aria-hidden="true" />
             <span className="sr-only">{localize('com_cos_lg_search')}</span>
             <input
               type="search"
@@ -274,175 +469,55 @@ export default function LiquidSidebar({
           </label>
         )}
 
-        <div className="cos-lg-scroll">
-          <div className="cos-lg-sec">
-            {expanded && (
-              <span className="cos-lg-sec-label">{localize('com_cos_lg_workspace')}</span>
-            )}
-
-            {/* Primary Screen 1: Trò chuyện */}
-            <div className="cos-lg-nav-row">
-              <a
-                href={chatPath()}
-                className="cos-nav cos-lg-item"
-                aria-current={route.screen === 'chat' ? 'page' : undefined}
-                title={!expanded ? localize('com_cos_nav_chat') : undefined}
-                onClick={(event) =>
-                  go(
-                    event,
-                    route.screen === 'plan' ? chatPath(lastThreadId ?? undefined) : pathname,
-                  )
-                }
-              >
-                <MessageSquare size={19} aria-hidden="true" />
-                {!expanded && (
-                  <small className="cos-rail-cap" aria-hidden="true">
-                    {localize('com_cos_nav_chat')}
-                  </small>
-                )}
-                <span className="cos-lg-label">{localize('com_cos_nav_chat')}</span>
-              </a>
-              {expanded && (
-                <button
-                  type="button"
-                  className="cos-icon-btn cos-lg-mini-act"
-                  onClick={() => navigate(chatPath())}
-                  aria-label={localize('com_cos_new_chat_sr')}
-                  title={localize('com_cos_new_chat')}
-                >
-                  <Plus size={14} aria-hidden="true" />
-                </button>
-              )}
+        <div className="cos-lg-sec cos-lg-workspaces" role="group" aria-label={copy.workspaceTitle}>
+          {visibleWorkspaces.map((w) => (
+            <div key={w.key} className="cos-lg-nav-row">
+              <NavItem
+                href={w.href}
+                active={w.active}
+                expanded={expanded}
+                icon={w.icon}
+                label={w.label}
+                cap={w.cap}
+                badge={w.badge}
+                onNavigate={(event) => go(event, w.href)}
+              />
             </div>
+          ))}
+        </div>
 
-            {expanded && recentThreads.length > 0 && (
-              <ul className="cos-lg-threads" aria-label={localize('com_cos_lg_recent_chats')}>
-                {recentThreads.map((item) => (
-                  <li key={item.id}>
-                    <button
-                      type="button"
-                      className="cos-lg-thread"
-                      aria-current={item.id === activeThreadId ? 'true' : undefined}
-                      onClick={() => navigate(chatPath(item.id))}
-                    >
-                      <span className="cos-lg-thread-dot" aria-hidden="true" />
-                      <span className="cos-lg-thread-title">{item.title}</span>
-                      <small className="num">{formatShortDate(item.updatedAt)}</small>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-
-            {/* Primary Screen 2: Kế hoạch & Hồ sơ */}
-            <a
-              href={PLAN_PATHS.plan}
-              className="cos-nav cos-lg-item"
-              aria-current={route.screen === 'plan' ? 'page' : undefined}
-              title={!expanded ? localize('com_cos_nav_plan') : undefined}
-              onClick={(event) => go(event, PLAN_PATHS.plan)}
-            >
-              <FolderOpen size={19} aria-hidden="true" />
-              {!expanded && (
-                <small className="cos-rail-cap" aria-hidden="true">
-                  {localize('com_cos_view_plan_short')}
-                </small>
-              )}
-              <span className="cos-lg-label">{localize('com_cos_nav_plan')}</span>
-              {!expanded && overRoles.length > 0 && (
-                <span className="cos-lg-pip" aria-hidden="true" />
-              )}
-            </a>
-
-            {expanded && (
-              <ul className="cos-lg-subviews">
-                {subViews
-                  .filter((sv) => match(sv.label))
-                  .map((sv) => {
-                    const Icon = sv.icon;
-                    const active = route.screen === 'plan' && route.view === sv.key;
-                    return (
-                      <li key={sv.key}>
-                        <button
-                          type="button"
-                          className="cos-lg-subitem"
-                          data-active={active || undefined}
-                          data-warn={sv.warn || undefined}
-                          onClick={() => navigate(PLAN_PATHS[sv.key])}
-                        >
-                          <Icon size={15} aria-hidden="true" />
-                          <span>{sv.label}</span>
-                          {sv.badge != null && (
-                            <b className="cos-lg-badge num" data-warn={sv.warn || undefined}>
-                              {sv.badge}
-                            </b>
-                          )}
-                        </button>
-                      </li>
-                    );
-                  })}
-              </ul>
-            )}
-          </div>
-
-          {/* Collapsible 5 Departments Quick Jump */}
-          {expanded && plan && (
+        <div className="cos-lg-scroll">
+          {expanded && (
             <div className="cos-lg-sec">
-              <button
-                type="button"
-                className="cos-lg-group-toggle"
-                aria-expanded={deptsOpen}
-                onClick={() => setDeptsOpen(!deptsOpen)}
-              >
-                <span>{localize('com_cos_lg_depts')}</span>
-                <ChevronDown
-                  size={14}
-                  aria-hidden="true"
-                  className="cos-lg-chev"
-                  data-open={deptsOpen || undefined}
-                />
-              </button>
-              {deptsOpen && (
-                <ul className="cos-lg-depts">
-                  {CEO_FUNCTIONS.map((fnKey) => {
-                    const label = localize(FUNCTION_LABEL[fnKey]);
-                    if (!match(label)) {
-                      return null;
-                    }
-                    const fnPlan = plan.content.functions.find((f) => f.key === fnKey);
-                    const leadOwner = fnPlan?.targets[0]?.ownerRole;
-                    const overloaded =
-                      leadOwner != null && overRoles.some((r) => r.key === leadOwner);
-                    const isCurrent =
-                      route.screen === 'plan' &&
-                      route.view === 'plan' &&
-                      (activeFnParam ?? 'sales') === fnKey;
-                    return (
-                      <li key={fnKey}>
-                        <button
-                          type="button"
-                          className="cos-lg-dept"
-                          data-active={isCurrent || undefined}
-                          onClick={() => jumpDept(fnKey)}
-                        >
-                          <i className="cos-lg-dept-dot" data-fn={fnKey} aria-hidden="true" />
-                          <span>{label}</span>
-                          {overloaded && (
-                            <em className="cos-lg-dept-warn" title={localize('com_cos_load_over')}>
-                              !
-                            </em>
-                          )}
-                        </button>
-                      </li>
-                    );
-                  })}
+              <span className="cos-lg-sec-label">{copy.threadsTitle}</span>
+              {topicThreads.length > 0 ? (
+                <ul className="cos-lg-threads" aria-label={copy.threadsTitle}>
+                  {topicThreads.map((item) => (
+                    <li key={item.id}>
+                      <button
+                        type="button"
+                        className="cos-lg-thread"
+                        aria-current={
+                          route.screen === 'chat' && item.id === route.threadId ? 'true' : undefined
+                        }
+                        title={item.title}
+                        onClick={() => goTo(chatPath(item.id))}
+                      >
+                        <MessageSquare size={13} strokeWidth={1.5} aria-hidden="true" />
+                        <span className="cos-lg-thread-title">{item.title}</span>
+                        <small className="num">{formatShortDate(item.updatedAt)}</small>
+                      </button>
+                    </li>
+                  ))}
                 </ul>
+              ) : (
+                <p className="cos-lg-empty">
+                  {hasAnyThread ? copy.searchEmpty : copy.threadsEmpty}
+                </p>
               )}
             </div>
           )}
         </div>
-
-        <span className="cos-rail-spacer" />
 
         <div className="cos-lg-foot">
           {expanded && (
@@ -452,7 +527,7 @@ export default function LiquidSidebar({
               aria-pressed={largeFont}
               onClick={onToggleLargeFont}
             >
-              <Type size={16} aria-hidden="true" />
+              <Type size={16} strokeWidth={1.5} aria-hidden="true" />
               <span>{localize('com_cos_lg_font_large')}</span>
               <b className="cos-lg-util-pill">
                 {localize(largeFont ? 'com_cos_lg_font_on' : 'com_cos_lg_font_off')}
@@ -463,9 +538,12 @@ export default function LiquidSidebar({
             type="button"
             className="cos-nav cos-lg-item cos-lg-settings"
             onClick={onOpenSettings}
+            aria-label={localize('com_cos_settings')}
             title={!expanded ? localize('com_cos_settings') : undefined}
           >
-            <Settings size={19} aria-hidden="true" />
+            <span className="cos-lg-item-ic" aria-hidden="true">
+              <Settings size={18} strokeWidth={1.5} />
+            </span>
             {!expanded && (
               <small className="cos-rail-cap" aria-hidden="true">
                 {localize('com_cos_settings')}

@@ -1,16 +1,36 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
-import type { CeoCompany, CeoMode } from 'librechat-data-provider';
+import { X } from 'lucide-react';
+import type { CeoCompany, CeoMode, CeoSkillMode } from 'librechat-data-provider';
 import type { ReactNode } from 'react';
+import type { CosTheme } from './archify/theme';
+
+export interface CeoToastOptions {
+  detail?: string;
+  undoLabel?: string;
+  onUndo?: () => void;
+  durationMs?: number;
+}
+
+interface ToastState extends CeoToastOptions {
+  id: number;
+  message: string;
+}
 
 interface CeoHost {
   company: CeoCompany;
   mode: CeoMode;
-  /** Shows a short confirmation at the bottom of the screen for 8 s. */
-  toast: (message: string) => void;
-  /** Puts text into the chat composer (switching to Trò chuyện if needed) without sending it. */
-  askAdvisor: (prefill: string) => void;
+  /** Shows a tactile confirmation at the bottom-left (8 s when undoable, 4.5 s otherwise). */
+  toast: (message: string, options?: CeoToastOptions) => void;
+  /** Dismisses any active toast (e.g. when opening a drawer/sheet). */
+  dismissToast: () => void;
+  /** Puts text into the chat composer (switching to Trò chuyện if needed) without sending it; optionally preselects a skill mode. */
+  askAdvisor: (prefill: string, skill?: CeoSkillMode) => void;
   /** Opens the file picker of the chat composer (switching to Trò chuyện if needed). */
   attachFile: () => void;
+  /** Workspace color theme (persisted to `cos-theme`, overridable with `?theme=`). */
+  theme: CosTheme;
+  setTheme: (theme: CosTheme) => void;
+  toggleTheme: () => void;
 }
 
 const CeoContext = createContext<CeoHost | null>(null);
@@ -28,34 +48,86 @@ export function CeoProvider({
   mode,
   askAdvisor,
   attachFile,
+  theme,
+  setTheme,
+  toggleTheme,
   children,
 }: {
   company: CeoCompany;
   mode: CeoMode;
-  askAdvisor: (prefill: string) => void;
+  askAdvisor: (prefill: string, skill?: CeoSkillMode) => void;
   attachFile: () => void;
+  theme: CosTheme;
+  setTheme: (theme: CosTheme) => void;
+  toggleTheme: () => void;
   children: ReactNode;
 }) {
-  const [message, setMessage] = useState<string | null>(null);
+  const [activeToast, setActiveToast] = useState<ToastState | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>();
-  const toast = useCallback((text: string) => {
-    setMessage(text);
+  const seq = useRef(0);
+
+  const dismissToast = useCallback(() => {
     clearTimeout(timer.current);
-    timer.current = setTimeout(() => setMessage(null), 4000);
+    setActiveToast(null);
   }, []);
+
+  const toast = useCallback((message: string, options?: CeoToastOptions) => {
+    clearTimeout(timer.current);
+    seq.current += 1;
+    const next: ToastState = { id: seq.current, message, ...options };
+    setActiveToast(next);
+    const ms = options?.durationMs ?? (options?.onUndo ? 8000 : 4500);
+    timer.current = setTimeout(() => setActiveToast(null), ms);
+  }, []);
+
   const value = useMemo(
-    () => ({ company, mode, toast, askAdvisor, attachFile }),
-    [company, mode, toast, askAdvisor, attachFile],
+    () => ({
+      company,
+      mode,
+      toast,
+      dismissToast,
+      askAdvisor,
+      attachFile,
+      theme,
+      setTheme,
+      toggleTheme,
+    }),
+    [company, mode, toast, dismissToast, askAdvisor, attachFile, theme, setTheme, toggleTheme],
   );
+
   return (
     <CeoContext.Provider value={value}>
       {children}
       <div aria-live="polite" className="sr-only">
-        {message}
+        {activeToast?.message}
       </div>
-      {message && (
-        <div className="cos-toast" aria-hidden="true">
-          {message}
+      {activeToast && (
+        <div key={activeToast.id} className="cos-toast" role="status">
+          <div className="cos-toast-copy">
+            <b>{activeToast.message}</b>
+            {activeToast.detail && <span>{activeToast.detail}</span>}
+          </div>
+          {activeToast.onUndo && (
+            <button
+              type="button"
+              className="cos-toast-undo"
+              onClick={() => {
+                const fn = activeToast.onUndo;
+                dismissToast();
+                fn?.();
+              }}
+            >
+              {activeToast.undoLabel ?? 'Hoàn tác'}
+            </button>
+          )}
+          <button
+            type="button"
+            className="cos-toast-close"
+            onClick={dismissToast}
+            aria-label="Đóng thông báo"
+          >
+            <X size={15} aria-hidden="true" />
+          </button>
         </div>
       )}
     </CeoContext.Provider>
@@ -68,7 +140,7 @@ export function CeoScope({
   attachFile,
   children,
 }: {
-  askAdvisor: (prefill: string) => void;
+  askAdvisor: (prefill: string, skill?: CeoSkillMode) => void;
   attachFile: () => void;
   children: ReactNode;
 }) {

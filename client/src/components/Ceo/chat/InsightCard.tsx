@@ -1,6 +1,10 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { AlertTriangle, ArrowRight, Check, Copy, ShieldAlert } from 'lucide-react';
 import type { CeoAdvisorInsight } from 'librechat-data-provider';
+import type { VizBlockAction, VizVisualBlock } from '../viz';
+import { VisualBlockList } from '../viz';
+import { PLAN_PATHS } from '../paths';
 import { useLocalize } from '~/hooks';
 
 function branchNodeState(idx: number, currentBranch: number): 'done' | 'active' | 'pending' {
@@ -12,6 +16,27 @@ function branchNodeState(idx: number, currentBranch: number): 'done' | 'active' 
     return 'active';
   }
   return 'pending';
+}
+
+/** Typed Frappe blocks inside a chat turn; their actions jump to the flow view or copy a script. */
+function InsightBlocks({
+  blocks,
+  onCopy,
+}: {
+  blocks: VizVisualBlock[];
+  onCopy: (text: string) => void;
+}) {
+  const navigate = useNavigate();
+  const onAction = (action: VizBlockAction) => {
+    if (action.type === 'copy_script') {
+      onCopy(action.text);
+      return;
+    }
+    if (action.flowSlug) {
+      navigate(`${PLAN_PATHS.flows}?flow=${encodeURIComponent(action.flowSlug)}`);
+    }
+  };
+  return <VisualBlockList blocks={blocks} onAction={onAction} />;
 }
 
 export default function InsightCard({
@@ -202,6 +227,10 @@ export default function InsightCard({
             </li>
           ))}
         </ol>
+      )}
+
+      {insight.visualBlocks && insight.visualBlocks.length > 0 && (
+        <InsightBlocks blocks={insight.visualBlocks} onCopy={(text) => void handleCopy(text)} />
       )}
 
       {insight.copyScript && (

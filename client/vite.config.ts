@@ -558,6 +558,12 @@ export function copyPublicAssets(): Plugin {
       await fs.promises.cp(path.join(publicDir, 'assets'), path.join(outDir, 'assets'), {
         recursive: true,
       });
+      for (const extraDir of ['fonts', 'ceo-stt']) {
+        const src = path.join(publicDir, extraDir);
+        if (fs.existsSync(src)) {
+          await fs.promises.cp(src, path.join(outDir, extraDir), { recursive: true });
+        }
+      }
       await fs.promises.copyFile(
         path.join(publicDir, 'robots.txt'),
         path.join(outDir, 'robots.txt'),

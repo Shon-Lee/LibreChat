@@ -41,11 +41,13 @@ export function weekDeadline(weekOf: string, now: Date = new Date()): string {
 }
 
 function ItemEditor({
+  plan,
   weekly,
   item,
   roles,
   onDone,
 }: {
+  plan: CeoPlanDoc;
   weekly: CeoWeeklyDoc;
   item: CeoWeeklyItem;
   roles: { key: string; name: string }[];
@@ -54,8 +56,10 @@ function ItemEditor({
   const localize = useLocalize();
   const { company, toast } = useCeo();
   const mutation = useCeoPatchItemMutation(company.id);
+  const fnTargets = plan.content.functions.find((f) => f.key === item.function)?.targets ?? [];
   const [title, setTitle] = useState(item.title);
   const [ownerRole, setOwnerRole] = useState(item.ownerRole);
+  const [targetId, setTargetId] = useState(item.targetId ?? fnTargets[0]?.id ?? '');
   const [expectedResult, setExpected] = useState(item.expectedResult);
   const [hours, setHours] = useState(String(item.hoursLimit));
   const [money, setMoney] = useState(String(item.moneyLimit / 1e6).replace('.', ','));
@@ -80,7 +84,14 @@ function ItemEditor({
       {
         docId: weekly.id,
         itemId: item.id,
-        patch: { title, ownerRole, expectedResult, hoursLimit, moneyLimit },
+        patch: {
+          title,
+          ownerRole,
+          expectedResult,
+          hoursLimit,
+          moneyLimit,
+          ...(targetId ? { targetId } : {}),
+        },
       },
       {
         onSuccess: () => {
@@ -112,6 +123,23 @@ function ItemEditor({
           onChange={(e) => setExpected(e.target.value)}
         />
       </label>
+      {fnTargets.length > 0 && (
+        <label className="cos-field cos-field-wide" htmlFor={`${id}-target`}>
+          {localize('com_cos_task_goal_label')}
+          <select
+            id={`${id}-target`}
+            className="cos-select"
+            value={targetId}
+            onChange={(e) => setTargetId(e.target.value)}
+          >
+            {fnTargets.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.title}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <label className="cos-field" htmlFor={`${id}-owner`}>
         {localize('com_cos_task_owner')}
         <select
@@ -171,6 +199,7 @@ function ItemEditor({
 
 function TaskRow({
   index,
+  plan,
   weekly,
   item,
   roles,
@@ -193,15 +222,37 @@ function TaskRow({
   const [editing, setEditing] = useState(false);
   const canEdit = weekly.status === 'draft' && item.status !== 'skipped' && item.status !== 'done';
   const owner = roleName(roles, item.ownerRole);
+  const parentTarget =
+    plan.content.functions.flatMap((f) => f.targets).find((t) => t.id === item.targetId) ??
+    plan.content.functions.find((f) => f.key === item.function)?.targets[0];
 
-  const setStatus = (status: CeoWeeklyStatus, message?: string) =>
+  const setStatus = (status: CeoWeeklyStatus, message?: string) => {
+    const prevStatus = item.status;
+    let msg = message;
+    if (!msg) {
+      if (status === 'done') {
+        msg = localize('com_cos_toast_task_done');
+      } else if (status === 'accepted' && prevStatus === 'suggested') {
+        msg = localize('com_cos_toast_task_accepted');
+      } else if (status === 'accepted') {
+        msg = localize('com_cos_toast_task_reopened');
+      }
+    }
     mutation.mutate(
       { docId: weekly.id, itemId: item.id, patch: { status } },
       {
-        onSuccess: () => message && toast(message),
+        onSuccess: () =>
+          msg &&
+          toast(msg, {
+            detail: item.title,
+            undoLabel: localize('com_cos_undo'),
+            onUndo: () =>
+              mutation.mutate({ docId: weekly.id, itemId: item.id, patch: { status: prevStatus } }),
+          }),
         onError: () => toast(localize('com_cos_error_generic')),
       },
     );
+  };
 
   return (
     <li
@@ -224,6 +275,11 @@ function TaskRow({
         <p>
           <b>{localize('com_cos_task_result_short')}</b> {item.expectedResult}
         </p>
+        {parentTarget && (
+          <small className="cos-task-goal-link">
+            {localize('com_cos_task_parent_goal', { title: parentTarget.title })}
+          </small>
+        )}
       </div>
       <div className="cos-task-who" title={owner}>
         <UserRound size={14} aria-hidden="true" />
@@ -323,7 +379,13 @@ function TaskRow({
       </div>
       {editing && (
         <div className="cos-task-edit">
-          <ItemEditor weekly={weekly} item={item} roles={roles} onDone={() => setEditing(false)} />
+          <ItemEditor
+            plan={plan}
+            weekly={weekly}
+            item={item}
+            roles={roles}
+            onDone={() => setEditing(false)}
+          />
         </div>
       )}
     </li>

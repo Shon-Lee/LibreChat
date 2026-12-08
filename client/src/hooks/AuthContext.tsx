@@ -314,7 +314,9 @@ const AuthContextProvider = ({
     }
     const path = window.location.pathname;
     const redirectTo = new URLSearchParams(window.location.search).get('redirect_to') ?? '';
+    const isRootEntry = path === '/' || path === '/login';
     const isCeoTarget =
+      isRootEntry ||
       path.startsWith('/chat') ||
       path.startsWith('/plan') ||
       (path === '/login' && (redirectTo.startsWith('/chat') || redirectTo.startsWith('/plan')));
@@ -335,9 +337,10 @@ const AuthContextProvider = ({
         return false;
       }
       let target = '/chat';
-      if (redirectTo && isSafeRedirect(redirectTo)) {
+      const ceoRedirect = redirectTo.startsWith('/chat') || redirectTo.startsWith('/plan');
+      if (redirectTo && isSafeRedirect(redirectTo) && (!isRootEntry || ceoRedirect)) {
         target = redirectTo;
-      } else if (isSafeRedirect(`${path}${window.location.search}`)) {
+      } else if (!isRootEntry && isSafeRedirect(`${path}${window.location.search}`)) {
         target = `${path}${window.location.search}`;
       }
       setUserContext({

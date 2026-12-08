@@ -11,6 +11,7 @@ import type {
   CeoDocListParams,
   CeoThreadSummary,
   CeoFileListParams,
+  CeoPublicDossierResponse,
 } from 'librechat-data-provider';
 
 export function useCeoStatusQuery() {
@@ -100,5 +101,16 @@ export function useCeoFileQuery(companyId?: string, fileId?: string) {
     queryFn: () => dataService.getCeoFile(companyId ?? '', fileId ?? ''),
     enabled: Boolean(companyId && fileId),
     staleTime: 5 * 60_000,
+  });
+}
+
+/** Public, unauthenticated read of a shared strategy dossier (`/dossier/:token`). */
+export function useCeoPublicDossierQuery(token: string | undefined) {
+  return useQuery<CeoPublicDossierResponse>({
+    queryKey: [QueryKeys.ceoPublicDossier, token],
+    queryFn: () => dataService.getCeoPublicDossier(token ?? ''),
+    enabled: Boolean(token),
+    retry: false,
+    refetchOnWindowFocus: false,
   });
 }

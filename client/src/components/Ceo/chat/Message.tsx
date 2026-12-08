@@ -1,15 +1,31 @@
 import { memo } from 'react';
-import { CalendarCheck, FileText } from 'lucide-react';
-import type { CeoMessage } from 'librechat-data-provider';
+import { CalendarCheck, FileText, PanelRight } from 'lucide-react';
+import type { CeoMessage, CeoStrategyBlockKey } from 'librechat-data-provider';
 import type { ReactNode } from 'react';
 import { useCeoDocQuery } from '~/data-provider';
 import { STATUS_LABEL } from '../format';
+import { BLOCK_META } from '../plan/strategy';
 import InsightCard from './InsightCard';
 import { useLocalize } from '~/hooks';
 import { useCeo } from '../context';
 import FilePill from './FilePill';
 
-/** Paragraphs split on blank lines; lines starting with "- " become a list. Plain text only. */
+function renderInline(line: string): ReactNode {
+  if (!line.includes('**')) {
+    return line;
+  }
+  return line
+    .split(/(\*\*[^*]+\*\*)/g)
+    .map((part, idx) =>
+      part.startsWith('**') && part.endsWith('**') && part.length > 4 ? (
+        <strong key={idx}>{part.slice(2, -2)}</strong>
+      ) : (
+        part
+      ),
+    );
+}
+
+/** Paragraphs split on blank lines; lines starting with "- " become a list. */
 function renderText(text: string): ReactNode[] {
   return text
     .split(/\n{2,}/)
@@ -21,7 +37,7 @@ function renderText(text: string): ReactNode[] {
         return (
           <ul key={index}>
             {lines.map((line, i) => (
-              <li key={i}>{line.replace(/^\s*[-•]\s+/, '')}</li>
+              <li key={i}>{renderInline(line.replace(/^\s*[-•]\s+/, ''))}</li>
             ))}
           </ul>
         );
@@ -31,7 +47,7 @@ function renderText(text: string): ReactNode[] {
           {lines.map((line, i) => (
             <span key={i}>
               {i > 0 && <br />}
-              {line}
+              {renderInline(line)}
             </span>
           ))}
         </p>
@@ -93,15 +109,22 @@ function Message({
   onOpenDoc,
   quickReplies,
   onQuickReply,
+  stageOpen,
+  onOpenStage,
 }: {
   message: CeoMessage;
   openDocId?: string | null;
   onOpenDoc: (docId: string) => void;
   quickReplies?: string[];
   onQuickReply?: (text: string) => void;
+  /** The canvas block currently shown on the right-hand stage, if any. */
+  stageOpen?: string | null;
+  onOpenStage?: (block: CeoStrategyBlockKey) => void;
 }) {
   const localize = useLocalize();
   const owner = message.role === 'owner';
+  const blockKey = owner ? undefined : message.insight?.blockKey;
+  const grillOptions = quickReplies ? (message.insight?.grillOptions ?? []) : [];
   return (
     <div className={`cos-msg ${owner ? 'cos-msg-owner' : 'cos-msg-advisor'}`}>
       {!owner && (
@@ -124,6 +147,37 @@ function Message({
       {!owner && message.insight && (
         <InsightCard insight={message.insight} onApplyPrompt={onQuickReply} />
       )}
+      {blockKey && onOpenStage && (
+        <button
+          type="button"
+          className="cos-stage-toggle"
+          aria-pressed={stageOpen === blockKey}
+          onClick={() => onOpenStage(blockKey)}
+        >
+          <PanelRight size={15} aria-hidden="true" />
+          <span>
+            {localize('com_cos_stage_open', { block: localize(BLOCK_META[blockKey].title) })}
+          </span>
+        </button>
+      )}
+      {grillOptions.length > 0 && onQuickReply && (
+        <div className="cos-grill-chips" role="group" aria-label={localize('com_cos_grill_pick')}>
+          {grillOptions.map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              className="cos-grill-chip"
+              data-recommended={opt.recommended || undefined}
+              onClick={() => onQuickReply(opt.replyText)}
+            >
+              <span>{opt.label}</span>
+              {opt.recommended && (
+                <b className="cos-reco-badge">{localize('com_cos_recommended')}</b>
+              )}
+            </button>
+          ))}
+        </div>
+      )}
       {message.docId && (
         <DocAnchor
           docId={message.docId}
@@ -132,7 +186,7 @@ function Message({
           onOpen={onOpenDoc}
         />
       )}
-      {quickReplies && quickReplies.length > 0 && onQuickReply && (
+      {grillOptions.length === 0 && quickReplies && quickReplies.length > 0 && onQuickReply && (
         <div className="cos-quick">
           {quickReplies.map((reply) => (
             <button key={reply} type="button" onClick={() => onQuickReply(reply)}>

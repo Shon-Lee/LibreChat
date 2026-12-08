@@ -77,16 +77,16 @@
 
 html {
   --brand-purple: 126 34 206;
-  /* CEO OS workspace palette (client/src/components/Ceo/ceo-v1.css) */
-  --ceo-app: 243 244 246;
+  /* CEO OS workspace palette (client/src/components/Ceo/ceo-v1.css) — Itsplan x Fervid calm surfaces */
+  --ceo-app: 250 249 246;
   --ceo-panel: 255 255 255;
-  --ceo-line: 229 231 235;
-  --ceo-line2: 241 242 244;
-  --ceo-hover: 236 239 242;
-  --ceo-ink: 22 24 29;
-  --ceo-ink2: 55 65 81;
-  --ceo-muted: 75 85 99;
-  --ceo-faint: 107 114 128;
+  --ceo-line: 231 229 228;
+  --ceo-line2: 243 242 239;
+  --ceo-hover: 245 244 240;
+  --ceo-ink: 27 25 24;
+  --ceo-ink2: 51 47 44;
+  --ceo-muted: 107 102 97;
+  --ceo-faint: 140 135 129;
   --ceo-pri: 4 98 150;
   --ceo-pri-ink: 255 255 255;
   --ceo-pri-soft: 235 245 251;

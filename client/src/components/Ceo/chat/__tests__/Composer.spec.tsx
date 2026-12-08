@@ -131,4 +131,51 @@ describe('Composer voice input', () => {
     });
     expect(screen.queryByTestId('cos-mic')).not.toBeInTheDocument();
   });
+
+  it('groups strategic/SBSC skills and operational skills cleanly in the mode popover', async () => {
+    const onSkillModeChange = jest.fn();
+    const { container } = render(
+      <Composer
+        busy={false}
+        skillMode="auto"
+        onSkillModeChange={onSkillModeChange}
+        onSend={jest.fn()}
+      />,
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: /com_cos_skill_menu_label|com_cos_skill_auto|com_cos_mode_btn/i,
+      }),
+    );
+    expect(screen.getByText('com_cos_skill_group_strategy')).toBeInTheDocument();
+    expect(screen.getByText('com_cos_skill_group_ops')).toBeInTheDocument();
+    expect(container.querySelectorAll('.cos-mode-group')).toHaveLength(2);
+    expect(container.querySelectorAll('.cos-mode-option')).toHaveLength(13);
+
+    fireEvent.click(screen.getByText('com_cos_skill_swot'));
+    expect(onSkillModeChange).toHaveBeenCalledWith('swot-tows');
+  });
+
+  it('keeps the chosen skill mode after sending a message', async () => {
+    const onSkillModeChange = jest.fn();
+    const onSend = jest.fn();
+    render(
+      <Composer
+        busy={false}
+        skillMode="swot-tows"
+        onSkillModeChange={onSkillModeChange}
+        onSend={onSend}
+      />,
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    fireEvent.change(input(), { target: { value: 'Phân tích điểm mạnh điểm yếu' } });
+    fireEvent.click(screen.getByRole('button', { name: 'com_cos_send' }));
+    expect(onSend).toHaveBeenCalledWith('Phân tích điểm mạnh điểm yếu', [], 'swot-tows');
+    expect(onSkillModeChange).not.toHaveBeenCalled();
+  });
 });

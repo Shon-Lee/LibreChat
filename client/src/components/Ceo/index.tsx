@@ -1,17 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
+  Sun,
+  Moon,
+  X,
+  Plus,
+  LogOut,
+  History,
+  Settings,
   Building2,
   FolderOpen,
-  History,
-  LogOut,
-  MessageSquare,
-  Plus,
-  Settings,
   ShieldCheck,
-  X,
+  MessageSquare,
 } from 'lucide-react';
-import type { CeoCompany, CeoFunctionKey, CeoOverview } from 'librechat-data-provider';
+import { CEO_SBSC_LAYERS } from 'librechat-data-provider';
+import type {
+  CeoCompany,
+  CeoOverview,
+  CeoSkillMode,
+  CeoFunctionKey,
+  CeoSbscLayerKey,
+} from 'librechat-data-provider';
 import type { MouseEvent } from 'react';
 import type { TranslationKeys } from '~/hooks/useLocalize';
 import type { CeoRoute, PlanViewKey } from './paths';
@@ -32,13 +41,18 @@ import {
   PLAN_PATHS,
 } from './paths';
 import McpInspectorModal from './chat/McpInspectorModal';
+import StrategyDossierView from './dossier/StrategyDossierView';
+import { OnboardIntro } from './chat/FastOnboardHero';
 import { useAuthContext, useLocalize } from '~/hooks';
 import LibraryScreen from './library/LibraryScreen';
 import CompanyForm from './company/CompanyForm';
 import { CeoProvider, useCeo } from './context';
+import { useWorkspaceTheme } from './archify/theme';
 import LiquidSidebar from './LiquidSidebar';
+import PillTabs from './PillTabs';
 import VoiceSetting from './voice/Setting';
 import ChatScreen from './chat/ChatScreen';
+import FlowsView, { countOpenGaps } from './plan/FlowsView';
 import WeekView from './plan/Week';
 import OrgView from './plan/Org';
 import Board from './plan/Board';
@@ -47,7 +61,6 @@ import './ceo-v1.css';
 const LAST_THREAD_KEY = 'cos-last-thread';
 const LARGE_FONT_KEY = 'cos-font-large';
 const ACTIVE_COMPANY_KEY = 'cos-active-company';
-const DEMO_STRIP_DISMISSED_KEY = 'cos-demo-strip-hide';
 const DEMO_COMPANY_NAME = 'Bao Bì Phú An';
 
 function readStoredString(key: string): string | null {
@@ -263,6 +276,9 @@ function SettingsDialog({
 function Onboarding() {
   const localize = useLocalize();
   const create = useCeoCreateCompanyMutation();
+  useEffect(() => {
+    document.title = CEO_PRODUCT_NAME;
+  }, []);
   return (
     <div className="cos">
       <main className="cos-onboard">
@@ -270,6 +286,7 @@ function Onboarding() {
           {localize('com_cos_brand', { brand: CEO_PRODUCT_NAME })}
         </span>
         <h1 className="cos-onboard-title">{localize('com_cos_onboard_title')}</h1>
+        <OnboardIntro />
         <p className="cos-muted cos-onboard-sub">{localize('com_cos_onboard_body')}</p>
         <CompanyForm
           submitLabel={localize('com_cos_onboard_submit')}
@@ -293,18 +310,54 @@ function rememberThread(threadId?: string) {
   }
 }
 
-const VIEW_TABS: { key: PlanViewKey; label: TranslationKeys; short: TranslationKeys }[] = [
-  { key: 'plan', label: 'com_cos_view_plan', short: 'com_cos_view_plan_short' },
-  { key: 'week', label: 'com_cos_view_week', short: 'com_cos_view_week_short' },
-  { key: 'org', label: 'com_cos_view_org', short: 'com_cos_view_org_short' },
-  { key: 'library', label: 'com_cos_view_library', short: 'com_cos_view_library_short' },
+/** Phone-only destination tabs (desktop navigates from the sidebar); week and library fold into their parents. */
+/** The three lean workspace views; each owns a second-level pill bar for its pages. */
+const VIEW_GROUPS: {
+  key: 'plan' | 'flows' | 'library';
+  to: string;
+  views: PlanViewKey[];
+  label: TranslationKeys;
+  short: TranslationKeys;
+}[] = [
+  {
+    key: 'plan',
+    to: PLAN_PATHS.plan,
+    views: ['plan', 'strategy'],
+    label: 'com_cos_grp_plan',
+    short: 'com_cos_grp_plan_short',
+  },
+  {
+    key: 'flows',
+    to: PLAN_PATHS.flows,
+    views: ['flows', 'week'],
+    label: 'com_cos_grp_flows',
+    short: 'com_cos_grp_flows_short',
+  },
+  {
+    key: 'library',
+    to: PLAN_PATHS.library,
+    views: ['library', 'org'],
+    label: 'com_cos_grp_data',
+    short: 'com_cos_grp_data_short',
+  },
 ];
+
+const VIEW_TITLE: Record<PlanViewKey, TranslationKeys> = {
+  strategy: 'com_cos_grp_plan',
+  plan: 'com_cos_grp_plan',
+  flows: 'com_cos_grp_flows',
+  week: 'com_cos_grp_flows',
+  org: 'com_cos_grp_data',
+  library: 'com_cos_grp_data',
+};
 
 const EMPTY_PLAN_COPY: Record<
   Exclude<PlanViewKey, 'library'>,
   { title: TranslationKeys; body: TranslationKeys }
 > = {
+  strategy: { title: 'com_cos_strategy_empty_title', body: 'com_cos_strategy_empty_body' },
   plan: { title: 'com_cos_plan_empty_title', body: 'com_cos_plan_empty_body' },
+  flows: { title: 'com_cos_flows_empty_title', body: 'com_cos_flows_empty_body' },
   week: { title: 'com_cos_week_empty_title', body: 'com_cos_week_empty_body' },
   org: { title: 'com_cos_org_empty_title', body: 'com_cos_org_empty_body' },
 };
@@ -333,13 +386,69 @@ function PlanEmpty({ view = 'plan' }: { view?: Exclude<PlanViewKey, 'library'> }
 
 type PlanRoute = Extract<CeoRoute, { screen: 'plan' }>;
 
+function isLayer(value: string | null): value is CeoSbscLayerKey {
+  return CEO_SBSC_LAYERS.some((layer) => layer === value);
+}
+
+type GroupPage = 'plan' | 'strategy' | 'pva' | 'flows' | 'week' | 'library' | 'org';
+
+const GROUP_PAGES: Record<
+  'plan' | 'flows' | 'library',
+  { key: GroupPage; label: TranslationKeys; to: string }[]
+> = {
+  plan: [
+    { key: 'strategy', label: 'com_cos_grp_dossier', to: PLAN_PATHS.strategy },
+    { key: 'plan', label: 'com_cos_grp_goals', to: PLAN_PATHS.plan },
+    { key: 'pva', label: 'com_cos_grp_pva', to: `${PLAN_PATHS.plan}?section=pva` },
+  ],
+  flows: [
+    { key: 'flows', label: 'com_cos_sub_flows', to: PLAN_PATHS.flows },
+    { key: 'week', label: 'com_cos_sec_week', to: PLAN_PATHS.week },
+  ],
+  library: [
+    { key: 'library', label: 'com_cos_sub_vault', to: PLAN_PATHS.library },
+    { key: 'org', label: 'com_cos_sub_org', to: PLAN_PATHS.org },
+  ],
+};
+
+/** One second-level bar per workspace view, so a page never shows two tab rows. */
+function GroupTabs({ group, active }: { group: 'plan' | 'flows' | 'library'; active: GroupPage }) {
+  const localize = useLocalize();
+  const navigate = useNavigate();
+  const pages = GROUP_PAGES[group];
+  return (
+    <div className="cos-view-bar">
+      <PillTabs<GroupPage>
+        id={`grp-${group}`}
+        label={localize(VIEW_TITLE[group === 'library' ? 'library' : group])}
+        active={active}
+        onChange={(key) => {
+          const page = pages.find((item) => item.key === key);
+          if (page) {
+            navigate(page.to);
+          }
+        }}
+        tabs={pages.map((page) => ({ key: page.key, label: localize(page.label) }))}
+      />
+    </div>
+  );
+}
+
 function PlanScreen({ route, overview }: { route: PlanRoute; overview?: CeoOverview }) {
   const navigate = useNavigate();
   const { search } = useLocation();
-  const fnQuery = new URLSearchParams(search).get('fn') as CeoFunctionKey | null;
+  const query = new URLSearchParams(search);
+  const fnQuery = query.get('fn') as CeoFunctionKey | null;
+  const layerQuery = query.get('sbsc');
+  const sectionQuery = query.get('section');
   const plan = overview?.plan ?? overview?.pendingPlan ?? null;
   if (route.view === 'library') {
-    return <LibraryScreen docId={route.docId} overview={overview} />;
+    return (
+      <>
+        <GroupTabs group="library" active="library" />
+        <LibraryScreen docId={route.docId} overview={overview} />
+      </>
+    );
   }
   if (overview == null) {
     return (
@@ -355,19 +464,53 @@ function PlanScreen({ route, overview }: { route: PlanRoute; overview?: CeoOverv
   if (!plan) {
     return <PlanEmpty view={route.view} />;
   }
+  if (route.view === 'strategy') {
+    return (
+      <div className="cos-view cos-view-strategy">
+        <GroupTabs group="plan" active="strategy" />
+        <StrategyDossierView key={plan.id} doc={plan} overview={overview} />
+      </div>
+    );
+  }
+  if (route.view === 'flows') {
+    return (
+      <>
+        <GroupTabs group="flows" active="flows" />
+        <FlowsView doc={plan} />
+      </>
+    );
+  }
   if (route.view === 'week') {
-    return <WeekView doc={plan} overview={overview} onOpenPlan={() => navigate(PLAN_PATHS.plan)} />;
+    return (
+      <>
+        <GroupTabs group="flows" active="week" />
+        <WeekView doc={plan} overview={overview} onOpenPlan={() => navigate(PLAN_PATHS.plan)} />
+      </>
+    );
   }
   if (route.view === 'org') {
-    return <OrgView doc={plan} overview={overview} />;
+    return (
+      <>
+        <GroupTabs group="library" active="org" />
+        <OrgView doc={plan} overview={overview} />
+      </>
+    );
   }
   return (
-    <Board
-      doc={plan}
-      overview={overview}
-      initialFn={fnQuery ?? overview.weekly?.content.items[0]?.function}
-      onOpenDoc={(id) => navigate(libraryDocPath(id))}
-    />
+    <>
+      <GroupTabs group="plan" active={sectionQuery === 'pva' ? 'pva' : 'plan'} />
+      <Board
+        key={sectionQuery ?? 'sbsc'}
+        hideSectionBar
+        doc={plan}
+        overview={overview}
+        initialFn={fnQuery ?? undefined}
+        initialLayer={isLayer(layerQuery) ? layerQuery : undefined}
+        initialSection={sectionQuery === 'pva' ? 'pva' : 'sbsc'}
+        onOpenWeek={() => navigate(PLAN_PATHS.week)}
+        onOpenDoc={(id) => navigate(libraryDocPath(id))}
+      />
+    </>
   );
 }
 
@@ -376,21 +519,21 @@ function PlanTabs({ view }: { view: PlanViewKey }) {
   const navigate = useNavigate();
   return (
     <nav className="cos-seg" aria-label={localize('com_cos_views_label')}>
-      {VIEW_TABS.map((tab) => (
+      {VIEW_GROUPS.map((group) => (
         <a
-          key={tab.key}
-          href={PLAN_PATHS[tab.key]}
+          key={group.key}
+          href={group.to}
           className="cos-seg-item"
-          aria-label={localize(tab.label)}
-          aria-current={view === tab.key ? 'page' : undefined}
+          aria-label={localize(group.label)}
+          aria-current={group.views.includes(view) ? 'page' : undefined}
           onClick={(event) => {
             event.preventDefault();
-            navigate(PLAN_PATHS[tab.key]);
+            navigate(group.to);
           }}
         >
-          <span className="cos-seg-long">{localize(tab.label)}</span>
+          <span className="cos-seg-long">{localize(group.label)}</span>
           <span className="cos-seg-short" aria-hidden="true">
-            {localize(tab.short)}
+            {localize(group.short)}
           </span>
         </a>
       ))}
@@ -418,18 +561,20 @@ function Shell({
   const [settings, setSettings] = useState(false);
   const [newCompanyOpen, setNewCompanyOpen] = useState(false);
   const [engineOpen, setEngineOpen] = useState(false);
-  const [demoStripHidden, setDemoStripHidden] = useState(
-    () => readStoredString(DEMO_STRIP_DISMISSED_KEY) === '1',
-  );
   const [largeFont, setLargeFont] = useState(readLargeFont);
+  const { theme, setTheme, toggleTheme } = useWorkspaceTheme();
   const pending = useRef<PendingAsk | null>(null);
-  const threadId = route.screen === 'chat' ? route.threadId : undefined;
   const mode = status.data?.mode ?? 'demo';
-  const onDemoStripRoute =
-    (route.screen === 'chat' && !threadId) || (route.screen === 'plan' && route.view === 'plan');
-  const showDemoStrip = company.name === DEMO_COMPANY_NAME && !demoStripHidden && onDemoStripRoute;
+  const unresolvedGapCount = countOpenGaps(overview.data?.plan ?? overview.data?.pendingPlan);
+  const demoCompany = companies.find((item) => item.name === DEMO_COMPANY_NAME);
+  const ownCompany = companies.find((item) => item.name !== DEMO_COMPANY_NAME);
+  const isDemoCompany = company.name === DEMO_COMPANY_NAME;
+  const threadId = route.screen === 'chat' ? route.threadId : undefined;
 
   useEffect(() => rememberThread(threadId), [threadId]);
+  useEffect(() => {
+    document.title = `${CEO_PRODUCT_NAME} — ${company.name}`;
+  }, [company.name]);
 
   const toggleLargeFont = useCallback(() => {
     setLargeFont((prev) => {
@@ -449,8 +594,8 @@ function Shell({
     return value;
   }, []);
   const askAdvisor = useCallback(
-    (text: string) => {
-      pending.current = { text };
+    (text: string, skill?: CeoSkillMode) => {
+      pending.current = { text, skill };
       navigate(chatPath(readLastThread() ?? undefined));
     },
     [navigate],
@@ -501,10 +646,71 @@ function Shell({
     </button>
   );
 
+  const companyModeSwitch = demoCompany ? (
+    <div
+      className="cos-mode-pill"
+      role="group"
+      aria-label={localize('com_cos_switch_company_label')}
+    >
+      <button
+        type="button"
+        className="cos-mode-pill-btn"
+        data-active={isDemoCompany ? 'true' : undefined}
+        onClick={() => {
+          if (!isDemoCompany) {
+            onSelectCompany(demoCompany.id);
+          }
+        }}
+      >
+        {localize('com_cos_demo_pill')}
+      </button>
+      <button
+        type="button"
+        className="cos-mode-pill-btn"
+        data-active={!isDemoCompany ? 'true' : undefined}
+        onClick={() => {
+          if (ownCompany) {
+            onSelectCompany(ownCompany.id);
+          } else {
+            setNewCompanyOpen(true);
+          }
+        }}
+      >
+        {ownCompany ? ownCompany.name : localize('com_cos_own_company_pill')}
+      </button>
+    </div>
+  ) : null;
+
+  const themeToggle = (
+    <button
+      type="button"
+      className="cos-icon-btn cos-theme-toggle"
+      onClick={toggleTheme}
+      aria-pressed={theme === 'dark'}
+      aria-label={localize(theme === 'dark' ? 'com_cos_theme_to_light' : 'com_cos_theme_to_dark')}
+      title={localize(theme === 'dark' ? 'com_cos_theme_to_light' : 'com_cos_theme_to_dark')}
+    >
+      {theme === 'dark' ? (
+        <Sun size={17} aria-hidden="true" />
+      ) : (
+        <Moon size={17} aria-hidden="true" />
+      )}
+    </button>
+  );
+
   return (
-    <CeoProvider company={company} mode={mode} askAdvisor={askAdvisor} attachFile={attachFile}>
+    <CeoProvider
+      company={company}
+      mode={mode}
+      askAdvisor={askAdvisor}
+      attachFile={attachFile}
+      theme={theme}
+      setTheme={setTheme}
+      toggleTheme={toggleTheme}
+    >
       <div
         className="cos"
+        data-cos-theme={theme}
         data-screen={route.screen}
         data-canvas={canvasOpen ? 'open' : undefined}
         data-font={largeFont ? 'large' : undefined}
@@ -520,16 +726,25 @@ function Shell({
           largeFont={largeFont}
           onToggleLargeFont={toggleLargeFont}
           onOpenSettings={() => setSettings(true)}
+          companies={companies}
+          onSelectCompany={onSelectCompany}
+          onOpenNewCompany={() => setNewCompanyOpen(true)}
+          onNewChat={() => navigate(chatPath())}
+          flowsHref={PLAN_PATHS.flows}
+          flowsCount={unresolvedGapCount}
+          flowsActive={route.screen === 'plan' && (route.view === 'flows' || route.view === 'week')}
         />
         <div className="cos-main" id="cos-main-workspace">
           {route.screen === 'plan' ? (
             <header className="cos-top cos-top-plan">
               <div className="cos-company">
-                <h1>{localize('com_cos_nav_plan')}</h1>
-                <small>{company.name}</small>
+                <h1>{localize(VIEW_TITLE[route.view])}</h1>
+                <small title={company.name}>{company.name}</small>
               </div>
               <PlanTabs view={route.view} />
               <div className="cos-top-actions">
+                {companyModeSwitch}
+                {themeToggle}
                 <button
                   type="button"
                   className="cos-btn cos-btn-sm cos-btn-pri"
@@ -553,10 +768,12 @@ function Shell({
                 <History size={18} aria-hidden="true" />
               </button>
               <div className="cos-company">
-                <h1>{company.name}</h1>
+                <h1 title={company.name}>{company.name}</h1>
                 <small>{localize('com_cos_top_chat_sub')}</small>
               </div>
               <div className="cos-top-actions">
+                {companyModeSwitch}
+                {themeToggle}
                 <button
                   type="button"
                   className="cos-btn cos-btn-sm"
@@ -569,36 +786,6 @@ function Shell({
                 {settingsPhone}
               </div>
             </header>
-          )}
-          {showDemoStrip && (
-            <div className="cos-demo-strip" role="region" aria-label={company.name}>
-              <span className="cos-demo-strip-text">{localize('com_cos_demo_strip_msg')}</span>
-              <div className="cos-demo-strip-act">
-                <button
-                  type="button"
-                  className="cos-btn cos-btn-sm"
-                  onClick={() => setNewCompanyOpen(true)}
-                >
-                  <Plus size={14} aria-hidden="true" />
-                  <span>{localize('com_cos_demo_strip_cta')}</span>
-                </button>
-                <button
-                  type="button"
-                  className="cos-icon-btn cos-icon-btn-sm"
-                  onClick={() => {
-                    setDemoStripHidden(true);
-                    try {
-                      localStorage.setItem(DEMO_STRIP_DISMISSED_KEY, '1');
-                    } catch {
-                      /* ignore */
-                    }
-                  }}
-                  aria-label={localize('com_cos_close')}
-                >
-                  <X size={14} aria-hidden="true" />
-                </button>
-              </div>
-            </div>
           )}
           {overview.isError && (
             <div className="cos-banner cos-banner-error cos-banner-top" role="alert">

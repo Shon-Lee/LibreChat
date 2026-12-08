@@ -1,0 +1,1012 @@
+/* Archify workflow console. Token values follow tt-a1i/archify assets/template.html (Apache-2.0):
+   classic is the base palette, signal-flow and blueprint override it per theme. */
+
+.cos-ax,
+.cos-ax[data-preset='classic'][data-theme='light'] {
+  color-scheme: light;
+  --bg: #f4f5f7;
+  --grid: #e9edf2;
+  --canvas-dot: #e2e7ec;
+  --text: #111827;
+  --text-muted: #5b6474;
+  --text-dim: #9aa3b2;
+  --text-faint: #6b7280;
+  --panel: #ffffff;
+  --panel-border: #e5e7eb;
+  --lane-fill: rgba(248, 250, 252, 0.65);
+  --lane-stroke: #cbd5e1;
+  --arrow: #64748b;
+  --arrow-emphasis: #059669;
+  --arrow-security: #b43b57;
+  --arrow-dashed: #6d4fc2;
+  --edge-label: var(--text-muted);
+  --mask: #ffffff;
+  --frontend-fill: rgba(34, 211, 238, 0.15);
+  --frontend-stroke: #0891b2;
+  --backend-fill: rgba(52, 211, 153, 0.18);
+  --backend-stroke: #059669;
+  --database-fill: rgba(167, 139, 250, 0.2);
+  --database-stroke: #7c3aed;
+  --cloud-fill: rgba(251, 191, 36, 0.18);
+  --cloud-stroke: #d97706;
+  --security-fill: rgba(251, 113, 133, 0.15);
+  --security-stroke: #e11d48;
+  --messagebus-fill: rgba(251, 146, 60, 0.15);
+  --messagebus-stroke: #ea580c;
+  --external-fill: rgba(148, 163, 184, 0.18);
+  --external-stroke: #64748b;
+  --toolbar-bg: rgba(255, 255, 255, 0.92);
+  --toolbar-border: #cbd5e1;
+  --toolbar-text: #334155;
+  --toolbar-hover: #ffffff;
+  --card-rose: #e11d48;
+  --card-emerald: #059669;
+  --card-cyan: #0891b2;
+}
+
+.cos-ax[data-theme='dark'],
+.cos-ax[data-preset='classic'][data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #020617;
+  --grid: #1e293b;
+  --canvas-dot: rgba(148, 163, 184, 0.16);
+  --text: #ffffff;
+  --text-muted: #94a3b8;
+  --text-dim: #475569;
+  --text-faint: #7d8da1;
+  --panel: rgba(15, 23, 42, 0.5);
+  --panel-border: #1e293b;
+  --lane-fill: rgba(15, 23, 42, 0.22);
+  --lane-stroke: #334155;
+  --arrow: #94a3b8;
+  --arrow-emphasis: #34d399;
+  --arrow-security: #e28295;
+  --arrow-dashed: #9d8df1;
+  --edge-label: var(--arrow);
+  --mask: #0f172a;
+  --frontend-fill: rgba(8, 51, 68, 0.4);
+  --frontend-stroke: #22d3ee;
+  --backend-fill: rgba(6, 78, 59, 0.4);
+  --backend-stroke: #34d399;
+  --database-fill: rgba(76, 29, 149, 0.4);
+  --database-stroke: #a78bfa;
+  --cloud-fill: rgba(120, 53, 15, 0.3);
+  --cloud-stroke: #fbbf24;
+  --security-fill: rgba(136, 19, 55, 0.4);
+  --security-stroke: #fb7185;
+  --messagebus-fill: rgba(251, 146, 60, 0.3);
+  --messagebus-stroke: #fb923c;
+  --external-fill: rgba(30, 41, 59, 0.5);
+  --external-stroke: #94a3b8;
+  --toolbar-bg: rgba(15, 23, 42, 0.8);
+  --toolbar-border: #334155;
+  --toolbar-text: #e2e8f0;
+  --toolbar-hover: rgba(30, 41, 59, 0.95);
+  --card-rose: #fb7185;
+  --card-emerald: #34d399;
+  --card-cyan: #22d3ee;
+}
+
+.cos-ax[data-preset='signal-flow'][data-theme='light'] {
+  --bg: #f4f9fc;
+  --grid: #d4e5ee;
+  --panel: rgba(255, 255, 255, 0.82);
+  --panel-border: #bfd5e2;
+  --lane-fill: rgba(232, 243, 248, 0.62);
+  --lane-stroke: #a9c5d5;
+  --text: #102638;
+  --text-muted: #587287;
+  --text-dim: #8aa2b4;
+  --text-faint: #5d778a;
+  --mask: #ffffff;
+  --frontend-fill: rgba(6, 182, 212, 0.09);
+  --frontend-stroke: #0789a1;
+  --backend-fill: rgba(5, 150, 105, 0.09);
+  --backend-stroke: #087f69;
+  --database-fill: rgba(124, 58, 237, 0.09);
+  --database-stroke: #7254c7;
+  --cloud-fill: rgba(217, 119, 6, 0.08);
+  --cloud-stroke: #b9670b;
+  --security-fill: rgba(225, 29, 72, 0.08);
+  --security-stroke: #c53a59;
+  --messagebus-fill: rgba(234, 88, 12, 0.08);
+  --messagebus-stroke: #c65f27;
+  --external-fill: rgba(100, 116, 139, 0.1);
+  --external-stroke: #607a8c;
+  --arrow: #7b97aa;
+  --arrow-emphasis: #0d9488;
+  --arrow-security: var(--security-stroke);
+  --arrow-dashed: var(--database-stroke);
+  --edge-label: var(--text-muted);
+}
+
+.cos-ax[data-preset='signal-flow'][data-theme='dark'] {
+  --bg: #030711;
+  --grid: #15233a;
+  --panel: rgba(6, 14, 28, 0.78);
+  --panel-border: #1d3350;
+  --lane-fill: rgba(9, 22, 40, 0.5);
+  --lane-stroke: #2c4564;
+  --text: #f5fbff;
+  --text-muted: #9eb0c7;
+  --text-dim: #52667f;
+  --text-faint: #7890ad;
+  --mask: #07101e;
+  --frontend-fill: rgba(6, 182, 212, 0.14);
+  --frontend-stroke: #67e8f9;
+  --backend-fill: rgba(16, 185, 129, 0.14);
+  --backend-stroke: #5eead4;
+  --database-fill: rgba(139, 92, 246, 0.16);
+  --database-stroke: #c4b5fd;
+  --cloud-fill: rgba(245, 158, 11, 0.13);
+  --cloud-stroke: #fcd34d;
+  --security-fill: rgba(244, 63, 94, 0.13);
+  --security-stroke: #fda4af;
+  --messagebus-fill: rgba(249, 115, 22, 0.13);
+  --messagebus-stroke: #fdba74;
+  --external-fill: rgba(71, 85, 105, 0.24);
+  --external-stroke: #a5b4c7;
+  --arrow: #7890ad;
+  --arrow-emphasis: #2dd4bf;
+  --arrow-security: var(--security-stroke);
+  --arrow-dashed: var(--database-stroke);
+  --edge-label: var(--arrow);
+  --toolbar-bg: rgba(7, 16, 30, 0.86);
+  --toolbar-border: #29415f;
+}
+
+.cos-ax[data-preset='blueprint'][data-theme='light'] {
+  --bg: #edf7fa;
+  --grid: #b5d5e1;
+  --panel: rgba(249, 253, 255, 0.94);
+  --panel-border: #78aabd;
+  --lane-fill: rgba(210, 232, 240, 0.42);
+  --lane-stroke: #83b2c4;
+  --text: #123344;
+  --text-muted: #4e7486;
+  --text-dim: #86a6b4;
+  --text-faint: #577786;
+  --mask: #f9fdff;
+  --frontend-fill: rgba(8, 145, 178, 0.08);
+  --frontend-stroke: #087f9c;
+  --backend-fill: rgba(5, 128, 101, 0.08);
+  --backend-stroke: #08755f;
+  --database-fill: rgba(100, 75, 180, 0.08);
+  --database-stroke: #6757a8;
+  --cloud-fill: rgba(181, 120, 15, 0.08);
+  --cloud-stroke: #a86609;
+  --security-fill: rgba(190, 48, 80, 0.07);
+  --security-stroke: #b32f50;
+  --messagebus-fill: rgba(196, 81, 22, 0.07);
+  --messagebus-stroke: #b65120;
+  --external-fill: rgba(79, 112, 128, 0.08);
+  --external-stroke: #506f7e;
+  --arrow: #6d93a5;
+  --arrow-emphasis: #087f69;
+  --arrow-security: var(--security-stroke);
+  --arrow-dashed: var(--database-stroke);
+  --edge-label: var(--text-muted);
+  --toolbar-bg: rgba(247, 252, 254, 0.94);
+  --toolbar-border: #8ab5c5;
+  --toolbar-text: #294f61;
+  --toolbar-hover: #ffffff;
+}
+
+.cos-ax[data-preset='blueprint'][data-theme='dark'] {
+  --bg: #06131f;
+  --grid: #17425a;
+  --panel: rgba(7, 27, 43, 0.9);
+  --panel-border: #27627f;
+  --lane-fill: rgba(10, 43, 66, 0.36);
+  --lane-stroke: #34799a;
+  --text: #e3f6ff;
+  --text-muted: #91b8ca;
+  --text-dim: #557e92;
+  --text-faint: #739caf;
+  --mask: #0a2031;
+  --frontend-fill: rgba(26, 157, 193, 0.14);
+  --frontend-stroke: #66d9ef;
+  --backend-fill: rgba(31, 155, 124, 0.13);
+  --backend-stroke: #69dfbd;
+  --database-fill: rgba(120, 105, 196, 0.14);
+  --database-stroke: #b4a8ff;
+  --cloud-fill: rgba(197, 145, 43, 0.13);
+  --cloud-stroke: #ffd166;
+  --security-fill: rgba(199, 76, 104, 0.13);
+  --security-stroke: #ff8da1;
+  --messagebus-fill: rgba(207, 112, 49, 0.13);
+  --messagebus-stroke: #ffad66;
+  --external-fill: rgba(84, 119, 139, 0.18);
+  --external-stroke: #a7cad9;
+  --arrow: #78a3b7;
+  --arrow-emphasis: #64dfc1;
+  --arrow-security: var(--security-stroke);
+  --arrow-dashed: var(--database-stroke);
+  --edge-label: var(--arrow);
+  --toolbar-bg: rgba(7, 28, 45, 0.92);
+  --toolbar-border: #34799a;
+  --toolbar-text: #d8f3ff;
+  --toolbar-hover: rgba(18, 58, 83, 0.95);
+}
+
+/* ---------- shell ---------- */
+.cos-ax {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--panel-border);
+  border-radius: 14px;
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'Be Vietnam Pro', Inter, 'Segoe UI', system-ui, sans-serif;
+}
+/* The viz card around the console hands its surface over to the diagram palette. */
+.cos-viz-flow:has(> .cos-ax) {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.cos-ax .num {
+  font-variant-numeric: tabular-nums;
+}
+.cos-ax-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.cos-ax-head-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+.cos-ax-title {
+  margin: 0;
+  font-size: 1.12rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+.cos-ax-sub {
+  margin: 0;
+  font-size: 0.86rem;
+  color: var(--text-muted);
+}
+.cos-ax-dot {
+  position: relative;
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: var(--backend-stroke);
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--backend-stroke) 55%, transparent);
+}
+.cos-ax[data-motion='live'] .cos-ax-dot {
+  animation: cos-ax-pulse 1.8s ease-out infinite;
+}
+.cos-ax[data-preset='blueprint'] .cos-ax-dot {
+  border-radius: 1px;
+}
+.cos-ax-pill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 22px;
+  padding: 0 9px;
+  border: 1px solid var(--panel-border);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--text-muted);
+  font-size: 0.74rem;
+  font-weight: 550;
+}
+.cos-ax-pill[data-kind='metric'] {
+  margin-left: auto;
+  color: var(--backend-stroke);
+  border-color: color-mix(in srgb, var(--backend-stroke) 40%, var(--panel-border));
+}
+
+/* ---------- toolbar ---------- */
+.cos-ax-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.cos-ax-seg {
+  display: inline-flex;
+  padding: 2px;
+  gap: 2px;
+  border: 1px solid var(--toolbar-border);
+  border-radius: 9px;
+  background: var(--toolbar-bg);
+}
+.cos-ax-seg > button,
+.cos-ax-btn,
+.cos-ax-icon,
+.cos-ax-chip,
+.cos-ax-lens {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--toolbar-text);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 550;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+.cos-ax-seg > button[aria-pressed='true'] {
+  background: var(--text);
+  color: var(--bg);
+}
+.cos-ax-seg > button:disabled,
+.cos-ax-btn:disabled,
+.cos-ax-icon:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.cos-ax-seg > button:hover:not(:disabled):not([aria-pressed='true']),
+.cos-ax-btn:hover:not(:disabled),
+.cos-ax-icon:hover:not(:disabled),
+.cos-ax-chip:hover,
+.cos-ax-lens:hover {
+  background: var(--toolbar-hover);
+}
+.cos-ax-btn {
+  border: 1px solid var(--toolbar-border);
+  background: var(--toolbar-bg);
+}
+.cos-ax-icon {
+  min-width: 28px;
+  padding: 0 6px;
+}
+.cos-ax :is(button, select, input):focus-visible,
+.cos-ax-svg [data-node-id]:focus-visible,
+.cos-ax-svg [data-legend-kind]:focus-visible {
+  outline: 2px solid var(--frontend-stroke);
+  outline-offset: 2px;
+}
+
+/* ---------- stage ---------- */
+.cos-ax-stage {
+  position: relative;
+  min-height: 280px;
+  overflow: hidden;
+  border: 1px solid var(--panel-border);
+  border-radius: 12px;
+  background:
+    radial-gradient(circle at 1px 1px, var(--canvas-dot) 1px, transparent 1.4px) 0 0 / 20px 20px,
+    var(--panel);
+  touch-action: pan-y;
+}
+.cos-ax-stage[data-zoomed='true'] {
+  cursor: grab;
+  touch-action: none;
+}
+.cos-ax-stage[data-passport] {
+  min-height: 520px;
+}
+.cos-ax-canvas {
+  transform-origin: 50% 0;
+  transition: transform 120ms ease-out;
+}
+.cos-ax-svg {
+  margin: 0 auto;
+  padding: 8px;
+}
+/* One-screen fit: at 1440x900 every lane and the dock stay visible without scrolling;
+   the viewBox scales down (xMidYMid meet) instead of growing the stage. */
+.cos-ax-svg > svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: clamp(400px, 56vh, 600px);
+  margin: 0 auto;
+  overflow: visible;
+  font-family: 'Be Vietnam Pro', Inter, 'Segoe UI', system-ui, sans-serif;
+}
+.cos-ax-svg [data-node-id],
+.cos-ax-svg [data-legend-kind] {
+  cursor: pointer;
+  outline: none;
+}
+.cos-ax-svg [data-node-id],
+.cos-ax-svg [data-edge-from] {
+  transition:
+    opacity 180ms ease,
+    filter 180ms ease;
+}
+
+/* Archify SVG vocabulary. */
+.cos-ax-svg .c-grid {
+  stroke: var(--grid);
+  fill: none;
+}
+.cos-ax-svg svg[data-preset='classic'] .c-grid {
+  stroke: transparent;
+}
+.cos-ax-svg .c-mask {
+  fill: var(--mask);
+  stroke: none;
+}
+.cos-ax-svg .c-lane {
+  fill: var(--lane-fill);
+  stroke: var(--lane-stroke);
+  stroke-dasharray: 6, 6;
+}
+.cos-ax-svg .c-security-group {
+  fill: transparent;
+  stroke: var(--security-stroke);
+  stroke-dasharray: 4, 4;
+}
+.cos-ax-svg .c-frontend {
+  fill: var(--frontend-fill);
+  stroke: var(--frontend-stroke);
+}
+.cos-ax-svg .c-backend {
+  fill: var(--backend-fill);
+  stroke: var(--backend-stroke);
+}
+.cos-ax-svg .c-database {
+  fill: var(--database-fill);
+  stroke: var(--database-stroke);
+}
+.cos-ax-svg .c-cloud {
+  fill: var(--cloud-fill);
+  stroke: var(--cloud-stroke);
+}
+.cos-ax-svg .c-security {
+  fill: var(--security-fill);
+  stroke: var(--security-stroke);
+}
+.cos-ax-svg .c-messagebus {
+  fill: var(--messagebus-fill);
+  stroke: var(--messagebus-stroke);
+}
+.cos-ax-svg .c-external {
+  fill: var(--external-fill);
+  stroke: var(--external-stroke);
+}
+.cos-ax-svg .t-primary {
+  fill: var(--text);
+}
+.cos-ax-svg .t-muted {
+  fill: var(--text-muted);
+}
+.cos-ax-svg .t-dim {
+  fill: var(--text-dim);
+}
+.cos-ax-svg .t-frontend {
+  fill: var(--frontend-stroke);
+}
+.cos-ax-svg .t-backend {
+  fill: var(--backend-stroke);
+}
+.cos-ax-svg .t-database {
+  fill: var(--database-stroke);
+}
+.cos-ax-svg .t-cloud {
+  fill: var(--cloud-stroke);
+}
+.cos-ax-svg .t-security {
+  fill: var(--security-stroke);
+}
+.cos-ax-svg .t-messagebus {
+  fill: var(--messagebus-stroke);
+}
+.cos-ax-svg .t-external {
+  fill: var(--external-stroke);
+}
+.cos-ax-svg .t-edge-default {
+  fill: var(--edge-label);
+}
+.cos-ax-svg .t-edge-emphasis {
+  fill: var(--arrow-emphasis);
+}
+.cos-ax-svg .t-edge-security {
+  fill: var(--arrow-security);
+}
+.cos-ax-svg .t-edge-dashed {
+  fill: var(--arrow-dashed);
+}
+.cos-ax-svg .a-default {
+  stroke: var(--arrow);
+  fill: none;
+}
+.cos-ax-svg .a-emphasis {
+  stroke: var(--arrow-emphasis);
+  fill: none;
+}
+.cos-ax-svg .a-security {
+  stroke: var(--arrow-security);
+  fill: none;
+  stroke-dasharray: 5, 5;
+}
+.cos-ax-svg .a-dashed {
+  stroke: var(--arrow-dashed);
+  fill: none;
+  stroke-dasharray: 4, 4;
+}
+.cos-ax-svg .m-default {
+  fill: var(--arrow);
+}
+.cos-ax-svg .m-emphasis {
+  fill: var(--arrow-emphasis);
+}
+.cos-ax-svg .m-security {
+  fill: var(--arrow-security);
+}
+.cos-ax-svg .m-dashed {
+  fill: var(--arrow-dashed);
+}
+.cos-ax-svg .semantic-sigil {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.35;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.76;
+  pointer-events: none;
+}
+.cos-ax-svg .semantic-sigil .sigil-fill {
+  fill: currentColor;
+  stroke: none;
+}
+.cos-ax-svg .s-frontend {
+  color: var(--frontend-stroke);
+}
+.cos-ax-svg .s-backend {
+  color: var(--backend-stroke);
+}
+.cos-ax-svg .s-database {
+  color: var(--database-stroke);
+}
+.cos-ax-svg .s-cloud {
+  color: var(--cloud-stroke);
+}
+.cos-ax-svg .s-security {
+  color: var(--security-stroke);
+}
+.cos-ax-svg .s-messagebus {
+  color: var(--messagebus-stroke);
+}
+.cos-ax-svg .s-external {
+  color: var(--external-stroke);
+}
+.cos-ax-svg svg:is([data-preset='classic'], [data-preset='signal-flow']) [data-node-id] > rect {
+  rx: 10px;
+}
+.cos-ax-svg svg[data-preset='blueprint'] [data-node-id] > rect {
+  rx: 2px;
+}
+.cos-ax-svg svg[data-preset='classic'] [data-node-id] > rect:not(.c-mask) {
+  filter: drop-shadow(0 1px 2px rgba(15, 23, 42, 0.06)) drop-shadow(0 6px 14px rgba(15, 23, 42, 0.06));
+}
+
+/* Reader states (focus, reach, lens, route, search). */
+.cos-ax-svg svg[data-focus-active] :is([data-node-id], [data-edge-from]) {
+  opacity: 0.13;
+}
+.cos-ax-svg svg[data-focus-active] [data-focus-match] {
+  opacity: 1;
+}
+.cos-ax-svg svg[data-focus-active] [data-focus-selected] {
+  filter: drop-shadow(0 0 10px var(--frontend-stroke));
+}
+.cos-ax-svg svg[data-reach-active] :is([data-node-id], [data-edge-from]) {
+  opacity: 0.09;
+}
+.cos-ax-svg svg[data-reach-active] [data-reach-match] {
+  opacity: 1;
+}
+.cos-ax-svg svg[data-reach-active='upstream'] [data-reach-origin] {
+  filter: drop-shadow(0 0 11px var(--database-stroke));
+}
+.cos-ax-svg svg[data-reach-active='downstream'] [data-reach-origin] {
+  filter: drop-shadow(0 0 11px var(--backend-stroke));
+}
+.cos-ax-svg svg[data-lens-active] :is([data-node-id], [data-edge-from]) {
+  opacity: 0.11;
+}
+.cos-ax-svg svg[data-lens-active] [data-lens-match] {
+  opacity: 1;
+  filter: drop-shadow(0 0 8px var(--database-stroke));
+}
+.cos-ax-svg svg[data-route-active] :is([data-node-id], [data-edge-from]) {
+  opacity: 0.11;
+}
+.cos-ax-svg svg[data-route-active] [data-route-match] {
+  opacity: 1;
+}
+.cos-ax-svg svg[data-route-active] [data-route-start] {
+  filter: drop-shadow(0 0 10px var(--frontend-stroke));
+}
+.cos-ax-svg svg[data-route-active] [data-route-end] {
+  filter: drop-shadow(0 0 10px var(--backend-stroke));
+}
+.cos-ax-svg svg[data-search-active] [data-node-id] {
+  opacity: 0.2;
+}
+.cos-ax-svg svg[data-search-active] [data-search-match] {
+  opacity: 1;
+  filter: drop-shadow(0 0 8px var(--cloud-stroke));
+}
+.cos-ax-svg [data-legend-kind][aria-pressed='true'] {
+  filter: drop-shadow(0 0 6px var(--database-stroke));
+}
+.cos-ax-svg svg[data-preset='blueprint'] :is([data-focus-selected], [data-reach-origin], [data-route-start], [data-route-end]) {
+  filter: none;
+}
+
+/* Live motion: handoffs march in the direction of work; nodes settle in order. */
+.cos-ax-svg svg[data-motion='live'] path[data-animate='edge'] {
+  stroke-dasharray: 7 6;
+  animation: cos-ax-flow 1.2s linear infinite;
+}
+.cos-ax-svg svg[data-motion='live'] [data-animate='node'] {
+  animation: cos-ax-rise 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--step, 0) * 70ms);
+}
+
+/* ---------- passport ---------- */
+.cos-ax-passport {
+  position: absolute;
+  top: 12px;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(340px, calc(100% - 24px));
+  max-height: calc(100% - 24px);
+  overflow: auto;
+  padding: 14px;
+  border: 1px solid var(--toolbar-border);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--mask) 94%, transparent);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 18px 40px rgba(2, 6, 23, 0.22);
+  color: var(--text);
+  font-size: 0.82rem;
+}
+.cos-ax-passport[data-side='right'] {
+  right: 12px;
+}
+.cos-ax-passport[data-side='left'] {
+  left: 12px;
+}
+.cos-ax-passport-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.cos-ax-passport-title {
+  font-size: 0.95rem;
+  line-height: 1.35;
+}
+.cos-ax-kicker {
+  color: var(--text-faint);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+.cos-ax-label {
+  color: var(--text-faint);
+  font-size: 0.72rem;
+  font-weight: 650;
+}
+.cos-ax-muted {
+  color: var(--text-muted);
+  font-size: 0.78rem;
+}
+.cos-ax-facts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 12px;
+  margin: 0;
+}
+.cos-ax-facts dt {
+  color: var(--text-faint);
+  font-size: 0.7rem;
+}
+.cos-ax-facts dd {
+  margin: 0;
+}
+.cos-ax-links {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.cos-ax-links ul,
+.cos-ax-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.cos-ax-list-inline {
+  flex-direction: row;
+  flex-wrap: wrap;
+}
+.cos-ax-list li,
+.cos-ax-links li {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.cos-ax-chip {
+  min-height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--toolbar-border);
+  background: var(--toolbar-bg);
+  font-size: 0.74rem;
+}
+.cos-ax-chip-note {
+  color: var(--text-muted);
+  font-size: 0.74rem;
+}
+
+/* ---------- dock ---------- */
+.cos-ax-dock {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 8px 10px;
+  border: 1px solid var(--panel-border);
+  border-radius: 10px;
+  background: var(--panel);
+}
+.cos-ax-dock-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.cos-ax-field select,
+.cos-ax-search {
+  min-height: 28px;
+  border: 1px solid var(--toolbar-border);
+  border-radius: 7px;
+  background: var(--toolbar-bg);
+  color: var(--toolbar-text);
+  font: inherit;
+  font-size: 0.78rem;
+}
+.cos-ax-field select {
+  padding: 0 6px;
+}
+.cos-ax-search {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  color: var(--text-muted);
+}
+.cos-ax-search input {
+  width: 140px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  outline: none;
+}
+.cos-ax-lens {
+  min-height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--toolbar-border);
+  font-size: 0.74rem;
+}
+.cos-ax-lens i {
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid var(--external-stroke);
+  border-radius: 3px;
+}
+.cos-ax-lens[aria-pressed='true'] {
+  background: var(--text);
+  color: var(--bg);
+}
+.cos-ax-lens[data-kind='frontend'] i {
+  border-color: var(--frontend-stroke);
+  background: var(--frontend-fill);
+}
+.cos-ax-lens[data-kind='backend'] i {
+  border-color: var(--backend-stroke);
+  background: var(--backend-fill);
+}
+.cos-ax-lens[data-kind='database'] i {
+  border-color: var(--database-stroke);
+  background: var(--database-fill);
+}
+.cos-ax-lens[data-kind='cloud'] i {
+  border-color: var(--cloud-stroke);
+  background: var(--cloud-fill);
+}
+.cos-ax-lens[data-kind='security'] i {
+  border-color: var(--security-stroke);
+  background: var(--security-fill);
+}
+
+/* ---------- cards ---------- */
+.cos-ax-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.cos-ax-card {
+  --tone: var(--card-cyan);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid color-mix(in srgb, var(--tone) 32%, var(--panel-border));
+  border-top: 3px solid var(--tone);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--tone) 5%, var(--panel));
+  color: var(--text);
+  font-size: 0.84rem;
+}
+.cos-ax-card[data-tone='rose'] {
+  --tone: var(--card-rose);
+}
+.cos-ax-card[data-tone='emerald'] {
+  --tone: var(--card-emerald);
+}
+.cos-ax-card .cos-ax-kicker {
+  color: var(--tone);
+}
+.cos-ax-card-title {
+  font-size: 0.92rem;
+  line-height: 1.35;
+}
+.cos-ax-counts {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+}
+.cos-ax-compact p {
+  margin: 0 0 4px;
+}
+.cos-ax-conflict {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px dashed color-mix(in srgb, var(--security-stroke) 60%, transparent);
+  border-radius: 8px;
+}
+.cos-ax-conflict-hd {
+  color: var(--security-stroke);
+  font-weight: 650;
+}
+.cos-ax-patch {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+/* The shared viz primitives inside the console follow the diagram palette. */
+.cos-ax .cos-viz-patch,
+.cos-ax .cos-viz-diff,
+.cos-ax .cos-viz-seg,
+.cos-ax .cos-viz-btn,
+.cos-ax .cos-viz-incident :is(input, textarea) {
+  color: var(--text);
+}
+.cos-ax .cos-viz-diff,
+.cos-ax .cos-viz-seg,
+.cos-ax .cos-viz-btn:not([data-variant='primary']),
+.cos-ax .cos-viz-incident :is(input:not([type='checkbox']), textarea) {
+  border-color: var(--toolbar-border);
+  background: var(--toolbar-bg);
+}
+.cos-ax .cos-viz-seg > button[aria-selected='true'] {
+  background: var(--text);
+  color: var(--bg);
+}
+.cos-ax .cos-viz-btn[data-variant='primary'] {
+  border-color: var(--text);
+  background: var(--text);
+  color: var(--bg);
+}
+.cos-ax .cos-viz-meta dt,
+.cos-ax .cos-viz-diff-label,
+.cos-ax .cos-viz-sub,
+.cos-ax .cos-viz-empty,
+.cos-ax .cos-viz-habit-row {
+  color: var(--text-muted);
+}
+.cos-ax-ledger,
+.cos-ax-fallback {
+  border: 1px solid var(--panel-border);
+  border-radius: 12px;
+  background: var(--panel);
+  overflow: hidden;
+}
+.cos-ax-fallback > p {
+  margin: 0;
+  padding: 10px 12px;
+  color: var(--text-muted);
+  font-size: 0.82rem;
+}
+.cos-ax .cos-viz-table {
+  color: var(--text);
+}
+
+@media (max-width: 960px) {
+  .cos-ax-cards {
+    grid-template-columns: 1fr;
+  }
+  .cos-ax-pill[data-kind='metric'] {
+    margin-left: 0;
+  }
+}
+
+@keyframes cos-ax-flow {
+  to {
+    stroke-dashoffset: -26;
+  }
+}
+@keyframes cos-ax-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes cos-ax-pulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--backend-stroke) 55%, transparent);
+  }
+  70% {
+    box-shadow: 0 0 0 8px transparent;
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cos-ax-dot,
+  .cos-ax-svg svg path[data-animate='edge'],
+  .cos-ax-svg svg [data-animate='node'] {
+    animation: none !important;
+  }
+  .cos-ax-canvas,
+  .cos-ax-svg [data-node-id],
+  .cos-ax-svg [data-edge-from] {
+    transition: none;
+  }
+}
+
+/* Static diagram inside a viz card: the card owns the frame, the diagram keeps its palette. */
+.cos-ax.cos-ax-embed {
+  gap: 0;
+  padding: 4px;
+  border-radius: 10px;
+  overflow-x: auto;
+}
+.cos-ax-embed .cos-ax-svg {
+  padding: 0;
+}
+.cos-ax-embed .cos-ax-svg > svg {
+  max-height: 420px;
+}
+.cos-ax-embed .cos-ax-svg [data-node-id] {
+  cursor: default;
+}

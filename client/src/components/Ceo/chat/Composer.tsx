@@ -47,23 +47,55 @@ export interface ComposerHandle {
   addFiles: (files: File[]) => void;
 }
 
-const SKILL_ITEMS: {
+interface SkillItem {
   mode: CeoSkillMode;
   labelKey: TranslationKeys;
   descKey: TranslationKeys;
-}[] = [
-  { mode: 'auto', labelKey: 'com_cos_skill_auto', descKey: 'com_cos_desc_auto' },
-  { mode: 'grill-me', labelKey: 'com_cos_skill_grill', descKey: 'com_cos_desc_grill' },
-  { mode: 'diagnose', labelKey: 'com_cos_skill_diagnose', descKey: 'com_cos_desc_diagnose' },
-  { mode: 'triage-cash', labelKey: 'com_cos_skill_cash', descKey: 'com_cos_desc_cash' },
-  { mode: 'whale-curve', labelKey: 'com_cos_skill_whale', descKey: 'com_cos_desc_whale' },
-  { mode: 'capex-gate', labelKey: 'com_cos_skill_capex', descKey: 'com_cos_desc_capex' },
-  { mode: 'negotiate', labelKey: 'com_cos_skill_negotiate', descKey: 'com_cos_desc_negotiate' },
-  { mode: 'org-bonus', labelKey: 'com_cos_skill_bonus', descKey: 'com_cos_desc_bonus' },
+}
+
+const AUTO_ITEM: SkillItem = {
+  mode: 'auto',
+  labelKey: 'com_cos_skill_auto',
+  descKey: 'com_cos_desc_auto',
+};
+
+/** Two consulting groups: strategy/market/SBSC first, then pressure-test & operational unblockers. */
+export const SKILL_GROUPS: { key: string; labelKey: TranslationKeys; items: SkillItem[] }[] = [
+  {
+    key: 'strategy',
+    labelKey: 'com_cos_skill_group_strategy',
+    items: [
+      { mode: 'market-scan', labelKey: 'com_cos_skill_market', descKey: 'com_cos_desc_market' },
+      { mode: 'swot-tows', labelKey: 'com_cos_skill_swot', descKey: 'com_cos_desc_swot' },
+      { mode: 'options-gate', labelKey: 'com_cos_skill_options', descKey: 'com_cos_desc_options' },
+      { mode: 'sbsc-map', labelKey: 'com_cos_skill_sbsc', descKey: 'com_cos_desc_sbsc' },
+      { mode: 'apqc-breakdown', labelKey: 'com_cos_skill_apqc', descKey: 'com_cos_desc_apqc' },
+    ],
+  },
+  {
+    key: 'ops',
+    labelKey: 'com_cos_skill_group_ops',
+    items: [
+      { mode: 'grill-me', labelKey: 'com_cos_skill_grill', descKey: 'com_cos_desc_grill' },
+      { mode: 'diagnose', labelKey: 'com_cos_skill_diagnose', descKey: 'com_cos_desc_diagnose' },
+      { mode: 'triage-cash', labelKey: 'com_cos_skill_cash', descKey: 'com_cos_desc_cash' },
+      { mode: 'whale-curve', labelKey: 'com_cos_skill_whale', descKey: 'com_cos_desc_whale' },
+      { mode: 'capex-gate', labelKey: 'com_cos_skill_capex', descKey: 'com_cos_desc_capex' },
+      { mode: 'negotiate', labelKey: 'com_cos_skill_negotiate', descKey: 'com_cos_desc_negotiate' },
+      { mode: 'org-bonus', labelKey: 'com_cos_skill_bonus', descKey: 'com_cos_desc_bonus' },
+    ],
+  },
 ];
 
-const SKILL_PLACEHOLDER: Record<CeoSkillMode, TranslationKeys> = {
+const SKILL_ITEMS: SkillItem[] = [AUTO_ITEM, ...SKILL_GROUPS.flatMap((group) => group.items)];
+
+export const SKILL_PLACEHOLDER: Record<CeoSkillMode, TranslationKeys> = {
   auto: 'com_cos_composer_placeholder',
+  'market-scan': 'com_cos_placeholder_market',
+  'swot-tows': 'com_cos_placeholder_swot',
+  'options-gate': 'com_cos_placeholder_options',
+  'sbsc-map': 'com_cos_placeholder_sbsc',
+  'apqc-breakdown': 'com_cos_placeholder_apqc',
   'grill-me': 'com_cos_placeholder_grill',
   diagnose: 'com_cos_placeholder_diagnose',
   'triage-cash': 'com_cos_placeholder_cash',
@@ -272,13 +304,37 @@ const Composer = forwardRef<
       setFiles([]);
       setMenuOpen(false);
       voice.dismiss();
-      if (skillMode !== 'auto' && onSkillModeChange) {
-        onSkillModeChange('auto');
-      }
+      // The chosen skill mode stays on for the next message; the owner switches it back to Auto.
     }
   };
 
   const activeItem = SKILL_ITEMS.find((i) => i.mode === skillMode) ?? SKILL_ITEMS[0];
+
+  const renderOption = (item: SkillItem) => {
+    const selected = item.mode === skillMode;
+    return (
+      <button
+        key={item.mode}
+        type="button"
+        role="menuitemradio"
+        aria-checked={selected}
+        className="cos-mode-option"
+        data-mode={item.mode}
+        data-selected={selected ? 'true' : undefined}
+        onClick={() => {
+          onSkillModeChange?.(item.mode);
+          setMenuOpen(false);
+          textRef.current?.focus();
+        }}
+      >
+        <div className="cos-mode-opt-main">
+          <strong>{localize(item.labelKey)}</strong>
+          <span>{localize(item.descKey)}</span>
+        </div>
+        {selected && <Check size={15} aria-hidden="true" />}
+      </button>
+    );
+  };
 
   return (
     <div className="cos-composer-wrap">
@@ -442,30 +498,20 @@ const Composer = forwardRef<
                   <div className="cos-mode-popover-title">
                     {localize('com_cos_mode_menu_heading')}
                   </div>
-                  {SKILL_ITEMS.map((item) => {
-                    const selected = item.mode === skillMode;
-                    return (
-                      <button
-                        key={item.mode}
-                        type="button"
-                        role="menuitemradio"
-                        aria-checked={selected}
-                        className="cos-mode-option"
-                        data-selected={selected ? 'true' : undefined}
-                        onClick={() => {
-                          onSkillModeChange(item.mode);
-                          setMenuOpen(false);
-                          textRef.current?.focus();
-                        }}
-                      >
-                        <div className="cos-mode-opt-main">
-                          <strong>{localize(item.labelKey)}</strong>
-                          <span>{localize(item.descKey)}</span>
-                        </div>
-                        {selected && <Check size={15} aria-hidden="true" />}
-                      </button>
-                    );
-                  })}
+                  {renderOption(AUTO_ITEM)}
+                  {SKILL_GROUPS.map((group) => (
+                    <div
+                      key={group.key}
+                      className="cos-mode-group"
+                      role="group"
+                      aria-label={localize(group.labelKey)}
+                    >
+                      <div className="cos-mode-group-label" aria-hidden="true">
+                        {localize(group.labelKey)}
+                      </div>
+                      {group.items.map(renderOption)}
+                    </div>
+                  ))}
                 </div>
               )}
             </div>

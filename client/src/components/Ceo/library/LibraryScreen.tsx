@@ -1,7 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { CEO_FUNCTIONS, computeWeeklyProgress } from 'librechat-data-provider';
-import { ArrowLeft, CalendarDays, FileSpreadsheet, MessageSquare, Pin, Search } from 'lucide-react';
+import {
+  ArrowLeft,
+  CalendarDays,
+  Database,
+  FileSpreadsheet,
+  MessageSquare,
+  Pin,
+  Search,
+  Upload,
+} from 'lucide-react';
 import type {
   CeoDoc,
   CeoFile,
@@ -10,7 +19,7 @@ import type {
   CeoOverview,
 } from 'librechat-data-provider';
 import { useCeoDocsQuery, useCeoFilesQuery } from '~/data-provider';
-import { STATUS_LABEL, formatDate, formatNumber } from '../format';
+import { SOURCE_LABEL, STATUS_LABEL, formatDate, formatNumber } from '../format';
 import { chatPath, libraryDocPath, PLAN_PATHS } from '../paths';
 import { EXT_CLASS, extLabel } from '../chat/FilePill';
 import { FN_ACCENT } from '../LiquidSidebar';
@@ -362,7 +371,7 @@ export default function LibraryScreen({
   overview?: CeoOverview;
 }) {
   const localize = useLocalize();
-  const { company, askAdvisor } = useCeo();
+  const { company, askAdvisor, attachFile } = useCeo();
   const year = new Date().getMonth() >= 8 ? new Date().getFullYear() + 1 : new Date().getFullYear();
   const [status, setStatus] = useState<StatusFilter>('all');
   const [kind, setKind] = useState<KindFilter>('all');
@@ -422,6 +431,34 @@ export default function LibraryScreen({
 
   return (
     <div className="cos-view cos-lib">
+      <section
+        className="cos-card cos-vault"
+        aria-labelledby="cos-vault-title"
+        data-testid="cos-vault"
+      >
+        <div className="cos-vault-head">
+          <Database size={20} strokeWidth={1.5} aria-hidden="true" />
+          <div className="cos-grow">
+            <h2 id="cos-vault-title">{localize('com_cos_vault_title')}</h2>
+            <p className="cos-muted cos-small cos-m0">{localize('com_cos_vault_sub')}</p>
+          </div>
+          <button type="button" className="cos-btn cos-btn-pri" onClick={attachFile}>
+            <Upload size={15} aria-hidden="true" />
+            {localize('com_cos_vault_upload')}
+          </button>
+        </div>
+        <ul className="cos-vault-tiers" aria-label={localize('com_cos_vault_tiers')}>
+          {(['file', 'owner', 'estimate'] as const).map((tier) => (
+            <li key={tier}>
+              <span className="cos-src" data-source={tier}>
+                {localize(SOURCE_LABEL[tier])}
+              </span>
+              <small className="cos-muted">{localize(`com_cos_vault_tier_${tier}`)}</small>
+            </li>
+          ))}
+        </ul>
+      </section>
+
       {!filtered && pinned.length > 0 && (
         <section aria-labelledby="cos-lib-pinned">
           <h2 id="cos-lib-pinned" className="cos-section-h">

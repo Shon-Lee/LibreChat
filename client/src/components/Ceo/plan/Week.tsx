@@ -13,7 +13,6 @@ import {
   Send,
 } from 'lucide-react';
 import type {
-  CeoDoc,
   CeoPlanDoc,
   CeoOverview,
   CeoWeeklyDoc,
@@ -255,10 +254,18 @@ function QuickAddTask({
   const { company, toast } = useCeo();
   const createItem = useCeoCreateItemMutation(company.id);
   const [fnKey, setFnKey] = useState<CeoFunctionKey>(defaultFn ?? 'sales');
+  const fnTargets = plan.content.functions.find((f) => f.key === fnKey)?.targets ?? [];
+  const [targetId, setTargetId] = useState(fnTargets[0]?.id ?? '');
   const [title, setTitle] = useState('');
   const [expectedResult, setExpectedResult] = useState('');
   const [ownerRole, setOwnerRole] = useState(plan.content.roles[0]?.key ?? 'owner');
   const [hours, setHours] = useState('4');
+
+  const changeFn = (nextFn: CeoFunctionKey) => {
+    setFnKey(nextFn);
+    const nextTargets = plan.content.functions.find((f) => f.key === nextFn)?.targets ?? [];
+    setTargetId(nextTargets[0]?.id ?? '');
+  };
 
   const submit = () => {
     const hoursLimit = Number(hours.replace(',', '.'));
@@ -270,6 +277,7 @@ function QuickAddTask({
         docId: weekly.id,
         input: {
           function: fnKey,
+          ...(targetId ? { targetId } : {}),
           title: title.trim(),
           expectedResult: expectedResult.trim(),
           ownerRole,
@@ -294,7 +302,7 @@ function QuickAddTask({
         <select
           className="cos-select"
           value={fnKey}
-          onChange={(e) => setFnKey(e.target.value as CeoFunctionKey)}
+          onChange={(e) => changeFn(e.target.value as CeoFunctionKey)}
         >
           {CEO_FUNCTIONS.map((k) => (
             <option key={k} value={k}>
@@ -303,6 +311,22 @@ function QuickAddTask({
           ))}
         </select>
       </label>
+      {fnTargets.length > 0 && (
+        <label className="cos-field cos-field-wide">
+          {localize('com_cos_task_goal_label')}
+          <select
+            className="cos-select"
+            value={targetId}
+            onChange={(e) => setTargetId(e.target.value)}
+          >
+            {fnTargets.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.title}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <label className="cos-field cos-field-wide">
         {localize('com_cos_task_title')}
         <input
@@ -377,14 +401,27 @@ export default function WeekView({
   const createWeek = useCeoCreateWeeklyMutation(company.id);
   const acceptAll = useCeoAcceptAllItemsMutation(company.id);
 
-  const [selectedWeekId, setSelectedWeekId] = useState<string | null>(null);
+  const [browsedWeekOf, setBrowsedWeekOf] = useState<string | null>(null);
   const weeklyList = useMemo(
     () => (weekDocs.data?.items ?? []).filter((d): d is CeoWeeklyDoc => d.kind === 'weekly_tasks'),
     [weekDocs.data?.items],
   );
-  const overrideWeek = selectedWeekId ? weeklyList.find((w) => w.id === selectedWeekId) : undefined;
 
-  const { weeklyPlan, weekly } = usePlanState(doc, overview, overrideWeek);
+  const { weeklyPlan, weekly: defaultWeekly } = usePlanState(doc, overview);
+  const baseWeekOf = defaultWeekly?.content.weekOf ?? null;
+  const activeWeekOf = browsedWeekOf ?? baseWeekOf;
+  const weekly = useMemo(() => {
+    if (browsedWeekOf == null) {
+      return defaultWeekly;
+    }
+    return (
+      weeklyList.find(
+        (w) => w.content.weekOf === browsedWeekOf && w.content.planId === weeklyPlan.id,
+      ) ?? null
+    );
+  }, [browsedWeekOf, defaultWeekly, weeklyList, weeklyPlan.id]);
+  const isBrowsingOtherWeek = browsedWeekOf != null && browsedWeekOf !== baseWeekOf;
+
   const [fn, setFn] = useState<CeoFunctionKey | 'all'>('all');
   const [layout, setLayout] = useState<'lanes' | 'table'>('lanes');
   const [adding, setAdding] = useState(false);
@@ -395,37 +432,17 @@ export default function WeekView({
   const count = (key: CeoFunctionKey) => items.filter((item) => item.function === key).length;
 
   const jumpWeek = (delta: -1 | 1) => {
-    if (!weekly) {
+    if (!activeWeekOf) {
       return;
     }
-    const targetWeekOf = shiftWeekIso(weekly.content.weekOf, delta);
-    const existing = weeklyList.find(
-      (w) => w.content.weekOf === targetWeekOf && w.content.planId === weeklyPlan.id,
-    );
-    if (existing) {
-      setSelectedWeekId(existing.id);
-      return;
-    }
-    if (weeklyPlan.status === 'locked') {
-      createWeek.mutate(
-        {
-          planId: weeklyPlan.id,
-          input: { weekOf: targetWeekOf, carryOverFromDocId: delta > 0 ? weekly.id : undefined },
-        },
-        {
-          onSuccess: (created: CeoDoc) => {
-            setSelectedWeekId(created.id);
-            toast(localize('com_cos_toast_week_created'));
-          },
-        },
-      );
-    }
+    const nextWeekOf = shiftWeekIso(activeWeekOf, delta);
+    setBrowsedWeekOf(nextWeekOf === baseWeekOf ? null : nextWeekOf);
   };
 
   return (
     <div className="cos-view">
       <div className="cos-view-bar">
-        {weekly ? (
+        {activeWeekOf ? (
           <div className="cos-week-nav">
             <button
               type="button"
@@ -438,7 +455,7 @@ export default function WeekView({
               <ChevronLeft size={16} aria-hidden="true" />
             </button>
             <b className="cos-week-title">
-              <WeekLabel weekly={weekly} />
+              {localize('com_cos_week_label', weekParts(activeWeekOf))}
             </b>
             <button
               type="button"
@@ -450,6 +467,15 @@ export default function WeekView({
             >
               <ChevronRight size={16} aria-hidden="true" />
             </button>
+            {isBrowsingOtherWeek && (
+              <button
+                type="button"
+                className="cos-btn cos-btn-sm"
+                onClick={() => setBrowsedWeekOf(null)}
+              >
+                {localize('com_cos_week_back_current')}
+              </button>
+            )}
           </div>
         ) : (
           <b className="cos-week-title">{localize('com_cos_tab_weekly')}</b>
@@ -607,18 +633,54 @@ export default function WeekView({
             <span>{localize('com_cos_col_decision')}</span>
           </div>
         )}
-        <WeekGate plan={weeklyPlan} weekly={weekly}>
-          {(week) => (
-            <Tasks
-              plan={weeklyPlan}
-              weekly={week}
-              fn={fn === 'all' ? undefined : fn}
-              showFunction={layout === 'table'}
-              layout={layout}
-              onZalo={setExportScope}
-            />
-          )}
-        </WeekGate>
+        {browsedWeekOf != null && weekly == null ? (
+          <div className="cos-task-empty">
+            <p className="cos-week-intro">
+              {localize('com_cos_week_browsed_empty', weekParts(browsedWeekOf))}
+            </p>
+            {weeklyPlan.status === 'locked' ? (
+              <button
+                type="button"
+                className="cos-btn cos-btn-sm cos-btn-pri"
+                disabled={createWeek.isLoading}
+                onClick={() =>
+                  createWeek.mutate(
+                    {
+                      planId: weeklyPlan.id,
+                      input: {
+                        weekOf: browsedWeekOf,
+                        carryOverFromDocId:
+                          baseWeekOf && browsedWeekOf > baseWeekOf ? defaultWeekly?.id : undefined,
+                      },
+                    },
+                    {
+                      onSuccess: () => toast(localize('com_cos_toast_week_created')),
+                    },
+                  )
+                }
+              >
+                {createWeek.isLoading && <span className="cos-spinner" aria-hidden="true" />}
+                <Plus size={14} aria-hidden="true" />
+                {localize('com_cos_week_create_browsed')}
+              </button>
+            ) : (
+              <p className="cos-muted">{localize('com_cos_weekly_need_lock')}</p>
+            )}
+          </div>
+        ) : (
+          <WeekGate plan={weeklyPlan} weekly={weekly}>
+            {(week) => (
+              <Tasks
+                plan={weeklyPlan}
+                weekly={week}
+                fn={fn === 'all' ? undefined : fn}
+                showFunction={layout === 'table'}
+                layout={layout}
+                onZalo={setExportScope}
+              />
+            )}
+          </WeekGate>
+        )}
         <footer className="cos-card-foot cos-week-foot-standalone">
           <span>{localize('com_cos_week_foot')}</span>
           <button

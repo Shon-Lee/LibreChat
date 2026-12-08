@@ -70,12 +70,23 @@ const loadCeoApp = () =>
 const baseEl = document.querySelector('base');
 const baseHref = baseEl?.getAttribute('href') || '/';
 
+/** Silences React Router's "No HydrateFallback" warning while lazy routes load on first paint. */
+const HydrateFallback = () => null;
+
 export const router = createBrowserRouter(
   [
     {
       path: 'checkin/:token',
       lazy: () =>
         import('~/components/Strategy/PublicCheckin').then((m) => ({ Component: m.default })),
+      errorElement: <RouteErrorBoundary />,
+    },
+    {
+      path: 'dossier/:token',
+      lazy: () =>
+        import('~/components/Ceo/dossier/PublicDossierPage').then((m) => ({
+          Component: m.default,
+        })),
       errorElement: <RouteErrorBoundary />,
     },
     {
@@ -123,6 +134,7 @@ export const router = createBrowserRouter(
     },
     {
       element: <AuthLayout />,
+      HydrateFallback,
       errorElement: <RouteErrorBoundary />,
       children: [
         {
@@ -151,6 +163,7 @@ export const router = createBrowserRouter(
             {
               path: '/',
               element: <Root />,
+              HydrateFallback,
               children: [
                 {
                   index: true,
@@ -188,10 +201,12 @@ export const router = createBrowserRouter(
                 {
                   path: 'chat/*',
                   lazy: loadCeoApp,
+                  HydrateFallback,
                 },
                 {
                   path: 'plan/*',
                   lazy: loadCeoApp,
+                  HydrateFallback,
                 },
                 {
                   path: 'strategy/*',

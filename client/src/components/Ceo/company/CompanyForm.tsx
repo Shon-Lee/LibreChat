@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CEO_INDUSTRIES, foldVietnamese } from 'librechat-data-provider';
+import { foldVietnamese } from 'librechat-data-provider';
 import type { CeoCompany, CeoIndustry, CeoCompanyInput } from 'librechat-data-provider';
 import type { TranslationKeys } from '~/hooks/useLocalize';
 import { formatMoney } from '../format';
@@ -10,6 +10,62 @@ export const INDUSTRY_LABEL: Record<CeoIndustry, TranslationKeys> = {
   manufacturing: 'com_cos_ind_manufacturing',
   services: 'com_cos_ind_services',
 };
+
+type IndustryOption = {
+  id: string;
+  industry: CeoIndustry;
+  /** Stable Vietnamese phrase stored as customIndustry so the domain engine can pick the right playbook. */
+  custom?: string;
+  label: TranslationKeys;
+};
+
+const INDUSTRY_OPTIONS: IndustryOption[] = [
+  { id: 'retail_fnb', industry: 'retail_fnb', label: 'com_cos_ind_retail_fnb' },
+  { id: 'manufacturing', industry: 'manufacturing', label: 'com_cos_ind_manufacturing' },
+  { id: 'services', industry: 'services', label: 'com_cos_ind_services' },
+  {
+    id: 'education',
+    industry: 'services',
+    custom: 'Giáo dục, đào tạo',
+    label: 'com_cos_ind_opt_education',
+  },
+  {
+    id: 'logistics',
+    industry: 'services',
+    custom: 'Vận tải, kho vận, logistics',
+    label: 'com_cos_ind_opt_logistics',
+  },
+  {
+    id: 'healthcare',
+    industry: 'services',
+    custom: 'Y tế, phòng khám',
+    label: 'com_cos_ind_opt_healthcare',
+  },
+  {
+    id: 'construction',
+    industry: 'services',
+    custom: 'Xây dựng, thi công',
+    label: 'com_cos_ind_opt_construction',
+  },
+  {
+    id: 'wholesale',
+    industry: 'retail_fnb',
+    custom: 'Bán buôn, phân phối',
+    label: 'com_cos_ind_opt_wholesale',
+  },
+  { id: 'other', industry: 'services', label: 'com_cos_ind_opt_other' },
+];
+
+function initialOptionId(initial?: CeoCompany): string {
+  if (!initial) {
+    return 'retail_fnb';
+  }
+  const custom = initial.customIndustry?.trim();
+  if (!custom) {
+    return initial.industry;
+  }
+  return INDUSTRY_OPTIONS.find((o) => o.custom === custom)?.id ?? 'other';
+}
 
 const MILLION = 1e6;
 
@@ -46,8 +102,23 @@ function fromMillion(raw: string): number {
   return Math.round(num * MILLION);
 }
 
-function inferIndustryFromName(rawName: string): CeoIndustry | null {
+function inferIndustryFromName(rawName: string): string | null {
   const folded = foldVietnamese(rawName);
+  if (/\b(van tai|logistics|kho van|giao nhan|container)\b/.test(folded)) {
+    return 'logistics';
+  }
+  if (/\b(phong kham|benh vien|nha khoa|y te)\b/.test(folded)) {
+    return 'healthcare';
+  }
+  if (/\b(xay dung|thi cong|noi that)\b/.test(folded) && !/\b(xuong|san xuat)\b/.test(folded)) {
+    return 'construction';
+  }
+  if (/\b(ban buon|phan phoi|dai ly)\b/.test(folded)) {
+    return 'wholesale';
+  }
+  if (/\b(truong|trung tam|dao tao|hoc vien)\b/.test(folded)) {
+    return 'education';
+  }
   if (
     /\b(xuong|nha may|bao bi|co khi|moc|noi that|go|det|may|nhua|in an|san xuat|gia cong)\b/.test(
       folded,
@@ -84,7 +155,10 @@ export default function CompanyForm({
 }) {
   const localize = useLocalize();
   const [name, setName] = useState(initial?.name ?? '');
-  const [industry, setIndustry] = useState<CeoIndustry>(initial?.industry ?? 'retail_fnb');
+  const [optionId, setOptionId] = useState<string>(initialOptionId(initial));
+  const [customText, setCustomText] = useState(
+    initialOptionId(initial) === 'other' ? (initial?.customIndustry ?? '') : '',
+  );
   const [industryTouched, setIndustryTouched] = useState(Boolean(initial));
   const [region, setRegion] = useState(initial?.region ?? '');
   const [headcount, setHeadcount] = useState(initial?.headcount ? String(initial.headcount) : '');
@@ -108,9 +182,12 @@ export default function CompanyForm({
         if (nameMissing) {
           return;
         }
+        const opt = INDUSTRY_OPTIONS.find((o) => o.id === optionId) ?? INDUSTRY_OPTIONS[0];
+        const customIndustry = opt.id === 'other' ? customText.trim() : (opt.custom ?? '');
         onSubmit({
           name: name.trim(),
-          industry,
+          industry: opt.industry,
+          ...(customIndustry ? { customIndustry } : {}),
           region: region.trim(),
           headcount: Math.max(0, Math.round(Number(headcount) || 0)),
           revenueLastYear: fromMillion(revenue),
@@ -131,7 +208,7 @@ export default function CompanyForm({
             if (!industryTouched) {
               const guessed = inferIndustryFromName(val);
               if (guessed) {
-                setIndustry(guessed);
+                setOptionId(guessed);
               }
             }
           }}
@@ -149,19 +226,31 @@ export default function CompanyForm({
         {localize('com_cos_co_industry')}
         <select
           className="cos-select"
-          value={industry}
+          value={optionId}
           onChange={(e) => {
             setIndustryTouched(true);
-            setIndustry(e.target.value as CeoIndustry);
+            setOptionId(e.target.value);
           }}
         >
-          {CEO_INDUSTRIES.map((key) => (
-            <option key={key} value={key}>
-              {localize(INDUSTRY_LABEL[key])}
+          {INDUSTRY_OPTIONS.map((o) => (
+            <option key={o.id} value={o.id}>
+              {localize(o.label)}
             </option>
           ))}
         </select>
       </label>
+      {optionId === 'other' && (
+        <label className="cos-field">
+          {localize('com_cos_ind_other_label')}
+          <input
+            className="cos-input"
+            value={customText}
+            maxLength={120}
+            placeholder={localize('com_cos_ind_other_ph')}
+            onChange={(e) => setCustomText(e.target.value)}
+          />
+        </label>
+      )}
       <div className="cos-edit">
         <label className="cos-field">
           {localize('com_cos_co_region')}

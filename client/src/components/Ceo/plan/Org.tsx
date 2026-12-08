@@ -2,7 +2,10 @@ import { CEO_HOURS_PER_PERSON_WEEK } from 'librechat-data-provider';
 import { AlertTriangle, GitCompareArrows, MessageCircle, Sparkles, Users } from 'lucide-react';
 import type { CeoPlanDoc, CeoOverview } from 'librechat-data-provider';
 import { Ideas, Overlaps, RoleList, hoursShort, isOverloaded } from './Lean';
-import { formatMoney } from '../format';
+import type { VizRoleCapacity } from '../viz';
+import { useCeoFlowsPatchMutation } from '~/data-provider';
+import { RoleCapacityBullet } from '../viz';
+import { formatMoney, roleName } from '../format';
 import { usePlanState } from './state';
 import { useLocalize } from '~/hooks';
 import { useCeo } from '../context';
@@ -10,7 +13,8 @@ import { useCeo } from '../context';
 /** View 3 of the plan screen: headcount, two-tone stacked workload matrix, overlap bridges & lean impact. */
 export default function OrgView({ doc, overview }: { doc: CeoPlanDoc; overview?: CeoOverview }) {
   const localize = useLocalize();
-  const { company, askAdvisor } = useCeo();
+  const { company, askAdvisor, toast } = useCeo();
+  const patchFlows = useCeoFlowsPatchMutation(company.id);
   const { metrics } = usePlanState(doc, overview);
   const isOrgEstimated = company.roles.length === 0;
   const roles = doc.content.roles;
@@ -18,6 +22,33 @@ export default function OrgView({ doc, overview }: { doc: CeoPlanDoc; overview?:
   const busiest = [...metrics.roles].sort((a, b) => (b.loadRatio ?? 0) - (a.loadRatio ?? 0))[0];
   const overPct =
     metrics.roles.length > 0 ? Math.round((over.length / metrics.roles.length) * 100) : 0;
+  const conflicts = doc.content.dutyConflicts ?? [];
+  const hazards = doc.content.incentiveHazards ?? [];
+  const capacities: VizRoleCapacity[] = [
+    ...metrics.roles.map((role) => ({
+      roleKey: role.key,
+      label: role.name,
+      coreHours: Math.max(0, role.loadHours - role.routineHours),
+      routineHours: role.routineHours,
+      capacityHours: role.capacityHours,
+    })),
+    ...[...new Set([...conflicts, ...hazards].map((item) => item.roleKey))]
+      .filter((key) => !metrics.roles.some((role) => role.key === key))
+      .map((key) => ({
+        roleKey: key,
+        label: roleName(roles, key),
+        coreHours: 0,
+        routineHours: 0,
+        capacityHours: CEO_HOURS_PER_PERSON_WEEK,
+      })),
+  ];
+  const sendPatch = (
+    patch: { toggleDutyConflictId: string } | { toggleIncentiveHazardId: string },
+  ) =>
+    patchFlows.mutate(
+      { docId: doc.id, patch },
+      { onError: () => toast(localize('com_cos_flows_save_failed')) },
+    );
   const weeklyAddedHours = metrics.roles.reduce((sum, role) => sum + role.weeklyHours, 0);
 
   return (
@@ -138,6 +169,31 @@ export default function OrgView({ doc, overview }: { doc: CeoPlanDoc; overview?:
           </span>
         </div>
       </div>
+
+      {capacities.length > 0 && (
+        <section
+          className="cos-card"
+          aria-labelledby="cos-org-capacity"
+          data-testid="cos-org-capacity"
+        >
+          <header className="cos-block-head">
+            <h3 id="cos-org-capacity">{localize('com_cos_org_capacity_title')}</h3>
+            <span className="cos-muted cos-small">{localize('com_cos_org_capacity_sub')}</span>
+          </header>
+          <div className="cos-viz-stack">
+            {capacities.map((role) => (
+              <RoleCapacityBullet
+                key={role.roleKey}
+                role={role}
+                conflicts={conflicts.filter((item) => item.roleKey === role.roleKey)}
+                hazards={hazards.filter((item) => item.roleKey === role.roleKey)}
+                onResolveConflict={(id) => sendPatch({ toggleDutyConflictId: id })}
+                onApplyHazard={(id) => sendPatch({ toggleIncentiveHazardId: id })}
+              />
+            ))}
+          </div>
+        </section>
+      )}
 
       <div className="cos-org-cols">
         <div className="cos-org-left">

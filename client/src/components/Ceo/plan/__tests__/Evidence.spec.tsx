@@ -1,8 +1,8 @@
 import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
-import { render } from '@testing-library/react';
+import { fireEvent, render } from '@testing-library/react';
 import { computePlanMetrics } from 'librechat-data-provider';
-import type { CeoCompany, CeoPlanDoc } from 'librechat-data-provider';
+import type { CeoCompany, CeoPlanDoc, CeoWeeklyDoc } from 'librechat-data-provider';
 import mockViTranslations from '~/locales/vi/translation.json';
 import Evidence from '../Evidence';
 import Board from '../Board';
@@ -43,6 +43,9 @@ jest.mock('~/data-provider', () => {
     useCeoDocsQuery: () => ({ data: { docs: [] }, isLoading: false, isError: false }),
     useCeoLockDocMutation: mutation,
     useCeoPatchLeanMutation: mutation,
+    useCeoPatchBlocksMutation: mutation,
+    useCeoFlowsPatchMutation: mutation,
+    useCeoPatchActualsMutation: mutation,
     useCeoPatchTargetMutation: mutation,
     useCeoPatchItemMutation: mutation,
     useCeoCreateItemMutation: mutation,
@@ -180,5 +183,60 @@ describe('Evidence drawer honesty and parenthesis cleanliness', () => {
     const orgText = orgRender.container.textContent ?? '';
     expect(orgText).toContain('Tiền lương 246 triệu/tháng (tạm ước, sửa ở Cài đặt)');
     expect(orgText).not.toContain('))');
+  });
+
+  it('connects weekly tasks into the Cascade planner tree roll-up and opens the contextual Goal Hub drawer', () => {
+    const lockedDoc: CeoPlanDoc = { ...sampleNameOnlyDoc, status: 'locked' };
+    const weeklyDoc: CeoWeeklyDoc = {
+      id: 'w'.repeat(24),
+      companyId: mockCompany.id,
+      kind: 'weekly_tasks',
+      title: 'Việc tuần 07/12',
+      version: 1,
+      seriesId: 'x'.repeat(24),
+      mode: 'ai',
+      status: 'draft',
+      sourceFileIds: [],
+      createdAt: '2026-12-05T00:00:00.000Z',
+      updatedAt: '2026-12-05T00:00:00.000Z',
+      content: {
+        weekOf: '2026-12-07',
+        planId: lockedDoc.id,
+        items: [
+          {
+            id: 'w1',
+            function: 'sales',
+            targetId: 'sales-1',
+            title: 'Gọi chăm sóc 15 khách đặt lặp lại',
+            ownerRole: 'kinh_doanh',
+            expectedResult: 'Chốt 4 đơn hàng tháng 12',
+            hoursLimit: 4,
+            moneyLimit: 0,
+            status: 'done',
+            editedByOwner: false,
+          },
+        ],
+      },
+    };
+
+    const { container, getByText } = render(
+      <MemoryRouter>
+        <Board doc={lockedDoc} weeklyOverride={weeklyDoc} />
+      </MemoryRouter>,
+    );
+
+    const text = container.textContent ?? '';
+    expect(text).toContain('Mảng 1 · Tài chính & Dòng tiền');
+    expect(text).toContain('Mảng 4 · An toàn & Tiết kiệm hao hụt');
+    expect(text).toContain('Gọi chăm sóc 15 khách đặt lặp lại');
+    expect(text).toContain('100%');
+    expect(text).toContain('Đúng hướng');
+    expect(text).not.toContain('))');
+
+    fireEvent.click(getByText('Doanh thu năm 2027'));
+    const withHubText = container.textContent ?? '';
+    expect(withHubText).toContain('Cập nhật tiến độ thực tế');
+    expect(withHubText).toContain('Hỏi Cố vấn AI ngay trên mục này');
+    expect(withHubText).not.toContain('))');
   });
 });

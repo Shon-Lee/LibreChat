@@ -15,8 +15,16 @@ import type {
   CeoCompanyInput,
   CeoWeeklyItemPatch,
   CeoSendMessageResult,
+  CeoFastOnboardInput,
+  CeoFastOnboardResult,
+  CeoFlowsPatch,
+  CeoStrategyBlocks,
+  CeoStrategyBlocksPatch,
   CeoWeeklyItemCreate,
   CeoWeeklyCreateInput,
+  CeoMonthlyActualPatch,
+  CeoDossierShareInfo,
+  CeoDossierShareAction,
 } from 'librechat-data-provider';
 import type { QueryClient } from '@tanstack/react-query';
 
@@ -243,6 +251,121 @@ export function useCeoPatchLeanMutation(companyId: string) {
   });
 }
 
+/** Mirrors the server for the cheap owner taps so the UI answers before the round trip. */
+function previewBlocksPatch(
+  blocks: CeoStrategyBlocks | undefined,
+  patch: CeoStrategyBlocksPatch,
+): CeoStrategyBlocks | undefined {
+  if (!blocks) {
+    return blocks;
+  }
+  const next: CeoStrategyBlocks = { ...blocks };
+  if (patch.sbscLocked !== undefined) {
+    next.sbscLocked = patch.sbscLocked;
+  }
+  if (patch.executionLocked !== undefined) {
+    next.executionLocked = patch.executionLocked;
+  }
+  if (patch.locked !== undefined && patch.blockKey && patch.blockKey in next) {
+    const key = patch.blockKey as 'market' | 'swot' | 'options';
+    const block = next[key];
+    if (block) {
+      const { lockedAt: _prevLockedAt, ...rest } = block;
+      next[key] = (
+        patch.locked
+          ? { ...rest, locked: true, lockedAt: new Date().toISOString() }
+          : { ...rest, locked: false }
+      ) as never;
+    }
+  }
+  if (next.options && patch.selectedOptionKey) {
+    next.options = { ...next.options, selectedKey: patch.selectedOptionKey };
+  }
+  if (next.options && patch.toggleTriggerId) {
+    next.options = {
+      ...next.options,
+      ifThenRules: next.options.ifThenRules.map((rule) =>
+        rule.id === patch.toggleTriggerId
+          ? { ...rule, status: rule.status === 'triggered' ? 'watching' : 'triggered' }
+          : rule,
+      ),
+    };
+  }
+  if (next.market && patch.takeawayRule) {
+    next.market = { ...next.market, takeawayRule: patch.takeawayRule };
+  }
+  return next;
+}
+
+export function useCeoPatchBlocksMutation(companyId: string) {
+  const queryClient = useQueryClient();
+  return useMutation<
+    CeoPlanDoc,
+    unknown,
+    { docId: string; patch: CeoStrategyBlocksPatch },
+    { previous?: CeoDoc }
+  >({
+    mutationKey: [MutationKeys.ceoPatchBlocks, companyId],
+    mutationFn: ({ docId, patch }) => dataService.patchCeoBlocks(companyId, docId, patch),
+    onMutate: async ({ docId, patch }) => {
+      const key = [QueryKeys.ceoDoc, companyId, docId];
+      await queryClient.cancelQueries(key);
+      const previous = queryClient.getQueryData<CeoDoc>(key);
+      if (previous?.kind === 'annual_plan') {
+        queryClient.setQueryData<CeoDoc>(key, {
+          ...previous,
+          content: {
+            ...previous.content,
+            strategyBlocks: previewBlocksPatch(previous.content.strategyBlocks, patch),
+          },
+        });
+      }
+      return { previous };
+    },
+    onError: (_error, { docId }, context) => {
+      if (context?.previous) {
+        queryClient.setQueryData([QueryKeys.ceoDoc, companyId, docId], context.previous);
+      }
+      return invalidateCompany(queryClient, companyId);
+    },
+    onSuccess: (doc) => storeDoc(queryClient, companyId, doc),
+  });
+}
+
+export function useCeoFlowsPatchMutation(companyId: string) {
+  const queryClient = useQueryClient();
+  return useMutation<CeoPlanDoc, unknown, { docId: string; patch: CeoFlowsPatch }>({
+    mutationKey: [MutationKeys.ceoPatchFlows, companyId],
+    mutationFn: ({ docId, patch }) => dataService.patchCeoFlows(companyId, docId, patch),
+    onSuccess: (doc) => storeDoc(queryClient, companyId, doc),
+  });
+}
+
+export function useCeoFastOnboardMutation(companyId: string) {
+  const queryClient = useQueryClient();
+  return useMutation<CeoFastOnboardResult, unknown, CeoFastOnboardInput>({
+    mutationKey: [MutationKeys.ceoFastOnboard, companyId],
+    mutationFn: (input) => dataService.fastOnboardCeoCompany(companyId, input),
+    onSuccess: ({ thread, doc }) => {
+      queryClient.setQueryData([QueryKeys.ceoThread, companyId, thread.id], thread);
+      return Promise.all([
+        queryClient.invalidateQueries([QueryKeys.ceoCompanies]),
+        storeDoc(queryClient, companyId, doc),
+        queryClient.invalidateQueries([QueryKeys.ceoThreads, companyId]),
+      ]);
+    },
+  });
+}
+
+export function useCeoPatchActualsMutation(companyId: string) {
+  const queryClient = useQueryClient();
+  return useMutation<CeoPlanDoc, unknown, { docId: string; patch: CeoMonthlyActualPatch }>({
+    mutationKey: [MutationKeys.ceoPatchTarget, companyId, 'actuals'],
+    mutationFn: ({ docId, patch }) => dataService.patchCeoActuals(companyId, docId, patch),
+    onSuccess: (doc) => storeDoc(queryClient, companyId, doc),
+  });
+}
+
 export function useCeoPatchItemMutation(companyId: string) {
   const queryClient = useQueryClient();
   return useMutation<
@@ -309,6 +432,26 @@ export function useCeoPatchCompanyMutation(companyId: string) {
       Promise.all([
         queryClient.invalidateQueries([QueryKeys.ceoCompanies]),
         queryClient.invalidateQueries([QueryKeys.ceoOverview, companyId]),
+      ]),
+  });
+}
+
+/** Enables, rotates or revokes the public `/dossier/:token` link of a plan's strategy dossier. */
+export function useCeoDossierShareMutation(companyId: string) {
+  const queryClient = useQueryClient();
+  return useMutation<
+    CeoDossierShareInfo,
+    unknown,
+    { docId: string; action: CeoDossierShareAction['action'] }
+  >({
+    mutationKey: [MutationKeys.ceoDossierShare, companyId],
+    mutationFn: ({ docId, action }) =>
+      dataService.manageCeoDossierShare(companyId, docId, { action }),
+    onSuccess: (_info, { docId }) =>
+      Promise.all([
+        queryClient.invalidateQueries([QueryKeys.ceoOverview, companyId]),
+        queryClient.invalidateQueries([QueryKeys.ceoDoc, companyId, docId]),
+        queryClient.invalidateQueries([QueryKeys.ceoDocs, companyId]),
       ]),
   });
 }
