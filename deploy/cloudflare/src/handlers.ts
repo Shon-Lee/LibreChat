@@ -1,0 +1,23 @@
+import { createCeoHandlers } from '../vendor/ceo/handlers';
+import type { CeoOperation } from '../vendor/ceo/handlers';
+import { createD1CeoDb } from './d1-ceo-db';
+import { createEdgeAdvisor } from './edge-advisor';
+
+/** Per-request handler factory: no module-level state, bindings arrive through `env`. */
+export function buildHandlers(env: Env, advisor = createEdgeAdvisor(env)) {
+  const db = createD1CeoDb(env.DB);
+  return {
+    db,
+    handlers: createCeoHandlers({
+      db,
+      advisor,
+      uploadDir: '/tmp/ceo',
+      logger: {
+        error: (message, meta) =>
+          console.error(JSON.stringify({ level: 'error', msg: message, ...meta })),
+      },
+    }),
+  };
+}
+
+export type { CeoOperation };

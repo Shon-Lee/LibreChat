@@ -1,0 +1,331 @@
+import {
+  bearer,
+  readCookie,
+  refreshCookie,
+  REFRESH_COOKIE,
+  sessionKey,
+  signToken,
+  verifyToken,
+} from './auth';
+import { publicUser, startupConfig } from './boot';
+import { buildHandlers } from './handlers';
+import { ensureDemoWorkspace } from './seed';
+import { ingestPlanDossier } from './edge-knowledge';
+import { runHandler } from './shim';
+import { ingestUploadedFile } from './upload';
+import { newId } from './ids';
+import type { CeoOperation } from './handlers';
+import type { CeoFile } from 'librechat-data-provider';
+
+const MAX_JSON_BYTES = 2 * 1024 * 1024;
+const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
+
+type Route = [method: string, pattern: string, operation: CeoOperation];
+/** Mirrors api/server/routes/ceo.js 1:1. */
+const ROUTES: Route[] = [
+  ['GET', '/status', 'status'],
+  ['GET', '/mcp', 'mcpManifest'],
+  ['GET', '/companies', 'companies'],
+  ['POST', '/companies', 'companyCreate'],
+  ['PATCH', '/companies/:companyId', 'companyPatch'],
+  ['GET', '/companies/:companyId/overview', 'overview'],
+  ['GET', '/companies/:companyId/threads', 'threads'],
+  ['POST', '/companies/:companyId/threads', 'threadCreate'],
+  ['GET', '/companies/:companyId/threads/:threadId', 'thread'],
+  ['POST', '/companies/:companyId/threads/:threadId/messages', 'message'],
+  ['POST', '/companies/:companyId/threads/:threadId/messages/stream', 'messageStream'],
+  ['GET', '/companies/:companyId/docs', 'docs'],
+  ['GET', '/companies/:companyId/docs/:docId', 'doc'],
+  ['POST', '/companies/:companyId/docs/:docId/lock', 'docLock'],
+  ['POST', '/companies/:companyId/docs/:docId/share', 'docShare'],
+  ['POST', '/companies/:companyId/docs/:docId/weekly', 'weekly'],
+  ['PATCH', '/companies/:companyId/docs/:docId/lean', 'leanPatch'],
+  ['PATCH', '/companies/:companyId/docs/:docId/actuals', 'actualsPatch'],
+  ['PATCH', '/companies/:companyId/docs/:docId/targets/:targetId', 'targetPatch'],
+  ['PATCH', '/companies/:companyId/docs/:docId/blocks', 'blocksPatch'],
+  ['PATCH', '/companies/:companyId/docs/:docId/flows', 'flowsPatch'],
+  ['POST', '/companies/:companyId/fast-onboard', 'fastOnboard'],
+  ['POST', '/companies/:companyId/docs/:docId/items', 'itemCreate'],
+  ['POST', '/companies/:companyId/docs/:docId/items/accept-all', 'itemsAcceptAll'],
+  ['PATCH', '/companies/:companyId/docs/:docId/items/:itemId', 'itemPatch'],
+  ['POST', '/companies/:companyId/files', 'fileUpload'],
+  ['GET', '/companies/:companyId/files', 'files'],
+  ['GET', '/companies/:companyId/files/:fileId', 'file'],
+];
+
+const DOSSIER_OPS = new Set<CeoOperation>(['message', 'docLock', 'fastOnboard']);
+
+function matchRoute(method: string, path: string) {
+  const segments = path.split('/').filter(Boolean);
+  for (const [m, pattern, operation] of ROUTES) {
+    if (m !== method) continue;
+    const parts = pattern.split('/').filter(Boolean);
+    if (parts.length !== segments.length) continue;
+    const params: Record<string, string> = {};
+    let ok = true;
+    parts.forEach((part, i) => {
+      if (!ok) return;
+      if (part.startsWith(':')) {
+        try {
+          params[part.slice(1)] = decodeURIComponent(segments[i]);
+        } catch {
+          ok = false;
+        }
+      } else if (part !== segments[i]) {
+        ok = false;
+      }
+    });
+    if (ok) return { operation, params };
+  }
+  return null;
+}
+
+/** Empty answers for chrome endpoints the SPA shell polls but the CEO workspace does not use. */
+const EMPTY_LISTS: Record<string, unknown> = {
+  '/api/files': [],
+  '/api/projects': { projects: [], nextCursor: null, hasNextPage: false },
+  '/api/convos': { conversations: [], nextCursor: null },
+  '/api/search/enable': false,
+  '/api/agents/chat/active': { activeJobIds: [] },
+  '/api/user/settings/favorites': [],
+  '/api/user/settings/pinned-order': { order: [] },
+};
+
+const json = (body: unknown, status = 200, headers?: HeadersInit) =>
+  Response.json(body, { status, headers });
+const noStore = { 'Cache-Control': 'no-store' };
+
+async function demoUser(env: Env) {
+  const email = (env.CEO_OS_DEMO_EMAIL || 'demo@ceo-os.local').trim().toLowerCase();
+  const found = await env.DB.prepare('SELECT * FROM users WHERE email = ?').bind(email).first<{
+    id: string;
+    email: string;
+    name: string;
+    created_at: string;
+  }>();
+  if (found) return found;
+  const row = { id: newId(), email, name: 'Anh Phú', created_at: new Date().toISOString() };
+  await env.DB.prepare(
+    'INSERT OR IGNORE INTO users (id, email, name, created_at) VALUES (?, ?, ?, ?)',
+  )
+    .bind(row.id, row.email, row.name, row.created_at)
+    .run();
+  const stored = await env.DB.prepare('SELECT * FROM users WHERE email = ?')
+    .bind(email)
+    .first<typeof row>();
+  return stored ?? row;
+}
+
+async function userById(env: Env, id: string) {
+  return env.DB.prepare('SELECT * FROM users WHERE id = ?')
+    .bind(id)
+    .first<{ id: string; email: string; name: string; created_at: string }>();
+}
+
+async function sessionResponse(env: Env, userId: string, status = 200): Promise<Response> {
+  const user = await userById(env, userId);
+  if (!user) return json({ message: 'Unauthorized' }, 401, noStore);
+  const key = await sessionKey(env);
+  const [token, refresh] = await Promise.all([
+    signToken(key, userId, 'access'),
+    signToken(key, userId, 'refresh'),
+  ]);
+  const headers = new Headers(noStore);
+  headers.append('Set-Cookie', refreshCookie(refresh));
+  headers.append('Set-Cookie', 'token_provider=librechat; Path=/; Secure; SameSite=Lax');
+  return json({ token, user: publicUser(user) }, status, headers);
+}
+
+async function authenticate(request: Request, env: Env): Promise<string | null> {
+  const token = bearer(request.headers.get('Authorization'));
+  if (!token) return null;
+  return verifyToken(await sessionKey(env), token, 'access');
+}
+
+async function readJson(request: Request): Promise<{ ok: true; value: unknown } | { ok: false }> {
+  if (request.method === 'GET' || request.method === 'HEAD') return { ok: true, value: {} };
+  const length = Number(request.headers.get('Content-Length') ?? 0);
+  if (length > MAX_JSON_BYTES) return { ok: false };
+  const text = await request.text();
+  if (text.length > MAX_JSON_BYTES) return { ok: false };
+  if (!text.trim()) return { ok: true, value: {} };
+  try {
+    return { ok: true, value: JSON.parse(text) };
+  } catch {
+    return { ok: false };
+  }
+}
+
+async function handleCeo(
+  request: Request,
+  env: Env,
+  ctx: ExecutionContext,
+  url: URL,
+): Promise<Response> {
+  const path = url.pathname.slice('/api/ceo'.length) || '/';
+  if (request.method === 'POST' && path === '/demo-session') {
+    if (env.ALLOW_DEMO_SESSION !== 'true') return json({ code: 'CEO_NOT_FOUND' }, 404, noStore);
+    const user = await demoUser(env);
+    await ensureDemoWorkspace(env, ctx, user.id);
+    return sessionResponse(env, user.id);
+  }
+  const publicToken = /^\/public\/dossier\/([^/]+)$/.exec(path);
+  if (request.method === 'GET' && publicToken) {
+    let token = '';
+    try {
+      token = decodeURIComponent(publicToken[1]);
+    } catch {
+      return json({ code: 'CEO_NOT_FOUND' }, 404, noStore);
+    }
+    const res = await runHandler(
+      buildHandlers(env).handlers('publicDossier'),
+      { params: { token }, query: {}, body: {}, userId: '', signal: request.signal },
+      ctx,
+    );
+    const headers = new Headers(res.headers);
+    headers.set('Cache-Control', 'no-store');
+    headers.set('X-Robots-Tag', 'noindex');
+    return new Response(res.body, { status: res.status, headers });
+  }
+  const userId = await authenticate(request, env);
+  if (!userId) return json({ message: 'Unauthorized' }, 401, noStore);
+  const route = matchRoute(request.method, path);
+  if (!route) return json({ code: 'CEO_NOT_FOUND' }, 404);
+
+  const { handlers } = buildHandlers(env);
+  const query: Record<string, unknown> = Object.fromEntries(url.searchParams);
+  if (route.operation === 'fileUpload') {
+    const length = Number(request.headers.get('Content-Length') ?? 0);
+    if (length > MAX_UPLOAD_BYTES + 1024 * 1024) return json({ code: 'CEO_FILE_TOO_LARGE' }, 400);
+    let form: FormData;
+    try {
+      form = await request.formData();
+    } catch {
+      return json({ code: 'CEO_INVALID' }, 400);
+    }
+    const part = form.get('file');
+    if (!(part instanceof File)) return json({ code: 'CEO_INVALID' }, 400);
+    if (part.size > MAX_UPLOAD_BYTES) return json({ code: 'CEO_FILE_TOO_LARGE' }, 400);
+    const bytes = new Uint8Array(await part.arrayBuffer());
+    const res = await runHandler(
+      handlers('fileUpload'),
+      {
+        params: route.params,
+        query,
+        body: {},
+        userId,
+        // Multer exposes names decoded as latin1; the handler repairs that, so mirror it.
+        file: {
+          buffer: Buffer.from(bytes),
+          size: bytes.length,
+          originalname: Buffer.from(part.name, 'utf8').toString('latin1'),
+          mimetype: part.type,
+        },
+        signal: request.signal,
+      },
+      ctx,
+    );
+    if (res.status === 201) {
+      const file = (await res.clone().json()) as CeoFile;
+      await ingestUploadedFile(
+        env,
+        { userId, companyId: route.params.companyId ?? '' },
+        file,
+        bytes,
+      );
+    }
+    return res;
+  }
+  const body = await readJson(request);
+  if (!body.ok) return json({ code: 'CEO_INVALID' }, 400);
+  const res = await runHandler(
+    handlers(route.operation),
+    { params: route.params, query, body: body.value, userId, signal: request.signal },
+    ctx,
+  );
+  if (res.ok && DOSSIER_OPS.has(route.operation)) {
+    const scope = { userId, companyId: route.params.companyId ?? '' };
+    const copy = res.clone();
+    ctx.waitUntil(
+      copy
+        .json()
+        .then((out) => ingestPlanDossier(env, scope, (out as { doc?: unknown }).doc ?? out))
+        .catch(() => undefined),
+    );
+  }
+  return res;
+}
+
+async function handleApi(
+  request: Request,
+  env: Env,
+  ctx: ExecutionContext,
+  url: URL,
+): Promise<Response> {
+  const { pathname } = url;
+  const method = request.method;
+  if (pathname === '/api/ceo' || pathname.startsWith('/api/ceo/'))
+    return handleCeo(request, env, ctx, url);
+  if (method === 'GET' && pathname === '/api/config')
+    return json(startupConfig(url.origin), 200, noStore);
+  if (method === 'GET' && pathname === '/api/banner') return json([], 200, noStore);
+  if (method === 'GET' && pathname === '/api/endpoints') return json({}, 200, noStore);
+  if (method === 'GET' && pathname === '/api/models') return json({}, 200, noStore);
+  if (method === 'GET' && pathname in EMPTY_LISTS) return json(EMPTY_LISTS[pathname], 200, noStore);
+  if (method === 'GET' && pathname.startsWith('/api/roles/')) {
+    return json(
+      { name: decodeURIComponent(pathname.slice('/api/roles/'.length)), permissions: {} },
+      200,
+      noStore,
+    );
+  }
+  if (method === 'POST' && pathname === '/api/auth/refresh') {
+    const cookie = readCookie(request.headers.get('Cookie'), REFRESH_COOKIE);
+    const key = await sessionKey(env);
+    const userId = cookie ? await verifyToken(key, cookie, 'refresh') : null;
+    if (userId) return sessionResponse(env, userId);
+    // Public demo: a visitor without a session enters the shared demo workspace directly.
+    if (env.ALLOW_DEMO_SESSION === 'true') {
+      const user = await demoUser(env);
+      await ensureDemoWorkspace(env, ctx, user.id);
+      return sessionResponse(env, user.id);
+    }
+    return json({ message: 'Refresh token not provided' }, 401, noStore);
+  }
+  if (method === 'POST' && pathname === '/api/auth/logout') {
+    const headers = new Headers(noStore);
+    headers.append('Set-Cookie', refreshCookie(null));
+    return json({ message: 'Logout successful' }, 200, headers);
+  }
+  if (method === 'GET' && pathname === '/api/user') {
+    const userId = await authenticate(request, env);
+    const user = userId ? await userById(env, userId) : null;
+    return user
+      ? json(publicUser(user), 200, noStore)
+      : json({ message: 'Unauthorized' }, 401, noStore);
+  }
+  return json({ code: 'NOT_FOUND' }, 404, noStore);
+}
+
+export default {
+  async fetch(request, env, ctx): Promise<Response> {
+    const url = new URL(request.url);
+    try {
+      if (url.pathname === '/health') {
+        return json({ status: 'ok', service: 'ceo-os-edge' }, 200, noStore);
+      }
+      if (url.pathname.startsWith('/api/')) return await handleApi(request, env, ctx, url);
+      return await env.ASSETS.fetch(request);
+    } catch (error) {
+      console.error(
+        JSON.stringify({
+          level: 'error',
+          msg: 'unhandled',
+          path: url.pathname,
+          name: (error as Error)?.name,
+        }),
+      );
+      return json({ code: 'CEO_INTERNAL' }, 500, noStore);
+    }
+  },
+} satisfies ExportedHandler<Env>;

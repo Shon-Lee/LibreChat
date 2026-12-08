@@ -1,0 +1,34 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "ceo-os",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-09-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true, "head_sampling_rate": 1 },
+  "workers_dev": true,
+  "alias": {
+    "librechat-data-provider": "./vendor/provider.ts",
+    "node:fs/promises": "./src/fs-stub.ts"
+  },
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/health"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "ceo-os-db",
+      "database_id": "36c37ad4-0e0f-45e2-bfb0-55d7621d6765",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "ai": { "binding": "AI", "remote": true },
+  "vars": {
+    "ALLOW_DEMO_SESSION": "true",
+    "CEO_OS_DEMO_EMAIL": "demo@ceo-os.local",
+    "CEO_OS_WORKERS_AI_MODEL": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+    "CEO_OS_EMBED_MODEL": "@cf/baai/bge-m3"
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ES2022",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["@cloudflare/workers-types", "node"],
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "esModuleInterop": true,
+    "allowSyntheticDefaultImports": true,
+    "baseUrl": ".",
+    "paths": {
+      "librechat-data-provider": ["./vendor/provider.ts"],
+      "@librechat/data-schemas": ["./vendor/db-types.ts"]
+    }
+  },
+  "include": ["src", "vendor", "worker-configuration.d.ts", "test"],
+  "exclude": ["node_modules", "public"]
+}

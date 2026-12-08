@@ -1,0 +1,22 @@
+{
+  "name": "ceo-os-edge",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "sync": "node sync-assets.mjs",
+    "types": "wrangler types",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/edge.test.mjs",
+    "deploy": "node sync-assets.mjs && wrangler deploy"
+  },
+  "dependencies": {
+    "unpdf": "^1.4.0",
+    "xlsx": "^0.18.5",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250901.0",
+    "@types/node": "^22.20.7",
+    "typescript": "^5.9.2"
+  }
+}

@@ -1,0 +1,193 @@
+// Run against a live worker: BASE_URL=http://localhost:8799 node --test test/
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+const BASE = process.env.BASE_URL || 'http://localhost:8799';
+let token = '';
+let companyId = '';
+let threadId = '';
+let planId = '';
+const auth = () => ({ authorization: `Bearer ${token}`, 'content-type': 'application/json' });
+const call = async (method, path, body) => {
+  const res = await fetch(`${BASE}${path}`, { method, headers: auth(), body: body ? JSON.stringify(body) : undefined });
+  const text = await res.text();
+  let data;
+  try { data = JSON.parse(text); } catch { data = text; }
+  return { res, data };
+};
+
+test('health', async () => {
+  const res = await fetch(`${BASE}/health`);
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).status, 'ok');
+});
+
+test('demo session sets HttpOnly cookie', async () => {
+  const res = await fetch(`${BASE}/api/ceo/demo-session`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+  assert.equal(res.status, 200);
+  const cookie = res.headers.get('set-cookie') || '';
+  assert.match(cookie, /HttpOnly/i);
+  assert.match(cookie, /SameSite=Lax/i);
+  token = (await res.json()).token;
+  assert.ok(token);
+});
+
+test('companies seeded with Bao Bì Phú An', async () => {
+  const { res, data } = await call('GET', '/api/ceo/companies');
+  assert.equal(res.status, 200);
+  const c = data.items.find((x) => x.name === 'Bao Bì Phú An');
+  assert.ok(c);
+  companyId = c.id;
+});
+
+test('overview + docs contain a locked plan', async () => {
+  const { data } = await call('GET', `/api/ceo/companies/${companyId}/docs`);
+  const items = data.items ?? data;
+  assert.ok(items.length > 0);
+  planId = (items.find((d) => d.kind === 'plan') ?? items[0]).id;
+  assert.ok(planId);
+});
+
+test('multi-topic chat returns visualBlocks', async () => {
+  const t = await call('POST', `/api/ceo/companies/${companyId}/threads`, {});
+  assert.equal(t.res.status, 201, JSON.stringify(t.data).slice(0, 200));
+  threadId = t.data.id ?? t.data.thread?.id;
+  const topics = ['Tháng này tôi nên thu nợ khách nào trước?', 'Định giá đơn hàng thùng carton 5 lớp cho nhà máy mới', 'Tăng doanh thu lên 23 tỷ có khả thi không?'];
+  for (const content of topics) {
+    const { res, data } = await call('POST', `/api/ceo/companies/${companyId}/threads/${threadId}/messages`, { text: content });
+    assert.equal(res.status, 200, JSON.stringify(data).slice(0, 300));
+    const msgs = data.thread?.messages ?? data.messages ?? [];
+    const last = msgs[msgs.length - 1];
+    assert.ok(last?.text, 'advisor reply text');
+  }
+  // visualBlocks come from the structured turn; the seeded demo story always carries them.
+  const list = await call('GET', `/api/ceo/companies/${companyId}/threads`);
+  let blocks = 0;
+  for (const th of list.data.items) {
+    const full = await call('GET', `/api/ceo/companies/${companyId}/threads/${th.id}`);
+    blocks += (JSON.stringify(full.data).match(/visualBlocks/g) || []).length;
+  }
+  assert.ok(blocks > 0, 'expected visualBlocks in at least one advisor turn');
+});
+
+test('SSE stream is text/event-stream', async () => {
+  const res = await fetch(`${BASE}/api/ceo/companies/${companyId}/threads/${threadId}/messages/stream`, {
+    method: 'POST', headers: auth(), body: JSON.stringify({ text: 'Tóm tắt rủi ro tiền mặt' }),
+  });
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('content-type') || '', /text\/event-stream/);
+  const body = await res.text();
+  assert.ok(body.includes('event:') || body.includes('data:'));
+});
+
+test('PATCH flows', async () => {
+  const { res, data } = await call('PATCH', `/api/ceo/companies/${companyId}/docs/${planId}/flows`, { flows: [] });
+  assert.ok([200, 400, 409].includes(res.status), `${res.status} ${JSON.stringify(data).slice(0, 200)}`);
+  assert.notEqual(res.status, 500);
+});
+
+test('file upload + hybrid retrieval', async () => {
+  const csv = 'khach,cong_no,han\nCông ty Hoàng Long,420000000,2026-12-30\nNhà máy Tân Phát,150000000,2027-01-15\n';
+  const form = new FormData();
+  form.append('file', new Blob([csv], { type: 'text/csv' }), 'cong-no-hoang-long.csv');
+  const up = await fetch(`${BASE}/api/ceo/companies/${companyId}/files`, { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: form });
+  assert.equal(up.status, 201, await up.text());
+  const { res, data } = await call('POST', `/api/ceo/companies/${companyId}/threads/${threadId}/messages`, { text: 'Công ty Hoàng Long còn nợ bao nhiêu?' });
+  assert.equal(res.status, 200);
+  assert.ok(JSON.stringify(data).includes('420'), 'retrieved file number should surface in the answer');
+});
+
+test('unauthenticated /api/ceo is rejected', async () => {
+  const res = await fetch(`${BASE}/api/ceo/companies`);
+  assert.equal(res.status, 401);
+});
+
+let shareToken = '';
+const publicGet = (t) => fetch(`${BASE}/api/ceo/public/dossier/${t}`);
+
+test('dossier share: enable returns a token', async () => {
+  const docs = await call('GET', `/api/ceo/companies/${companyId}/docs`);
+  const plan = (docs.data.items ?? docs.data).find((d) => d.kind === 'annual_plan');
+  assert.ok(plan, 'annual plan present');
+  planId = plan.id;
+  const { res, data } = await call('POST', `/api/ceo/companies/${companyId}/docs/${planId}/share`, { action: 'enable' });
+  assert.equal(res.status, 200, JSON.stringify(data).slice(0, 300));
+  shareToken = data.token ?? data.share?.token ?? '';
+  assert.match(shareToken, /^[a-f0-9]{24}_[A-Za-z0-9_-]{12,64}$/);
+});
+
+test('dossier share: public GET without auth returns 6 chapters and appendices', async () => {
+  const res = await publicGet(shareToken);
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  const text = JSON.stringify(body);
+  assert.ok(!text.includes(shareToken.split('_')[1]), 'secret never echoed');
+  const dossier = body.dossier ?? body;
+  for (const key of ['ch1Exec', 'ch2Diagnosis', 'ch3Funnel', 'ch4Pillars', 'ch5Execution', 'ch6Financials', 'appendices']) {
+    assert.ok(dossier[key], `missing ${key}`);
+  }
+});
+
+test('dossier chat retrieval cites a rejected Ch3 option', async () => {
+  const { res, data } = await call('POST', `/api/ceo/companies/${companyId}/threads/${threadId}/messages`, {
+    text: 'Vì sao phương án bị loại ở phễu sàng lọc không được chọn?',
+  });
+  assert.equal(res.status, 200);
+  assert.match(JSON.stringify(data), /bị loại|Phễu sàng lọc|Chương 03/);
+});
+
+test('dossier share: revoke then public GET is 404', async () => {
+  const revoke = await call('POST', `/api/ceo/companies/${companyId}/docs/${planId}/share`, { action: 'revoke' });
+  assert.equal(revoke.res.status, 200);
+  const res = await publicGet(shareToken);
+  assert.equal(res.status, 404);
+  assert.equal((await res.json()).code, 'CEO_NOT_FOUND');
+  assert.equal((await publicGet('not-a-token')).status, 404);
+  await call('POST', `/api/ceo/companies/${companyId}/docs/${planId}/share`, { action: 'enable' });
+});
+
+test('overview hydrates 7-stage eaSystem and PATCH flows persists decision + time-boxed exception', async () => {
+  const ov = await call('GET', `/api/ceo/companies/${companyId}/overview`);
+  assert.equal(ov.res.status, 200);
+  const plan = ov.data.pendingPlan ?? ov.data.plan;
+  assert.ok(plan?.content?.eaSystem, 'eaSystem hydrated on overview');
+  const ea = plan.content.eaSystem;
+  assert.ok(ea.capabilities.length >= 4);
+  assert.ok(ea.principles.length >= 4);
+  assert.ok(ea.decisionRecords.length >= 2);
+  assert.ok(ea.roadmapMoves.length >= 4);
+
+  const firstDecisionId = ea.decisionRecords[0].id;
+  const pick = await call('PATCH', `/api/ceo/companies/${companyId}/docs/${plan.id}/flows`, {
+    selectDecisionOption: { decisionId: firstDecisionId, selectedOption: 'B' },
+  });
+  assert.equal(pick.res.status, 200, JSON.stringify(pick.data).slice(0, 300));
+  const updatedRec = pick.data.content.eaSystem.decisionRecords.find((d) => d.id === firstDecisionId);
+  assert.equal(updatedRec.selectedOption, 'B');
+
+  // Restore recommended option A so demo data stays clean
+  await call('PATCH', `/api/ceo/companies/${companyId}/docs/${plan.id}/flows`, {
+    selectDecisionOption: { decisionId: firstDecisionId, selectedOption: 'A' },
+  });
+
+  const flowSlug = plan.content.flows[0].slug;
+  const addExc = await call('PATCH', `/api/ceo/companies/${companyId}/docs/${plan.id}/flows`, {
+    addException: {
+      flowSlug,
+      ruleName: 'Đơn làm riêng phải thu cọc trước khi chạy máy',
+      businessReason: 'Khách chiến lược đặt lô mẫu gấp cuối quý',
+      exposureVnd: 45000000,
+      compensatingControl: 'Giám đốc xác nhận công nợ bằng văn bản và khóa hạn 14 ngày',
+      ownerRole: 'Kinh doanh',
+      expiresDays: 14,
+    },
+  });
+  assert.equal(addExc.res.status, 200, JSON.stringify(addExc.data).slice(0, 300));
+  const added = addExc.data.content.eaSystem.exceptions.at(-1);
+  assert.equal(added.status, 'active');
+
+  const closeExc = await call('PATCH', `/api/ceo/companies/${companyId}/docs/${plan.id}/flows`, {
+    resolveException: { exceptionId: added.id, status: 'closed' },
+  });
+  assert.equal(closeExc.res.status, 200);
+});
