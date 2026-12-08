@@ -7604,15 +7604,18 @@
   align-items: flex-end;
   gap: 8px;
   padding: 10px 10px 10px 16px;
-  border: 1px solid #e4e4e7;
+  border: 1px solid var(--line);
   border-radius: 14px;
-  background: #ffffff;
-  box-shadow: 0 1px 2px rgba(24, 24, 27, 0.04);
+  background: var(--panel);
+  box-shadow: var(--shadow);
   isolation: isolate;
   transition: border-color 140ms ease;
 }
 .cos-halo:focus-within {
-  border-color: #18181b;
+  border-color: var(--pri);
+}
+.cos-halo-input::placeholder {
+  color: var(--muted);
 }
 .cos-halo-ring {
   display: none;
