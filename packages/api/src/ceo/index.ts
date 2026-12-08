@@ -2,6 +2,8 @@ export * from './advisor';
 export * from './content';
 export * from './files';
 export * from './handlers';
+export * from './knowledge';
+export * from './flows';
 export * from './math';
 export * from './mcp';
 export * from './seed';

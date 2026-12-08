@@ -1,29 +1,39 @@
 import { z } from 'zod';
 import path from 'node:path';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import {
   CEO_LIMITS,
   ceoWeekOf,
   foldVietnamese,
   ceoSkillModeSchema,
   ceoLeanPatchSchema,
+  ceoFastOnboardInputSchema,
+  ceoStrategyBlocksPatchSchema,
+  ceoFlowsPatchSchema,
   ceoTargetPatchSchema,
   ceoCompanyPatchSchema,
   ceoCompanyInputSchema,
   ceoWeeklyItemPatchSchema,
   ceoWeeklyItemCreateSchema,
   ceoWeeklyCreateInputSchema,
+  ceoMonthlyActualPatchSchema,
+  ceoDossierShareActionSchema,
 } from 'librechat-data-provider';
 import type {
   CeoDoc,
   CeoFile,
+  CeoCompany,
   CeoMessage,
   CeoPlanDoc,
+  CeoPlanContent,
+  CeoDossierShareInfo,
+  CeoPublicDossierResponse,
   CeoWeeklyDoc,
   CeoWeeklyDraft,
   CeoStreamEvent,
   CeoCursorTarget,
   CeoLeanDecisions,
+  CeoWeeklyItemCreate,
 } from 'librechat-data-provider';
 import type { Request, Response, RequestHandler, ErrorRequestHandler } from 'express';
 import type { CeoScope, CeoMethods } from '@librechat/data-schemas';
@@ -32,7 +42,14 @@ import type { PdfTextExtractor } from './files';
 import { assignPlanIds, assignWeeklyIds, planTitle, weeklyTitle } from './content';
 import { checkCeoUpload, parseCeoFile, ceoFilePath, storeCeoFile } from './files';
 import { executeConsultingPlaybook, routeConsultingSkill } from './skills';
-import { buildWeeklyDraft } from './advisor/templates';
+import { ensurePlanDossier, withStrategyDossier, buildStrategyDossier } from './advisor/dossier';
+import { ensurePlanEaSystem } from './advisor/eaSystem';
+import { buildPlanDraft, buildWeeklyDraft, buildStrategyBlocksForPlan } from './advisor/templates';
+import { findBlockedUrlHost, readOnboardInput } from './onboard';
+import { mergeStrategyBlockLocks } from './advisor/blocks';
+import { formatMoney } from './advisor/numbers';
+import { applyStrategyBlocksPatch } from './strategy';
+import { applyFlowsPatch } from './flows';
 import { CeoAdvisorError } from './advisor/types';
 import { getCeoMcpManifest } from './mcp';
 
@@ -51,9 +68,15 @@ export type CeoOperation =
   | 'docs'
   | 'doc'
   | 'docLock'
+  | 'docShare'
+  | 'publicDossier'
   | 'weekly'
   | 'leanPatch'
+  | 'actualsPatch'
   | 'targetPatch'
+  | 'blocksPatch'
+  | 'flowsPatch'
+  | 'fastOnboard'
   | 'itemCreate'
   | 'itemsAcceptAll'
   | 'itemPatch'
@@ -128,6 +151,31 @@ function parse<T extends z.ZodTypeAny>(schema: T, value: unknown): z.output<T> {
 }
 
 const newId = () => randomBytes(12).toString('hex');
+const newShareSecret = () => randomBytes(15).toString('base64url');
+const SHARE_TOKEN = /^([a-f0-9]{24})_([A-Za-z0-9_-]{12,64})$/;
+
+function secretsMatch(expected: string, given: string): boolean {
+  const a = Buffer.from(expected);
+  const b = Buffer.from(given);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+/** The plan content with the share secret set, or the key removed so storage never holds a null. */
+function withoutSecret(content: CeoPlanContent, secret?: string): CeoPlanContent {
+  const { dossierShareSecret: _previous, ...rest } = content;
+  return secret ? { ...rest, dossierShareSecret: secret } : rest;
+}
+
+const shareInfo = (doc: CeoPlanDoc): CeoDossierShareInfo => {
+  const secret = doc.content.dossierShareSecret;
+  const token = secret ? `${doc.id}_${secret}` : null;
+  return {
+    enabled: token != null,
+    token,
+    sharePath: token ? `/dossier/${token}` : null,
+    updatedAt: doc.updatedAt,
+  };
+};
 
 /** Multer decodes multipart filenames as latin1; recover UTF-8 Vietnamese names. */
 function displayName(name: string): string {
@@ -169,6 +217,58 @@ export function createCeoHandlers(
       return ceoWeekOf(upcomingMonday);
     }
     return ceoWeekOf(date);
+  }
+
+  /** Builds the dossier and EA 7-stage system for a plan about to be stored. */
+  function withDossier(
+    company: CeoCompany,
+    plan: CeoPlanContent,
+    files: CeoFile[],
+    docVersion: number,
+    secret?: string | null,
+    previousEa?: CeoPlanContent['eaSystem'],
+  ): CeoPlanContent {
+    const nowIso = now().toISOString();
+    let next = plan;
+    try {
+      next = withStrategyDossier({
+        company,
+        plan: next,
+        files,
+        docVersion,
+        nowIso,
+        secret,
+      });
+    } catch (error) {
+      logger.error('[ceo] dossier build failed', {
+        errorName: error instanceof Error ? error.name : 'unknown',
+      });
+    }
+    return ensurePlanEaSystem({ company, plan: next, nowIso, previous: previousEa });
+  }
+
+  /** Fills `plan.dossier` and `plan.eaSystem` in memory for stored plans that predate them. */
+  async function hydrate<T extends CeoPlanDoc | null>(
+    scope: CeoScope,
+    company: CeoCompany,
+    doc: T,
+  ): Promise<T> {
+    if (!doc || (doc.content.dossier && doc.content.eaSystem)) {
+      return doc;
+    }
+    let content = doc.content;
+    if (!content.dossier) {
+      const files = await db.listCeoFiles(scope, {});
+      content = ensurePlanDossier({
+        company,
+        plan: content,
+        files,
+        docVersion: doc.version,
+        nowIso: doc.updatedAt,
+      });
+    }
+    content = ensurePlanEaSystem({ company, plan: content, nowIso: doc.updatedAt });
+    return { ...doc, content };
   }
 
   async function ensureWeekly(
@@ -221,6 +321,7 @@ export function createCeoHandlers(
     scope: CeoScope,
     turn: AdvisorTurn,
     context: {
+      company: CeoCompany;
       plan: CeoPlanDoc | null;
       pendingPlan: CeoPlanDoc | null;
       files: CeoFile[];
@@ -251,6 +352,23 @@ export function createCeoHandlers(
     const base = context.pendingPlan ?? context.plan;
     const continues =
       base && (turn.action === 'revise_plan' || base.content.year === content.year) ? base : null;
+    if (continues?.content.monthlyActuals && !content.monthlyActuals) {
+      content = { ...content, monthlyActuals: continues.content.monthlyActuals };
+    }
+    const freshBlocks =
+      content.strategyBlocks ?? buildStrategyBlocksForPlan(context.company, content);
+    content = {
+      ...content,
+      strategyBlocks: mergeStrategyBlockLocks(freshBlocks, continues?.content.strategyBlocks),
+    };
+    content = withDossier(
+      context.company,
+      content,
+      context.files,
+      (continues?.version ?? 0) + 1,
+      continues ? (continues.content.dossierShareSecret ?? null) : undefined,
+      continues?.content.eaSystem,
+    );
     const doc = await db.createCeoDoc(scope, {
       kind: 'annual_plan',
       title: planTitle(content.year),
@@ -304,7 +422,12 @@ export function createCeoHandlers(
         await db.updateCeoCompany(scope, patch.data);
       }
     }
-    const saved = await saveTurnDoc(scope, turn, { ...planState, files, threadId: thread.id });
+    const saved = await saveTurnDoc(scope, turn, {
+      ...planState,
+      company,
+      files,
+      threadId: thread.id,
+    });
     const advisorAt = new Date(Math.max(now().valueOf(), ownerAt.valueOf() + 1));
     const messages: CeoMessage[] = [
       {
@@ -472,7 +595,12 @@ export function createCeoHandlers(
           await db.updateCeoCompany(scope, patch.data);
         }
       }
-      const saved = await saveTurnDoc(scope, turn, { ...planState, files, threadId: thread.id });
+      const saved = await saveTurnDoc(scope, turn, {
+        ...planState,
+        company,
+        files,
+        threadId: thread.id,
+      });
       const t2 = Date.now();
       emit({
         type: 'step',
@@ -642,6 +770,332 @@ export function createCeoHandlers(
     throw new CeoHttpError(409, 'CEO_CONFLICT');
   }
 
+  async function patchBlocks(req: CeoRequest, scope: CeoScope): Promise<CeoPlanDoc> {
+    const patch = parse(ceoStrategyBlocksPatchSchema, req.body);
+    const company = await requireCompany(scope);
+    const requestedId = String(req.params.docId ?? '');
+    const apply = (plan: CeoPlanDoc) => {
+      const base = plan.content.strategyBlocks ?? buildStrategyBlocksForPlan(company, plan.content);
+      const result = applyStrategyBlocksPatch(base, patch, now().toISOString());
+      if (!result.ok) {
+        throw new CeoHttpError(409, result.error.code);
+      }
+      return { ...plan.content, strategyBlocks: result.value };
+    };
+    for (let attempt = 0; attempt < SAVE_ATTEMPTS; attempt++) {
+      const targetDoc = asPlan(await db.getCeoDoc(scope, requestedId));
+      if (!targetDoc) {
+        throw notFound();
+      }
+      if (targetDoc.status === 'old') {
+        throw new CeoHttpError(409, 'CEO_DOC_OLD');
+      }
+      const result = await db.saveCeoDocContent(scope, targetDoc.id, apply(targetDoc), {
+        statuses: ['draft', 'locked'],
+        updatedAt: targetDoc.updatedAt,
+      });
+      if (result.ok) {
+        return result.value as CeoPlanDoc;
+      }
+      if (result.error.code === 'CEO_NOT_FOUND') {
+        throw notFound();
+      }
+    }
+    throw new CeoHttpError(409, 'CEO_CONFLICT');
+  }
+
+  async function patchFlows(req: CeoRequest, scope: CeoScope): Promise<CeoPlanDoc> {
+    const patch = parse(ceoFlowsPatchSchema, req.body);
+    const company = await requireCompany(scope);
+    const requestedId = String(req.params.docId ?? '');
+    for (let attempt = 0; attempt < SAVE_ATTEMPTS; attempt++) {
+      const targetDoc = asPlan(await db.getCeoDoc(scope, requestedId));
+      if (!targetDoc) {
+        throw notFound();
+      }
+      if (targetDoc.status === 'old') {
+        throw new CeoHttpError(409, 'CEO_DOC_OLD');
+      }
+      const nowIso = now().toISOString();
+      const baseContent = targetDoc.content.eaSystem
+        ? targetDoc.content
+        : ensurePlanEaSystem({ company, plan: targetDoc.content, nowIso });
+      const applied = applyFlowsPatch(baseContent, patch, nowIso);
+      if (!applied.ok) {
+        throw new CeoHttpError(404, applied.error.code);
+      }
+      const result = await db.saveCeoDocContent(scope, targetDoc.id, applied.value.content, {
+        statuses: ['draft', 'locked'],
+        updatedAt: targetDoc.updatedAt,
+      });
+      if (!result.ok) {
+        if (result.error.code === 'CEO_NOT_FOUND') {
+          throw notFound();
+        }
+        continue;
+      }
+      if (applied.value.weeklyItem) {
+        await appendWeeklyFlowTask(scope, targetDoc, applied.value.weeklyItem);
+      }
+      return result.value as CeoPlanDoc;
+    }
+    throw new CeoHttpError(409, 'CEO_CONFLICT');
+  }
+
+  /** Adds an approved this-week flow fix to the current week's tasks, when that week exists. */
+  async function appendWeeklyFlowTask(
+    scope: CeoScope,
+    plan: CeoPlanDoc,
+    item: CeoWeeklyItemCreate,
+  ): Promise<void> {
+    const weekly = await db.findCeoWeekly(scope, plan.id, defaultPlanningWeekOf(now()));
+    if (!weekly || weekly.content.items.length >= CEO_LIMITS.weeklyItems) {
+      return;
+    }
+    if (weekly.content.items.some((existing) => existing.title === item.title)) {
+      return;
+    }
+    const used = new Set(weekly.content.items.map((existing) => existing.id));
+    let idx = weekly.content.items.length + 1;
+    while (used.has(`w${idx}`)) {
+      idx += 1;
+    }
+    await db.saveCeoDocContent(
+      scope,
+      weekly.id,
+      {
+        ...weekly.content,
+        items: [
+          ...weekly.content.items,
+          { ...item, status: item.status ?? 'accepted', id: `w${idx}`, editedByOwner: false },
+        ],
+      },
+      { statuses: ['draft', 'locked'], updatedAt: weekly.updatedAt },
+    );
+  }
+
+  async function fastOnboard(req: CeoRequest, scope: CeoScope): Promise<unknown> {
+    const body = parse(ceoFastOnboardInputSchema, req.body);
+    const existing = await requireCompany(scope);
+    if (await findBlockedUrlHost(body.input)) {
+      throw invalid();
+    }
+    const profile = readOnboardInput(body.input);
+    const isGenericName = /^công ty của tôi$|^công ty mới$|^chưa đặt tên$/i.test(
+      existing.name.trim(),
+    );
+    const companyPatch: Record<string, unknown> = {
+      ...(isGenericName ? { name: profile.name } : {}),
+      ...(!existing.description && profile.description ? { description: profile.description } : {}),
+      ...(!existing.headcount && !existing.revenueLastYear ? { industry: profile.industry } : {}),
+      ...(profile.customIndustry && !existing.customIndustry
+        ? { customIndustry: profile.customIndustry }
+        : {}),
+      ...(profile.numbers.headcount && profile.numbers.headcount > 0 && existing.headcount === 0
+        ? { headcount: profile.numbers.headcount }
+        : {}),
+      ...(profile.numbers.revenueLastYear &&
+      profile.numbers.revenueLastYear > 0 &&
+      existing.revenueLastYear === 0
+        ? { revenueLastYear: profile.numbers.revenueLastYear }
+        : {}),
+      ...(profile.numbers.cashOnHand && profile.numbers.cashOnHand > 0 && existing.cashOnHand === 0
+        ? { cashOnHand: profile.numbers.cashOnHand }
+        : {}),
+      ...(profile.numbers.monthlyFixedCost &&
+      profile.numbers.monthlyFixedCost > 0 &&
+      existing.monthlyFixedCost === 0
+        ? { monthlyFixedCost: profile.numbers.monthlyFixedCost }
+        : {}),
+    };
+    const company =
+      Object.keys(companyPatch).length > 0
+        ? ((await db.updateCeoCompany(scope, companyPatch)) ?? existing)
+        : existing;
+
+    const timestamp = now();
+    const year = timestamp.getFullYear() + 1;
+    const revenueBase =
+      profile.numbers.revenueLastYear && profile.numbers.revenueLastYear > 0
+        ? profile.numbers.revenueLastYear
+        : company.revenueLastYear;
+    const planState = await db.getCeoPlanState(scope);
+    const activeSeriesId = planState.pendingPlan?.seriesId ?? planState.plan?.seriesId;
+    const prevPlan = planState.pendingPlan ?? planState.plan;
+    const content = withDossier(
+      company,
+      assignPlanIds(
+        buildPlanDraft(company, {
+          year,
+          revenueBase,
+          revenueSource: revenueBase > 0 ? 'owner' : 'estimate',
+          extraText: body.input,
+        }),
+      ),
+      [],
+      (prevPlan?.version ?? 0) + 1,
+      prevPlan ? (prevPlan.content.dossierShareSecret ?? null) : undefined,
+      prevPlan?.content.eaSystem,
+    );
+    const createdThread = await db.createCeoThread(scope);
+    const doc = (await db.createCeoDoc(scope, {
+      kind: 'annual_plan',
+      title: planTitle(content.year),
+      content,
+      mode: advisor.mode,
+      threadId: createdThread.id,
+      ...(activeSeriesId ? { seriesId: activeSeriesId } : {}),
+      sourceFileIds: [],
+      changeNote: 'Dựng bản nháp 3 Khối chiến lược từ mô tả nhanh',
+    })) as CeoPlanDoc;
+
+    const mkt = content.strategyBlocks?.market;
+    const somVnd =
+      mkt?.tiers.find((t) => t.key === 'som')?.valueVnd ??
+      Math.round(revenueBase > 0 ? revenueBase * 1.15 : 9_200_000_000);
+    const leakVnd = (mkt?.badSegments ?? []).reduce((sum, seg) => sum + seg.estLossVnd, 0);
+    const ruleText = mkt?.takeawayRule ?? 'Ưu tiên giữ nhóm khách đặt đều, siết điều khoản đơn lẻ.';
+    const advisorText = [
+      `Em đã dựng ngay Khối 01 (Thị trường & Khách hàng) cho năm ${content.year} ở khung bên phải:`,
+      '',
+      `- Mục tiêu doanh thu giành chắc: ${formatMoney(somVnd)}.`,
+      ...(leakVnd > 0
+        ? [`- Nhóm đơn bào mòn tiền mặt đang làm hụt khoảng ${formatMoney(leakVnd)}/năm.`]
+        : []),
+      `- Nguyên tắc đề xuất: ${ruleText}`,
+      '',
+      'Câu hỏi chốt nhanh trước khi khóa Khối 01: Năm tới anh/chị muốn ưu tiên giữ chặt nhóm khách đặt đều hiện có hay mở thêm kênh khách mới?',
+    ].join('\n');
+
+    const grillOptions = [
+      {
+        id: 'g1',
+        label: 'Giữ chặt khách đặt đều & siết cọc đơn lẻ',
+        replyText:
+          'Đồng ý giữ chặt nhóm khách đặt đều và bắt buộc cọc trước cho đơn lẻ. Tiếp tục rà sang Khối 02 (Điểm mạnh yếu & nước đi kết hợp).',
+        recommended: true,
+      },
+      {
+        id: 'g2',
+        label: 'Đẩy mạnh mở thêm khách mới / đại lý mới',
+        replyText:
+          'Tôi muốn đẩy mạnh tìm khách mới để tăng doanh thu nhanh hơn, tính giúp mức vốn cần ứng thêm và rủi ro công nợ.',
+      },
+      {
+        id: 'g3',
+        label: 'Chỉnh lại sức ép đối thủ & sổ mất khách',
+        replyText:
+          'Rà soát kỹ sức ép từ đối thủ chính và sổ mất khách ở Khối 01 Thị trường trước khi chốt.',
+      },
+    ];
+    const isoNow = timestamp.toISOString();
+    const ownerMsg: CeoMessage = {
+      id: newId(),
+      role: 'owner',
+      text: body.input,
+      fileIds: body.fileIds ?? [],
+      createdAt: isoNow,
+    };
+    const advisorMsg: CeoMessage = {
+      id: newId(),
+      role: 'advisor',
+      text: advisorText,
+      fileIds: [],
+      skillMode: 'market-scan',
+      docId: doc.id,
+      docAction: activeSeriesId ? 'revised' : 'created',
+      quickReplies: grillOptions.map((o) => o.replyText),
+      insight: {
+        kind: 'grill',
+        skill: 'market-scan',
+        blockKey: 'market',
+        badge: 'Khối 01 · Thị trường & Khách hàng',
+        headline: `Mục tiêu năm ${content.year}: ${formatMoney(somVnd)}${leakVnd > 0 ? ` · Ngăn rò rỉ ${formatMoney(leakVnd)}/năm` : ''}`,
+        grillOptions,
+      },
+      createdAt: isoNow,
+    };
+    const threadTitle =
+      body.input.replace(/\s+/g, ' ').trim().slice(0, 80) || 'Dựng bức tranh chiến lược';
+    const thread =
+      (await db.appendCeoMessages(scope, createdThread.id, [ownerMsg, advisorMsg], threadTitle)) ??
+      createdThread;
+    return { company, thread, doc };
+  }
+
+  async function shareDossier(req: CeoRequest, scope: CeoScope): Promise<CeoDossierShareInfo> {
+    const { action } = parse(ceoDossierShareActionSchema, req.body);
+    await requireCompany(scope);
+    for (let attempt = 0; attempt < SAVE_ATTEMPTS; attempt++) {
+      const doc = asPlan(await db.getCeoDoc(scope, String(req.params.docId ?? '')));
+      if (!doc) {
+        throw notFound();
+      }
+      const current = doc.content.dossierShareSecret;
+      if (
+        action === 'get' ||
+        (action === 'enable' && current) ||
+        (action === 'revoke' && !current)
+      ) {
+        return shareInfo(doc);
+      }
+      const secret = action === 'revoke' ? undefined : newShareSecret();
+      const result = await db.saveCeoDocContent(scope, doc.id, withoutSecret(doc.content, secret), {
+        statuses: action === 'revoke' ? ['draft', 'locked', 'old'] : ['draft', 'locked'],
+        updatedAt: doc.updatedAt,
+      });
+      if (result.ok) {
+        return shareInfo(result.value as CeoPlanDoc);
+      }
+      if (result.error.code === 'CEO_NOT_FOUND') {
+        throw notFound();
+      }
+    }
+    throw new CeoHttpError(409, 'CEO_CONFLICT');
+  }
+
+  /** Unauthenticated read of one plan's dossier; every failure is the same 404 so a token reveals nothing. */
+  async function publicDossier(token: string): Promise<CeoPublicDossierResponse> {
+    const match = SHARE_TOKEN.exec(token);
+    if (!match) {
+      throw notFound();
+    }
+    const shared = await db.getCeoSharedPlanByDocId(match[1]);
+    const secret = shared?.doc.content.dossierShareSecret;
+    if (!shared || !secret || !secretsMatch(secret, match[2])) {
+      throw notFound();
+    }
+    const { company, doc, files } = shared;
+    const dossier =
+      doc.content.dossier ??
+      buildStrategyDossier({
+        company,
+        plan: doc.content,
+        files,
+        docVersion: doc.version,
+        nowIso: doc.updatedAt,
+      });
+    return {
+      company: {
+        name: company.name,
+        industry: company.industry,
+        ...(company.customIndustry ? { customIndustry: company.customIndustry } : {}),
+        region: company.region,
+        headcount: company.headcount,
+      },
+      doc: {
+        id: doc.id,
+        title: doc.title,
+        year: doc.content.year,
+        version: doc.version,
+        status: doc.status,
+        updatedAt: doc.updatedAt,
+        ...(doc.lockedAt ? { lockedAt: doc.lockedAt } : {}),
+      },
+      dossier,
+    };
+  }
+
   async function createItem(req: CeoRequest, scope: CeoScope): Promise<CeoWeeklyDoc> {
     const input = parse(ceoWeeklyItemCreateSchema, req.body);
     await requireCompany(scope);
@@ -718,16 +1172,72 @@ export function createCeoHandlers(
     throw new CeoHttpError(409, 'CEO_CONFLICT');
   }
 
-  async function patchTarget(req: CeoRequest, scope: CeoScope): Promise<unknown> {
-    const patch = parse(ceoTargetPatchSchema, req.body);
+  async function patchActuals(req: CeoRequest, scope: CeoScope): Promise<CeoPlanDoc> {
+    const patch = parse(ceoMonthlyActualPatchSchema, req.body);
     await requireCompany(scope);
-    const targetId = String(req.params.targetId ?? '');
     for (let attempt = 0; attempt < SAVE_ATTEMPTS; attempt++) {
       const doc = asPlan(await db.getCeoDoc(scope, String(req.params.docId ?? '')));
       if (!doc) {
         throw notFound();
       }
-      if (doc.status !== 'draft') {
+      if (doc.status === 'old') {
+        throw new CeoHttpError(409, 'CEO_DOC_OLD');
+      }
+      const prev = doc.content.monthlyActuals ?? [];
+      const existing = prev.find((entry) => entry.month === patch.month);
+      const revenueActual =
+        patch.revenueActual !== undefined ? patch.revenueActual : (existing?.revenueActual ?? null);
+      const spendActual =
+        patch.spendActual !== undefined ? patch.spendActual : (existing?.spendActual ?? null);
+      let note = existing?.note;
+      if (patch.note !== undefined) {
+        note = patch.note || undefined;
+      }
+      const isEmpty = revenueActual == null && spendActual == null && !note;
+      const merged = {
+        month: patch.month,
+        revenueActual,
+        spendActual,
+        ...(note ? { note } : {}),
+      };
+      const monthlyActuals = [
+        ...prev.filter((entry) => entry.month !== patch.month),
+        ...(isEmpty ? [] : [merged]),
+      ].sort((a, b) => a.month - b.month);
+      const result = await db.saveCeoDocContent(
+        scope,
+        doc.id,
+        { ...doc.content, monthlyActuals },
+        { statuses: ['draft', 'locked'], updatedAt: doc.updatedAt },
+      );
+      if (result.ok) {
+        return result.value as CeoPlanDoc;
+      }
+      if (result.error.code === 'CEO_NOT_FOUND') {
+        throw notFound();
+      }
+    }
+    throw new CeoHttpError(409, 'CEO_CONFLICT');
+  }
+
+  async function patchTarget(req: CeoRequest, scope: CeoScope): Promise<unknown> {
+    const patch = parse(ceoTargetPatchSchema, req.body);
+    await requireCompany(scope);
+    const targetId = String(req.params.targetId ?? '');
+    const editsDefinition =
+      patch.title !== undefined ||
+      patch.to !== undefined ||
+      patch.ownerRole !== undefined ||
+      patch.budget !== undefined;
+    for (let attempt = 0; attempt < SAVE_ATTEMPTS; attempt++) {
+      const doc = asPlan(await db.getCeoDoc(scope, String(req.params.docId ?? '')));
+      if (!doc) {
+        throw notFound();
+      }
+      if (doc.status === 'old') {
+        throw new CeoHttpError(409, 'CEO_DOC_OLD');
+      }
+      if (editsDefinition && doc.status !== 'draft') {
         throw new CeoHttpError(409, 'CEO_DOC_LOCKED');
       }
       const exists = doc.content.functions.some((fn) => fn.targets.some((t) => t.id === targetId));
@@ -739,12 +1249,18 @@ export function createCeoHandlers(
         functions: doc.content.functions.map((fn) => ({
           ...fn,
           targets: fn.targets.map((t) =>
-            t.id === targetId ? { ...t, ...patch, source: 'owner' as const } : t,
+            t.id === targetId
+              ? {
+                  ...t,
+                  ...patch,
+                  ...(editsDefinition ? { source: 'owner' as const } : {}),
+                }
+              : t,
           ),
         })),
       };
       const result = await db.saveCeoDocContent(scope, doc.id, content, {
-        statuses: ['draft'],
+        statuses: editsDefinition ? ['draft'] : ['draft', 'locked'],
         updatedAt: doc.updatedAt,
       });
       if (result.ok) {
@@ -880,11 +1396,17 @@ export function createCeoHandlers(
       }
       case 'overview': {
         const company = await requireCompany(scope);
-        const [planState, weekly] = await Promise.all([
-          db.getCeoPlanState(scope),
-          db.getLatestCeoWeekly(scope),
+        const planState = await db.getCeoPlanState(scope);
+        const currentWeekOf = defaultPlanningWeekOf(now());
+        const currentWeekly = planState.plan
+          ? await db.findCeoWeekly(scope, planState.plan.id, currentWeekOf)
+          : null;
+        const weekly = currentWeekly ?? (await db.getLatestCeoWeekly(scope));
+        const [plan, pendingPlan] = await Promise.all([
+          hydrate(scope, company, planState.plan),
+          hydrate(scope, company, planState.pendingPlan),
         ]);
-        res.json({ company, ...planState, weekly });
+        res.json({ company, ...planState, plan, pendingPlan, weekly });
         return;
       }
       case 'threads':
@@ -917,14 +1439,20 @@ export function createCeoHandlers(
         return;
       }
       case 'doc': {
-        await requireCompany(scope);
+        const company = await requireCompany(scope);
         const doc = await db.getCeoDoc(scope, String(req.params.docId ?? ''));
         if (!doc) {
           throw notFound();
         }
-        res.json(doc);
+        res.json(doc.kind === 'annual_plan' ? await hydrate(scope, company, doc) : doc);
         return;
       }
+      case 'docShare':
+        res.json(await shareDossier(req, scope));
+        return;
+      case 'publicDossier':
+        res.json(await publicDossier(String(req.params.token ?? '')));
+        return;
       case 'docLock': {
         await requireCompany(scope);
         const result = await db.lockCeoDoc(scope, String(req.params.docId ?? ''), now());
@@ -952,8 +1480,20 @@ export function createCeoHandlers(
       case 'leanPatch':
         res.json(await patchLean(req, scope));
         return;
+      case 'actualsPatch':
+        res.json(await patchActuals(req, scope));
+        return;
       case 'targetPatch':
         res.json(await patchTarget(req, scope));
+        return;
+      case 'blocksPatch':
+        res.json(await patchBlocks(req, scope));
+        return;
+      case 'flowsPatch':
+        res.json(await patchFlows(req, scope));
+        return;
+      case 'fastOnboard':
+        res.status(201).json(await fastOnboard(req, scope));
         return;
       case 'itemCreate':
         res.status(201).json(await createItem(req, scope));
@@ -988,12 +1528,12 @@ export function createCeoHandlers(
   return (operation) =>
     async (req: CeoRequest, res: Response): Promise<void> => {
       const userId = req.user?.id;
-      if (!userId) {
+      if (!userId && operation !== 'publicDossier') {
         res.status(401).json({ code: 'CEO_UNAUTHORIZED' });
         return;
       }
       try {
-        await run(operation, req, res, String(userId));
+        await run(operation, req, res, String(userId ?? ''));
       } catch (error) {
         if (res.headersSent) {
           return;

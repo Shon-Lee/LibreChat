@@ -161,7 +161,7 @@ describe('CEO-Kit v12 deterministic math, Hard Gates, /grill-me 4-branch flow & 
     const opsTargets = appliedTurn.plan!.functions.find((f) => f.key === 'ops')?.targets ?? [];
     expect(opsTargets[0]?.budget).toBe(50_000_000);
     const weekly = buildWeeklyDraft(assignPlanIds(appliedTurn.plan!));
-    expect(weekly.items.some((i) => i.title.includes('Thử 2 tuần'))).toBe(true);
+    expect(weekly.items.some((i) => i.title.includes('Thử nghiệm 2 tuần'))).toBe(true);
 
     // P1-4: Free-text operational + cash question gets a tailored diagnosis, and unknown text gets honest fallback
     const freeDiag = await advisor.reply({
@@ -403,7 +403,7 @@ describe('CEO-Kit v12 deterministic math, Hard Gates, /grill-me 4-branch flow & 
     expect(nmPlan.headline).toContain('giữ 20 người (tạm ước)');
     const peopleTarget = nmPlan.functions
       .find((f) => f.key === 'people')
-      ?.targets.find((t) => t.title === 'Giữ nguyên số người');
+      ?.targets.find((t) => t.title === 'Giữ chân người giỏi');
     expect(peopleTarget?.source).toBe('estimate');
     expect(peopleTarget?.sourceNote).toBe('Lấy từ số nhân sự tạm ước 20 người.');
     for (const fn of nmPlan.functions) {

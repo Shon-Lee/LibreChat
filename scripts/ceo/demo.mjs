@@ -88,16 +88,31 @@ export async function buildDemoStory({ api, email, password, companyId }) {
     throw new Error('CEO_DEMO_NO_REVISION');
   }
   await client.post(`${base}/docs/${v2.id}/lock`);
+  await client.patch(`${base}/docs/${v2.id}/blocks`, { blockKey: 'market', locked: true });
+  await client.patch(`${base}/docs/${v2.id}/blocks`, { blockKey: 'swot', locked: true });
+
+  // Seed realistic initial KPI actuals across all 5 SBSC layers so Tầng 1..5 look alive on first visit
+  const findTarget = (fnKey, index = 0) =>
+    v2.content.functions.find((f) => f.key === fnKey)?.targets?.[index];
+  const kpiSeeds = [
+    [findTarget('sales', 0), 19.4], // Tầng 1: Doanh thu năm
+    [findTarget('sales', 1), 2], // Tầng 2: Khách lớn ký hợp đồng cả năm
+    [findTarget('marketing', 0), 3], // Tầng 2: Khách mới có đơn đầu tiên
+    [findTarget('ops', 0), 94.5], // Tầng 3: Giao hàng đúng hẹn
+    [findTarget('ops', 1), 5.1], // Tầng 4: Giảm tỷ lệ giấy phế phẩm & làm lại (6.8% -> 3.2%)
+    [findTarget('people', 0), 46], // Tầng 5: Giữ nguyên số người
+  ];
+  for (const [tg, current] of kpiSeeds) {
+    if (tg?.id) {
+      await client.patch(`${base}/docs/${v2.id}/targets/${tg.id}`, { current });
+    }
+  }
+
   const weekly = await client.post(`${base}/docs/${v2.id}/weekly`);
-  const [firstTask, secondTask, thirdTask] = weekly.content.items;
-  if (firstTask) {
-    await client.patch(`${base}/docs/${weekly.id}/items/${firstTask.id}`, { status: 'done' });
-  }
-  if (secondTask) {
-    await client.patch(`${base}/docs/${weekly.id}/items/${secondTask.id}`, { status: 'accepted' });
-  }
-  if (thirdTask) {
-    await client.patch(`${base}/docs/${weekly.id}/items/${thirdTask.id}`, { status: 'accepted' });
+  const items = weekly.content.items ?? [];
+  for (let i = 0; i < Math.min(items.length, 6); i++) {
+    const status = i < 3 ? 'done' : 'accepted';
+    await client.patch(`${base}/docs/${weekly.id}/items/${items[i].id}`, { status });
   }
 
   const third = await client.post(`${base}/threads`);

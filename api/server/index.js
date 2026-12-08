@@ -115,7 +115,13 @@ const { PORT, HOST, ALLOW_SOCIAL_LOGIN, DISABLE_COMPRESSION, TRUST_PROXY } = pro
 
 // Allow PORT=0 to be used for automatic free port assignment
 const port = isNaN(Number(PORT)) ? 3080 : Number(PORT);
-const host = HOST || 'localhost';
+/**
+ * `localhost` resolves to `::1` only on some hosts (Windows + Node 24), which leaves
+ * `127.0.0.1` refused. Without an explicit host Node binds `::` dual-stack (IPv4 + IPv6).
+ */
+const dualStack = !HOST || HOST === 'localhost';
+const host = dualStack ? undefined : HOST;
+const displayHost = dualStack ? 'localhost' : HOST;
 const trusted_proxy = Number(TRUST_PROXY) || 1; /* trust first proxy by default */
 
 const app = express();
@@ -516,18 +522,20 @@ const startServer = async () => {
 
   configureGenerationStreams();
 
-  const server = app.listen(port, host, async (err) => {
+  const server = app.listen(...(host ? [port, host] : [port]), async (err) => {
     if (err) {
       logger.error('Failed to start server:', err);
       process.exit(1);
     }
 
-    if (host === '0.0.0.0') {
+    if (dualStack) {
+      logger.info(`Server listening on all interfaces (IPv4 + IPv6) at port ${port}`);
+    } else if (host === '0.0.0.0') {
       logger.info(
         `Server listening on all interfaces at port ${port}. Use http://localhost:${port} to access it`,
       );
     } else {
-      logger.info(`Server listening at http://${host == '0.0.0.0' ? 'localhost' : host}:${port}`);
+      logger.info(`Server listening at http://${displayHost}:${port}`);
     }
 
     /**

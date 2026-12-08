@@ -65,7 +65,11 @@ function app(user: string, advisor: CeoAdvisor = createDemoAdvisor(), at: Date =
   server.post('/companies/:companyId/docs/:docId/lock', handle('docLock'));
   server.post('/companies/:companyId/docs/:docId/weekly', handle('weekly'));
   server.patch('/companies/:companyId/docs/:docId/lean', handle('leanPatch'));
+  server.patch('/companies/:companyId/docs/:docId/actuals', handle('actualsPatch'));
   server.patch('/companies/:companyId/docs/:docId/targets/:targetId', handle('targetPatch'));
+  server.patch('/companies/:companyId/docs/:docId/blocks', handle('blocksPatch'));
+  server.patch('/companies/:companyId/docs/:docId/flows', handle('flowsPatch'));
+  server.post('/companies/:companyId/fast-onboard', handle('fastOnboard'));
   server.post('/companies/:companyId/docs/:docId/items', handle('itemCreate'));
   server.post('/companies/:companyId/docs/:docId/items/accept-all', handle('itemsAcceptAll'));
   server.patch('/companies/:companyId/docs/:docId/items/:itemId', handle('itemPatch'));
@@ -508,5 +512,137 @@ describe('CEO OS handlers', () => {
       .expect(200);
     expect(wk.body.content.weekOf).toBe('2026-12-07');
     expect(wk.body.title).toBe('Việc tuần 07/12');
+  });
+
+  it('allows KPI actual check-in (`current`) and monthly `actualsPatch` on a locked plan while keeping definition edits draft-only', async () => {
+    const { owner, base, planId } = await draftPlan();
+    await request(owner).post(`${base}/docs/${planId}/lock`).expect(200);
+
+    // Definition edit (`to`) on a locked plan is still rejected with 409 CEO_DOC_LOCKED
+    await request(owner)
+      .patch(`${base}/docs/${planId}/targets/sales-1`)
+      .send({ to: 25 })
+      .expect(409, { code: 'CEO_DOC_LOCKED' });
+
+    // Actual KPI progress (`current`) on a locked plan succeeds without flipping estimate source
+    const kpiRes = await request(owner)
+      .patch(`${base}/docs/${planId}/targets/ops-1`)
+      .send({ current: 95 })
+      .expect(200);
+    const opsTarget = kpiRes.body.content.functions
+      .find((f: { key: string }) => f.key === 'ops')
+      .targets.find((t: { id: string }) => t.id === 'ops-1');
+    expect(opsTarget.current).toBe(95);
+    expect(opsTarget.source).toBe('estimate');
+
+    // Monthly actuals upsert on locked plan succeeds
+    const actRes = await request(owner)
+      .patch(`${base}/docs/${planId}/actuals`)
+      .send({
+        month: 12,
+        revenueActual: 1_950_000_000,
+        spendActual: 610_000_000,
+        note: 'Đạt tiến độ cuối năm',
+      })
+      .expect(200);
+    expect(actRes.body.content.monthlyActuals).toEqual([
+      {
+        month: 12,
+        revenueActual: 1_950_000_000,
+        spendActual: 610_000_000,
+        note: 'Đạt tiến độ cuối năm',
+      },
+    ]);
+  });
+
+  it('populates fast-onboard thread messages, patches blocks directly on locked plans without split-brain, and keeps current week in overview', async () => {
+    const { owner, base, planId } = await draftPlan();
+    await request(owner).post(`${base}/docs/${planId}/lock`).expect(200);
+
+    // Create current week ('2026-11-30'), then create an older week ('2026-11-23'); overview.weekly stays on current week
+    const curWk = await request(owner).post(`${base}/docs/${planId}/weekly`).send({}).expect(200);
+    expect(curWk.body.content.weekOf).toBe('2026-11-30');
+    await request(owner)
+      .post(`${base}/docs/${planId}/weekly`)
+      .send({ weekOf: '2026-11-23' })
+      .expect(200);
+    const ovBefore = await request(owner).get(`${base}/overview`).expect(200);
+    expect(ovBefore.body.weekly.id).toBe(curWk.body.id);
+
+    // Fast-onboard preserves established company name, continues series, and populates owner + advisor messages
+    const onboard = await request(owner)
+      .post(`${base}/fast-onboard`)
+      .send({
+        input:
+          'Xưởng sản xuất bao bì 45 người, doanh thu năm ngoái khoảng 38 tỷ, đang bị khách lớn ép giá.',
+      })
+      .expect(201);
+    expect(onboard.body.company.name).toBe('Bao Bì Phú An');
+    expect(onboard.body.thread.messages).toHaveLength(2);
+    expect(onboard.body.thread.messages[0].role).toBe('owner');
+    expect(onboard.body.thread.messages[1].role).toBe('advisor');
+    expect(onboard.body.thread.messages[1].docId).toBe(onboard.body.doc.id);
+    expect(onboard.body.thread.messages[1].insight.grillOptions).toHaveLength(3);
+
+    // Even with a pending draft (onboard.body.doc), patching blocks on locked planId updates planId directly
+    const lockedPatch = await request(owner)
+      .patch(`${base}/docs/${planId}/blocks`)
+      .send({ blockKey: 'options', selectedOptionKey: 'A', locked: true })
+      .expect(200);
+    expect(lockedPatch.body.id).toBe(planId);
+    expect(lockedPatch.body.content.strategyBlocks.options.selectedKey).toBe('A');
+    expect(lockedPatch.body.content.strategyBlocks.options.locked).toBe(true);
+
+    const ovAfter = await request(owner).get(`${base}/overview`).expect(200);
+    expect(ovAfter.body.plan.id).toBe(planId);
+    expect(ovAfter.body.plan.content.strategyBlocks.options.locked).toBe(true);
+
+    // Editing a locked block returns 409 CEO_BLOCK_LOCKED until unlocked
+    await request(owner)
+      .patch(`${base}/docs/${planId}/blocks`)
+      .send({ blockKey: 'options', selectedOptionKey: 'B' })
+      .expect(409, { code: 'CEO_BLOCK_LOCKED' });
+
+    // Unlocking omits lockedAt (never BSON null) so subsequent edits succeed cleanly
+    const unlocked = await request(owner)
+      .patch(`${base}/docs/${planId}/blocks`)
+      .send({ blockKey: 'options', locked: false })
+      .expect(200);
+    expect(unlocked.body.content.strategyBlocks.options.locked).toBe(false);
+    expect(unlocked.body.content.strategyBlocks.options.lockedAt).toBeUndefined();
+
+    const editedAfterUnlock = await request(owner)
+      .patch(`${base}/docs/${planId}/blocks`)
+      .send({ blockKey: 'options', selectedOptionKey: 'B' })
+      .expect(200);
+    expect(editedAfterUnlock.body.content.strategyBlocks.options.selectedKey).toBe('B');
+  });
+
+  it('patches flows: approve a this-week fix, toggle a duty, log an incident, and answer unknown ids with 404 codes', async () => {
+    const { owner, base, planId } = await draftPlan();
+    const url = `${base}/docs/${planId}/flows`;
+    const approved = await request(owner).patch(url).send({ approvePatchId: 'p1w' }).expect(200);
+    expect(approved.body.content.flows[0].patches[0].status).toBe('approved');
+    const toggled = await request(owner)
+      .patch(url)
+      .send({ toggleDutyConflictId: 'd1' })
+      .expect(200);
+    expect(toggled.body.content.dutyConflicts[0].resolved).toBe(true);
+    const slug = toggled.body.content.flows[0].slug;
+    const logged = await request(owner)
+      .patch(url)
+      .send({ addIncident: { flowSlug: slug, stepOrder: 1, note: 'Suýt mất tiền' } })
+      .expect(200);
+    expect(logged.body.content.flows[0].incidents).toHaveLength(1);
+    await request(owner).patch(url).send({}).expect(400);
+    await request(owner)
+      .patch(url)
+      .send({ approvePatchId: 'nope' })
+      .expect(404, { code: 'CEO_FLOW_PATCH_NOT_FOUND' });
+    await request(owner)
+      .patch(url)
+      .send({ addIncident: { flowSlug: 'nope', stepOrder: 1, note: 'x' } })
+      .expect(404, { code: 'CEO_FLOW_NOT_FOUND' });
+    await request(app(userB)).patch(url).send({ approvePatchId: 'p1w' }).expect(404);
   });
 });

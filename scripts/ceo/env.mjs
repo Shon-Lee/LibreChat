@@ -33,7 +33,7 @@ export function ensureCeoEnv({ quiet = false } = {}) {
     MONGO_URI: `mongodb://127.0.0.1:${ceoPorts.mongo}/CeoOS`,
     HOST: 'localhost',
     PORT: String(ceoPorts.server),
-    DOMAIN_CLIENT: `http://localhost:${ceoPorts.client}`,
+    DOMAIN_CLIENT: `http://localhost:${ceoPorts.server}`,
     DOMAIN_SERVER: `http://localhost:${ceoPorts.server}`,
     ALLOW_REGISTRATION: 'false',
     ALLOW_EMAIL_LOGIN: 'true',

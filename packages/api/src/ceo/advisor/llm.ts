@@ -2,11 +2,13 @@ import { z } from 'zod';
 import {
   CEO_FUNCTIONS,
   ceoPlanDraftSchema,
+  ceoVisualBlockSchema,
   ceoWeeklyDraftSchema,
   formatCeoContextToon,
 } from 'librechat-data-provider';
-import type { CeoPlanDraft, CeoPlanContent } from 'librechat-data-provider';
+import type { CeoPlanDraft, CeoPlanContent, CeoAdvisorInsight } from 'librechat-data-provider';
 import type { AdvisorInput, AdvisorTurn, CeoAdvisor } from './types';
+import type { CeoSkillLoader } from '../skills/loader';
 import { executeConsultingPlaybook, routeConsultingSkill } from '../skills';
 import { planChangeNote } from '../content';
 import { CeoAdvisorError } from './types';
@@ -20,6 +22,10 @@ export interface LlmAdvisorOptions {
   systemPrompt: string;
   fetch?: typeof fetch;
   timeoutMs?: number;
+  /** Distilled SKILL.md packages; the one matching the turn is added to the system messages. */
+  skills?: CeoSkillLoader;
+  /** Cited chunks from the company knowledge store, injected into every turn. */
+  knowledge?: (input: AdvisorInput) => string | Promise<string>;
 }
 
 const money = z.number().finite().min(0).max(1e15);
@@ -67,6 +73,43 @@ const planDeltaPatchSchema: z.ZodType<CeoPlanDeltaPatch> = z
     'EMPTY_PLAN_PATCH',
   );
 
+const llmInsightSchema = z.object({
+  kind: z.enum(['grill', 'debate', 'math']).optional(),
+  skill: z
+    .enum([
+      'market-scan',
+      'swot-tows',
+      'options-gate',
+      'sbsc-map',
+      'apqc-breakdown',
+      'grill-me',
+      'diagnose',
+      'triage-cash',
+      'whale-curve',
+      'capex-gate',
+      'negotiate',
+      'org-bonus',
+    ])
+    .optional(),
+  badge: z.string().trim().min(1).max(80),
+  headline: z.string().trim().min(1).max(300),
+  metrics: z
+    .array(
+      z.object({
+        label: z.string().trim().min(1).max(80),
+        value: z.string().trim().min(1).max(80),
+        tone: z.enum(['good', 'warn', 'bad', 'neutral']).optional(),
+        sub: z.string().trim().max(160).optional(),
+      }),
+    )
+    .max(6)
+    .optional(),
+  copyScript: z
+    .object({ title: z.string().trim().min(1).max(120), body: z.string().trim().min(1).max(1200) })
+    .optional(),
+  visualBlocks: z.array(ceoVisualBlockSchema).max(3).optional(),
+});
+
 const advisorTurnSchema = z
   .object({
     text: z.string().trim().min(1).max(4000),
@@ -76,6 +119,8 @@ const advisorTurnSchema = z
     weekly: ceoWeeklyDraftSchema.nullish(),
     changeNote: z.string().trim().max(600).nullish(),
     quickReplies: z.array(z.string().trim().min(1).max(80)).max(3).nullish(),
+    insight: llmInsightSchema.nullish(),
+    visualBlocks: z.array(ceoVisualBlockSchema).max(3).nullish(),
     companyPatch: z
       .object({
         headcount: z.number().int().min(0).max(100000),
@@ -140,6 +185,15 @@ const ceoTurnJsonSchema = {
     action: { enum: ['none', 'plan', 'weekly', 'revise_plan', 'patch_plan', 'lean'] },
     changeNote: str,
     quickReplies: { type: 'array', items: str, maxItems: 3 },
+    insight: {
+      type: 'object',
+      properties: {
+        badge: str,
+        headline: str,
+        visualBlocks: { type: 'array', maxItems: 3, items: { type: 'object' } },
+      },
+    },
+    visualBlocks: { type: 'array', maxItems: 3, items: { type: 'object' } },
     companyPatch: {
       type: 'object',
       properties: { headcount: num, revenueLastYear: num, cashOnHand: num, monthlyFixedCost: num },
@@ -416,6 +470,28 @@ function normalize(
   };
 }
 
+/**
+ * The model's own insight wins over the deterministic playbook insight; blocks the model sent
+ * alone are attached to the playbook insight, which stays as the fallback.
+ */
+function resolveInsight(
+  turn: z.infer<typeof advisorTurnSchema>,
+  fallback: CeoAdvisorInsight | undefined,
+): CeoAdvisorInsight | undefined {
+  if (turn.insight) {
+    const { kind, skill, ...rest } = turn.insight;
+    return {
+      ...rest,
+      kind: kind ?? fallback?.kind ?? 'math',
+      skill: skill ?? fallback?.skill ?? 'diagnose',
+    };
+  }
+  if (turn.visualBlocks?.length && fallback) {
+    return { ...fallback, visualBlocks: turn.visualBlocks };
+  }
+  return fallback;
+}
+
 /** Real advisor: OpenAI-compatible chat completions with a JSON reply validated by Zod. */
 export function createLlmAdvisor(options: LlmAdvisorOptions): CeoAdvisor {
   const doFetch = options.fetch ?? fetch;
@@ -475,11 +551,19 @@ export function createLlmAdvisor(options: LlmAdvisorOptions): CeoAdvisor {
         files: input.files,
         text: input.text,
       });
+      const skillPrompt =
+        options.skills?.promptFor({
+          text: input.text,
+          mode: executed?.skill ?? route.matchedSkill,
+        }) ?? '';
+      const knowledgePrompt = (await options.knowledge?.(input)) ?? '';
       const grillInterviewActive = executed?.skill === 'grill-me' && (route.grillBranch ?? 1) <= 4;
 
       const messages: ChatMessage[] = [
         { role: 'system', content: `${options.systemPrompt}\n${CEO_OS_INSTRUCTION}` },
         { role: 'system', content: contextMessage(input) },
+        ...(knowledgePrompt ? [{ role: 'system' as const, content: knowledgePrompt }] : []),
+        ...(skillPrompt ? [{ role: 'system' as const, content: skillPrompt }] : []),
         ...(executed
           ? [
               {
@@ -521,6 +605,7 @@ export function createLlmAdvisor(options: LlmAdvisorOptions): CeoAdvisor {
         if (parsed.success) {
           const normalized = normalize(parsed.data, current?.content ?? null);
           if (normalized) {
+            const llmInsight = resolveInsight(parsed.data, executed?.demoReply.insight);
             if (executed) {
               return {
                 ...normalized,
@@ -530,11 +615,11 @@ export function createLlmAdvisor(options: LlmAdvisorOptions): CeoAdvisor {
                 quickReplies: normalized.quickReplies?.length
                   ? normalized.quickReplies
                   : executed.demoReply.quickReplies,
-                insight: executed.demoReply.insight,
+                ...(llmInsight ? { insight: llmInsight } : {}),
                 stepLabels: executed.stepLabels,
               };
             }
-            return normalized;
+            return llmInsight ? { ...normalized, insight: llmInsight } : normalized;
           }
         }
       }

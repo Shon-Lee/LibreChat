@@ -28,37 +28,79 @@ import {
 } from './numbers';
 import {
   APPLY_VERDICT_TO_PLAN_RE,
+  EXPLICIT_WEEKLY_RE,
   executeConsultingPlaybook,
   routeConsultingSkill,
 } from '../skills';
-import { buildPlanDraft, buildWeeklyDraft, CEO_TEMPLATES } from './templates';
+import { buildPlanDraft, buildWeeklyDraft, buildStrategyBlocksForPlan } from './templates';
+import { mergeStrategyBlockLocks } from './blocks';
+import { resolveDomainProfile } from './domain';
+import type { CeoDomainKey } from './domain';
 import { assignPlanIds, planChangeNote } from '../content';
 
 export const CEO_ESTIMATE_REPLY = 'Em ước giúp';
 export const CEO_REVENUE_REPLIES: string[] = [CEO_ESTIMATE_REPLY];
 
-const WEEKLY = /viec tuan|tuan nay|viec can lam/;
 const LEAN = /bo may|tinh gon|tuyen|thua nguoi|nhan su/;
 const PLAN = /ke hoach|muc tieu|\blap\b|nam toi|nam sau|nam 20\d\d/;
 const REVISE = /\b(tang|giam|doi|sua|chinh|thay)\b/;
 const REVISE_PLAN_OBJECT = /\b(ke hoach|muc tieu|chi tieu|ngan sach|ban nhap|con so)\b/;
 const ESTIMATE = /uoc giup|cu uoc|uoc di|tu uoc/;
 
+/** Metric/plan nouns an owner can ask to change. */
+const EDIT_METRIC =
+  '(?:doanh thu|doanh so|muc tieu|chi tieu|ngan sach|ke hoach|con so|bien lai gop|lai gop|hang hong|hao hut|marketing|quang cao|khach moi|thanh vien moi|hoc vien moi|nhan su|so nguoi|ty le [a-z ]{3,20})';
+const EXPLICIT_PLAN_EDIT = new RegExp(
+  String.raw`\b(?:tang|giam|ha|nang|doi|sua|chinh|thay|chot)\s+(?:\S+\s+){0,3}?${EDIT_METRIC}|${EDIT_METRIC}\s+(?:len|xuong|thanh|con)\s+\d`,
+);
+/** Narration about debtors/competitors must never rewrite the plan. */
+const PLAN_EDIT_NARRATION =
+  /\b(doi thu|forwarder|khach hang|khach|nha cung cap|ben kia)\b[^.]{0,50}\b(giam gia|ha gia|no|cham tra|tra cham|doi gia)\b/;
+const REALIGN_PLAN =
+  /(sai nganh|khong dung nganh|khong lien quan|cat (cac )?muc tieu|bo (cac )?muc tieu|xoa (cac )?muc tieu|hoc vien|giang vien)/;
+
+export function isExplicitPlanEdit(folded: string): boolean {
+  if (!EXPLICIT_PLAN_EDIT.test(folded)) {
+    return false;
+  }
+  if (PLAN_EDIT_NARRATION.test(folded) && !/\b(ke hoach|muc tieu|chi tieu)\b/.test(folded)) {
+    return false;
+  }
+  return true;
+}
+
+const DOMAIN_REVENUE_PER_PERSON: Record<CeoDomainKey, number> = {
+  manufacturing: 400e6,
+  retail_fnb: 350e6,
+  logistics: 1.4e9,
+  b2b_services: 600e6,
+  education: 500e6,
+  healthcare: 450e6,
+  construction: 900e6,
+  wholesale: 1.2e9,
+};
+
+function fallbackRevenueFor(company: CeoCompany): number {
+  return (company.headcount || CEO_DEFAULT_ESTIMATED_HEADCOUNT) * revenuePerPerson(company);
+}
+
+const cap = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+
 const FUNCTION_WORDS: [CeoFunctionKey, RegExp][] = [
   ['marketing', /marketing|quang cao|khach moi|thanh vien moi|hoc vien moi/],
   ['sales', /ban hang|doanh thu|doanh so/],
   ['ops', /van hanh|san xuat|giao hang|hang hong|hao hut|ra mon/],
-  ['finance', /tai chinh|\btien\b|\bno\b|\blai\b|lai gop|thu tien/],
+  ['finance', /tai chinh|\btien\b|\blai\b|lai gop|thu tien|cong no/],
   ['people', /nhan su|\bnguoi\b|bo may/],
 ];
 
-const HEART_QUESTION: Record<CeoIndustry, string> = {
+const LEGACY_HEART: Record<CeoIndustry, string> = {
   manufacturing: 'Khách lớn nhất đang chiếm mấy phần doanh thu, đã có hợp đồng cả năm chưa?',
   retail_fnb: 'Gần đây quán có khách phản ánh hay đoàn kiểm tra nào ghé không?',
   services: 'Người giỏi nhất có ai sắp nghỉ không, họ đang giữ mấy phần khách?',
 };
 
-const MONEY_LEAK: Record<CeoIndustry, { text: string; share: number }> = {
+const LEGACY_LEAK: Record<CeoIndustry, { text: string; share: number }> = {
   manufacturing: {
     text: 'Xưởng sản xuất thường mất 2–4% doanh thu vì hàng lỗi, phải làm lại',
     share: 0.03,
@@ -73,12 +115,33 @@ const MONEY_LEAK: Record<CeoIndustry, { text: string; share: number }> = {
   },
 };
 
+const NEW_DOMAINS = new Set<CeoDomainKey>([
+  'logistics',
+  'b2b_services',
+  'healthcare',
+  'construction',
+  'wholesale',
+]);
+
+function heartQuestion(company: CeoCompany): string {
+  const domain = resolveDomainProfile(company, []);
+  return NEW_DOMAINS.has(domain.key) ? domain.heartQuestion : LEGACY_HEART[company.industry];
+}
+
+function moneyLeak(company: CeoCompany): { text: string; share: number } {
+  const domain = resolveDomainProfile(company, []);
+  return NEW_DOMAINS.has(domain.key)
+    ? {
+        text: `${cap(domain.moneyLeak)} thường làm hụt vài % doanh thu của ngành ${domain.label}`,
+        share: 0.04,
+      }
+    : LEGACY_LEAK[company.industry];
+}
+
 /** Revenue per person the demo uses when the owner asks it to estimate (VND/year). */
-const REVENUE_PER_PERSON: Record<CeoIndustry, number> = {
-  manufacturing: 400e6,
-  retail_fnb: 350e6,
-  services: 500e6,
-};
+function revenuePerPerson(company: CeoCompany): number {
+  return DOMAIN_REVENUE_PER_PERSON[resolveDomainProfile(company, []).key];
+}
 
 /** A number read from a file, converted to VND using its unit or its size. */
 export function fileNumberToVnd(entry: CeoFileNumber): number {
@@ -210,14 +273,79 @@ function detectFunction(folded: string): CeoFunctionKey | undefined {
   return FUNCTION_WORDS.find(([, pattern]) => pattern.test(folded))?.[0];
 }
 
-/** Rescales a target's milestones and the plan headline to a new end value. */
+const TARGET_STOP = new Set([
+  'tang',
+  'giam',
+  'doi',
+  'sua',
+  'chinh',
+  'thay',
+  'len',
+  'xuong',
+  'thanh',
+  'con',
+  'muc',
+  'tieu',
+  'ke',
+  'hoach',
+  'nam',
+  'cua',
+  'cho',
+  'toi',
+  'minh',
+  'cong',
+  'ty',
+]);
+
+/** Picks the target whose own name the owner mentioned; guards margin targets against stray %. */
+function pickTargetIndex(
+  content: CeoPlanContent,
+  fnKey: CeoFunctionKey,
+  folded: string,
+  newTo: number,
+  unit: string,
+): number {
+  const fn = content.functions.find((item) => item.key === fnKey);
+  if (!fn || fn.targets.length === 0) {
+    return -1;
+  }
+  const mentionsMargin = /lai gop|bien lai/.test(folded);
+  const words = folded.split(/[^a-z0-9]+/).filter((w) => w.length >= 3 && !TARGET_STOP.has(w));
+  let best = -1;
+  let bestScore = 0;
+  fn.targets.forEach((target, index) => {
+    const name = foldVietnamese(`${target.metric} ${target.title}`);
+    const isMargin = /lai gop|bien lai/.test(name);
+    if (isMargin && !mentionsMargin && (newTo < 10 || unit === '%')) {
+      return;
+    }
+    const score =
+      words.filter((w) => name.includes(w)).length + (isMargin && mentionsMargin ? 3 : 0);
+    if (score > bestScore) {
+      best = index;
+      bestScore = score;
+    }
+  });
+  if (best >= 0) {
+    return best;
+  }
+  const first = fn.targets.findIndex((target) => {
+    const name = foldVietnamese(`${target.metric} ${target.title}`);
+    return !(/lai gop|bien lai/.test(name) && !mentionsMargin);
+  });
+  return first;
+}
+
+/** Rescales a target's milestones, the plan headline, note, assumptions and strategy blocks. */
 function reviseTarget(
   content: CeoPlanContent,
   fnKey: CeoFunctionKey,
   newTo: number,
+  targetIndex: number,
+  company: CeoCompany,
 ): { plan: CeoPlanDraft; title: string; oldTo: number; unit: string } | null {
   const fn = content.functions.find((item) => item.key === fnKey);
-  const target = fn?.targets[0];
+  const target = fn?.targets[targetIndex];
   if (!fn || !target) {
     return null;
   }
@@ -230,10 +358,27 @@ function reviseTarget(
     return oldTo === from ? value : from + ((value - from) * (newTo - from)) / (oldTo - from);
   };
   const digits = Number.isInteger(oldTo) && Number.isInteger(newTo) ? 0 : 1;
+  const isRevenue =
+    fnKey === 'sales' &&
+    targetIndex === 0 &&
+    target.unit.startsWith('tỷ') &&
+    from != null &&
+    from > 0;
+  const pct = isRevenue ? Math.round(((newTo - (from as number)) / (from as number)) * 100) : null;
+  const sign = pct != null && pct >= 0 ? '+' : '';
   const revisedTarget = {
     ...target,
     to: newTo,
     source: 'owner' as CeoSourceKind,
+    ...(isRevenue
+      ? {
+          sourceNote:
+            `Chủ doanh nghiệp đặt mục tiêu ${formatNumber(newTo)} tỷ (${sign}${pct}% so với ${formatNumber(from as number)} tỷ năm ngoái)`.slice(
+              0,
+              300,
+            ),
+        }
+      : {}),
     milestones: target.milestones.map((milestone) => {
       if (milestone.value == null) {
         return milestone;
@@ -246,21 +391,43 @@ function reviseTarget(
       };
     }),
   };
+  const updateHeadline = (headline: string): string => {
+    if (!isRevenue) {
+      return headline;
+    }
+    let next = headline.replace(`${formatNumber(oldTo)} tỷ`, `${formatNumber(newTo)} tỷ`);
+    next = next.replace(/\([+-]?\d+(?:[.,]\d+)?%\)/, `(${sign}${pct}%)`);
+    return next;
+  };
+  const assumptions = isRevenue
+    ? content.assumptions.map((item, index) =>
+        index === 1
+          ? {
+              text: `Mục tiêu doanh thu ${formatNumber(newTo)} tỷ do chủ doanh nghiệp đặt (${sign}${pct}% so với ${formatNumber(from as number)} tỷ năm ngoái).`,
+              source: 'owner' as CeoSourceKind,
+            }
+          : item,
+      )
+    : content.assumptions;
   const plan: CeoPlanDraft = {
     ...content,
-    headline:
-      fnKey === 'sales'
-        ? content.headline.replace(`${formatNumber(oldTo)} tỷ`, `${formatNumber(newTo)} tỷ`)
-        : content.headline,
+    headline: updateHeadline(content.headline),
+    assumptions,
     functions: content.functions.map((item) =>
       item.key === fnKey
         ? {
             ...item,
-            targets: item.targets.map((entry, index) => (index === 0 ? revisedTarget : entry)),
+            targets: item.targets.map((entry, index) =>
+              index === targetIndex ? revisedTarget : entry,
+            ),
           }
         : item,
     ),
   };
+  if (isRevenue) {
+    const fresh = buildStrategyBlocksForPlan(company, plan as unknown as CeoPlanContent);
+    plan.strategyBlocks = mergeStrategyBlockLocks(fresh, content.strategyBlocks);
+  }
   return { plan, title: target.metric, oldTo, unit: target.unit };
 }
 
@@ -282,9 +449,12 @@ function applyConsultingVerdictToPlan(params: {
 }): {
   draft: CeoPlanDraft;
   note: string;
+  title: string;
 } {
   const { baseDraft, foldedText, rawText } = params;
-  const statedBudget = parseAnyMoney(rawText);
+  const trialCap = foldedText.match(/chi thu toi da\s+(\d[\d.,]*\s*(?:ty|trieu|tr|nghin|k))/);
+  const statedBudget = trialCap ? parseAnyMoney(trialCap[1]) : parseAnyMoney(rawText);
+  const topicTitle = rawText.match(/thử nghiệm 2 tuần trước khi chi .{3,90}?(?=, chi thử|$)/i)?.[0];
   let fnKey: CeoFunctionKey = 'ops';
   let title = 'Thử 2 tuần trước khi mua sắm hoặc mở rộng';
   let metric = 'Khách đặt cọc thử nghiệm';
@@ -320,6 +490,9 @@ function applyConsultingVerdictToPlan(params: {
     guardrail = 'Không trả dứt điểm 100% thưởng trước Tết khi chưa cập nhật đủ danh sách khách mới';
   }
 
+  if (topicTitle && fnKey === 'ops') {
+    title = `${topicTitle.charAt(0).toUpperCase()}${topicTitle.slice(1)}`.trim().slice(0, 110);
+  }
   const nextNotDo = [guardrail, ...baseDraft.notDo.filter((item) => item !== guardrail)].slice(
     0,
     3,
@@ -357,6 +530,7 @@ function applyConsultingVerdictToPlan(params: {
       functions: nextFunctions,
     },
     note: `Bổ sung mục tiêu: "${title}"`,
+    title,
   };
 }
 
@@ -370,7 +544,8 @@ export function createDemoAdvisor(): CeoAdvisor {
       const facts = readFileFacts(input.files, revenueFromFile);
       const base = input.pendingPlan ?? input.plan;
       const stated = parseStatedValue(input.text);
-      const revising = Boolean(base && REVISE.test(folded) && stated);
+      const explicitEdit = isExplicitPlanEdit(folded);
+      const revising = Boolean(base && explicitEdit && stated);
       // Numbers the owner types win over the file; a revise ("tăng doanh thu lên 23 tỷ") is a new
       // target, never last year's revenue.
       const typed = parseCompanyNumbers(input.text);
@@ -414,6 +589,7 @@ export function createDemoAdvisor(): CeoAdvisor {
           plan: base,
           files: input.files,
           text: input.text,
+          history: input.history,
         });
         if (executed) {
           return {
@@ -430,8 +606,7 @@ export function createDemoAdvisor(): CeoAdvisor {
       if (APPLY_VERDICT_TO_PLAN_RE.test(folded)) {
         const fallbackRevenue =
           company.revenueLastYear ||
-          (company.headcount || CEO_DEFAULT_ESTIMATED_HEADCOUNT) *
-            REVENUE_PER_PERSON[company.industry];
+          (company.headcount || CEO_DEFAULT_ESTIMATED_HEADCOUNT) * revenuePerPerson(company);
         const startingDraft = base
           ? stripPlanIds(base.content)
           : buildPlanDraft(company, {
@@ -446,7 +621,7 @@ export function createDemoAdvisor(): CeoAdvisor {
         });
         return {
           text: say([
-            `Em đã đưa kết luận vào Bản nháp Kế hoạch năm ${startingDraft.year}: bổ sung mục “Thử 2 tuần trước khi mua sắm hoặc mở rộng” và ghi rõ khi nào nên dừng vào phần Việc dứt khoát không làm.`,
+            `Em đã đưa kết luận vào Bản nháp Kế hoạch năm ${startingDraft.year}: bổ sung mục “${applied.title}” và ghi rõ khi nào nên dừng vào phần Việc dứt khoát không làm.`,
             'Bước tiếp theo: Anh/chị xem bảng kế hoạch bên phải, rồi bấm “Chốt bản này” để tạo Việc tuần này.',
           ]),
           action: base ? 'revise_plan' : 'plan',
@@ -457,7 +632,7 @@ export function createDemoAdvisor(): CeoAdvisor {
         };
       }
 
-      if (WEEKLY.test(folded)) {
+      if (!route.matchedSkill && EXPLICIT_WEEKLY_RE.test(folded)) {
         if (input.plan?.status !== 'locked') {
           return {
             text: say([
@@ -493,14 +668,38 @@ export function createDemoAdvisor(): CeoAdvisor {
         };
       }
 
-      if (base && revising && stated) {
-        const fnKey = detectFunction(folded) ?? (stated.unit === 'vnd' ? 'sales' : undefined);
-        const target = fnKey
-          ? base.content.functions.find((fn) => fn.key === fnKey)?.targets[0]
+      const wantsRealign =
+        Boolean(base) &&
+        REALIGN_PLAN.test(folded) &&
+        (explicitEdit || /muc tieu|ke hoach/.test(folded));
+      if (base && (wantsRealign || (revising && stated))) {
+        const salesNow = base.content.functions.find((fn) => fn.key === 'sales')?.targets[0];
+        const rebuilt = wantsRealign
+          ? assignPlanIds(
+              buildPlanDraft(company, {
+                year: base.content.year,
+                revenueBase:
+                  company.revenueLastYear > 0
+                    ? company.revenueLastYear
+                    : (salesNow?.from ?? 0) * 1e9 || fallbackRevenueFor(company),
+                revenueSource: company.revenueLastYear > 0 ? 'owner' : 'estimate',
+                extraText: input.text,
+              }),
+            )
+          : base.content;
+        const domainLabel = resolveDomainProfile(company, [input.text]).label;
+        const fnKey = stated
+          ? (detectFunction(folded) ?? (stated.unit === 'vnd' ? 'sales' : undefined))
           : undefined;
-        if (fnKey && target) {
+        const targetIdx =
+          fnKey && stated ? pickTargetIndex(rebuilt, fnKey, folded, stated.value, stated.unit) : -1;
+        const target =
+          fnKey && targetIdx >= 0
+            ? rebuilt.functions.find((fn) => fn.key === fnKey)?.targets[targetIdx]
+            : undefined;
+        if (fnKey && stated && target) {
           const newTo = toTargetUnit(stated, target.unit);
-          const revised = reviseTarget(base.content, fnKey, newTo);
+          const revised = reviseTarget(rebuilt, fnKey, newTo, targetIdx, company);
           if (revised) {
             const changeNote = `Đổi mục tiêu ${revised.title}: ${formatValue(revised.oldTo, revised.unit)} → ${formatValue(newTo, revised.unit)}`;
             const perMonth =
@@ -509,16 +708,30 @@ export function createDemoAdvisor(): CeoAdvisor {
                 : null;
             return {
               text: say([
-                `${changeNote}.`,
+                wantsRealign
+                  ? `Em đã chỉnh lại các mục tiêu cho đúng ngành ${domainLabel} (bỏ những mục không liên quan) và ${changeNote.charAt(0).toLowerCase()}${changeNote.slice(1)}.`
+                  : `${changeNote}.`,
                 perMonth,
                 'Mốc từng tháng đã tính lại. Bản nháp mới chờ anh/chị xem rồi bấm “Chốt bản này”.',
               ]),
               action: 'revise_plan',
               plan: revised.plan,
-              changeNote,
+              changeNote: wantsRealign
+                ? `Đưa mục tiêu về đúng ngành ${domainLabel}; ${changeNote}`
+                : changeNote,
               ...patch,
             };
           }
+        } else if (wantsRealign) {
+          return {
+            text: say([
+              `Em đã chỉnh lại các mục tiêu cho đúng ngành ${domainLabel}, bỏ những mục không liên quan. Bản nháp mới chờ anh/chị xem rồi bấm “Chốt bản này”.`,
+            ]),
+            action: 'revise_plan',
+            plan: stripPlanIds(rebuilt),
+            changeNote: `Đưa mục tiêu về đúng ngành ${domainLabel}`,
+            ...patch,
+          };
         }
       }
 
@@ -531,7 +744,7 @@ export function createDemoAdvisor(): CeoAdvisor {
                 revenueBase:
                   company.revenueLastYear ||
                   (company.headcount || CEO_DEFAULT_ESTIMATED_HEADCOUNT) *
-                    REVENUE_PER_PERSON[company.industry],
+                    revenuePerPerson(company),
                 revenueSource: company.revenueLastYear ? 'owner' : 'estimate',
               }),
             );
@@ -574,7 +787,11 @@ export function createDemoAdvisor(): CeoAdvisor {
 
       const wantsPlan = PLAN.test(folded) || ESTIMATE.test(folded) || askedRevenue;
       const revisePlanOnly =
-        Boolean(base) && REVISE.test(folded) && REVISE_PLAN_OBJECT.test(folded) && !stated;
+        Boolean(base) &&
+        REVISE.test(folded) &&
+        REVISE_PLAN_OBJECT.test(folded) &&
+        !stated &&
+        !wantsRealign;
       // With a plan in hand, "sửa/đổi kế hoạch" without a number asks what to change below.
       if (wantsPlan && !revisePlanOnly) {
         let revenueBase = 0;
@@ -597,12 +814,12 @@ export function createDemoAdvisor(): CeoAdvisor {
           revenueBase = company.revenueLastYear;
         } else if (ESTIMATE.test(folded)) {
           const estPeople = company.headcount || CEO_DEFAULT_ESTIMATED_HEADCOUNT;
-          revenueBase = estPeople * REVENUE_PER_PERSON[company.industry];
+          revenueBase = estPeople * revenuePerPerson(company);
           revenueSource = 'estimate';
           revenueNote =
             company.headcount > 0
-              ? `Em ước: ${estPeople} người × ${formatMoney(REVENUE_PER_PERSON[company.industry])}/người/năm, mức thường gặp của ngành ${CEO_TEMPLATES[company.industry].label}.`
-              : `Em ước: ${estPeople} người (tạm ước) × ${formatMoney(REVENUE_PER_PERSON[company.industry])}/người/năm, mức thường gặp của ngành ${CEO_TEMPLATES[company.industry].label}.`;
+              ? `Em ước: ${estPeople} người × ${formatMoney(revenuePerPerson(company))}/người/năm, mức thường gặp của ngành ${resolveDomainProfile(company, []).label}.`
+              : `Em ước: ${estPeople} người (tạm ước) × ${formatMoney(revenuePerPerson(company))}/người/năm, mức thường gặp của ngành ${resolveDomainProfile(company, []).label}.`;
         }
         if (revenueBase <= 0) {
           return {
@@ -670,6 +887,7 @@ export function createDemoAdvisor(): CeoAdvisor {
           plan: base,
           files: input.files,
           text: input.text,
+          history: input.history,
         });
         if (executed) {
           return {
@@ -695,7 +913,7 @@ export function createDemoAdvisor(): CeoAdvisor {
         return `${label[key]} ${formatMoney(Number(value))}`;
       });
       if (noted.length > 0 || input.files.length > 0) {
-        const leak = MONEY_LEAK[company.industry];
+        const leak = moneyLeak(company);
         const insight =
           runwayLine(company) ??
           (company.revenueLastYear > 0
@@ -705,7 +923,7 @@ export function createDemoAdvisor(): CeoAdvisor {
           text: say([
             noted.length ? `Em đã ghi nhận: ${noted.join(', ')}.` : null,
             insight,
-            !lastAdvisor ? HEART_QUESTION[company.industry] : null,
+            !lastAdvisor ? heartQuestion(company) : null,
           ]),
           action: 'none',
           quickReplies: [`Lập kế hoạch năm ${year}`, 'Nhân sự & việc có ai quá tải không?'],

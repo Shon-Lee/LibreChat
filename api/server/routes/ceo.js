@@ -51,6 +51,8 @@ router.post('/demo-session', async (req, res) => {
   }
 });
 
+router.get('/public/dossier/:token', handlers('publicDossier'));
+
 router.use(requireJwtAuth);
 router.get('/status', handlers('status'));
 router.get('/mcp', handlers('mcpManifest'));
@@ -66,9 +68,14 @@ router.post('/companies/:companyId/threads/:threadId/messages/stream', handlers(
 router.get('/companies/:companyId/docs', handlers('docs'));
 router.get('/companies/:companyId/docs/:docId', handlers('doc'));
 router.post('/companies/:companyId/docs/:docId/lock', handlers('docLock'));
+router.post('/companies/:companyId/docs/:docId/share', handlers('docShare'));
 router.post('/companies/:companyId/docs/:docId/weekly', handlers('weekly'));
 router.patch('/companies/:companyId/docs/:docId/lean', handlers('leanPatch'));
+router.patch('/companies/:companyId/docs/:docId/actuals', handlers('actualsPatch'));
 router.patch('/companies/:companyId/docs/:docId/targets/:targetId', handlers('targetPatch'));
+router.patch('/companies/:companyId/docs/:docId/blocks', handlers('blocksPatch'));
+router.patch('/companies/:companyId/docs/:docId/flows', handlers('flowsPatch'));
+router.post('/companies/:companyId/fast-onboard', handlers('fastOnboard'));
 router.post('/companies/:companyId/docs/:docId/items', handlers('itemCreate'));
 router.post('/companies/:companyId/docs/:docId/items/accept-all', handlers('itemsAcceptAll'));
 router.patch('/companies/:companyId/docs/:docId/items/:itemId', handlers('itemPatch'));

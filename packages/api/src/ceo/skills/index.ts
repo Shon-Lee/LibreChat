@@ -1,9 +1,18 @@
 import {
   foldVietnamese,
   computePlanMetrics,
+  computeTargetRollups,
+  inferMetricArchetype,
+  computeSbscLayerRollups,
   resolveCeoCompanyFinancials,
 } from 'librechat-data-provider';
 import type {
+  CeoGrillOption,
+  CeoSbscLayerKey,
+  CeoInsightMetric,
+  CeoMetricArchetype,
+  CeoInsightStepRow,
+  CeoStrategyBlockKey,
   CeoFile,
   CeoCompany,
   CeoMessage,
@@ -26,6 +35,8 @@ import {
   computeValuationRoic,
 } from '../math';
 import { formatMoney, parseAnyMoney } from '../advisor/numbers';
+import { resolveDomainProfile, extractOwnerContext } from '../advisor/domain';
+import { buildVisualBlocks } from '../advisor/visual';
 
 export interface CeoSkillCatalogEntry {
   slug: CeoActiveSkill;
@@ -45,6 +56,89 @@ export const GRILL_BRANCH_LABELS: [string, string, string, string] = [
 ];
 
 export const CEO_SKILL_CATALOG: Record<CeoActiveSkill, CeoSkillCatalogEntry> = {
+  'market-scan': {
+    slug: 'market-scan',
+    label: 'Quét Thị trường, Khách hàng & Đối thủ',
+    shortLabel: 'Quét thị trường & đối thủ',
+    summary:
+      'Chỉ ra thị trường to nhỏ cỡ nào, nhóm khách nào lãi cao trả tiền nhanh, nhóm nào đang làm lỗ và đối thủ nào đang ép mình.',
+    whenToUse:
+      'Khi chưa rõ nên bán cho ai, khách nào đáng giữ, hoặc đối thủ đang kéo khách và ép giá.',
+    tokensApprox: 400,
+    playbook: [
+      'CHẾ ĐỘ QUÉT THỊ TRƯỜNG (KHỐI 1):',
+      '- Dùng đúng số trong #KHOI_CHIEN_LUOC; số nào chưa có nguồn thật phải ghi rõ là tạm ước.',
+      '- Trình bày 3 tầng: thị trường toàn vùng, khúc vừa tầm năng lực, mục tiêu chắc chắn giành năm nay.',
+      '- Chỉ ra 1 nhóm khách nên giữ, 1 nhóm khách nên bỏ hoặc tính thêm phí, và 1 quy tắc chốt bằng tiếng Việt đời thường.',
+      '- Kết thúc bằng đúng 1 câu hỏi kèm 3 lựa chọn bấm nhanh.',
+    ].join('\n'),
+  },
+  'swot-tows': {
+    slug: 'swot-tows',
+    label: 'Điểm mạnh, điểm yếu & 4 nước đi',
+    shortLabel: 'Mạnh yếu & nước đi',
+    summary:
+      'Liệt kê điểm mạnh, điểm yếu, cơ hội, mối đe dọa có số liệu, rồi ghép thành 4 nước đi cụ thể.',
+    whenToUse: 'Khi cần biết mình mạnh yếu ở đâu so với thị trường và nên làm nước đi nào trước.',
+    tokensApprox: 400,
+    playbook: [
+      'CHẾ ĐỘ PHÂN TÍCH ĐIỂM MẠNH, ĐIỂM YẾU VÀ NƯỚC ĐI (KHỐI 2):',
+      '- Mỗi ý trong SWOT phải kèm 1 con số hoặc bằng chứng cụ thể, ghi rõ nguồn.',
+      '- Ghép 4 nước đi: mạnh với cơ hội, mạnh với đe dọa, yếu với cơ hội, yếu với đe dọa.',
+      '- Mỗi nước đi có việc làm cụ thể và mức tiền hoặc giờ làm tác động.',
+      '- Kết thúc bằng đúng 1 câu hỏi chọn nước đi ưu tiên.',
+    ].join('\n'),
+  },
+  'options-gate': {
+    slug: 'options-gate',
+    label: 'Bàn cân 3 Phương án & Cờ cảnh báo sớm',
+    shortLabel: 'Bàn cân 3 phương án',
+    summary:
+      'So sánh 3 hướng đi A, B, C theo vốn bỏ ra, lãi thêm, thời gian hoàn vốn, kèm các cờ cảnh báo sớm.',
+    whenToUse:
+      'Khi đứng trước ngã rẽ lớn trong năm: giữ nguyên, tập trung sửa nút thắt, hay vay vốn mở rộng.',
+    tokensApprox: 420,
+    playbook: [
+      'CHẾ ĐỘ BÀN CÂN PHƯƠNG ÁN (KHỐI 3):',
+      '- Luôn đưa đủ 3 phương án: thận trọng giữ tiền, tập trung mở nút thắt, mở rộng mạnh bằng vốn vay.',
+      '- Nêu vốn bỏ ra, lãi thêm mỗi năm, số tháng hoàn vốn và rủi ro tiền mặt của từng phương án.',
+      '- Mỗi phương án đi kèm cờ cảnh báo sớm dạng: Nếu ... thì ... , có người phụ trách.',
+      '- Kết thúc bằng đúng 1 câu hỏi chọn phương án.',
+    ].join('\n'),
+  },
+  'sbsc-map': {
+    slug: 'sbsc-map',
+    label: 'Bản đồ nhân quả 5 tầng',
+    shortLabel: 'Bản đồ 5 tầng',
+    summary:
+      'Xếp mục tiêu năm vào 5 tầng Tài chính, Khách hàng, Quy trình, Bền vững, Con người và chỉ ra tầng nào đang kéo tầng nào.',
+    whenToUse:
+      'Khi muốn biết mục tiêu năm có đủ các mặt, tầng nào đang thiếu hoặc đang chậm kéo tầng trên.',
+    tokensApprox: 400,
+    playbook: [
+      'CHẾ ĐỘ BẢN ĐỒ NHÂN QUẢ 5 TẦNG (KHỐI 4):',
+      '- Đi từ trên xuống: Tài chính do Khách hàng kéo, Khách hàng do Quy trình kéo, Quy trình do Bền vững kéo, Bền vững do Con người kéo.',
+      '- Mỗi tầng nêu số mục tiêu, tiến độ trung bình, ngân sách và tình trạng xấu nhất.',
+      '- Chỉ rõ tầng nào đang trống hoặc chậm nhất.',
+      '- Kết thúc bằng đúng 1 câu hỏi chọn việc làm tiếp.',
+    ].join('\n'),
+  },
+  'apqc-breakdown': {
+    slug: 'apqc-breakdown',
+    label: 'Bóc tách Quy trình & Thước đo vận hành',
+    shortLabel: 'Bóc tách quy trình & thước đo',
+    summary:
+      'Gắn từng mục tiêu với quy trình công ty đang chạy và loại thước đo: chi phí, thời gian, hiệu quả, chất lượng, năng suất.',
+    whenToUse:
+      'Khi muốn biến mục tiêu năm thành đầu việc đo được, biết ai làm bước nào và đo bằng gì.',
+    tokensApprox: 380,
+    playbook: [
+      'CHẾ ĐỘ BÓC TÁCH QUY TRÌNH (KHỐI 5):',
+      '- Mỗi mục tiêu gắn với 1 quy trình bằng tiếng Việt đời thường và 1 loại thước đo.',
+      '- Chỉ ra thước đo nào còn thiếu hoặc chưa đo được hằng tuần.',
+      '- Đề xuất 1 đầu việc đo được cho tuần này.',
+    ].join('\n'),
+  },
   'grill-me': {
     slug: 'grill-me',
     label: 'Hỏi kỹ trước khi quyết (4 câu hỏi ngắn)',
@@ -190,6 +284,12 @@ export interface SkillRouteDecision {
   reason: string;
 }
 
+export const EXPLICIT_WEEKLY_RE: RegExp =
+  /(lap viec tuan|chia viec tuan|danh sach viec tuan|giao viec tuan|tao viec tuan|viec can lam tuan nay|^viec tuan)/;
+const GRILL_INVEST_VERB_RE = /\b(mua|dau tu|mo them|xay|thue|vay|sam|nang cap)\b/;
+const GRILL_QUESTION_RE = /\?|hoi ky|phan bien|co nen|nen khong/;
+const GRILL_URGENT_EXIT_RE =
+  /nhac no|doi no|thu no|khach no|khach cham tra|kich ban zalo|soan zalo|thuong luong|cap cuu dong tien|dut von|sap het tien|ket tien/;
 const PLAN_ESCAPE_RE =
   /^(lap ke hoach|ke hoach nam|viec tuan|tuan nay|bo may|tinh gon|dung hoi|thoi hoi|dung phan bien|thoi phan bien|huy phan bien)/;
 export const APPLY_VERDICT_TO_PLAN_RE: RegExp =
@@ -201,6 +301,21 @@ const FORCE_LOCK_RE =
  * 2-Tier Token-Lean Router: selects at most 1 consulting playbook (~380 tokens) when needed,
  * while leaving standard annual-plan / weekly-task / lean-org turns untouched (`matchedSkill: null`).
  */
+const STRATEGIC_ROUTES: [CeoActiveSkill, RegExp][] = [
+  [
+    'market-scan',
+    /quet thi truong|quy mo thi truong|thi truong .{0,40}(the nao|ra sao|dang)|doi thu|phan khuc khach|nhom khach nen giu|tam sam som/,
+  ],
+  ['swot-tows', /swot|tows|diem manh|diem yeu|noi luc/],
+  ['options-gate', /phuong an|ban can|nga re|co canh bao som|so sanh 3 huong/],
+  ['sbsc-map', /sbsc|5 tang|ban do nhan qua|the diem can bang/],
+  ['apqc-breakdown', /apqc|boc tach quy trinh|thuoc do van hanh|quy trinh va thuoc do/],
+];
+
+function matchStrategicSkill(folded: string): CeoActiveSkill | null {
+  return STRATEGIC_ROUTES.find(([, re]) => re.test(folded))?.[0] ?? null;
+}
+
 export function routeConsultingSkill(params: {
   text: string;
   explicitMode?: CeoSkillMode;
@@ -218,13 +333,37 @@ export function routeConsultingSkill(params: {
   const lastAdvisor = [...history].reverse().find((m) => m.role === 'advisor');
   const prevGrill = lastAdvisor?.insight?.grill;
 
+  const isAutoMode = !params.explicitMode || params.explicitMode === 'auto';
+  const newAmount = parseAnyMoney(params.text) ?? 0;
+  const prevAmount = prevGrill ? parseAnyMoney(prevGrill.topic ?? '') : 0;
+  const isNewInvestmentTopic =
+    isAutoMode &&
+    Boolean(prevGrill) &&
+    newAmount >= 50_000_000 &&
+    newAmount !== prevAmount &&
+    GRILL_INVEST_VERB_RE.test(folded) &&
+    GRILL_QUESTION_RE.test(folded) &&
+    !FORCE_LOCK_RE.test(folded);
+  const isUrgentUnrelated = isAutoMode && GRILL_URGENT_EXIT_RE.test(folded);
+
   if (
     prevGrill &&
     prevGrill.branch >= 1 &&
     prevGrill.branch <= 4 &&
     !PLAN_ESCAPE_RE.test(folded) &&
+    !isUrgentUnrelated &&
     (!params.explicitMode || params.explicitMode === 'auto' || params.explicitMode === 'grill-me')
   ) {
+    if (isNewInvestmentTopic) {
+      return {
+        matchedSkill: 'grill-me',
+        grillBranch: 1,
+        grillTopic: params.text.trim().slice(0, 140),
+        grillAnswers: [],
+        hardCounters,
+        reason: 'grill_topic_switch_reset',
+      };
+    }
     const nextAnswers = [...prevGrill.answers, params.text.trim()].slice(0, 4);
     const nextBranch = FORCE_LOCK_RE.test(folded)
       ? 5
@@ -260,9 +399,10 @@ export function routeConsultingSkill(params: {
 
   // Preserve standard plan / weekly / lean / estimate replies when in `auto` mode unless a clear consulting intent is stated
   const isStandardPlanOrWeekly =
-    /\b(lap ke hoach|ke hoach nam|nam toi|nam sau|nam 20\d\d|viec tuan|tuan nay|uoc giup|cu uoc|khoang \d+\s*ty)\b/.test(
-      folded,
-    ) && hardCounters.length === 0;
+    (EXPLICIT_WEEKLY_RE.test(folded) ||
+      /\b(lap ke hoach|ke hoach nam|uoc giup|cu uoc)\b/.test(folded) ||
+      (folded.length <= 80 && /\b(nam toi|nam sau|nam 20\d\d)\b/.test(folded))) &&
+    hardCounters.length === 0;
   if (isStandardPlanOrWeekly) {
     return { matchedSkill: null, hardCounters: [], reason: 'standard_plan_or_weekly' };
   }
@@ -282,6 +422,15 @@ export function routeConsultingSkill(params: {
     };
   }
 
+  const strategic = matchStrategicSkill(folded);
+  if (strategic) {
+    return {
+      matchedSkill: strategic,
+      hardCounters,
+      reason: `keyword_${strategic.replace('-', '_')}`,
+    };
+  }
+
   if (hardCounters.length > 0) {
     return {
       matchedSkill: hardCounters[0].recommendedSkill,
@@ -291,7 +440,7 @@ export function routeConsultingSkill(params: {
   }
 
   if (
-    /co chai|nut that|chan doan|bat mach|om nhieu viec|nen lam gi truoc|lam gi truoc|uu tien gi|bat dau tu dau|cho dang ket|can cong ty|kim cong ty|tim viec dang can|giao tre|tre don|tre hen|hang hong|hang loi/.test(
+    /quyet dinh quan trong nhat|tom tat [^.?!]{0,30}(quyet dinh|tuan)|co chai|nut that|chan doan|bat mach|om nhieu viec|nen lam gi truoc|lam gi truoc|uu tien gi|bat dau tu dau|cho dang ket|can cong ty|kim cong ty|tim viec dang can|giao tre|tre don|tre hen|hang hong|hang loi/.test(
       folded,
     )
   ) {
@@ -312,14 +461,14 @@ export function routeConsultingSkill(params: {
     return { matchedSkill: 'whale-curve', hardCounters, reason: 'keyword_whale_curve' };
   }
   if (
-    /mua may|mua sam lon|xay xuong|mo chi nhanh|mo them quan|mo them cua hang|dau tu lon|lam erp|vay dau tu|vay them/.test(
+    /mua may|mua them [^.?!]{0,24}(dau keo|xe|may|kho|container|may chu)|mua [0-9]+ ?(dau keo|xe|may)|mua sam lon|xay xuong|mo chi nhanh|mo them quan|mo them cua hang|dau tu lon|lam erp|vay dau tu|vay them/.test(
       folded,
     )
   ) {
     return { matchedSkill: 'capex-gate', hardCounters, reason: 'keyword_capex_gate' };
   }
   if (
-    /doi no|thu no|cong no qua han|khach no|cham tra|khach chua tra|dam phan|thuong luong|tra gia|ep gia|xin giam gia|kich ban zalo|nhac no/.test(
+    /doi no|thu no|cong no qua han|khach no|cham tra|khach chua tra|dam phan|thuong luong|tra gia|ep gia|xin giam gia|kich ban zalo|nhac no|soan [^.?!]{0,20}(tin nhan|zalo)|tin nhan zalo|nhac [^.?!]{0,24}tra no/.test(
       folded,
     )
   ) {
@@ -428,6 +577,9 @@ function inferCapexCategory(text: string, industry: CeoIndustry): RcfCategory {
   if (/xay xuong|nha xuong|pccc/.test(folded)) {
     return 'factory_construction';
   }
+  if (/dau keo|xe tai|xe container|mua them xe|doi xe|xe dau|so mi mooc|mooc/.test(folded)) {
+    return 'vehicle_fleet';
+  }
   return industry === 'retail_fnb' ? 'new_branch' : 'machinery_import';
 }
 
@@ -464,6 +616,38 @@ function whaleTierLabel(tier: string): string {
     return 'Lãi mỏng, tốn công';
   }
   return 'Ổn định';
+}
+
+/** Like formatMoney but keeps 2 decimals for billions so 1,8 tỷ × 1,35 reads "2,43 tỷ". */
+function formatMoneyPrecise(vnd: number): string {
+  if (vnd >= 1_000_000_000) {
+    return `${String(Math.round((vnd / 1_000_000_000) * 100) / 100).replace('.', ',')} tỷ`;
+  }
+  return formatMoney(vnd);
+}
+
+const LEGACY_DOMAIN_KEYS = new Set<string>(['manufacturing', 'retail_fnb', 'education']);
+
+/** Pull the investment action + amount out of a grill topic ("chi 1,8 tỷ mua thêm 3 đầu kéo cũ"). */
+export function summarizeGrillTopic(topic: string): {
+  amountVnd: number;
+  amountLabel: string;
+  core: string;
+} {
+  const amountVnd = parseAnyMoney(topic ?? '') ?? 0;
+  const amountLabel = amountVnd > 0 ? formatMoney(amountVnd) : '';
+  let text = (topic ?? '').replace(/\s+/g, ' ').trim();
+  text = text.replace(/\s*(có nên|nên không|được không|hay không)[\s\S]*$/i, '');
+  text = text.replace(/[?!]+\s*$/, '');
+  text = text.replace(/\d[\d.,]*\s*(tỷ|tỉ|ty|triệu|trieu|tr|nghìn|ngàn|k)\b(\s*(đồng|đ))?/i, ' ');
+  text = text.replace(
+    /^(em|anh|chị|tôi|công ty|cty)?\s*(đang\s+)?(định|muốn|dự định|tính|cân nhắc|đang tính)\s+/i,
+    '',
+  );
+  text = text.replace(/^(chi|bỏ ra|dùng)\s+/i, '').replace(/\s+(chi|bỏ ra)\s+/i, ' ');
+  const verb = text.match(/(mua|đầu tư|thuê|mở|xây|vay|sắm|nâng cấp)[^,.;?]*/i);
+  const core = verb ? verb[0].replace(/\s+/g, ' ').trim().slice(0, 70) : '';
+  return { amountVnd, amountLabel, core };
 }
 
 function buildGrillBranchPayload(params: {
@@ -507,10 +691,16 @@ function buildGrillBranchPayload(params: {
 
   const rw = buildRunwaySummary(fin, company);
 
-  const defaultTrialVnd = Math.max(
-    15_000_000,
-    Math.round((fin.burnMillion * 0.08) / 5) * 5 * 1_000_000,
+  const capexVnd =
+    hasStatedCapital && rcf.inputs.baseCost > 0
+      ? Math.round(rcf.inputs.baseCost * 1_000_000)
+      : Math.round(fin.burnMillion * 3 * 1_000_000);
+  const defaultTrialVnd = Math.min(
+    120_000_000,
+    Math.max(15_000_000, Math.round((capexVnd * 0.05) / 5_000_000) * 5_000_000),
   );
+  const domain = resolveDomainProfile(company, [topic, ...answers]);
+  const topicInfo = summarizeGrillTopic(topic);
   const q4StatedVnd = answers[3] ? parseAnyMoney(answers[3]) : undefined;
   const trialCapVnd = q4StatedVnd && q4StatedVnd > 0 ? q4StatedVnd : defaultTrialVnd;
   const trialCapLabel = formatMoney(trialCapVnd);
@@ -518,9 +708,8 @@ function buildGrillBranchPayload(params: {
   const fixedDisplay = fin.hasOwnerFixed
     ? formatMoney(company.monthlyFixedCost)
     : `${formatMoney(fin.burnMillion * 1e6)} (tạm ước)`;
-  const capDisplay = hasStatedCapital
-    ? formatMoney(rcf.forecast.p80RequiredCapital * 1e6)
-    : `${formatMoney(rcf.forecast.p80RequiredCapital * 1e6)} (tạm ước)`;
+  const p80Label = formatMoneyPrecise(rcf.forecast.p80RequiredCapital * 1e6);
+  const capDisplay = hasStatedCapital ? p80Label : `${p80Label} (tạm ước)`;
 
   const baseMetrics = [
     {
@@ -605,7 +794,9 @@ function buildGrillBranchPayload(params: {
         `Em đã ghi nhận mức chịu lỗ tối đa: ${answers[0]}.`,
         `Câu hỏi 2/4 — Chỗ đang kẹt thật sự: Nhiều nơi thấy bận nhưng khi đo thử 5 ca làm việc thì mất nhiều giờ nhất ở khâu chờ đợi và làm lại. Hiện tại ${company.name} đang kẹt nhất ở đâu?`,
       ].join('\n\n'),
-      quickReplies: industryCheck[company.industry],
+      quickReplies: LEGACY_DOMAIN_KEYS.has(domain.key)
+        ? industryCheck[company.industry]
+        : [...domain.grillChips],
       insight: {
         kind: 'grill',
         skill: 'grill-me',
@@ -706,7 +897,7 @@ function buildGrillBranchPayload(params: {
     insight: {
       kind: 'grill',
       skill: 'grill-me',
-      badge: 'Kết luận',
+      badge: 'Đề xuất sau 4 câu hỏi',
       headline: verdictHeadline,
       gateAlert,
       metrics: baseMetrics,
@@ -716,8 +907,129 @@ function buildGrillBranchPayload(params: {
         branchLabels: GRILL_BRANCH_LABELS,
         answers,
         ifThenRules,
-        applyPrompt: `Đưa kết luận vừa chốt vào Kế hoạch năm: thử 2 tuần thu tiền đặt cọc trước, chi thử tối đa ${trialCapLabel}`,
+        applyPrompt: `Đưa kết luận vừa chốt vào Kế hoạch năm: ${
+          topicInfo.core
+            ? `thử nghiệm 2 tuần trước khi chi ${topicInfo.amountLabel} ${topicInfo.core}`
+            : 'thử 2 tuần thu tiền đặt cọc trước'
+        }, chi thử tối đa ${trialCapLabel}`,
       },
+    },
+  };
+}
+
+function buildDebtCollectionPlaybook(params: {
+  company: CeoCompany;
+  text: string;
+  fin: ReturnType<typeof deriveCompanyFinancials>;
+  catalogPlaybook: string;
+  hcLines: string[];
+}): ExecutedPlaybookResult {
+  const { company, text, fin } = params;
+  const domain = resolveDomainProfile(company, [text]);
+  const nearDebt = text.match(
+    /(?:nợ|công nợ|thu|đòi|còn)[^0-9]{0,40}(\d[\d.,]*\s*(?:tỷ|tỉ|triệu|trieu|tr))/i,
+  );
+  const statedDebt = nearDebt ? (parseAnyMoney(nearDebt[1]) ?? 0) : 0;
+  const fallbackDebt =
+    fin.statedVnd && fin.statedVnd >= 50_000_000
+      ? fin.statedVnd
+      : Math.max(50_000_000, Math.round(fin.arOverdueMillion * 0.5) * 1_000_000);
+  const debtVnd = statedDebt >= 50_000_000 ? statedDebt : fallbackDebt;
+  const hasStated =
+    statedDebt >= 50_000_000 || Boolean(fin.statedVnd && fin.statedVnd >= 50_000_000);
+  const est = hasStated ? '' : ' (tạm ước)';
+  const upfront = Math.round(debtVnd * 0.6);
+  const rest = debtVnd - upfront;
+  const half = Math.round(rest / 2);
+  const hardStop = Math.max(Math.round(debtVnd * 0.2), 50_000_000);
+  const d = formatMoney(debtVnd);
+  const d60 = formatMoney(upfront);
+  const d40 = formatMoney(rest);
+  const logistics = domain.key === 'logistics';
+  const noun = logistics ? 'chuyến' : domain.serviceNoun;
+  const docLine = logistics
+    ? 'bên em đã gửi đủ chứng từ, biên bản giao nhận và hóa đơn các chuyến đã chạy'
+    : `bên em đã giao đủ ${domain.serviceNoun} và hóa đơn theo thỏa thuận`;
+
+  const steps = [
+    {
+      step: 'Bước 1 · 48 giờ đầu',
+      value: `${d60} (60%)`,
+      detail: `Khách xác nhận bằng văn bản/Zalo 100% công nợ ${d} và chuyển ngay ${d60} trong 48 giờ.`,
+      highlight: false,
+    },
+    {
+      step: 'Bước 2 · 14–21 ngày',
+      value: `${d40} (40%)`,
+      detail: `Phần còn lại ${d40} chia tối đa 2 đợt (${formatMoney(half)} + ${formatMoney(rest - half)}), có ngày chuyển cụ thể trong 14–21 ngày.`,
+      highlight: false,
+    },
+    {
+      step: 'Bước 3 · Giá & chiết khấu',
+      value: 'Không giảm nợ cũ',
+      detail: `Không giảm trừ gốc khoản nợ đã phát sinh. Chỉ cân nhắc chiết khấu 2–3% cho các ${noun} mới thanh toán ngay, và chỉ sau khi đã tất toán đủ ${d}.`,
+      highlight: false,
+    },
+    {
+      step: 'Bước 4 · Ngưỡng dừng',
+      value: formatMoney(hardStop),
+      detail: `Nếu sau 21 ngày khách vẫn còn nợ trên ${formatMoney(hardStop)} hoặc lỡ 1 đợt cam kết thì ${domain.pauseNoun} cho khách này cho tới khi tất toán.`,
+      highlight: true,
+    },
+  ];
+
+  const zaloScript = [
+    `1) Tin nhắn 1 — Xác nhận công nợ: "Anh/chị [Tên] ơi, ${docLine}. Tổng công nợ bên mình đang là ${d}. Anh/chị xác nhận giúp em con số này trong hôm nay ạ."`,
+    `2) Tin nhắn 2 — Đề xuất lịch trả: "Để bên em tiếp tục ưu tiên ${noun} cho bên mình, anh/chị chuyển trước ${d60} (60%) trong 48 giờ tới; ${d40} còn lại chia 2 đợt trong 14–21 ngày, em ghi rõ ngày chuyển vào biên bản nhé."`,
+    `3) Tin nhắn 3 — Chốt ngày và điều kiện: "Khoản nợ cũ bên em giữ nguyên số tiền, không giảm trừ. Sau khi tất toán đủ, với ${noun} mới thanh toán ngay bên em sẵn sàng ưu đãi 2–3%. Anh/chị xác nhận lịch chuyển giúp em trước 16h ngày mai ạ."`,
+  ].join('\n\n');
+
+  const mathToon = `#THU_NO:no=${debtVnd}|coc60=${upfront}|con40=${rest}|dot=2|dung=${hardStop}`;
+
+  const insight: CeoAdvisorInsight = {
+    kind: 'math',
+    skill: 'negotiate',
+    badge: 'Thu hồi công nợ · 4 bước',
+    headline: `Thu hồi ${d}${est}: xác nhận 100% và nhận 60% (${d60}) trong 48 giờ, 40% còn lại chia tối đa 2 đợt trong 14–21 ngày, không giảm nợ gốc.`,
+    gateAlert: hasStated
+      ? undefined
+      : {
+          level: 'amber',
+          title: 'Số công nợ tạm ước — anh/chị nhập số thật trước khi gửi',
+          detail:
+            'Em chưa thấy anh/chị nêu số nợ cụ thể nên dùng mức tạm ước. Sửa lại số thật trước khi gửi Zalo.',
+        },
+    metrics: [
+      { label: 'Công nợ cần thu', value: d, tone: 'warn' },
+      { label: 'Thu trong 48 giờ (60%)', value: d60, tone: 'good' },
+      { label: 'Còn lại ≤2 đợt (40%)', value: d40, tone: 'neutral', sub: '14–21 ngày' },
+    ],
+    steps,
+    copyScript: {
+      title: 'Tin nhắn Zalo thu hồi công nợ (bấm Sao chép, thay tên và số thật)',
+      body: zaloScript,
+    },
+  };
+
+  return {
+    skill: 'negotiate',
+    stepLabels: [
+      'Lấy đúng số công nợ anh/chị đã nêu',
+      'Chia lịch thu 60% – 40% và ngưỡng dừng',
+      'Viết sẵn tin nhắn Zalo theo đúng ngành',
+    ],
+    mathToon,
+    playbookPrompt: [params.catalogPlaybook, ...params.hcLines, mathToon].join('\n'),
+    demoReply: {
+      text: [
+        `Công nợ cần thu là ${d}${est} — em giữ nguyên số này, không giảm nợ gốc.`,
+        `Kịch bản 4 bước: xác nhận 100% và thu ${d60} trong 48 giờ; ${d40} còn lại chia tối đa 2 đợt trong 14–21 ngày; chỉ ưu đãi 2–3% cho ${noun} mới thanh toán ngay sau khi đã tất toán; vượt ngưỡng ${formatMoney(hardStop)} thì ${domain.pauseNoun}. Anh/chị bấm “Sao chép” ở khung Zalo bên dưới để gửi.`,
+      ].join('\n\n'),
+      quickReplies: [
+        'Nếu khách xin trả trước 30% nợ cũ rồi lấy hàng thì xử lý sao?',
+        'Xem việc cần làm trong 3 ngày tới để giữ tiền mặt',
+      ],
+      insight,
     },
   };
 }
@@ -734,19 +1046,326 @@ export interface ExecutedPlaybookResult {
   };
 }
 
-export function executeConsultingPlaybook(params: {
+const SBSC_LAYER_VI: Record<CeoSbscLayerKey, string> = {
+  financial: 'Tài chính',
+  customer: 'Khách hàng',
+  process: 'Quy trình',
+  sustainability: 'Bền vững',
+  people: 'Con người',
+};
+
+const ARCHETYPE_VI: Record<CeoMetricArchetype, string> = {
+  cost: 'Chi phí',
+  cycle_time: 'Thời gian',
+  efficiency: 'Hiệu quả',
+  quality_sustainability: 'Chất lượng',
+  productivity: 'Năng suất',
+};
+
+const STRATEGY_SKILL_BLOCK: Record<string, CeoStrategyBlockKey> = {
+  'market-scan': 'market',
+  'swot-tows': 'swot',
+  'options-gate': 'options',
+  'sbsc-map': 'sbsc',
+  'apqc-breakdown': 'execution',
+};
+
+function quickToOptions(replies: string[]): CeoGrillOption[] {
+  return replies.slice(0, 3).map((replyText, i) => ({
+    id: `opt-${i + 1}`,
+    label: replyText,
+    replyText,
+    recommended: i === 0,
+  }));
+}
+
+interface StrategyDraft {
+  headline: string;
+  lines: string[];
+  quickReplies: string[];
+  metrics: CeoInsightMetric[];
+  steps: CeoInsightStepRow[];
+}
+
+function strategyDraft(
+  skill: CeoActiveSkill,
+  company: CeoCompany,
+  plan: CeoPlanDoc | null,
+): StrategyDraft {
+  const blocks = plan?.content.strategyBlocks;
+  const empty: StrategyDraft = {
+    headline: 'Chưa có Kế hoạch năm để dựng khối chiến lược',
+    lines: [
+      `${company.name} chưa có Kế hoạch năm nên em chưa dựng được khối này bằng số thật. Anh/chị bấm lập Kế hoạch năm trước, em sẽ điền sẵn rồi mình chỉnh lại.`,
+    ],
+    quickReplies: ['Lập kế hoạch năm cho công ty', 'Hỏi kỹ trước khi quyết'],
+    metrics: [],
+    steps: [],
+  };
+  if (!plan) {
+    return empty;
+  }
+
+  if (skill === 'market-scan') {
+    const m = blocks?.market;
+    if (!m) {
+      return empty;
+    }
+    const som = m.tiers[m.tiers.length - 1];
+    return {
+      headline: 'Thị trường, khách nên giữ và đối thủ đang ép mình',
+      lines: [
+        `Thị trường chia 3 tầng: ${m.tiers.map((t) => `${t.label} ${formatMoney(t.valueVnd)}`).join(' → ')}.`,
+        m.goodSegments[0]
+          ? `Nhóm nên giữ: ${m.goodSegments[0].name}.`
+          : 'Chưa có nhóm khách nên giữ.',
+        m.badSegments[0] ? `Nhóm cần tính lại: ${m.badSegments[0].name}.` : '',
+        `Quy tắc chốt: ${m.takeawayRule}`,
+      ].filter(Boolean),
+      quickReplies: [
+        'Chốt khối thị trường này',
+        'Chỉnh lại nhóm khách nên giữ',
+        'Sang phân tích SWOT',
+      ],
+      metrics: som
+        ? [{ label: som.label, value: formatMoney(som.valueVnd), tone: 'good', sub: som.note }]
+        : [],
+      steps: m.competitors.map((c) => ({ step: c.name, value: '', detail: c.edge })),
+    };
+  }
+  if (skill === 'swot-tows') {
+    const s = blocks?.swot;
+    if (!s) {
+      return empty;
+    }
+    return {
+      headline: 'Điểm mạnh, điểm yếu và 4 nước đi',
+      lines: [
+        `Có ${s.strengths.length} điểm mạnh, ${s.weaknesses.length} điểm yếu, ${s.opportunities.length} cơ hội, ${s.threats.length} mối đe dọa, mỗi ý đều kèm số hoặc bằng chứng.`,
+        ...s.towsMoves.map((t) => `- ${t.kind}: ${t.action}`),
+      ],
+      quickReplies: ['Chốt khối SWOT này', 'Chọn nước đi làm trước', 'Sang bàn cân 3 phương án'],
+      metrics: [],
+      steps: s.towsMoves.map((t) => ({ step: t.kind, value: '', detail: t.action })),
+    };
+  }
+  if (skill === 'options-gate') {
+    const o = blocks?.options;
+    if (!o) {
+      return empty;
+    }
+    return {
+      headline: o.question,
+      lines: [
+        ...o.choices.map(
+          (c) =>
+            `- ${c.key}. ${c.title}: bỏ ra ${formatMoney(c.upfrontVnd)}, lãi thêm ${formatMoney(c.upsideVnd)} mỗi năm, hoàn vốn ${String(c.paybackMonths).replace('.', ',')} tháng${c.recommended ? ' (em nghiêng về phương án này)' : ''}.`,
+        ),
+        `Có ${o.ifThenRules.length} cờ cảnh báo sớm dạng Nếu... thì...`,
+      ],
+      quickReplies: o.choices.map((c) => `Chọn phương án ${c.key}`),
+      metrics: o.choices.map((c) => ({
+        label: `Phương án ${c.key}`,
+        value: formatMoney(c.upfrontVnd),
+        tone: c.recommended ? ('good' as const) : ('neutral' as const),
+        sub: c.riskNote,
+      })),
+      steps: o.ifThenRules.map((r) => ({
+        step: r.ownerRole,
+        value: '',
+        detail: `${r.trigger} → ${r.action}`,
+      })),
+    };
+  }
+
+  const rollups = computeTargetRollups(plan.content);
+  if (skill === 'sbsc-map') {
+    const layers = computeSbscLayerRollups(plan.content, rollups);
+    return {
+      headline: 'Bản đồ nhân quả 5 tầng',
+      lines: layers.map(
+        (l) =>
+          `- ${SBSC_LAYER_VI[l.key]}: ${l.entries.length} mục tiêu, tiến độ ${l.progressPct}%${l.entries.length === 0 ? ' (đang trống)' : ''}.`,
+      ),
+      quickReplies: [
+        'Chốt bản đồ 5 tầng',
+        'Thêm mục tiêu cho tầng đang trống',
+        'Sang bóc tách quy trình',
+      ],
+      metrics: layers.map((l) => ({
+        label: SBSC_LAYER_VI[l.key],
+        value: `${l.progressPct}%`,
+        tone: l.entries.length === 0 ? ('warn' as const) : ('neutral' as const),
+        sub: `${l.entries.length} mục tiêu`,
+      })),
+      steps: layers.map((l) => ({
+        step: SBSC_LAYER_VI[l.key],
+        value: `${l.progressPct}%`,
+        detail: l.drivesKey ? `Kéo tầng ${SBSC_LAYER_VI[l.drivesKey]}` : 'Tầng trên cùng',
+      })),
+    };
+  }
+
+  const rows = plan.content.functions.flatMap((fn) =>
+    fn.targets.map((t) => ({ t, kind: inferMetricArchetype(t) })),
+  );
+  return {
+    headline: 'Mục tiêu gắn quy trình và thước đo',
+    lines: [
+      `Có ${rows.length} mục tiêu; mỗi mục tiêu được gắn 1 loại thước đo để đo hằng tuần.`,
+      ...rows.slice(0, 6).map((r) => `- ${r.t.title}: ${ARCHETYPE_VI[r.kind]}.`),
+    ],
+    quickReplies: ['Chốt bóc tách quy trình', 'Đưa đầu việc đo được vào tuần này'],
+    metrics: [],
+    steps: rows.slice(0, 8).map((r) => ({
+      step: r.t.title,
+      value: ARCHETYPE_VI[r.kind],
+      detail: r.t.apqcProcess ?? 'Chưa gắn quy trình',
+    })),
+  };
+}
+
+/** Numbers-backed answer when the owner reports a named competitor cutting price. */
+function buildPriceCutCounterMove(
+  company: CeoCompany,
+  text: string,
+  fin: ReturnType<typeof deriveCompanyFinancials>,
+): { line: string; metrics: CeoInsightMetric[] } | null {
+  const folded = foldVietnamese(text);
+  const cut =
+    folded.match(/giam gia\s*(?:khoang\s*)?(\d{1,2})\s*%/) ??
+    folded.match(/(\d{1,2})\s*%[^.]{0,20}(?:giam gia|ha gia|re hon)/);
+  if (!cut || !/doi thu|ben kia|canh tranh|hai cuong|donasco|ha gia|giam gia/.test(folded)) {
+    return null;
+  }
+  const pct = Math.min(40, Math.max(1, Number(cut[1])));
+  const owner = extractOwnerContext(company, [text]);
+  const rival = owner.namedCompetitors[0] ?? 'đối thủ chính';
+  const domain = resolveDomainProfile(company, [text]);
+  const gm = domain.grossMargin;
+  const matchedGm = Math.round(((gm - pct) / (100 - pct)) * 1000) / 10;
+  const revVnd = fin.revMillion * 1_000_000;
+  const lostGrossVnd = Math.round(revVnd * ((gm - Math.max(matchedGm, 0)) / 100));
+  const topShare = 0.2;
+  const protectedVnd = Math.round(revVnd * topShare);
+  const line = [
+    `Phản đòn khi ${rival} giảm giá ${pct}%: không chạy đua giá.`,
+    `- Nếu hạ giá theo, biên lãi gộp từ ${gm}% còn khoảng ${String(matchedGm).replace('.', ',')}% — mất khoảng ${formatMoney(lostGrossVnd)} lãi gộp mỗi năm trên doanh thu ${formatMoney(revVnd)}.`,
+    `- Giữ giá cho nhóm khách chiếm 80% doanh thu, đổi lại cam kết giao đúng hẹn và chứng từ đủ; chỉ giảm có điều kiện (trả trong 30 ngày, ký ≥12 tháng) cho khoảng 20% khách lớn nhất (~${formatMoney(protectedVnd)} doanh thu).`,
+    `- Mỗi tuần theo dõi ${domain.customerNoun} đang hỏi giá bên ${rival}; nếu mất quá 2 ${domain.customerNoun} lớn trong 30 ngày thì họp lại giá.`,
+  ].join('\n');
+  return {
+    line,
+    metrics: [
+      { label: `${rival} giảm giá`, value: `${pct}%`, tone: 'warn' },
+      {
+        label: 'Biên lãi gộp nếu hạ giá theo',
+        value: `${String(matchedGm).replace('.', ',')}%`,
+        tone: matchedGm < gm * 0.7 ? 'bad' : 'warn',
+        sub: `Hiện khoảng ${gm}%`,
+      },
+    ],
+  };
+}
+
+function buildStrategyPlaybook(params: {
+  skill: CeoActiveSkill;
+  company: CeoCompany;
+  plan: CeoPlanDoc | null;
+  playbook: string;
+  hcLines: string[];
+  text?: string;
+  fin?: ReturnType<typeof deriveCompanyFinancials>;
+}): ExecutedPlaybookResult {
+  const { skill, company, plan } = params;
+  const draft = strategyDraft(skill, company, plan);
+  const counter =
+    skill === 'market-scan' && params.fin
+      ? buildPriceCutCounterMove(company, params.text ?? '', params.fin)
+      : null;
+  if (counter) {
+    draft.lines = [...draft.lines, counter.line];
+    draft.metrics = [...draft.metrics, ...counter.metrics].slice(0, 4);
+  }
+  const label = CEO_SKILL_CATALOG[skill].shortLabel;
+  const mathToon = plan?.content.strategyBlocks
+    ? `#KHOI:${STRATEGY_SKILL_BLOCK[skill] ?? 'market'}|muc=${draft.lines.length}`
+    : '#KHOI:chua_co_ke_hoach';
+  return {
+    skill,
+    stepLabels: [
+      'Đọc số liệu công ty và Kế hoạch năm',
+      `Dựng khối ${label.toLowerCase()}`,
+      'Chọn câu hỏi chốt kèm 3 lựa chọn bấm nhanh',
+    ],
+    mathToon,
+    playbookPrompt: [params.playbook, ...params.hcLines, mathToon].join('\n'),
+    demoReply: {
+      text: draft.lines.join('\n'),
+      quickReplies: draft.quickReplies,
+      insight: {
+        kind: 'math',
+        skill,
+        blockKey: STRATEGY_SKILL_BLOCK[skill],
+        grillOptions: quickToOptions(draft.quickReplies),
+        badge: label,
+        headline: draft.headline,
+        metrics: draft.metrics,
+        steps: draft.steps,
+      },
+    },
+  };
+}
+
+type PlaybookParams = Parameters<typeof runConsultingPlaybook>[0];
+
+/** Runs the playbook, then adds deterministic charts drawn from the owner's own numbers. */
+export function executeConsultingPlaybook(params: PlaybookParams): ExecutedPlaybookResult | null {
+  const result = runConsultingPlaybook(params);
+  if (!result || result.demoReply.insight.visualBlocks?.length) {
+    return result;
+  }
+  const fin = deriveCompanyFinancials(params.company, params.plan, params.text);
+  const visualBlocks = buildVisualBlocks({
+    skill: result.skill,
+    domain: resolveDomainProfile(params.company, [params.text]),
+    cashVnd: fin.hasOwnerCash ? params.company.cashOnHand : null,
+    burnVnd: fin.hasOwnerFixed ? fin.monthlyFixedCostVnd : null,
+    revenueVnd: fin.hasOwnerRevenue ? params.company.revenueLastYear : null,
+  });
+  if (visualBlocks.length) {
+    result.demoReply.insight.visualBlocks = visualBlocks;
+  }
+  return result;
+}
+
+function runConsultingPlaybook(params: {
   route: SkillRouteDecision;
   company: CeoCompany;
   plan: CeoPlanDoc | null;
   files: CeoFile[];
   text: string;
+  history?: CeoMessage[];
 }): ExecutedPlaybookResult | null {
   const skill = params.route.matchedSkill;
   if (!skill) {
     return null;
   }
 
-  const fin = deriveCompanyFinancials(params.company, params.plan, params.text);
+  // A follow-up such as "soạn tin Zalo nhắc nợ" carries no amount; reuse the debt the owner already stated.
+  const priorDebtText =
+    !parseAnyMoney(params.text) && /no|zalo|thu|doi/.test(foldVietnamese(params.text))
+      ? [...(params.history ?? [])]
+          .reverse()
+          .find(
+            (m) =>
+              m.role === 'owner' &&
+              /\bno\b|cong no/.test(foldVietnamese(m.text)) &&
+              (parseAnyMoney(m.text) ?? 0) >= 50_000_000,
+          )?.text
+      : undefined;
+  const finText = priorDebtText ? `${params.text}. ${priorDebtText}` : params.text;
+  const fin = deriveCompanyFinancials(params.company, params.plan, finText);
   const runway = computeRunway({
     cash: fin.cashMillion,
     burn: fin.burnMillion,
@@ -761,6 +1380,21 @@ export function executeConsultingPlaybook(params: {
   );
 
   switch (skill) {
+    case 'market-scan':
+    case 'swot-tows':
+    case 'options-gate':
+    case 'sbsc-map':
+    case 'apqc-breakdown':
+      return buildStrategyPlaybook({
+        skill,
+        company: params.company,
+        plan: params.plan,
+        playbook: catalogEntry.playbook,
+        hcLines,
+        text: params.text,
+        fin,
+      });
+
     case 'grill-me': {
       const topicText = params.route.grillTopic || params.text.trim().slice(0, 120);
       const cat = inferCapexCategory(topicText, params.company.industry);
@@ -790,6 +1424,7 @@ export function executeConsultingPlaybook(params: {
         hardCounters: params.route.hardCounters,
         hasStatedCapital: Boolean(topicStatedVnd && topicStatedVnd > 0),
       });
+      demoReply.insight.grillOptions = quickToOptions(demoReply.quickReplies);
       return {
         skill,
         stepLabels: [
@@ -922,8 +1557,13 @@ export function executeConsultingPlaybook(params: {
         retail_fnb: `Tiền thuê mặt bằng và hao hụt nguyên liệu giờ vắng khách đang làm giảm tiền lãi thực nhận (cần kiểm kho hằng tuần và giữ khách cũ).`,
         services: `Người giỏi nhất đang mất nhiều giờ sửa lại việc cũ thay vì chăm sóc nhóm khách mang lại phần lớn doanh thu.`,
       };
+      const dDomain = resolveDomainProfile(params.company, [params.text]);
+      const useDomainLevers = dDomain.key !== 'manufacturing' && dDomain.key !== 'retail_fnb';
       let bottleneck =
-        params.plan?.content.bottleneck || bottleneckByIndustry[params.company.industry];
+        params.plan?.content.bottleneck ||
+        (useDomainLevers
+          ? `${dDomain.moneyLeak.charAt(0).toUpperCase()}${dDomain.moneyLeak.slice(1)} đang giữ lại khoảng ${unlockLabel} tiền mặt.`
+          : bottleneckByIndustry[params.company.industry]);
       if (mentionsLateAndCash) {
         bottleneck = `Cần giữ tiền mặt trước rồi gỡ ngay đơn giao trễ — thu nợ nhanh hơn giúp lấy về khoảng ${unlockLabel}.`;
       }
@@ -950,14 +1590,18 @@ export function executeConsultingPlaybook(params: {
           {
             role: 'finance',
             title: 'Về tiền mặt',
-            verdict: `${cashLeadSentence} Thu nợ sớm hơn 14 ngày và giảm tồn kho 10 ngày sẽ thu về thêm khoảng ${partialMissing ? unlockAmount : unlockLabel}.`,
+            verdict: `${cashLeadSentence} ${
+              useDomainLevers
+                ? `Thu nợ sớm hơn 14 ngày và ${dDomain.levers[0].charAt(0).toLowerCase()}${dDomain.levers[0].slice(1).replace(/\.$/, '')} sẽ thu về thêm khoảng ${partialMissing ? unlockAmount : unlockLabel}.`
+                : `Thu nợ sớm hơn 14 ngày và giảm tồn kho 10 ngày sẽ thu về thêm khoảng ${partialMissing ? unlockAmount : unlockLabel}.`
+            }`,
           },
           {
             role: 'strategy',
             title: 'Về khách hàng',
             verdict: fin.hasOwnerRevenue
-              ? `Lãi trên vốn thường gặp trong ngành khoảng ${roicPctStr}%/năm (tạm ước theo ngành). Nên ưu tiên giao đúng hẹn cho nhóm khách đặt đều, giảm nhận các đơn lẻ đòi sửa riêng.`
-              : 'Chưa nhập doanh thu năm ngoái. Nên ưu tiên giao đúng hẹn cho nhóm khách đặt đều, giảm nhận các đơn lẻ đòi sửa riêng.',
+              ? `Lãi trên vốn thường gặp trong ngành khoảng ${roicPctStr}%/năm (tạm ước theo ngành). ${useDomainLevers ? dDomain.levers[1] : 'Nên ưu tiên giao đúng hẹn cho nhóm khách đặt đều, giảm nhận các đơn lẻ đòi sửa riêng.'}`
+              : `Chưa nhập doanh thu năm ngoái. ${useDomainLevers ? dDomain.levers[1] : 'Nên ưu tiên giao đúng hẹn cho nhóm khách đặt đều, giảm nhận các đơn lẻ đòi sửa riêng.'}`,
           },
           {
             role: 'ops',
@@ -971,7 +1615,9 @@ export function executeConsultingPlaybook(params: {
             label: 'Tiền có thể thu hồi thêm',
             value: `+${unlockLabel}`,
             tone: hasFileReceivables ? 'good' : 'neutral',
-            sub: 'Khi thu nợ nhanh hơn 14 ngày & giảm tồn kho',
+            sub: useDomainLevers
+              ? 'Khi thu nợ nhanh hơn 14 ngày'
+              : 'Khi thu nợ nhanh hơn 14 ngày & giảm tồn kho',
           },
           {
             label: 'Tiền mặt đủ trả chi phí',
@@ -986,13 +1632,21 @@ export function executeConsultingPlaybook(params: {
             sub: 'Nên giữ tối đa 2 việc lớn để không quá tải',
           },
         ],
+        ...(useDomainLevers
+          ? {
+              copyScript: {
+                title: 'Tin nhắn Zalo nhắc công nợ (bấm Sao chép, thay tên và số thật)',
+                body: dDomain.debtScript,
+              },
+            }
+          : {}),
       };
 
       return {
         skill,
         stepLabels: [
           'Kiểm tra Tiền mặt · Khách hàng · Vận hành',
-          'Tính lượng tiền đang kẹt ở công nợ và tồn kho',
+          'Tính lượng tiền đang kẹt ở công nợ và vận hành',
           'Chọn 1 chỗ đang cản công ty nhất và 2 việc cần làm trước',
         ],
         mathToon,
@@ -1000,7 +1654,7 @@ export function executeConsultingPlaybook(params: {
         demoReply: {
           text: [
             `Qua kiểm tra Tiền mặt, Khách hàng và Vận hành cho ${params.company.name}, chỗ đang cản công ty nhất hiện nay là: ${bottleneck.charAt(0).toLowerCase()}${bottleneck.slice(1)}`,
-            `- Việc cần làm số 1: Thu hồi nợ quá hạn và thu đặt cọc 40–50% đơn mới để có thêm khoảng ${unlockAmount} tiền mặt.\n- Việc cần làm số 2: Ưu tiên giao đúng hẹn cho khách đặt đều; hạn chế nhận đơn lẻ làm riêng lãi mỏng.\n- Chưa làm lúc này: Chưa vay tiền mua sắm lớn khi chưa xử lý xong chỗ kẹt trên.`,
+            `- Việc cần làm số 1: Thu hồi nợ quá hạn và thu đặt cọc 40–50% đơn mới để có thêm khoảng ${unlockAmount} tiền mặt.\n- Việc cần làm số 2: ${useDomainLevers ? dDomain.levers[1] : 'Ưu tiên giao đúng hẹn cho khách đặt đều; hạn chế nhận đơn lẻ làm riêng lãi mỏng.'}\n- Chưa làm lúc này: Chưa vay tiền mua sắm lớn khi chưa xử lý xong chỗ kẹt trên.`,
             `Bước tiếp theo: Anh/chị chọn một hướng bên dưới để em tính chi tiết ngay.`,
           ].join('\n\n'),
           quickReplies: [
@@ -1341,7 +1995,9 @@ export function executeConsultingPlaybook(params: {
       return {
         skill,
         stepLabels: [
-          'Kiểm tra thời gian chạy thực tế hiện tại',
+          rcf.referenceClass.category === 'vehicle_fleet'
+            ? 'Kiểm tra tỷ lệ xe chạy rỗng và số chuyến hiện tại'
+            : 'Kiểm tra thời gian chạy thực tế hiện tại',
           `Tính khoản tiền dự phòng phát sinh cho ${rcf.referenceClass.label.toLowerCase()}`,
           'Chia khoản đầu tư thành 3 bước nhỏ an toàn',
         ],
@@ -1351,11 +2007,15 @@ export function executeConsultingPlaybook(params: {
           text: [
             `Khoan chi ngay cả khoản tiền lớn anh/chị nhé. Với việc ${rcf.referenceClass.label.toLowerCase()} dự tính ${formatMoney(baseCost * 1e6)}${capEst}, thực tế thường phát sinh lên khoảng ${formatMoney(rcf.forecast.p80RequiredCapital * 1e6)}${hasStatedCap ? ' (tạm ước theo ngành)' : ''} và mất chừng ${schedMonthsStr} tháng mới ổn định.`,
             capCashBullet,
-            `Bước tiếp theo: Xem 3 bước chia nhỏ trên thẻ bên dưới — tuần này đo thử 5 ca làm việc thực tế xem máy hiện tại đã chạy quá 70% thời gian chưa rồi mới tính bước 2.`,
+            rcf.referenceClass.category === 'vehicle_fleet'
+              ? 'Bước tiếp theo: Xem 3 bước chia nhỏ trên thẻ bên dưới — tuần này đo tỷ lệ xe chạy rỗng và số chuyến mỗi xe của đội hiện tại rồi mới tính bước 2.'
+              : `Bước tiếp theo: Xem 3 bước chia nhỏ trên thẻ bên dưới — tuần này đo thử 5 ca làm việc thực tế xem máy hiện tại đã chạy quá 70% thời gian chưa rồi mới tính bước 2.`,
           ].join('\n\n'),
           quickReplies: [
             'Hỏi kỹ 4 câu trước khi chi khoản tiền này',
-            'Hiện tại máy đã chạy kín trên 80% thời gian rồi',
+            rcf.referenceClass.category === 'vehicle_fleet'
+              ? 'Xe hiện tại đã chạy kín trên 80% số chuyến rồi'
+              : 'Hiện tại máy đã chạy kín trên 80% thời gian rồi',
             'Đưa phương án chia 3 bước nhỏ vào Kế hoạch năm',
           ],
           insight,
@@ -1373,6 +2033,23 @@ export function executeConsultingPlaybook(params: {
       const isBuy = /mua may|nha cung cap|mua nguyen lieu|thue mat bang/.test(
         foldVietnamese(params.text),
       );
+      const negFolded = foldVietnamese(params.text);
+      const isDebtCollection =
+        !isBuy &&
+        hasStatedNeg &&
+        /(no qua han|cong no|nhac no|doi no|thu no|khach no|khach cham tra|cham tra|no cu|dang no)/.test(
+          negFolded,
+        ) &&
+        !/xin giam gia|ep gia|tra gia/.test(negFolded);
+      if (isDebtCollection) {
+        return buildDebtCollectionPlaybook({
+          company: params.company,
+          text: params.text,
+          fin,
+          catalogPlaybook: catalogEntry.playbook,
+          hcLines,
+        });
+      }
       const ack = computeAckerman({
         mode: isBuy ? 'buy' : 'sell',
         target: targetVnd,
@@ -1586,3 +2263,5 @@ export function executeConsultingPlaybook(params: {
 function roundDiff(a: number, b: number): number {
   return Math.round((a - b + Number.EPSILON) * 100) / 100;
 }
+
+export * from './loader';

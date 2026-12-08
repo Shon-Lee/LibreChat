@@ -2,6 +2,9 @@ import {
   CEO_LIMITS,
   CEO_FUNCTIONS,
   foldVietnamese,
+  inferSbscLayer,
+  inferMetricArchetype,
+  normalizeTargetMoneyVnd,
   CEO_DEFAULT_ESTIMATED_HEADCOUNT,
 } from 'librechat-data-provider';
 import type {
@@ -16,63 +19,35 @@ import type {
   CeoPlanContent,
   CeoWeeklyDraft,
   CeoFunctionKey,
+  CeoSbscLayerKey,
+  CeoStrategyBlocks,
+  CeoMetricArchetype,
 } from 'librechat-data-provider';
 import { formatMoney, formatNumber, formatValue } from './numbers';
+import { buildStrategyBlocks } from './blocks';
+import { resolveDomainProfile, getDomainProfile, extractOwnerContext } from './domain';
+import { DOMAIN_TEMPLATES } from './domainTemplates';
+import { buildOperationalModel, earlyWarningFor } from './model';
+import type { CeoDomainKey, DomainProfile } from './domain';
+import type {
+  IndustryTemplate,
+  PlanFileFacts,
+  RoleTemplate,
+  RoutineTemplate,
+  Slot,
+  TargetDraft,
+  TemplateContext,
+} from './templateTypes';
 
-type TargetDraft = CeoPlanDraft['functions'][number]['targets'][number];
-type Slot = 'lead' | 'sales' | 'marketing' | 'ops' | 'finance' | 'people';
-
-interface RoleTemplate extends CeoRole {
-  /** Frontline role whose headcount absorbs the rest of the company and whose hours scale. */
-  bulk?: boolean;
-  /** Folded keywords that identify this role in an owner-provided role list. */
-  match: RegExp;
-}
-
-interface RoutineTemplate {
-  role: string;
-  fn: CeoFunctionKey;
-  title: string;
-  hours: number;
-  automatable?: boolean;
-}
-
-/** Numbers read from the owner's uploaded files that replace the industry guesses. */
-export interface PlanFileFacts {
-  fileName: string;
-  /** Share of late orders, in percent. */
-  lateRate?: number;
-  /** Gross margin, in percent (gross profit ÷ revenue). */
-  grossMargin?: number;
-}
-
-interface TemplateContext {
-  year: number;
-  facts?: PlanFileFacts;
-  rev0: number;
-  revT: number;
-  headcount: number;
-  company: CeoCompany;
-  owner: (slot: Slot) => string;
-}
-
-interface IndustryTemplate {
-  label: string;
-  growth: number;
-  grossMargin: { from: number; to: number };
-  /** Share of yearly revenue by month (sums to 100). */
-  season: number[];
-  roles: RoleTemplate[];
-  slots: Record<Slot, string>;
-  routines: RoutineTemplate[];
-  bulkTitles: { fn: CeoFunctionKey; title: string }[];
-  notDo: string[];
-  /** "Nút thắt lớn nhất": one sentence with a number, from last year's revenue and file facts. */
-  bottleneck: (rev0: number, facts?: PlanFileFacts) => string;
-  focus: Record<CeoFunctionKey, string>;
-  extraTargets: (ctx: TemplateContext) => Partial<Record<CeoFunctionKey, TargetDraft[]>>;
-  leanIdeas: (owner: (slot: Slot) => string, cost: (key: string) => number) => CeoLeanIdea[];
-}
+export type {
+  IndustryTemplate,
+  PlanFileFacts,
+  RoleTemplate,
+  RoutineTemplate,
+  Slot,
+  TargetDraft,
+  TemplateContext,
+} from './templateTypes';
 
 const round = (value: number, digits = 1) => Math.round(value * 10 ** digits) / 10 ** digits;
 const roundMoney = (value: number, step = 1e6) => Math.round(value / step) * step;
@@ -295,7 +270,7 @@ const manufacturing: IndustryTemplate = {
     finance: 'Thu tiền nhanh hơn, giữ lãi gộp',
     people: 'Không tăng người, mỗi người làm ra nhiều hơn',
   },
-  extraTargets: ({ owner, facts }) => ({
+  extraTargets: ({ owner, facts, rev0 }) => ({
     sales: [
       target({
         title: 'Khách lớn ký hợp đồng cả năm',
@@ -312,13 +287,18 @@ const manufacturing: IndustryTemplate = {
     ops: [
       onTime(facts, owner('ops')),
       target({
-        title: 'Bớt hàng hỏng',
-        metric: 'Tỷ lệ hàng hỏng',
+        title: 'Giảm tỷ lệ giấy phế phẩm & làm lại',
+        metric: 'Tỷ lệ phế phẩm và làm lại',
         unit: '%',
-        from: 3.5,
-        to: 2,
+        from: 6.8,
+        to: 3.2,
         ownerRole: owner('ops'),
         budget: 40e6,
+        sbscLayer: 'sustainability',
+        swotRef: 'W2',
+        apqcProcess: 'Kiểm soát hao hụt nguyên liệu & Tuân thủ an toàn',
+        metricArchetype: 'quality_sustainability',
+        sourceNote: `Em ước giảm 3,6 điểm phế phẩm tiết kiệm khoảng ${formatMoney(roundMoney(rev0 * 0.01))}/năm giấy và công làm lại.`,
       }),
     ],
     finance: [
@@ -489,13 +469,17 @@ const retailFnb: IndustryTemplate = {
     ],
     ops: [
       target({
-        title: 'Bớt hao hụt nguyên liệu',
+        title: 'Giảm hao hụt nguyên liệu hủy cuối ngày',
         metric: 'Tỷ lệ hao hụt',
         unit: '%',
         from: 6,
         to: 4,
         ownerRole: owner('ops'),
         budget: 30e6,
+        sbscLayer: 'sustainability',
+        swotRef: 'W2',
+        apqcProcess: 'Kiểm soát hao hụt nguyên liệu & Tuân thủ an toàn',
+        metricArchetype: 'quality_sustainability',
       }),
       target({
         title: 'Ra món nhanh hơn',
@@ -667,6 +651,19 @@ const services: IndustryTemplate = {
         ownerRole: owner('ops'),
         budget: 10e6,
       }),
+      target({
+        title: 'Giảm tỷ lệ làm lại & trễ cam kết hợp đồng',
+        metric: 'Tỷ lệ làm lại và trễ cam kết',
+        unit: '%',
+        from: 8,
+        to: 3,
+        ownerRole: owner('ops'),
+        budget: 15e6,
+        sbscLayer: 'sustainability',
+        swotRef: 'W2',
+        apqcProcess: 'Kiểm soát hao hụt nguyên liệu & Tuân thủ an toàn',
+        metricArchetype: 'quality_sustainability',
+      }),
     ],
     finance: [
       target({
@@ -710,9 +707,18 @@ export const CEO_TEMPLATES: Record<CeoIndustry, IndustryTemplate> = {
 /** Growth the demo applies to last year's revenue for each industry. */
 export const ceoIndustryGrowth = (industry: CeoIndustry): number => CEO_TEMPLATES[industry].growth;
 
-/** Default roles for an industry sized to the company's headcount (frontline role absorbs the rest). */
-export function ceoDefaultRoles(industry: CeoIndustry, headcount: number): CeoRole[] {
-  const template = CEO_TEMPLATES[industry];
+/** Template for a domain: its own when it has one, else the stored industry bucket's. */
+export function templateForDomain(domain: CeoDomainKey, industry?: CeoIndustry): IndustryTemplate {
+  return DOMAIN_TEMPLATES[domain] ?? CEO_TEMPLATES[industry ?? getDomainProfile(domain).industry];
+}
+
+/** Default roles for an industry (or finer domain) sized to the headcount; frontline role absorbs the rest. */
+export function ceoDefaultRoles(
+  industry: CeoIndustry,
+  headcount: number,
+  domain?: CeoDomainKey,
+): CeoRole[] {
+  const template = domain ? templateForDomain(domain, industry) : CEO_TEMPLATES[industry];
   const office = template.roles.filter((role) => !role.bulk);
   const officeCount = office.reduce((sum, role) => sum + role.headcount, 0);
   return template.roles.map(({ key, name, headcount: defaultCount, monthlyCost, bulk }) => ({
@@ -746,16 +752,168 @@ export interface PlanBuildOptions {
   revenueSource: CeoSourceKind;
   revenueNote?: string;
   facts?: PlanFileFacts;
+  /** Owner wording (e.g. the onboarding message) that helps pick the domain and name competitors. */
+  extraText?: string;
+}
+
+/** Domain of a company from its name, description, custom industry and any extra owner text. */
+export function companyDomain(
+  company: CeoCompany,
+  extraTexts: Array<string | undefined> = [],
+): DomainProfile {
+  return resolveDomainProfile(company, extraTexts);
+}
+
+const LAYER_APQC: Record<CeoSbscLayerKey, string> = {
+  financial: 'Quản trị dòng tiền & Công nợ',
+  customer: 'Tiếp thị & Giữ chân khách đặt đều',
+  process: 'Điều phối sản xuất & Giao đúng hẹn',
+  sustainability: 'Kiểm soát phế phẩm, hao hụt & An toàn',
+  people: 'Đào tạo tay nghề & Chuẩn hóa ca kíp',
+};
+const LAYER_SWOT: Record<CeoSbscLayerKey, string> = {
+  financial: 'O1',
+  customer: 'S1',
+  process: 'W1',
+  sustainability: 'W2',
+  people: 'S2',
+};
+const LAYER_ARCHETYPE: Record<CeoSbscLayerKey, CeoMetricArchetype> = {
+  financial: 'efficiency',
+  customer: 'efficiency',
+  process: 'cycle_time',
+  sustainability: 'quality_sustainability',
+  people: 'productivity',
+};
+
+/** Adds the SBSC layer, SWOT link, plain-Vietnamese process and metric archetype unless already set. */
+function decorateTarget(fnKey: CeoFunctionKey, draft: TargetDraft): TargetDraft {
+  const layer: CeoSbscLayerKey =
+    draft.sbscLayer ?? (fnKey === 'people' ? 'people' : inferSbscLayer(fnKey, draft));
+  const inferred = inferMetricArchetype(draft);
+  let defaultArchetype: CeoMetricArchetype = LAYER_ARCHETYPE[layer];
+  if (
+    layer !== 'people' &&
+    layer !== 'process' &&
+    layer !== 'sustainability' &&
+    (inferred === 'cost' || inferred === 'cycle_time')
+  ) {
+    defaultArchetype = inferred;
+  }
+  const archetype: CeoMetricArchetype = draft.metricArchetype ?? defaultArchetype;
+  return {
+    ...draft,
+    sbscLayer: layer,
+    swotRef:
+      draft.swotRef ?? (layer === 'financial' && fnKey === 'finance' ? 'T1' : LAYER_SWOT[layer]),
+    apqcProcess: draft.apqcProcess ?? LAYER_APQC[layer],
+    metricArchetype: archetype,
+  };
+}
+
+/**
+ * Strategy blocks for a plan that predates them: revenue baseline and target are read from the
+ * lead sales target, falling back to the company profile; owners come from each function's lead target.
+ */
+export function buildStrategyBlocksForPlan(
+  company: CeoCompany,
+  plan: CeoPlanContent,
+): CeoStrategyBlocks {
+  const salesTarget = plan.functions.find((fn) => fn.key === 'sales')?.targets[0];
+  const toVnd = (value: number | null | undefined) =>
+    value != null && salesTarget ? normalizeTargetMoneyVnd(value, salesTarget.unit) : null;
+  const rev0 = toVnd(salesTarget?.from) ?? Math.max(0, company.revenueLastYear);
+  const domain = companyDomain(company);
+  const growth = templateForDomain(domain.key, company.industry).growth;
+  const revT = toVnd(salesTarget?.to) ?? rev0 * growth;
+  const fallbackOwner = plan.roles[0]?.key ?? 'owner';
+  const owner = (slot: Slot) => {
+    const fnKey: CeoFunctionKey = slot === 'lead' ? 'finance' : slot;
+    const fn = plan.functions.find((item) => item.key === fnKey);
+    return slot === 'lead' ? fallbackOwner : (fn?.targets[0]?.ownerRole ?? fallbackOwner);
+  };
+  return buildStrategyBlocks(company, rev0 || revT / growth, revT, undefined, owner, {
+    domain,
+    ownerContext: extractOwnerContext(company),
+  });
+}
+
+const SBSC_LAYERS: CeoSbscLayerKey[] = [
+  'financial',
+  'customer',
+  'process',
+  'sustainability',
+  'people',
+];
+
+/**
+ * After the per-function slice, makes sure all five balanced-scorecard layers still have a target:
+ * a missing layer takes a dropped target of that layer in place of a duplicate-layer target.
+ */
+function ensureAllSbscLayers(
+  functions: { key: CeoFunctionKey; targets: TargetDraft[] }[],
+  leftovers: Partial<Record<CeoFunctionKey, TargetDraft[]>>,
+): void {
+  const layerCounts = () => {
+    const counts = new Map<CeoSbscLayerKey, number>();
+    for (const fn of functions) {
+      for (const entry of fn.targets) {
+        const layer = entry.sbscLayer as CeoSbscLayerKey;
+        counts.set(layer, (counts.get(layer) ?? 0) + 1);
+      }
+    }
+    return counts;
+  };
+  for (const missing of SBSC_LAYERS) {
+    if (layerCounts().has(missing)) {
+      continue;
+    }
+    for (const fn of functions) {
+      const pool = leftovers[fn.key] ?? [];
+      const index = pool.findIndex((entry) => entry.sbscLayer === missing);
+      if (index < 0) {
+        continue;
+      }
+      const counts = layerCounts();
+      // Replace the last target of this function whose layer appears more than once (never the first target).
+      let slot = -1;
+      for (let i = fn.targets.length - 1; i >= 1; i--) {
+        if ((counts.get(fn.targets[i].sbscLayer as CeoSbscLayerKey) ?? 0) > 1) {
+          slot = i;
+          break;
+        }
+      }
+      if (slot < 0 && fn.targets.length < CEO_LIMITS.targetsPerFunction) {
+        fn.targets.push(pool[index]);
+        break;
+      }
+      if (slot >= 0) {
+        fn.targets[slot] = pool[index];
+        break;
+      }
+    }
+  }
 }
 
 /** A complete 5-function annual plan for the company from its industry template. */
 export function buildPlanDraft(company: CeoCompany, options: PlanBuildOptions): CeoPlanDraft {
-  const template = CEO_TEMPLATES[company.industry];
+  const domain: DomainProfile = companyDomain(company, [options.extraText]);
+  const ownerContext = extractOwnerContext(company, [options.extraText]);
+  const template = templateForDomain(domain.key, company.industry);
   const hasOwnerHeadcount = company.headcount > 0 || company.roles.length > 0;
   const targetHeadcount =
     company.headcount > 0 ? company.headcount : CEO_DEFAULT_ESTIMATED_HEADCOUNT;
+  // Roles stocked from another industry's template (e.g. teachers in a trucking firm) are replaced.
+  const stockKeys = new Set(CEO_TEMPLATES[company.industry].roles.map((role) => role.key));
+  const templateKeys = new Set(template.roles.map((role) => role.key));
+  const staleStock =
+    template !== CEO_TEMPLATES[company.industry] &&
+    company.roles.length > 0 &&
+    company.roles.every((role) => stockKeys.has(role.key) && !templateKeys.has(role.key));
   const roles: CeoRole[] = (
-    company.roles.length ? company.roles : ceoDefaultRoles(company.industry, targetHeadcount)
+    company.roles.length && !staleStock
+      ? company.roles
+      : ceoDefaultRoles(company.industry, targetHeadcount, domain.key)
   ).slice(0, CEO_LIMITS.roles);
   const keys = new Set(roles.map((role) => role.key));
   const owner = (slot: Slot): string => {
@@ -795,27 +953,16 @@ export function buildPlanDraft(company: CeoCompany, options: PlanBuildOptions): 
   const facts = options.facts;
   const ctx: TemplateContext = { year: options.year, rev0, revT, headcount, company, owner, facts };
   const extra = template.extraTargets(ctx);
-  const newCustomerValue: Record<CeoIndustry, number> = {
-    manufacturing: 250e6,
-    retail_fnb: 850e3,
-    services: 12e6,
-  };
-  const newCustomers = Math.max(
-    5,
-    Math.round(((revT - rev0) * 0.5) / newCustomerValue[company.industry]),
-  );
-  const customerUnit: Record<CeoIndustry, string> = {
-    manufacturing: 'khách',
-    retail_fnb: 'thành viên',
-    services: 'học viên',
-  };
-  const marketingShare: Record<CeoIndustry, number> = {
-    manufacturing: 0.008,
-    retail_fnb: 0.03,
-    services: 0.05,
-  };
+  const newCustomers = Math.max(5, Math.round(((revT - rev0) * 0.5) / domain.customerValue));
+  const unit = domain.customerNoun;
+  const unitCap = `${unit[0].toUpperCase()}${unit.slice(1)}`;
+  const marketingShare = domain.marketingShare;
+  const rolesPayroll = roles.reduce((sum, role) => sum + role.headcount * role.monthlyCost, 0);
+  const effectiveFixed = Math.max(company.monthlyFixedCost, rolesPayroll);
   const runway =
-    company.monthlyFixedCost > 0 ? round(company.cashOnHand / company.monthlyFixedCost) : null;
+    company.monthlyFixedCost > 0 && effectiveFixed > 0
+      ? round(company.cashOnHand / effectiveFixed)
+      : null;
   const growthPct = Math.round((template.growth - 1) * 100);
   const revenueSourceNote =
     options.revenueNote ??
@@ -840,13 +987,13 @@ export function buildPlanDraft(company: CeoCompany, options: PlanBuildOptions): 
     ],
     marketing: [
       target({
-        title: `${customerUnit[company.industry][0].toUpperCase()}${customerUnit[company.industry].slice(1)} mới có đơn đầu tiên`,
-        metric: `${customerUnit[company.industry]} mới`,
-        unit: customerUnit[company.industry],
+        title: `${unitCap} mới có đơn đầu tiên`,
+        metric: `${unitCap} mới`,
+        unit,
         from: null,
         to: newCustomers,
         ownerRole: owner('marketing'),
-        budget: roundMoney(revT * marketingShare[company.industry]),
+        budget: roundMoney(revT * marketingShare),
         digits: 0,
         sourceNote: `Em tính giả định một nửa phần doanh thu tăng thêm (${formatMoney(revT - rev0)}) đến từ khách mới.`,
       }),
@@ -871,11 +1018,11 @@ export function buildPlanDraft(company: CeoCompany, options: PlanBuildOptions): 
     ],
     people: [
       target({
-        title: 'Giữ nguyên số người',
-        metric: 'Số người',
+        title: 'Giữ chân người giỏi',
+        metric: 'Người giỏi nghỉ việc',
         unit: 'người',
-        from: headcount,
-        to: headcount,
+        from: null,
+        to: Math.max(1, Math.round(headcount * 0.08)),
         ownerRole: owner('people'),
         budget: roundMoney(headcount * 1.5e6),
         source: hasOwnerHeadcount ? 'owner' : 'estimate',
@@ -908,17 +1055,42 @@ export function buildPlanDraft(company: CeoCompany, options: PlanBuildOptions): 
         ownerRole: owner('lead'),
         budget: 0,
         source: 'owner',
-        sourceNote: `Em tính từ tiền mặt ${formatMoney(company.cashOnHand)} chia chi phí cố định ${formatMoney(company.monthlyFixedCost)}/tháng.`,
+        sourceNote: `Em tính từ tiền mặt ${formatMoney(company.cashOnHand)} chia chi phí cố định ${formatMoney(effectiveFixed)}/tháng.`,
       }),
     );
   }
+  const leftovers: Partial<Record<CeoFunctionKey, TargetDraft[]>> = {};
   const functions = CEO_FUNCTIONS.map((key) => {
     const merged = [...base[key], ...(extra[key] ?? [])];
+    leftovers[key] = merged
+      .slice(CEO_LIMITS.targetsPerFunction)
+      .map((entry) => decorateTarget(key, entry));
     return {
       key,
       focus: template.focus[key],
-      targets: merged.slice(0, CEO_LIMITS.targetsPerFunction),
+      targets: merged
+        .slice(0, CEO_LIMITS.targetsPerFunction)
+        .map((entry) => decorateTarget(key, entry)),
     };
+  });
+  ensureAllSbscLayers(functions, leftovers);
+  for (const fn of functions) {
+    const lead = fn.targets[0];
+    if (lead && !lead.earlyWarning) {
+      Object.assign(lead, earlyWarningFor(domain.key, fn.key));
+    }
+  }
+  const targetIds: Partial<Record<CeoFunctionKey, string[]>> = {};
+  for (const fn of functions) {
+    targetIds[fn.key] = fn.targets.map((_, index) => `${fn.key}-${index + 1}`);
+  }
+  const operational = buildOperationalModel({
+    domain: domain.key,
+    company,
+    rev0,
+    revT,
+    owner,
+    targetIds,
   });
 
   const assumptions: CeoPlanDraft['assumptions'] = [
@@ -957,7 +1129,9 @@ export function buildPlanDraft(company: CeoCompany, options: PlanBuildOptions): 
   return {
     year: options.year,
     headline: `Năm ${options.year}: doanh thu ${formatNumber(revTTy)} tỷ (+${growthPct}%), ${headcountGoal}, không tuyển thêm văn phòng`,
-    bottleneck: template.bottleneck(rev0, facts).slice(0, 300),
+    bottleneck:
+      domainBottleneck(domain, ownerContext, rev0).slice(0, 300) ||
+      template.bottleneck(rev0, facts).slice(0, 300),
     notDo: template.notDo.slice(0, CEO_LIMITS.notDo),
     functions,
     roles,
@@ -967,7 +1141,32 @@ export function buildPlanDraft(company: CeoCompany, options: PlanBuildOptions): 
       .map((idea) => ({ ...idea, roleKeys: idea.roleKeys.filter((key) => keys.has(key)) }))
       .slice(0, CEO_LIMITS.leanIdeas),
     assumptions,
+    strategyBlocks: buildStrategyBlocks(company, rev0, revT, facts, owner, {
+      domain,
+      ownerContext,
+    }),
+    ...operational,
   };
+}
+
+/** One-sentence bottleneck in the owner's own numbers when they stated some (logistics, receivable-heavy domains). */
+function domainBottleneck(
+  domain: DomainProfile,
+  ctx: ReturnType<typeof extractOwnerContext>,
+  rev0: number,
+): string {
+  if (!domain.arHeavy || (!ctx.arDelayText && ctx.emptyReturnOrWastePct == null)) {
+    return '';
+  }
+  const parts: string[] = [];
+  if (domain.key === 'logistics' && ctx.emptyReturnOrWastePct != null) {
+    parts.push(`xe chạy rỗng chiều về ${ctx.emptyReturnOrWastePct}%`);
+  }
+  if (ctx.arDelayText) {
+    parts.push(`khách trả chậm ${ctx.arDelayText} ngày`);
+  }
+  const lost = formatMoney(roundMoney(rev0 * 0.06, 1e8));
+  return `${parts[0][0].toUpperCase()}${parts.join(' và ').slice(1)} đang giam tiền và làm hụt cỡ ${lost}/năm lãi gộp (tạm ước).`;
 }
 
 interface WeeklyTaskTemplate {
@@ -1030,7 +1229,7 @@ const WEEKLY_TASKS: Record<CeoFunctionKey, WeeklyTaskTemplate[]> = {
     {
       title: 'Ghi 3 lỗi lặp lại nhiều nhất và cách chặn',
       hours: 4,
-      match: /hong|loi|hao hut/,
+      match: /hong|loi|hao hut|phe pham|lam lai|tre cam ket/,
       result: '3 lỗi nhiều nhất, cách chặn, người giữ từng lỗi',
     },
     {
@@ -1126,7 +1325,11 @@ export function buildWeeklyDraft(plan: Pick<CeoPlanContent, 'functions'>): CeoWe
           ? firstMilestone.replace(/^Tuần này:\s*/, '')
           : task.result,
         hoursLimit: isCustomVerdictTarget ? 4 : task.hours,
-        moneyLimit: roundMoney(planTarget.budget / 52, 1e5),
+        // Only marketing spends a weekly share of its yearly budget; every other task is capped small.
+        moneyLimit:
+          fn.key === 'marketing'
+            ? roundMoney(planTarget.budget / 52, 1e5)
+            : Math.min(5e6, roundMoney(planTarget.budget / 52, 1e5)),
         targetId: planTarget.id,
       });
     }

@@ -98,8 +98,9 @@ if (!fs.existsSync('client/dist/assets') || !fs.readdirSync('client/dist/assets'
   throw new Error('Missing client assets');
 copy('client/dist', path.join(runtime, 'client/dist'));
 copy('client/public', path.join(runtime, 'client/public'));
-// Empty deployment skills are intentional; do not ship an unrelated skill catalog.
+// Ship only the distilled CEO OS skills under skill/ (no unrelated skill catalog).
 fs.mkdirSync(path.join(runtime, 'skill'), { recursive: true });
+copy('skill', path.join(runtime, 'skill'));
 copy(
   'deploy/ceo-os',
   path.join(stage, 'deploy/ceo-os'),

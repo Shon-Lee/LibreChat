@@ -578,7 +578,12 @@ export function computeWeitzman({
 /* 5. Flyvbjerg RCF P80 CAPEX Gate + Lego Modularity                                          */
 /* ------------------------------------------------------------------------------------------ */
 
-export type RcfCategory = 'factory_construction' | 'machinery_import' | 'erp_it' | 'new_branch';
+export type RcfCategory =
+  | 'factory_construction'
+  | 'machinery_import'
+  | 'erp_it'
+  | 'new_branch'
+  | 'vehicle_fleet';
 
 const RCF_CLASSES: Record<
   RcfCategory,
@@ -614,6 +619,14 @@ const RCF_CLASSES: Record<
     tailRiskProb: 0.18,
     tailCostMultiplier: 4.47,
     scheduleMultiplier: 2.1,
+  },
+  vehicle_fleet: {
+    label: 'Mua thêm xe / đầu kéo / đội xe',
+    meanCostOverrun: 0.22,
+    p80CostMultiplier: 1.35,
+    tailRiskProb: 0.2,
+    tailCostMultiplier: 1.7,
+    scheduleMultiplier: 1.3,
   },
   new_branch: {
     label: 'Mở chi nhánh / cửa hàng mới',
@@ -685,23 +698,42 @@ export function computeRcf({
       capitalShortfallAtP80,
       insolvencyVerdict,
     },
-    legoModularAlternative: [
-      {
-        phase: 'Bước 1 (2 tuần đầu · hầu như không tốn tiền)',
-        action:
-          'Đo thử 5 ca làm việc thực tế xem máy hiện tại có bận trên 70% thời gian không; phần vượt tạm gửi gia công ngoài.',
-      },
-      {
-        phase: `Bước 2 (Tháng 1–2 · khoảng ${legoUnitCost} triệu)`,
-        action:
-          'Thuê hoặc mua thử 1 cụm nhỏ làm ra tiền ngay trong tháng đầu thay vì đầu tư cả dây chuyền.',
-      },
-      {
-        phase: 'Bước 3 (Lấy tiền thu được mở tiếp)',
-        action:
-          'Chỉ đầu tư phần tiếp theo khi bước 2 chạy đều trên 75% công suất và tự trả được chi phí hằng tháng.',
-      },
-    ],
+    legoModularAlternative:
+      category === 'vehicle_fleet'
+        ? [
+            {
+              phase: 'Bước 1 (2 tuần đầu · hầu như không tốn tiền)',
+              action:
+                'Đo tỷ lệ xe chạy rỗng và số chuyến/xe/tháng của đội đầu kéo hiện tại; nếu xe còn rỗng trên 30% thì ghép hàng chiều về trước khi mua thêm.',
+            },
+            {
+              phase: `Bước 2 (Tháng 1–2 · khoảng ${legoUnitCost} triệu)`,
+              action:
+                'Thuê hoặc mua thử 1 đầu kéo, chạy cho khách ký hợp đồng đều để xem có phủ được chi phí cố định của xe không.',
+            },
+            {
+              phase: 'Bước 3 (Lấy tiền thu được mở tiếp)',
+              action:
+                'Chỉ mua thêm xe tiếp theo khi xe mới chạy đều trên 75% số chuyến mục tiêu và khách chính trả trong 45 ngày.',
+            },
+          ]
+        : [
+            {
+              phase: 'Bước 1 (2 tuần đầu · hầu như không tốn tiền)',
+              action:
+                'Đo thử 5 ca làm việc thực tế xem máy hiện tại có bận trên 70% thời gian không; phần vượt tạm gửi gia công ngoài.',
+            },
+            {
+              phase: `Bước 2 (Tháng 1–2 · khoảng ${legoUnitCost} triệu)`,
+              action:
+                'Thuê hoặc mua thử 1 cụm nhỏ làm ra tiền ngay trong tháng đầu thay vì đầu tư cả dây chuyền.',
+            },
+            {
+              phase: 'Bước 3 (Lấy tiền thu được mở tiếp)',
+              action:
+                'Chỉ đầu tư phần tiếp theo khi bước 2 chạy đều trên 75% công suất và tự trả được chi phí hằng tháng.',
+            },
+          ],
   };
 }
 
@@ -739,7 +771,7 @@ export function computeRuleOfFive({
 
   const verdict =
     sampleMedian < 70
-      ? `Chưa bận hết công suất: đo 5 ca thực tế chỉ chạy khoảng ${sampleMedian}% thời gian (từ ${minVal}% đến ${maxVal}%). Phần lớn thời gian đang mất ở khâu chờ nguyên liệu, đổi mẫu và sửa lỗi.`
+      ? `Chưa bận hết công suất: đo 5 lần thực tế chỉ chạy khoảng ${sampleMedian}% thời gian (từ ${minVal}% đến ${maxVal}%). Phần lớn thời gian đang mất ở khâu chờ đợi, đổi việc và làm lại.`
       : `Đã chạy gần hết công suất (${sampleMedian}% thời gian). Có thể mở rộng nhưng nên chia thành từng bước nhỏ.`;
 
   return {
