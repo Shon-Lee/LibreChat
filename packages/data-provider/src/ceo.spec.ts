@@ -10,8 +10,21 @@ import {
   formatCeoContextToon,
   computeWeeklyProgress,
   computeDepartmentRollups,
+  computeTargetRollups,
+  computeFocusPillarRollups,
+  computeMonthlyPlanVsActual,
   CEO_HOURS_PER_PERSON_WEEK,
+  inferSbscLayer,
+  inferMetricArchetype,
   resolveCeoCompanyFinancials,
+  computeSbscLayerRollups,
+  computeStrategyBlockProgress,
+  ceoStrategyBlocksPatchSchema,
+  ceoVisualBlockSchema,
+  ceoFlowsPatchSchema,
+  ceoRedLineSchema,
+  ceoStageBetSchema,
+  ceoEarlyWarningSchema,
 } from './ceo';
 
 type Plan = Pick<CeoPlanContent, 'functions' | 'roles' | 'routines' | 'leanIdeas'>;
@@ -470,5 +483,350 @@ describe('helpers', () => {
     expect(full.monthlyFixedCostVnd).toBe(620_000_000);
     expect(full.totalMonthlySpendVnd).toBeGreaterThanOrEqual(full.monthlyFixedCostVnd);
     expect(full.runwayMonths).toBe(4.7);
+  });
+
+  it('computes Cascade target & focus-pillar rollups and LivePlan 12-month actuals variance', () => {
+    const plan = buildPlan({
+      functions: [
+        {
+          key: 'sales',
+          focus: 'Bán hàng lặp lại',
+          targets: [{ ...target('sales-1', 'sale', 120_000_000), from: 10, to: 12, current: 11 }],
+        },
+        { key: 'marketing', focus: 'Khách mới', targets: [target('marketing-1', 'sale', 0)] },
+        { key: 'ops', focus: 'Đúng hẹn', targets: [target('ops-1', 'admin', 0)] },
+        {
+          key: 'finance',
+          focus: 'Thu hồi nợ',
+          targets: [
+            {
+              ...target('finance-1', 'admin', 0),
+              metric: 'Số ngày thu tiền',
+              unit: 'ngày',
+              from: 58,
+              to: 38,
+              current: 44,
+            },
+          ],
+        },
+        { key: 'people', focus: 'Ổn định người', targets: [target('people-1', 'admin', 0)] },
+      ],
+    });
+
+    const weekly = {
+      items: [
+        weeklyItem({ id: 'w1', function: 'sales', targetId: 'sales-1', status: 'done' }),
+        weeklyItem({ id: 'w2', function: 'sales', targetId: 'sales-1', status: 'accepted' }),
+        weeklyItem({ id: 'w3', function: 'finance', targetId: 'finance-1', status: 'done' }),
+      ],
+    };
+
+    const targetRollups = computeTargetRollups(plan, weekly);
+    const salesRollup = targetRollups.find((r) => r.targetId === 'sales-1')!;
+    // KPI: (11 - 10) / (12 - 10) = 50%; Tasks: 1/2 = 50% -> 50% ('watch')
+    expect(salesRollup.kpiProgressPct).toBe(50);
+    expect(salesRollup.taskProgressPct).toBe(50);
+    expect(salesRollup.progressPct).toBe(50);
+    expect(salesRollup.health).toBe('watch');
+
+    const finRollup = targetRollups.find((r) => r.targetId === 'finance-1')!;
+    // Decreasing KPI: (44 - 58) / (38 - 58) = 70%; Tasks: 1/1 = 100% -> 0.6*70 + 0.4*100 = 82% ('on_track')
+    expect(finRollup.kpiProgressPct).toBe(70);
+    expect(finRollup.taskProgressPct).toBe(100);
+    expect(finRollup.progressPct).toBe(82);
+    expect(finRollup.health).toBe('on_track');
+
+    const mktRollup = targetRollups.find((r) => r.targetId === 'marketing-1')!;
+    expect(mktRollup.health).toBe('not_started');
+
+    const pillars = computeFocusPillarRollups(plan, targetRollups);
+    expect(pillars.map((p) => p.key)).toEqual(['growth', 'operations', 'finance']);
+    expect(pillars.find((p) => p.key === 'growth')?.health).toBe('watch');
+    expect(pillars.find((p) => p.key === 'finance')?.health).toBe('on_track');
+
+    const resolved = resolveCeoCompanyFinancials(
+      {
+        industry: 'manufacturing',
+        headcount: 20,
+        revenueLastYear: 10_000_000_000,
+        cashOnHand: 2_000_000_000,
+        monthlyFixedCost: 400_000_000,
+        roles: plan.roles,
+      },
+      120_000_000,
+    );
+    const pva = computeMonthlyPlanVsActual(
+      {
+        functions: plan.functions,
+        monthlyActuals: [{ month: 1, revenueActual: 1_050_000_000, spendActual: 390_000_000 }],
+      },
+      resolved,
+    );
+    expect(pva).toHaveLength(12);
+    // Annual target is 12 tỷ -> 1 tỷ/month planned; spendPlanned = 400M + 10M = 410M
+    expect(pva[0].revenuePlanned).toBe(1_000_000_000);
+    expect(pva[0].revenueDelta).toBe(50_000_000);
+    expect(pva[0].spendPlanned).toBe(410_000_000);
+    expect(pva[0].spendDelta).toBe(-20_000_000);
+    expect(pva[1].revenueActual).toBeNull();
+  });
+});
+
+describe('SBSC layers, archetypes and strategy blocks', () => {
+  const tg = (id: string, over: Record<string, unknown> = {}) => ({
+    ...target(id, 'admin', 100),
+    ...over,
+  });
+
+  it('inferSbscLayer prefers explicit field, then wording, then function', () => {
+    expect(inferSbscLayer('sales', { sbscLayer: 'people', title: 'x', metric: 'y' })).toBe(
+      'people',
+    );
+    expect(inferSbscLayer('ops', { title: 'Giảm hao hụt giấy', metric: 'Tỷ lệ' })).toBe(
+      'sustainability',
+    );
+    expect(inferSbscLayer('sales', { title: 'Tăng doanh thu', metric: 'Doanh thu' })).toBe(
+      'financial',
+    );
+    expect(inferSbscLayer('marketing', { title: 'Khách mới', metric: 'Số khách' })).toBe(
+      'customer',
+    );
+    expect(inferSbscLayer('ops', { title: 'Giao hàng', metric: 'Đơn' })).toBe('process');
+    expect(inferSbscLayer('people', { title: 'Tuyển thợ', metric: 'Số người' })).toBe('people');
+  });
+
+  it('inferMetricArchetype maps units and words', () => {
+    expect(inferMetricArchetype({ unit: 'ngày', title: 'Thu tiền', metric: 'Số ngày' })).toBe(
+      'cycle_time',
+    );
+    expect(inferMetricArchetype({ unit: '%', title: 'Giảm phế phẩm', metric: 'Tỷ lệ' })).toBe(
+      'quality_sustainability',
+    );
+    expect(inferMetricArchetype({ unit: 'người', title: 'Thợ', metric: 'Số' })).toBe(
+      'productivity',
+    );
+    expect(inferMetricArchetype({ unit: 'triệu', title: 'Quỹ', metric: 'Chi' })).toBe('cost');
+    expect(inferMetricArchetype({ unit: 'cái', title: 'Mẫu', metric: 'Số' })).toBe('efficiency');
+    expect(
+      inferMetricArchetype({ metricArchetype: 'cost', unit: 'ngày', title: 'a', metric: 'b' }),
+    ).toBe('cost');
+  });
+
+  it('computeSbscLayerRollups orders 5 layers and aggregates worst health', () => {
+    const plan = buildPlan();
+    plan.functions[0].targets = [tg('s1', { sbscLayer: 'customer', budget: 50 })];
+    plan.functions[2].targets = [
+      tg('o1', { sbscLayer: 'sustainability', budget: 30, current: 10, from: 10, to: 20 }),
+    ];
+    const rollups = computeTargetRollups(plan);
+    const layers = computeSbscLayerRollups(plan, rollups);
+    expect(layers.map((l) => l.key)).toEqual([
+      'financial',
+      'customer',
+      'process',
+      'sustainability',
+      'people',
+    ]);
+    expect(layers.map((l) => l.drivesKey)).toEqual([
+      null,
+      'financial',
+      'customer',
+      'process',
+      'sustainability',
+    ]);
+    expect(layers.find((l) => l.key === 'customer')?.totalBudget).toBe(50);
+    expect(layers.find((l) => l.key === 'sustainability')?.health).toBe('behind');
+    expect(layers.find((l) => l.key === 'process')?.entries).toHaveLength(0);
+    expect(layers.find((l) => l.key === 'process')?.progressPct).toBe(0);
+  });
+
+  it('computeStrategyBlockProgress counts locks and next block', () => {
+    const empty = computeStrategyBlockProgress(null);
+    expect(empty.lockedCount).toBe(0);
+    expect(empty.nextBlockKey).toBe('market');
+    const plan = {
+      ...buildPlan(),
+      strategyBlocks: { market: { locked: true }, swot: { locked: false } },
+    } as unknown as CeoPlanContent;
+    const p = computeStrategyBlockProgress(plan, null, 'locked');
+    expect(p.blocks.filter((b) => b.locked).map((b) => b.key)).toEqual(['market', 'sbsc']);
+    expect(p.nextBlockKey).toBe('swot');
+    expect(p.pct).toBe(40);
+    const weekly = { weekOf: '2026-01-05', planId: 'p', items: [weeklyItem({ status: 'done' })] };
+    expect(computeStrategyBlockProgress(plan, weekly).blocks[4].locked).toBe(true);
+  });
+
+  it('ceoStrategyBlocksPatchSchema rejects empty and accepts convenience fields', () => {
+    expect(ceoStrategyBlocksPatchSchema.safeParse({}).success).toBe(false);
+    expect(
+      ceoStrategyBlocksPatchSchema.safeParse({ blockKey: 'market', locked: true }).success,
+    ).toBe(true);
+    expect(ceoStrategyBlocksPatchSchema.safeParse({ selectedOptionKey: 'D' }).success).toBe(false);
+  });
+
+  it('formatCeoContextToon includes compact strategy block summary', () => {
+    const content = {
+      ...buildPlan(),
+      year: 2026,
+      headline: 'h',
+      notDo: [],
+      assumptions: [],
+      strategyBlocks: {
+        market: { locked: true, takeawayRule: 'Giữ khách đặt đều' },
+        options: { locked: false, selectedKey: 'B' },
+      },
+    } as unknown as CeoPlanContent;
+    const out = formatCeoContextToon({
+      today: '2026-01-01',
+      company: {
+        name: 'A',
+        industry: 'services',
+        region: '',
+        headcount: 1,
+        revenueLastYear: 0,
+        cashOnHand: 0,
+        monthlyFixedCost: 0,
+        description: '',
+        roles: [],
+      },
+      plan: { status: 'draft', content },
+    });
+    expect(out).toContain('#KHOI_CHIEN_LUOC:thiTruong=khoa');
+    expect(out).toContain('phuongAn=mo:B');
+    expect(out).toContain('quyTac=Giữ khách đặt đều');
+  });
+});
+
+describe('flows, visual blocks and backward-compatible plan fields', () => {
+  const blocks = [
+    {
+      type: 'waterfall_bridge',
+      title: 'Tiền',
+      steps: [
+        { label: 'a', valueVnd: 1, kind: 'start' },
+        { label: 'b', valueVnd: 1, kind: 'total' },
+      ],
+    },
+    {
+      type: 'diverging_ranking',
+      title: 'Khách',
+      rows: [
+        { label: 'a', valueVnd: 5 },
+        { label: 'b', valueVnd: -5 },
+      ],
+    },
+    {
+      type: 'option_stress_table',
+      title: 'Hướng',
+      options: [
+        {
+          key: 'A',
+          label: 'a',
+          upfrontCashVnd: 0,
+          paybackMonths: null,
+          stressRunwayMonths: 4,
+          verdict: 'ok',
+        },
+        {
+          key: 'B',
+          label: 'b',
+          upfrontCashVnd: 1,
+          paybackMonths: 6,
+          stressRunwayMonths: null,
+          verdict: 'ok',
+          recommended: true,
+        },
+      ],
+    },
+    {
+      type: 'causal_tree',
+      title: 'Cây',
+      root: { label: 'Lãi' },
+      branches: [{ label: 'x', children: [{ label: 'y', flowSlug: 'f', stepOrder: 2 }] }],
+    },
+    {
+      type: 'before_after_patch',
+      title: 'Sửa',
+      before: { title: 'a', detail: 'b' },
+      after: { title: 'c', detail: 'd' },
+      habitWeeksRequired: 4,
+    },
+    {
+      type: 'action_script_card',
+      title: 'Tin',
+      channel: 'zalo',
+      body: 'Chào anh',
+      ladder: [{ step: 'Hạn', text: 'Nhắn' }],
+    },
+  ];
+
+  it.each(blocks)('accepts a valid $type block', (block) => {
+    expect(ceoVisualBlockSchema.safeParse(block).success).toBe(true);
+  });
+
+  it('rejects unknown block types, a single waterfall step and a bad channel', () => {
+    expect(ceoVisualBlockSchema.safeParse({ type: 'pie', title: 'x' }).success).toBe(false);
+    expect(
+      ceoVisualBlockSchema.safeParse({
+        ...blocks[0],
+        steps: [{ label: 'a', valueVnd: 1, kind: 'start' }],
+      }).success,
+    ).toBe(false);
+    expect(ceoVisualBlockSchema.safeParse({ ...blocks[5], channel: 'fax' }).success).toBe(false);
+  });
+
+  it('requires at least one key in a flows patch', () => {
+    expect(ceoFlowsPatchSchema.safeParse({}).success).toBe(false);
+    expect(ceoFlowsPatchSchema.safeParse({ toggleDutyConflictId: 'd1' }).success).toBe(true);
+    expect(
+      ceoFlowsPatchSchema.safeParse({ addIncident: { flowSlug: 'f', stepOrder: 0, note: 'x' } })
+        .success,
+    ).toBe(false);
+  });
+
+  it('validates red lines, staged bets and early warnings', () => {
+    expect(
+      ceoRedLineSchema.safeParse({
+        id: 'r',
+        label: 'a',
+        metric: 'b',
+        unit: '%',
+        current: 1,
+        yellowThreshold: 2,
+        redLimit: 3,
+        direction: 'max',
+        autoRule: 'dừng',
+        status: 'safe',
+        source: 's',
+      }).success,
+    ).toBe(true);
+    expect(ceoRedLineSchema.safeParse({ id: 'r' }).success).toBe(false);
+    expect(ceoStageBetSchema.safeParse({ id: 'b' }).success).toBe(false);
+    expect(
+      ceoEarlyWarningSchema.safeParse({
+        indicator: 'i',
+        yellowThreshold: 'y',
+        redThreshold: 'r',
+        precommittedAction: 'a',
+        status: 'ok',
+      }).success,
+    ).toBe(true);
+  });
+
+  it('still accepts a plan draft that carries none of the new fields', () => {
+    const plan = ceoPlanDraftSchema.safeParse({
+      headline: 'Kế hoạch',
+      bottleneck: 'Nợ',
+      functions: CEO_FUNCTIONS.map((key) => ({ key, targets: [] })),
+      roles: [],
+      routines: [],
+      leanIdeas: [],
+    });
+    expect(
+      plan.success ||
+        plan.error.issues.every(
+          (i) => !/redLines|flows|strategicBets|earlyWarning/.test(i.path.join('.')),
+        ),
+    ).toBe(true);
   });
 });

@@ -277,8 +277,15 @@ export const ceoDoc = (companyId: string, docId: string) =>
 export const ceoDocAction = (
   companyId: string,
   docId: string,
-  action: 'lock' | 'weekly' | 'lean',
+  action: 'lock' | 'weekly' | 'lean' | 'actuals' | 'blocks',
 ) => `${ceoDoc(companyId, docId)}/${action}`;
+export const ceoFlowsPatch = (companyId: string, docId: string) =>
+  `${ceoCompanyRoot(companyId)}/docs/${encodeURIComponent(docId)}/flows`;
+export const ceoDocShare = (companyId: string, docId: string) =>
+  `${ceoCompanyRoot(companyId)}/docs/${encodeURIComponent(docId)}/share`;
+export const ceoPublicDossier = (token: string) =>
+  `${ceoRoot}/public/dossier/${encodeURIComponent(token)}`;
+export const ceoFastOnboard = (companyId: string) => `${ceoCompanyRoot(companyId)}/fast-onboard`;
 export const ceoDocTarget = (companyId: string, docId: string, targetId: string) =>
   `${ceoDoc(companyId, docId)}/targets/${encodeURIComponent(targetId)}`;
 export const ceoDocItems = (companyId: string, docId: string) =>

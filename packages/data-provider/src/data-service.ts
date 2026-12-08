@@ -1180,6 +1180,52 @@ export const patchCeoLean = (
   payload: ceo.CeoLeanPatch,
 ): Promise<ceo.CeoPlanDoc> =>
   request.patch(endpoints.ceoDocAction(companyId, docId, 'lean'), payload);
+export const patchCeoActuals = (
+  companyId: string,
+  docId: string,
+  payload: ceo.CeoMonthlyActualPatch,
+): Promise<ceo.CeoPlanDoc> =>
+  request.patch(endpoints.ceoDocAction(companyId, docId, 'actuals'), payload);
+export const patchCeoBlocks = (
+  companyId: string,
+  docId: string,
+  payload: ceo.CeoStrategyBlocksPatch,
+): Promise<ceo.CeoPlanDoc> =>
+  request.patch(endpoints.ceoDocAction(companyId, docId, 'blocks'), payload);
+export const patchCeoFlows = (
+  companyId: string,
+  docId: string,
+  payload: ceo.CeoFlowsPatch,
+): Promise<ceo.CeoPlanDoc> => request.patch(endpoints.ceoFlowsPatch(companyId, docId), payload);
+export const manageCeoDossierShare = (
+  companyId: string,
+  docId: string,
+  payload: ceo.CeoDossierShareAction = { action: 'enable' },
+): Promise<ceo.CeoDossierShareInfo> =>
+  request.post(endpoints.ceoDocShare(companyId, docId), payload);
+export const getCeoPublicDossier = async (
+  token: string,
+): Promise<ceo.CeoPublicDossierResponse> => {
+  let response: Response;
+  try {
+    response = await fetch(endpoints.ceoPublicDossier(token), {
+      method: 'GET',
+      credentials: 'omit',
+      cache: 'no-store',
+      referrerPolicy: 'no-referrer',
+    });
+  } catch {
+    throw new Error('REQUEST_FAILED');
+  }
+  if (!response.ok) {
+    throw new Error(response.status === 404 ? 'LINK_UNAVAILABLE' : 'REQUEST_FAILED');
+  }
+  return (await response.json()) as ceo.CeoPublicDossierResponse;
+};
+export const fastOnboardCeoCompany = (
+  companyId: string,
+  payload: ceo.CeoFastOnboardInput,
+): Promise<ceo.CeoFastOnboardResult> => request.post(endpoints.ceoFastOnboard(companyId), payload);
 export const patchCeoTarget = (
   companyId: string,
   docId: string,

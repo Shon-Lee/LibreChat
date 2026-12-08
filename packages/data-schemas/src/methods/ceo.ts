@@ -15,6 +15,7 @@ import type {
   CeoDocKind,
   CeoDocStatus,
   CeoFileNumber,
+  CeoPlanDoc,
   CeoPlanContent,
   CeoThreadSummary,
   CeoWeeklyContent,
@@ -106,6 +107,13 @@ export interface CeoMethods {
   listCeoDocs(scope: CeoScope, params?: CeoDocListParams): Promise<CeoDoc[]>;
   getCeoDoc(scope: CeoScope, docId: string): Promise<CeoDoc | null>;
   getCeoPlanState(scope: CeoScope): Promise<CeoPlanState>;
+  /**
+   * Unauthenticated lookup of an annual plan by its id for the shared dossier link.
+   * Returns null for an unknown id, a non-plan doc or a missing company; the caller checks the secret.
+   */
+  getCeoSharedPlanByDocId(
+    docId: string,
+  ): Promise<{ company: CeoCompany; doc: CeoPlanDoc; files: CeoFile[] } | null>;
   getLatestCeoWeekly(scope: CeoScope): Promise<Extract<CeoDoc, { kind: 'weekly_tasks' }> | null>;
   findCeoWeekly(
     scope: CeoScope,
@@ -192,6 +200,7 @@ function toCompany(row: Lean<CeoCompanyStorage>): CeoCompany {
     id: row._id.toString(),
     name: row.name,
     industry: row.industry,
+    ...(row.customIndustry ? { customIndustry: row.customIndustry } : {}),
     region: row.region ?? '',
     headcount: row.headcount ?? 0,
     revenueLastYear: row.revenueLastYear ?? 0,
@@ -465,6 +474,33 @@ export function createCeoMethods(mongoose: typeof import('mongoose')): CeoMethod
     },
 
     getCeoDoc,
+
+    async getCeoSharedPlanByDocId(docId) {
+      if (!isId(docId)) {
+        return null;
+      }
+      const row = await CeoDoc.findOne({ _id: docId, kind: 'annual_plan' }).lean<
+        Lean<CeoDocStorage>
+      >();
+      if (!row || !isId(row.companyId)) {
+        return null;
+      }
+      const doc = toDoc(row);
+      if (doc.kind !== 'annual_plan') {
+        return null;
+      }
+      const companyRow = await CeoCompany.findOne({ _id: row.companyId, user: row.user }).lean<
+        Lean<CeoCompanyStorage>
+      >();
+      if (!companyRow) {
+        return null;
+      }
+      const fileRows = await CeoFile.find({ companyId: row.companyId, user: row.user })
+        .sort({ createdAt: -1 })
+        .limit(50)
+        .lean<Lean<CeoFileStorage>[]>();
+      return { company: toCompany(companyRow), doc, files: fileRows.map(toFile) };
+    },
 
     async getCeoPlanState(scope) {
       if (!validScope(scope)) {

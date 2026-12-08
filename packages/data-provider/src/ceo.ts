@@ -12,6 +12,30 @@ export type CeoFunctionKey = (typeof CEO_FUNCTIONS)[number];
 export const CEO_INDUSTRIES = ['retail_fnb', 'manufacturing', 'services'] as const;
 export type CeoIndustry = (typeof CEO_INDUSTRIES)[number];
 
+export const CEO_SBSC_LAYERS = [
+  'financial',
+  'customer',
+  'process',
+  'sustainability',
+  'people',
+] as const;
+export type CeoSbscLayerKey = (typeof CEO_SBSC_LAYERS)[number];
+export const ceoSbscLayerSchema = z.enum(CEO_SBSC_LAYERS);
+
+export const CEO_METRIC_ARCHETYPES = [
+  'cost',
+  'cycle_time',
+  'efficiency',
+  'quality_sustainability',
+  'productivity',
+] as const;
+export type CeoMetricArchetype = (typeof CEO_METRIC_ARCHETYPES)[number];
+export const ceoMetricArchetypeSchema = z.enum(CEO_METRIC_ARCHETYPES);
+
+export const CEO_STRATEGY_BLOCK_KEYS = ['market', 'swot', 'options', 'sbsc', 'execution'] as const;
+export type CeoStrategyBlockKey = (typeof CEO_STRATEGY_BLOCK_KEYS)[number];
+export const ceoStrategyBlockKeySchema = z.enum(CEO_STRATEGY_BLOCK_KEYS);
+
 export const CEO_LIMITS = {
   targetsPerFunction: 3,
   milestonesPerTarget: 12,
@@ -63,17 +87,160 @@ export const ceoMilestoneSchema = z.object({
 });
 export type CeoMilestone = z.infer<typeof ceoMilestoneSchema>;
 
+export const ceoRedLineSchema = z.object({
+  id: nonempty(40),
+  label: nonempty(160),
+  metric: nonempty(80),
+  unit: nonempty(30),
+  current: z.number().finite(),
+  yellowThreshold: z.number().finite(),
+  redLimit: z.number().finite(),
+  direction: z.enum(['max', 'min']),
+  autoRule: nonempty(300),
+  status: z.enum(['safe', 'watch', 'breached']),
+  source: nonempty(200),
+});
+export type CeoRedLine = z.infer<typeof ceoRedLineSchema>;
+
+export const ceoStageBetSchema = z.object({
+  id: nonempty(40),
+  title: nonempty(200),
+  assumption: nonempty(300),
+  stage1Title: nonempty(200),
+  stage1CapVnd: money,
+  gateQuestion: nonempty(300),
+  scaleTrigger: nonempty(300),
+  stage2Title: nonempty(200),
+  killTrigger: nonempty(300),
+  status: z.enum(['testing', 'scaled', 'killed']),
+});
+export type CeoStageBet = z.infer<typeof ceoStageBetSchema>;
+
+export const ceoEarlyWarningSchema = z.object({
+  indicator: nonempty(200),
+  currentReading: text(120).optional(),
+  yellowThreshold: nonempty(200),
+  redThreshold: nonempty(200),
+  precommittedAction: nonempty(300),
+  status: z.enum(['ok', 'watch', 'alert']),
+});
+export type CeoEarlyWarning = z.infer<typeof ceoEarlyWarningSchema>;
+
+export const ceoFlowStepSchema = z.object({
+  order: z.number().int().min(1).max(40),
+  action: nonempty(300),
+  actorRole: nonempty(80),
+  proofUsed: text(200),
+  handoffTo: text(80).optional(),
+  delayNote: text(200).optional(),
+  hasGate: z.boolean().optional(),
+  gateLabel: text(200).optional(),
+  status: z.enum(['ok', 'warn', 'bad']),
+});
+export type CeoFlowStep = z.infer<typeof ceoFlowStepSchema>;
+
+export const CEO_FLOW_GAP_TYPES = [
+  'mispriced_risk',
+  'handoff',
+  'missing_gate',
+  'sod_conflict',
+  'manual_excel',
+] as const;
+export const ceoFlowGapSchema = z.object({
+  id: nonempty(40),
+  stepOrder: z.number().int().min(1).max(40),
+  type: z.enum(CEO_FLOW_GAP_TYPES),
+  title: nonempty(200),
+  moneyOrHoursLeak: nonempty(200),
+  severity: z.enum(['high', 'medium']),
+});
+export type CeoFlowGap = z.infer<typeof ceoFlowGapSchema>;
+
+export const ceoFlowPatchItemSchema = z.object({
+  id: nonempty(40),
+  gapId: nonempty(40),
+  stepOrder: z.number().int().min(1).max(40),
+  speed: z.enum(['this_week', 'this_year']),
+  before: nonempty(400),
+  after: nonempty(400),
+  ownerRole: nonempty(80),
+  weeklyTaskTitle: text(200).optional(),
+  habitWeeksCompleted: z.number().int().min(0).max(4),
+  habitWeeksRequired: z.number().int().min(0).max(12),
+  hoursSavedPerWeek: z.number().finite().min(0).max(200),
+  status: z.enum(['proposed', 'approved', 'in_habit']),
+});
+export type CeoFlowPatchItem = z.infer<typeof ceoFlowPatchItemSchema>;
+
+export const ceoFlowIncidentSchema = z.object({
+  id: nonempty(40),
+  date: nonempty(40),
+  stepOrder: z.number().int().min(1).max(40),
+  note: nonempty(400),
+  amountVnd: z.number().finite().min(0).max(1e15),
+  unexpected: z.boolean(),
+  resolved: z.boolean(),
+});
+export type CeoFlowIncident = z.infer<typeof ceoFlowIncidentSchema>;
+
+export const ceoOperationalFlowSchema = z.object({
+  slug: nonempty(60),
+  title: nonempty(200),
+  summary: nonempty(500),
+  linkedTargetIds: z.array(nonempty(40)).max(20),
+  healthMetric: z.object({
+    label: nonempty(120),
+    current: nonempty(80),
+    target: nonempty(80),
+    source: nonempty(200),
+  }),
+  steps: z.array(ceoFlowStepSchema).min(1).max(20),
+  gaps: z.array(ceoFlowGapSchema).max(20),
+  patches: z.array(ceoFlowPatchItemSchema).max(30),
+  incidents: z.array(ceoFlowIncidentSchema).max(200),
+});
+export type CeoOperationalFlow = z.infer<typeof ceoOperationalFlowSchema>;
+
+export const ceoDutyConflictSchema = z.object({
+  id: nonempty(40),
+  roleKey: nonempty(40),
+  flowSlug: nonempty(60),
+  stepA: nonempty(200),
+  stepB: nonempty(200),
+  riskNote: nonempty(400),
+  compensatingRule: nonempty(400),
+  resolved: z.boolean(),
+});
+export type CeoDutyConflict = z.infer<typeof ceoDutyConflictSchema>;
+
+export const ceoIncentiveHazardSchema = z.object({
+  id: nonempty(40),
+  roleKey: nonempty(40),
+  currentRule: nonempty(300),
+  hazardNote: nonempty(400),
+  safeFormula: nonempty(400),
+  applied: z.boolean(),
+});
+export type CeoIncentiveHazard = z.infer<typeof ceoIncentiveHazardSchema>;
+
 export const ceoTargetDraftSchema = z.object({
   title: nonempty(200),
   metric: nonempty(80),
   unit: nonempty(20),
   from: z.number().finite().nullable(),
   to: z.number().finite(),
+  current: z.number().finite().nullable().optional(),
   ownerRole: nonempty(40),
   budget: money.describe('VND for the whole year'),
   milestones: z.array(ceoMilestoneSchema).min(1).max(CEO_LIMITS.milestonesPerTarget),
   source: ceoSourceKindSchema,
   sourceNote: text(300).optional(),
+  sbscLayer: ceoSbscLayerSchema.optional(),
+  swotRef: text(20).optional(),
+  apqcProcess: text(120).optional(),
+  metricArchetype: ceoMetricArchetypeSchema.optional(),
+  earlyWarning: ceoEarlyWarningSchema.optional(),
+  blockingFlowSlug: text(60).optional(),
 });
 export const ceoTargetSchema = ceoTargetDraftSchema.extend({ id: nonempty(40) });
 export type CeoTarget = z.infer<typeof ceoTargetSchema>;
@@ -122,6 +289,824 @@ export const ceoLeanPatchSchema = z
   );
 export type CeoLeanPatch = z.infer<typeof ceoLeanPatchSchema>;
 
+export const ceoMonthlyActualSchema = z.object({
+  month: z.number().int().min(1).max(12),
+  revenueActual: money.nullable().optional(),
+  spendActual: money.nullable().optional(),
+  note: text(200).optional(),
+});
+export type CeoMonthlyActual = z.infer<typeof ceoMonthlyActualSchema>;
+
+export const ceoMonthlyActualPatchSchema = z
+  .object({
+    month: z.number().int().min(1).max(12),
+    revenueActual: money.nullable().optional(),
+    spendActual: money.nullable().optional(),
+    note: text(200).optional(),
+  })
+  .refine(
+    (value) =>
+      value.revenueActual !== undefined ||
+      value.spendActual !== undefined ||
+      value.note !== undefined,
+    'EMPTY_PATCH',
+  );
+export type CeoMonthlyActualPatch = z.infer<typeof ceoMonthlyActualPatchSchema>;
+
+export const ceoMarketTierSchema = z.object({
+  key: z.enum(['tam', 'sam', 'som']),
+  label: nonempty(120),
+  valueVnd: money,
+  note: text(240),
+  source: ceoSourceKindSchema,
+});
+export type CeoMarketTier = z.infer<typeof ceoMarketTierSchema>;
+
+export const ceoGoodSegmentSchema = z.object({
+  name: nonempty(120),
+  sharePct: z.number().finite().min(0).max(100),
+  marginPct: z.number().finite().min(-100).max(100),
+  payDays: z.number().finite().min(0).max(365),
+  note: text(240),
+  source: ceoSourceKindSchema,
+});
+export type CeoGoodSegment = z.infer<typeof ceoGoodSegmentSchema>;
+
+export const ceoBadSegmentSchema = z.object({
+  name: nonempty(120),
+  issue: nonempty(240),
+  estLossVnd: money,
+  source: ceoSourceKindSchema,
+});
+export type CeoBadSegment = z.infer<typeof ceoBadSegmentSchema>;
+
+export const ceoCompetitorSchema = z.object({
+  name: nonempty(120),
+  edge: nonempty(200),
+  weakness: nonempty(200),
+  pressureNote: text(240),
+  source: ceoSourceKindSchema,
+});
+export type CeoCompetitor = z.infer<typeof ceoCompetitorSchema>;
+
+export const ceoLossEntrySchema = z.object({
+  customer: nonempty(120),
+  reason: nonempty(240),
+  amountVnd: money,
+  source: ceoSourceKindSchema,
+});
+export type CeoLossEntry = z.infer<typeof ceoLossEntrySchema>;
+
+const optionalIsoStamp = z
+  .string()
+  .trim()
+  .max(40)
+  .nullish()
+  .transform((v) => v ?? undefined);
+
+export const ceoMarketBlockSchema = z.object({
+  locked: z.boolean().default(false),
+  lockedAt: optionalIsoStamp,
+  tiers: z.array(ceoMarketTierSchema).max(3),
+  goodSegments: z.array(ceoGoodSegmentSchema).max(6),
+  badSegments: z.array(ceoBadSegmentSchema).max(6),
+  competitors: z.array(ceoCompetitorSchema).max(6),
+  lossLog: z.array(ceoLossEntrySchema).max(8),
+  takeawayRule: nonempty(300),
+});
+export type CeoMarketBlock = z.infer<typeof ceoMarketBlockSchema>;
+
+export const ceoSwotItemSchema = z.object({
+  id: nonempty(40),
+  code: nonempty(12),
+  text: nonempty(240),
+  evidenceNote: nonempty(240),
+  source: ceoSourceKindSchema,
+});
+export type CeoSwotItem = z.infer<typeof ceoSwotItemSchema>;
+
+export const ceoTowsMoveSchema = z.object({
+  id: nonempty(40),
+  kind: z.enum(['SO', 'ST', 'WO', 'WT']),
+  pairCodes: z.array(nonempty(12)).min(1).max(4),
+  action: nonempty(260),
+  impactNote: text(200),
+});
+export type CeoTowsMove = z.infer<typeof ceoTowsMoveSchema>;
+
+export const ceoSwotBlockSchema = z.object({
+  locked: z.boolean().default(false),
+  lockedAt: optionalIsoStamp,
+  strengths: z.array(ceoSwotItemSchema).max(6),
+  weaknesses: z.array(ceoSwotItemSchema).max(6),
+  opportunities: z.array(ceoSwotItemSchema).max(6),
+  threats: z.array(ceoSwotItemSchema).max(6),
+  towsMoves: z.array(ceoTowsMoveSchema).max(6),
+});
+export type CeoSwotBlock = z.infer<typeof ceoSwotBlockSchema>;
+
+export const ceoOptionChoiceSchema = z.object({
+  key: z.enum(['A', 'B', 'C']),
+  title: nonempty(140),
+  summary: nonempty(260),
+  upfrontVnd: money,
+  upsideVnd: money,
+  paybackMonths: z.number().finite().min(0).max(120),
+  riskNote: nonempty(240),
+  recommended: z.boolean().optional(),
+  source: ceoSourceKindSchema,
+});
+export type CeoOptionChoice = z.infer<typeof ceoOptionChoiceSchema>;
+
+export const ceoIfThenRuleSchema = z.object({
+  id: nonempty(40),
+  trigger: nonempty(240),
+  action: nonempty(240),
+  ownerRole: nonempty(40),
+  status: z.enum(['watching', 'triggered']).default('watching'),
+});
+export type CeoIfThenRule = z.infer<typeof ceoIfThenRuleSchema>;
+
+export const ceoOptionsBlockSchema = z.object({
+  locked: z.boolean().default(false),
+  lockedAt: optionalIsoStamp,
+  question: nonempty(240),
+  selectedKey: z.enum(['A', 'B', 'C']).optional(),
+  choices: z.array(ceoOptionChoiceSchema).min(2).max(3),
+  ifThenRules: z.array(ceoIfThenRuleSchema).max(6),
+});
+export type CeoOptionsBlock = z.infer<typeof ceoOptionsBlockSchema>;
+
+export const ceoStrategyBlocksSchema = z.object({
+  market: ceoMarketBlockSchema.optional(),
+  swot: ceoSwotBlockSchema.optional(),
+  options: ceoOptionsBlockSchema.optional(),
+  sbscLocked: z.boolean().optional(),
+  executionLocked: z.boolean().optional(),
+  redLines: z.array(ceoRedLineSchema).max(8).optional(),
+  strategicBets: z.array(ceoStageBetSchema).max(6).optional(),
+});
+export type CeoStrategyBlocks = z.infer<typeof ceoStrategyBlocksSchema>;
+
+export const ceoStrategyBlocksPatchSchema = z
+  .object({
+    blockKey: ceoStrategyBlockKeySchema.optional(),
+    locked: z.boolean().optional(),
+    selectedOptionKey: z.enum(['A', 'B', 'C']).optional(),
+    toggleTriggerId: nonempty(40).optional(),
+    takeawayRule: nonempty(300).optional(),
+    market: ceoMarketBlockSchema.partial().optional(),
+    swot: ceoSwotBlockSchema.partial().optional(),
+    options: ceoOptionsBlockSchema.partial().optional(),
+    sbscLocked: z.boolean().optional(),
+    executionLocked: z.boolean().optional(),
+  })
+  .refine((val) => Object.keys(val).length > 0, 'EMPTY_PATCH');
+export type CeoStrategyBlocksPatch = z.infer<typeof ceoStrategyBlocksPatchSchema>;
+
+const vizLabel = nonempty(160);
+const vizNote = text(400);
+
+export const ceoVisualBlockSchema = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('waterfall_bridge'),
+    title: vizLabel,
+    steps: z
+      .array(
+        z.object({
+          label: vizLabel,
+          valueVnd: z.number().finite(),
+          kind: z.enum(['start', 'minus', 'plus', 'total']),
+        }),
+      )
+      .min(2)
+      .max(10),
+    takeaway: vizNote.optional(),
+  }),
+  z.object({
+    type: z.literal('diverging_ranking'),
+    title: vizLabel,
+    axisLabel: text(120).optional(),
+    rows: z
+      .array(
+        z.object({ label: vizLabel, valueVnd: z.number().finite(), note: text(200).optional() }),
+      )
+      .min(2)
+      .max(16),
+    takeaway: vizNote.optional(),
+  }),
+  z.object({
+    type: z.literal('option_stress_table'),
+    title: vizLabel,
+    options: z
+      .array(
+        z.object({
+          key: z.enum(['A', 'B', 'C']),
+          label: vizLabel,
+          upfrontCashVnd: z.number().finite().min(0),
+          paybackMonths: z.number().finite().min(0).nullable(),
+          stressRunwayMonths: z.number().finite().nullable(),
+          verdict: text(200),
+          recommended: z.boolean().optional(),
+        }),
+      )
+      .min(2)
+      .max(3),
+    stressNote: vizNote.optional(),
+  }),
+  z.object({
+    type: z.literal('causal_tree'),
+    title: vizLabel,
+    root: z.object({ label: vizLabel, value: text(80).optional() }),
+    branches: z
+      .array(
+        z.object({
+          label: vizLabel,
+          value: text(80).optional(),
+          children: z
+            .array(
+              z.object({
+                label: vizLabel,
+                value: text(80).optional(),
+                flowSlug: text(60).optional(),
+                stepOrder: z.number().int().min(1).max(40).optional(),
+              }),
+            )
+            .max(5)
+            .optional(),
+        }),
+      )
+      .min(1)
+      .max(5),
+  }),
+  z.object({
+    type: z.literal('before_after_patch'),
+    title: vizLabel,
+    flowSlug: text(60).optional(),
+    patchId: text(40).optional(),
+    before: z.object({ title: vizLabel, detail: vizNote, leak: text(120).optional() }),
+    after: z.object({ title: vizLabel, detail: vizNote }),
+    habitWeeksRequired: z.number().int().min(0).max(12).optional(),
+  }),
+  z.object({
+    type: z.literal('action_script_card'),
+    title: vizLabel,
+    channel: z.enum(['zalo', 'call', 'meeting']),
+    body: nonempty(1200),
+    ladder: z
+      .array(z.object({ step: nonempty(40), text: nonempty(300) }))
+      .max(6)
+      .optional(),
+  }),
+]);
+export type CeoVisualBlock = z.infer<typeof ceoVisualBlockSchema>;
+export type CeoVisualBlockType = CeoVisualBlock['type'];
+
+export const ceoEaCapabilitySchema = z.object({
+  id: nonempty(40),
+  domain: z.enum(['sales', 'ops', 'supply', 'finance', 'people']),
+  name: nonempty(160),
+  nature: z.enum(['differentiating', 'commodity', 'exiting']),
+  health: z.enum(['healthy', 'friction', 'leaking']),
+  currentTools: z.array(nonempty(120)).max(6),
+  targetStandard: nonempty(200),
+  annualLeakOrGainVnd: z.number().finite().min(-1e15).max(1e15),
+  linkedFlowSlug: text(60).optional(),
+});
+export type CeoEaCapability = z.infer<typeof ceoEaCapabilitySchema>;
+
+export const ceoEaPrincipleSchema = z.object({
+  id: nonempty(40),
+  name: nonempty(120),
+  rule: nonempty(300),
+  rationale: nonempty(360),
+  startDoing: nonempty(300),
+  stopDoing: nonempty(300),
+});
+export type CeoEaPrinciple = z.infer<typeof ceoEaPrincipleSchema>;
+
+export const ceoEaOptionBranchSchema = z.object({
+  title: nonempty(180),
+  upfrontVnd: money,
+  monthlyVnd: money,
+  paybackMonths: z.number().finite().min(0).max(120),
+  wins: nonempty(360),
+  givesUp: nonempty(360),
+});
+export type CeoEaOptionBranch = z.infer<typeof ceoEaOptionBranchSchema>;
+
+export const ceoEaDecisionRecordSchema = z.object({
+  id: nonempty(40),
+  title: nonempty(200),
+  decisionSentence: nonempty(320),
+  urgency: z.enum(['now', 'next', 'later']),
+  criteria: z.array(nonempty(160)).min(2).max(6),
+  doNothing: z.object({
+    summary: nonempty(300),
+    annualCostVnd: money,
+    riskNote: nonempty(300),
+  }),
+  optionA: ceoEaOptionBranchSchema,
+  optionB: ceoEaOptionBranchSchema,
+  selectedOption: z.enum(['do_nothing', 'A', 'B']),
+  topRisk: nonempty(300),
+  mitigation: nonempty(300),
+  ownerRole: nonempty(80),
+  revisitTrigger: nonempty(260),
+  viewpoints: z.object({
+    ceo: nonempty(320),
+    finance: nonempty(320),
+    ops: nonempty(320),
+  }),
+});
+export type CeoEaDecisionRecord = z.infer<typeof ceoEaDecisionRecordSchema>;
+
+export const ceoEaRoadmapMoveSchema = z.object({
+  id: nonempty(40),
+  horizon: z.enum(['now', 'next', 'later']),
+  lane: z.enum(['business', 'data', 'apps', 'people']),
+  title: nonempty(200),
+  outcome: nonempty(260),
+  dependencyKind: z.enum(['technical', 'operational', 'legal_vendor']).optional(),
+  dependsOnId: text(40).optional(),
+  status: z.enum(['planned', 'active', 'done']),
+});
+export type CeoEaRoadmapMove = z.infer<typeof ceoEaRoadmapMoveSchema>;
+
+export const ceoEaExceptionSchema = z.object({
+  id: nonempty(40),
+  flowSlug: nonempty(60),
+  ruleName: nonempty(200),
+  businessReason: nonempty(400),
+  exposureVnd: money,
+  compensatingControl: nonempty(400),
+  ownerRole: nonempty(80),
+  expiresAt: nonempty(40),
+  repeatCount: z.number().int().min(1).max(100),
+  status: z.enum(['active', 'expired', 'promoted', 'closed']),
+});
+export type CeoEaException = z.infer<typeof ceoEaExceptionSchema>;
+
+export const ceoEaSystemSchema = z.object({
+  optimizationPriority: z.enum([
+    'cash_safety',
+    'unit_cost',
+    'delivery_speed',
+    'stability',
+    'customer_retention',
+  ]),
+  capabilities: z.array(ceoEaCapabilitySchema).max(16),
+  principles: z.array(ceoEaPrincipleSchema).max(10),
+  decisionRecords: z.array(ceoEaDecisionRecordSchema).max(8),
+  roadmapMoves: z.array(ceoEaRoadmapMoveSchema).max(20),
+  exceptions: z.array(ceoEaExceptionSchema).max(50),
+});
+export type CeoEaSystem = z.infer<typeof ceoEaSystemSchema>;
+
+export const ceoFlowsPatchSchema = z
+  .object({
+    approvePatchId: nonempty(40).optional(),
+    advanceHabitPatchId: nonempty(40).optional(),
+    toggleDutyConflictId: nonempty(40).optional(),
+    toggleIncentiveHazardId: nonempty(40).optional(),
+    upsertFlow: ceoOperationalFlowSchema.optional(),
+    addIncident: z
+      .object({
+        flowSlug: nonempty(60),
+        stepOrder: z.number().int().min(1).max(40),
+        note: nonempty(400),
+        amountVnd: z.number().finite().min(0).max(1e15).optional(),
+        unexpected: z.boolean().optional(),
+      })
+      .optional(),
+    selectDecisionOption: z
+      .object({
+        decisionId: nonempty(40),
+        selectedOption: z.enum(['do_nothing', 'A', 'B']),
+      })
+      .optional(),
+    toggleRoadmapMoveId: nonempty(40).optional(),
+    addException: z
+      .object({
+        flowSlug: nonempty(60),
+        ruleName: nonempty(200),
+        businessReason: nonempty(400),
+        exposureVnd: money.optional(),
+        compensatingControl: nonempty(400),
+        ownerRole: nonempty(80),
+        expiresDays: z.number().int().min(1).max(365).optional(),
+      })
+      .optional(),
+    resolveException: z
+      .object({
+        exceptionId: nonempty(40),
+        status: z.enum(['closed', 'promoted']),
+      })
+      .optional(),
+  })
+  .refine((val) => Object.values(val).some((v) => v !== undefined), 'EMPTY_PATCH');
+export type CeoFlowsPatch = z.infer<typeof ceoFlowsPatchSchema>;
+
+/* ------------------------------------------------------------------------------------------ */
+/* Board-Grade 6-Chapter + 3-Appendix CBS Case Competition Strategy Dossier                   */
+/* ------------------------------------------------------------------------------------------ */
+
+export const ceoDossierToneSchema = z.enum(['neutral', 'good', 'warn', 'bad']);
+export type CeoDossierTone = z.infer<typeof ceoDossierToneSchema>;
+
+export const ceoDossierCh1Schema = z.object({
+  actionTitle: nonempty(600),
+  situation: z.object({
+    heading: nonempty(240),
+    body: nonempty(1200),
+  }),
+  decisionFrame: z.object({
+    question: nonempty(360),
+    redLinesSummary: z.array(nonempty(300)).min(1).max(6),
+  }),
+  pillars: z
+    .array(
+      z.object({
+        id: nonempty(40),
+        window: nonempty(80),
+        tag: nonempty(60),
+        title: nonempty(200),
+        summary: nonempty(600),
+        financialImpact: nonempty(160),
+      }),
+    )
+    .min(2)
+    .max(4),
+  headlineKpis: z
+    .array(
+      z.object({
+        label: nonempty(160),
+        value: nonempty(80),
+        sub: nonempty(200),
+        tone: ceoDossierToneSchema,
+      }),
+    )
+    .min(3)
+    .max(6),
+  takeaway: nonempty(600),
+  citation: nonempty(300),
+});
+export type CeoDossierCh1 = z.infer<typeof ceoDossierCh1Schema>;
+
+export const ceoDossierCh2Schema = z.object({
+  actionTitle: nonempty(600),
+  marketTiers: z
+    .array(
+      z.object({
+        tier: nonempty(120),
+        scope: nonempty(200),
+        valueLabel: nonempty(80),
+        methodology: nonempty(400),
+      }),
+    )
+    .min(2)
+    .max(5),
+  customerSegments: z
+    .array(
+      z.object({
+        segment: nonempty(160),
+        revenueSharePct: z.number().finite().min(0).max(100),
+        revenueLabel: nonempty(80),
+        netMarginPct: z.number().finite().min(-100).max(100),
+        payDays: z.number().finite().min(0).max(365),
+        annualCashContribution: nonempty(120),
+        posture: nonempty(240),
+        tone: ceoDossierToneSchema,
+      }),
+    )
+    .min(2)
+    .max(8),
+  competitors: z
+    .array(
+      z.object({
+        name: nonempty(160),
+        priceAndCost: nonempty(300),
+        deliveryAndQuality: nonempty(300),
+        creditPolicy: nonempty(240),
+        vulnerability: nonempty(300),
+        counterMove: nonempty(300),
+        isSelf: z.boolean().optional(),
+      }),
+    )
+    .min(2)
+    .max(6),
+  leakageRoots: z
+    .array(
+      z.object({
+        id: nonempty(40),
+        title: nonempty(220),
+        annualLossLabel: nonempty(80),
+        rootCause: nonempty(600),
+        fixPointer: nonempty(240),
+      }),
+    )
+    .min(2)
+    .max(6),
+  realityMatrix: z.object({
+    strengths: z.array(z.object({ title: nonempty(200), evidence: nonempty(400) })).min(1).max(6),
+    weaknesses: z.array(z.object({ title: nonempty(200), evidence: nonempty(400) })).min(1).max(6),
+    opportunities: z
+      .array(z.object({ title: nonempty(200), evidence: nonempty(400) }))
+      .min(1)
+      .max(6),
+    threats: z.array(z.object({ title: nonempty(200), evidence: nonempty(400) })).min(1).max(6),
+    combinedMoves: z
+      .array(
+        z.object({
+          kind: nonempty(80),
+          title: nonempty(200),
+          action: nonempty(500),
+          impact: nonempty(180),
+        }),
+      )
+      .min(2)
+      .max(6),
+  }),
+  takeaway: nonempty(600),
+  citation: nonempty(300),
+});
+export type CeoDossierCh2 = z.infer<typeof ceoDossierCh2Schema>;
+
+export const ceoDossierCh3Schema = z.object({
+  actionTitle: nonempty(600),
+  screeningCriteria: z
+    .array(
+      z.object({
+        code: nonempty(20),
+        label: nonempty(160),
+        threshold: nonempty(120),
+        why: nonempty(360),
+      }),
+    )
+    .min(3)
+    .max(7),
+  options: z
+    .array(
+      z.object({
+        code: nonempty(20),
+        title: nonempty(220),
+        upfrontLabel: nonempty(80),
+        expectedMarginLabel: nonempty(80),
+        paybackLabel: nonempty(80),
+        doubleStormRunwayLabel: nonempty(100),
+        annualCashImpactLabel: nonempty(100),
+        orgReadiness: nonempty(160),
+        decision: z.enum(['selected', 'eliminated']),
+        pillarRef: text(60).optional(),
+        verdictReason: nonempty(420),
+      }),
+    )
+    .min(4)
+    .max(8),
+  eliminatedTraps: z
+    .array(
+      z.object({
+        code: nonempty(20),
+        title: nonempty(220),
+        whySeductive: nonempty(400),
+        fatalFlaw: nonempty(500),
+        revisitCondition: nonempty(320),
+      }),
+    )
+    .min(1)
+    .max(6),
+  takeaway: nonempty(600),
+  citation: nonempty(300),
+});
+export type CeoDossierCh3 = z.infer<typeof ceoDossierCh3Schema>;
+
+export const ceoDossierCh4Schema = z.object({
+  actionTitle: nonempty(600),
+  items: z
+    .array(
+      z.object({
+        code: nonempty(20),
+        title: nonempty(220),
+        window: nonempty(80),
+        tag: nonempty(80),
+        thesis: nonempty(500),
+        offerAndPricing: nonempty(600),
+        targetCustomers: nonempty(360),
+        workflowShift: z.object({
+          flowTitle: nonempty(160),
+          before: nonempty(400),
+          after: nonempty(400),
+          gateRule: nonempty(360),
+        }),
+        ownerRole: nonempty(120),
+        budgetLabel: nonempty(100),
+        target12m: nonempty(240),
+        earlyWarning: z.object({
+          indicator: nonempty(240),
+          trigger: nonempty(240),
+          immediateResponse: nonempty(360),
+        }),
+      }),
+    )
+    .min(2)
+    .max(5),
+  takeaway: nonempty(600),
+  citation: nonempty(300),
+});
+export type CeoDossierCh4 = z.infer<typeof ceoDossierCh4Schema>;
+
+export const ceoDossierCh5Schema = z.object({
+  actionTitle: nonempty(600),
+  stages: z
+    .array(
+      z.object({
+        stage: nonempty(60),
+        window: nonempty(80),
+        trancheLabel: nonempty(100),
+        title: nonempty(200),
+        deliverables: z.array(nonempty(300)).min(2).max(6),
+        unlockGate: nonempty(320),
+        killSwitch: nonempty(320),
+      }),
+    )
+    .min(2)
+    .max(5),
+  budgetTable: z
+    .array(
+      z.object({
+        functionLabel: nonempty(120),
+        annualBudgetLabel: nonempty(80),
+        sharePct: z.number().finite().min(0).max(100),
+        focusSpend: nonempty(360),
+        requiredOutcome: nonempty(320),
+      }),
+    )
+    .min(3)
+    .max(8),
+  workloadTable: z
+    .array(
+      z.object({
+        roleName: nonempty(120),
+        headcount: z.number().int().min(0).max(100000),
+        hoursLabel: nonempty(80),
+        loadPct: z.number().finite().min(0).max(400),
+        status: z.enum(['over', 'near', 'ok', 'low']),
+        bottleneckWork: nonempty(360),
+        dutySeparationAndFix: nonempty(420),
+      }),
+    )
+    .min(1)
+    .max(20),
+  incentiveShifts: z
+    .array(
+      z.object({
+        roleName: nonempty(120),
+        oldFormula: nonempty(300),
+        perverseBehavior: nonempty(320),
+        newFormula: nonempty(360),
+        guardrail: nonempty(300),
+      }),
+    )
+    .min(1)
+    .max(8),
+  takeaway: nonempty(600),
+  citation: nonempty(300),
+});
+export type CeoDossierCh5 = z.infer<typeof ceoDossierCh5Schema>;
+
+export const ceoDossierCh6Schema = z.object({
+  actionTitle: nonempty(600),
+  waterfall: z
+    .array(
+      z.object({
+        label: nonempty(180),
+        amountVnd: z.number().finite().min(-1e15).max(1e15),
+        amountLabel: nonempty(80),
+        kind: z.enum(['base', 'plus', 'minus', 'total']),
+        note: nonempty(360),
+      }),
+    )
+    .min(4)
+    .max(10),
+  survivalFloor: z.object({
+    minCashReserveLabel: nonempty(120),
+    worstMonthLabel: nonempty(160),
+    bufferAboveRedLineLabel: nonempty(160),
+    stressNarrative: nonempty(600),
+  }),
+  riskMatrix: z
+    .array(
+      z.object({
+        id: nonempty(40),
+        risk: nonempty(240),
+        probability: z.enum(['Cao', 'Trung bình', 'Thấp']),
+        impactLabel: nonempty(120),
+        earlySignal: nonempty(300),
+        mitigationScript: nonempty(480),
+        ownerRole: nonempty(120),
+      }),
+    )
+    .min(3)
+    .max(8),
+  takeaway: nonempty(600),
+  citation: nonempty(300),
+});
+export type CeoDossierCh6 = z.infer<typeof ceoDossierCh6Schema>;
+
+export const ceoDossierAppendicesSchema = z.object({
+  actionTitle: nonempty(600),
+  appendixASensitivity: z
+    .array(
+      z.object({
+        metric: nonempty(200),
+        downside: nonempty(160),
+        base: nonempty(160),
+        upside: nonempty(160),
+        highlight: z.boolean().optional(),
+      }),
+    )
+    .min(5)
+    .max(16),
+  appendixBUnitEconomics: z
+    .array(
+      z.object({
+        item: nonempty(200),
+        baseline: nonempty(160),
+        target: nonempty(160),
+        formulaOrDriver: nonempty(400),
+      }),
+    )
+    .min(4)
+    .max(16),
+  appendixCSourceLineage: z
+    .array(
+      z.object({
+        claimCode: nonempty(40),
+        statement: nonempty(320),
+        sourceDocument: nonempty(200),
+        coordinate: nonempty(160),
+        confidenceTier: z.enum(['Sổ sách gốc', 'Chủ DN xác nhận', 'Ước tính chuẩn ngành']),
+        verificationPlan: nonempty(320),
+      }),
+    )
+    .min(4)
+    .max(24),
+});
+export type CeoDossierAppendices = z.infer<typeof ceoDossierAppendicesSchema>;
+
+export const ceoStrategyDossierSchema = z.object({
+  code: nonempty(40),
+  title: nonempty(260),
+  subtitle: nonempty(360),
+  generatedAt: nonempty(60),
+  auditSummary: z.object({
+    filesCount: z.number().int().min(0).max(10000),
+    optionsEvaluated: z.number().int().min(1).max(20),
+    optionsSelected: z.number().int().min(1).max(10),
+    scenariosTested: z.number().int().min(1).max(10),
+  }),
+  ch1Exec: ceoDossierCh1Schema,
+  ch2Diagnosis: ceoDossierCh2Schema,
+  ch3Funnel: ceoDossierCh3Schema,
+  ch4Pillars: ceoDossierCh4Schema,
+  ch5Execution: ceoDossierCh5Schema,
+  ch6Financials: ceoDossierCh6Schema,
+  appendices: ceoDossierAppendicesSchema,
+});
+export type CeoStrategyDossier = z.infer<typeof ceoStrategyDossierSchema>;
+
+export const ceoDossierShareActionSchema = z.object({
+  action: z.enum(['get', 'enable', 'rotate', 'revoke']).default('enable'),
+});
+export type CeoDossierShareAction = z.infer<typeof ceoDossierShareActionSchema>;
+
+export interface CeoDossierShareInfo {
+  enabled: boolean;
+  token: string | null;
+  sharePath: string | null;
+  updatedAt: string;
+}
+
+export interface CeoPublicDossierResponse {
+  company: {
+    name: string;
+    industry: CeoIndustry;
+    customIndustry?: string;
+    region: string;
+    headcount: number;
+  };
+  doc: {
+    id: string;
+    title: string;
+    year: number;
+    version: number;
+    status: CeoDocStatus;
+    updatedAt: string;
+    lockedAt?: string;
+  };
+  dossier: CeoStrategyDossier;
+}
+
 const functionPlan = <T extends z.ZodTypeAny>(target: T) =>
   z.object({
     key: z.enum(CEO_FUNCTIONS),
@@ -148,6 +1133,16 @@ const planShape = <T extends z.ZodTypeAny>(target: T) =>
     leanIdeas: z.array(ceoLeanIdeaSchema).max(CEO_LIMITS.leanIdeas),
     assumptions: z.array(z.object({ text: nonempty(300), source: ceoSourceKindSchema })).max(10),
     leanDecisions: ceoLeanDecisionsSchema.optional(),
+    monthlyActuals: z.array(ceoMonthlyActualSchema).max(12).optional(),
+    strategyBlocks: ceoStrategyBlocksSchema.optional(),
+    redLines: z.array(ceoRedLineSchema).max(8).optional(),
+    strategicBets: z.array(ceoStageBetSchema).max(6).optional(),
+    flows: z.array(ceoOperationalFlowSchema).max(8).optional(),
+    dutyConflicts: z.array(ceoDutyConflictSchema).max(20).optional(),
+    incentiveHazards: z.array(ceoIncentiveHazardSchema).max(20).optional(),
+    dossier: ceoStrategyDossierSchema.optional(),
+    dossierShareSecret: z.string().trim().min(12).max(64).optional(),
+    eaSystem: ceoEaSystemSchema.optional(),
   });
 
 /** What the advisor (model or demo) must return for a plan. Ids are assigned in code. */
@@ -222,13 +1217,18 @@ export const ceoWeeklyItemPatchSchema = z
   .refine((value) => Object.keys(value).length > 0, 'EMPTY_PATCH');
 export type CeoWeeklyItemPatch = z.infer<typeof ceoWeeklyItemPatchSchema>;
 
-/** Owner inline edit of one plan target (drafts only). */
+/** Owner inline edit of one plan target (definition fields on drafts; `current` progress on draft or locked). */
 export const ceoTargetPatchSchema = z
   .object({
     title: nonempty(200),
     to: z.number().finite(),
+    current: z.number().finite().nullable(),
     ownerRole: nonempty(40),
     budget: money,
+    sbscLayer: ceoSbscLayerSchema,
+    swotRef: text(20),
+    apqcProcess: text(120),
+    metricArchetype: ceoMetricArchetypeSchema,
   })
   .partial()
   .refine((value) => Object.keys(value).length > 0, 'EMPTY_PATCH');
@@ -237,6 +1237,8 @@ export type CeoTargetPatch = z.infer<typeof ceoTargetPatchSchema>;
 export const ceoCompanyInputSchema = z.object({
   name: nonempty(160),
   industry: z.enum(CEO_INDUSTRIES),
+  /** Exact business sector label the owner (or the intro reader) gave, e.g. "Vận tải container". */
+  customIndustry: z.string().trim().max(120).optional(),
   region: text(160).default(''),
   headcount: count.default(0),
   revenueLastYear: money.default(0),
@@ -310,6 +1312,11 @@ export interface CeoFile {
 
 export const CEO_SKILL_MODES = [
   'auto',
+  'market-scan',
+  'swot-tows',
+  'options-gate',
+  'sbsc-map',
+  'apqc-breakdown',
   'grill-me',
   'diagnose',
   'triage-cash',
@@ -342,9 +1349,18 @@ export interface CeoInsightStepRow {
   highlight?: boolean;
 }
 
+export interface CeoGrillOption {
+  id: string;
+  label: string;
+  replyText: string;
+  recommended?: boolean;
+}
+
 export interface CeoAdvisorInsight {
   kind: 'grill' | 'debate' | 'math';
   skill: CeoActiveSkill;
+  blockKey?: CeoStrategyBlockKey;
+  grillOptions?: CeoGrillOption[];
   badge: string;
   headline: string;
   gateAlert?: {
@@ -368,6 +1384,7 @@ export interface CeoAdvisorInsight {
     title: string;
     body: string;
   };
+  visualBlocks?: CeoVisualBlock[];
 }
 
 export interface CeoMcpManifest {
@@ -413,6 +1430,21 @@ export interface CeoOverview {
   pendingPlan: CeoPlanDoc | null;
   weekly: CeoWeeklyDoc | null;
 }
+export const ceoFastOnboardInputSchema = z.object({
+  input: nonempty(2000),
+  fileIds: z
+    .array(z.string().regex(/^[a-f0-9]{24}$/i))
+    .max(CEO_LIMITS.filesPerMessage)
+    .optional(),
+});
+export type CeoFastOnboardInput = z.infer<typeof ceoFastOnboardInputSchema>;
+
+export interface CeoFastOnboardResult {
+  company: CeoCompany;
+  thread: CeoThread;
+  doc: CeoPlanDoc;
+}
+
 export interface CeoSendMessageInput {
   text: string;
   fileIds?: string[];
@@ -1032,11 +2064,14 @@ export function resolveCeoCompanyFinancials(
     : estHeadcount * CEO_INDUSTRY_REVENUE_PER_PERSON[company.industry];
   const revenueEstimated = !hasOwnerRevenue;
 
+  const rolesPayrollVnd = company.roles.reduce(
+    (sum, role) => sum + role.headcount * role.monthlyCost,
+    0,
+  );
   const estFixedMillion = Math.max(1, Math.round(((annualRevenueVnd / 1_000_000) * 0.78) / 12));
-  const monthlyFixedCostVnd = hasOwnerFixed
-    ? company.monthlyFixedCost
-    : estFixedMillion * 1_000_000;
-  const fixedCostEstimated = !hasOwnerFixed;
+  const baseFixedVnd = hasOwnerFixed ? company.monthlyFixedCost : estFixedMillion * 1_000_000;
+  const monthlyFixedCostVnd = Math.max(baseFixedVnd, rolesPayrollVnd);
+  const fixedCostEstimated = !hasOwnerFixed || rolesPayrollVnd > baseFixedVnd;
 
   const estCashMillion = Math.max(1, Math.round((monthlyFixedCostVnd / 1_000_000) * 1.8));
   const cashOnHandVnd = hasOwnerCash ? company.cashOnHand : estCashMillion * 1_000_000;
@@ -1075,6 +2110,444 @@ export function resolveCeoCompanyFinancials(
     totalSpendEstimated,
     runwayMonths,
     fixedOnlyRunwayMonths,
+  };
+}
+
+export type CeoTargetHealth = 'on_track' | 'watch' | 'behind' | 'not_started';
+
+export interface CeoTargetRollup {
+  targetId: string;
+  function: CeoFunctionKey;
+  kpiProgressPct: number | null;
+  taskProgressPct: number | null;
+  progressPct: number;
+  health: CeoTargetHealth;
+  linkedItems: CeoWeeklyItem[];
+  activeTaskCount: number;
+  doneTaskCount: number;
+}
+
+function clampPct(value: number): number {
+  if (!Number.isFinite(value)) {
+    return 0;
+  }
+  return Math.max(0, Math.min(100, Math.round(value)));
+}
+
+export function computeTargetKpiPct(
+  target: Pick<CeoTarget, 'from' | 'to' | 'current'>,
+): number | null {
+  if (target.current == null || !Number.isFinite(target.current)) {
+    return null;
+  }
+  if (target.from != null && Number.isFinite(target.from) && target.to !== target.from) {
+    return clampPct(((target.current - target.from) / (target.to - target.from)) * 100);
+  }
+  if (target.from != null && target.to === target.from) {
+    if (target.current === target.to) {
+      return 100;
+    }
+    const denom = Math.max(1, Math.abs(target.to));
+    return clampPct((1 - Math.abs(target.current - target.to) / denom) * 100);
+  }
+  if (target.to > 0) {
+    return clampPct((target.current / target.to) * 100);
+  }
+  return target.current === target.to ? 100 : 0;
+}
+
+/**
+ * Cascade-style connected roll-up: links every weekly task (`targetId` or lead department target)
+ * up into its parent annual `CeoTarget` and computes KPI %, Weekly Action %, overall %, and health.
+ */
+export function computeTargetRollups(
+  plan: Pick<CeoPlanContent, 'functions'>,
+  weekly?: Pick<CeoWeeklyContent, 'items'> | null,
+): CeoTargetRollup[] {
+  const bucketByTarget = new Map<string, CeoWeeklyItem[]>();
+  const leadTargetByFn = new Map<CeoFunctionKey, string>();
+
+  for (const fn of plan.functions) {
+    if (fn.targets[0]) {
+      leadTargetByFn.set(fn.key, fn.targets[0].id);
+    }
+    for (const target of fn.targets) {
+      bucketByTarget.set(target.id, []);
+    }
+  }
+
+  for (const item of weekly?.items ?? []) {
+    const directId = item.targetId && bucketByTarget.has(item.targetId) ? item.targetId : undefined;
+    const fallbackId = leadTargetByFn.get(item.function);
+    const resolvedId = directId ?? fallbackId;
+    if (resolvedId) {
+      bucketByTarget.get(resolvedId)?.push(item);
+    }
+  }
+
+  const out: CeoTargetRollup[] = [];
+  for (const fn of plan.functions) {
+    for (const target of fn.targets) {
+      const linkedItems = bucketByTarget.get(target.id) ?? [];
+      const activeItems = linkedItems.filter((item) => item.status !== 'skipped');
+      const doneTaskCount = activeItems.filter((item) => item.status === 'done').length;
+      const kpiProgressPct = computeTargetKpiPct(target);
+      const taskProgressPct =
+        activeItems.length > 0 ? clampPct((doneTaskCount / activeItems.length) * 100) : null;
+
+      let progressPct = 0;
+      if (kpiProgressPct != null && taskProgressPct != null) {
+        progressPct = clampPct(kpiProgressPct * 0.6 + taskProgressPct * 0.4);
+      } else if (kpiProgressPct != null) {
+        progressPct = kpiProgressPct;
+      } else if (taskProgressPct != null) {
+        progressPct = taskProgressPct;
+      }
+
+      let health: CeoTargetHealth = 'not_started';
+      if (kpiProgressPct != null || activeItems.length > 0) {
+        if (progressPct >= 65) {
+          health = 'on_track';
+        } else if (progressPct >= 35 || (kpiProgressPct == null && activeItems.length > 0)) {
+          health = 'watch';
+        } else {
+          health = 'behind';
+        }
+      }
+
+      out.push({
+        targetId: target.id,
+        function: fn.key,
+        kpiProgressPct,
+        taskProgressPct,
+        progressPct,
+        health,
+        linkedItems,
+        activeTaskCount: activeItems.length,
+        doneTaskCount,
+      });
+    }
+  }
+  return out;
+}
+
+export const CEO_FOCUS_PILLAR_KEYS = ['growth', 'operations', 'finance'] as const;
+export type CeoFocusPillarKey = (typeof CEO_FOCUS_PILLAR_KEYS)[number];
+
+export const CEO_FOCUS_PILLAR_FUNCTIONS: Record<CeoFocusPillarKey, readonly CeoFunctionKey[]> = {
+  growth: ['sales', 'marketing'],
+  operations: ['ops', 'people'],
+  finance: ['finance'],
+};
+
+export interface CeoFocusPillarEntry {
+  functionKey: CeoFunctionKey;
+  functionFocus: string;
+  target: CeoTarget;
+  rollup: CeoTargetRollup;
+}
+
+export interface CeoFocusPillarRollup {
+  key: CeoFocusPillarKey;
+  functions: readonly CeoFunctionKey[];
+  entries: CeoFocusPillarEntry[];
+  progressPct: number;
+  health: CeoTargetHealth;
+  totalBudget: number;
+  activeTaskCount: number;
+  doneTaskCount: number;
+}
+
+export function computeFocusPillarRollups(
+  plan: Pick<CeoPlanContent, 'functions'>,
+  targetRollups: CeoTargetRollup[],
+): CeoFocusPillarRollup[] {
+  const rollupById = new Map(targetRollups.map((r) => [r.targetId, r]));
+  return CEO_FOCUS_PILLAR_KEYS.map((pillarKey) => {
+    const fns = CEO_FOCUS_PILLAR_FUNCTIONS[pillarKey];
+    const entries: CeoFocusPillarEntry[] = [];
+    for (const fnKey of fns) {
+      const fnPlan = plan.functions.find((f) => f.key === fnKey);
+      if (!fnPlan) {
+        continue;
+      }
+      for (const target of fnPlan.targets) {
+        const rollup = rollupById.get(target.id) ?? {
+          targetId: target.id,
+          function: fnKey,
+          kpiProgressPct: null,
+          taskProgressPct: null,
+          progressPct: 0,
+          health: 'not_started' as const,
+          linkedItems: [],
+          activeTaskCount: 0,
+          doneTaskCount: 0,
+        };
+        entries.push({
+          functionKey: fnKey,
+          functionFocus: fnPlan.focus,
+          target,
+          rollup,
+        });
+      }
+    }
+    const started = entries.filter((e) => e.rollup.health !== 'not_started');
+    const progressPct =
+      started.length > 0
+        ? clampPct(started.reduce((sum, e) => sum + e.rollup.progressPct, 0) / started.length)
+        : 0;
+    let health: CeoTargetHealth = 'not_started';
+    if (started.length > 0) {
+      const hasBehind = started.some((e) => e.rollup.health === 'behind');
+      if (progressPct >= 65 && !hasBehind) {
+        health = 'on_track';
+      } else if (!hasBehind || progressPct >= 35) {
+        health = 'watch';
+      } else {
+        health = 'behind';
+      }
+    }
+    return {
+      key: pillarKey,
+      functions: fns,
+      entries,
+      progressPct,
+      health,
+      totalBudget: entries.reduce((sum, e) => sum + e.target.budget, 0),
+      activeTaskCount: entries.reduce((sum, e) => sum + e.rollup.activeTaskCount, 0),
+      doneTaskCount: entries.reduce((sum, e) => sum + e.rollup.doneTaskCount, 0),
+    };
+  }).filter((pillar) => pillar.entries.length > 0);
+}
+
+export interface CeoMonthlyPlanActualRow {
+  month: number;
+  revenuePlanned: number;
+  revenuePlannedEstimated: boolean;
+  spendPlanned: number;
+  spendPlannedEstimated: boolean;
+  revenueActual: number | null;
+  spendActual: number | null;
+  revenueDelta: number | null;
+  spendDelta: number | null;
+  note?: string;
+}
+
+export function normalizeTargetMoneyVnd(value: number, unit: string): number | null {
+  const u = unit.trim().toLowerCase();
+  if (/t[ỷy]/.test(u)) {
+    return Math.abs(value) < 1_000_000 ? Math.round(value * 1_000_000_000) : Math.round(value);
+  }
+  if (/tri[ệe]u|\btr\b/.test(u)) {
+    return Math.abs(value) < 1_000_000 ? Math.round(value * 1_000_000) : Math.round(value);
+  }
+  if (/ngh[ìi]n|ng[àa]n/.test(u)) {
+    return Math.abs(value) < 1_000_000 ? Math.round(value * 1_000) : Math.round(value);
+  }
+  if (/đồng|^đ$|vnd/.test(u)) {
+    return Math.round(value);
+  }
+  return null;
+}
+
+/**
+ * LivePlan-style 12-month Plan vs. Actuals schedule.
+ * Planned figures derive strictly from the plan's revenue target / `resolveCeoCompanyFinancials`
+ * so planned spend and estimate labels never diverge from the Plan Board or Evidence drawer.
+ */
+export function computeMonthlyPlanVsActual(
+  plan: Pick<CeoPlanContent, 'functions' | 'monthlyActuals'>,
+  resolved: CeoResolvedFinancials,
+): CeoMonthlyPlanActualRow[] {
+  const salesFn = plan.functions.find((f) => f.key === 'sales');
+  const leadSales = salesFn?.targets[0];
+  const salesTargetVnd = leadSales ? normalizeTargetMoneyVnd(leadSales.to, leadSales.unit) : null;
+
+  const annualPlannedRev =
+    salesTargetVnd != null && salesTargetVnd > 0 ? salesTargetVnd : resolved.annualRevenueVnd;
+  const revenuePlannedEstimated =
+    salesTargetVnd != null && salesTargetVnd > 0
+      ? leadSales?.source === 'estimate'
+      : resolved.revenueEstimated;
+
+  const monthlyPlannedRevenue = Math.max(0, Math.round(annualPlannedRev / 12));
+  const monthlyPlannedSpend = resolved.totalMonthlySpendVnd;
+  const actualByMonth = new Map((plan.monthlyActuals ?? []).map((entry) => [entry.month, entry]));
+
+  const rows: CeoMonthlyPlanActualRow[] = [];
+  for (let month = 1; month <= 12; month++) {
+    const actual = actualByMonth.get(month);
+    const revenueActual = actual?.revenueActual ?? null;
+    const spendActual = actual?.spendActual ?? null;
+    rows.push({
+      month,
+      revenuePlanned: monthlyPlannedRevenue,
+      revenuePlannedEstimated,
+      spendPlanned: monthlyPlannedSpend,
+      spendPlannedEstimated: resolved.totalSpendEstimated,
+      revenueActual,
+      spendActual,
+      revenueDelta: revenueActual != null ? revenueActual - monthlyPlannedRevenue : null,
+      spendDelta: spendActual != null ? spendActual - monthlyPlannedSpend : null,
+      ...(actual?.note ? { note: actual.note } : {}),
+    });
+  }
+  return rows;
+}
+
+/* ------------------------------------------------------------------------------------------ */
+/* SBSC 5-layer + APQC archetype helpers, strategy-block progress                              */
+/* ------------------------------------------------------------------------------------------ */
+
+export type CeoGoalHealth = CeoTargetHealth;
+
+/** Which of the 5 SBSC layers a target belongs to: explicit field wins, else inferred from words/function. */
+export function inferSbscLayer(
+  fnKey: CeoFunctionKey,
+  target: Pick<CeoTarget, 'sbscLayer' | 'title' | 'metric'>,
+): CeoSbscLayerKey {
+  if (target.sbscLayer) {
+    return target.sbscLayer;
+  }
+  const folded = foldVietnamese(`${target.title} ${target.metric}`);
+  if (
+    /hao hut|phe pham|loi|tai che|an toan|moi truong|tuan thu|phat|rui ro|bao hanh|ton kho chet/.test(
+      folded,
+    )
+  ) {
+    return 'sustainability';
+  }
+  if (
+    fnKey === 'finance' ||
+    /doanh thu|loi nhuan|dong tien|cong no|chi phi|bien lai|von/.test(folded)
+  ) {
+    return 'financial';
+  }
+  if (fnKey === 'sales' || fnKey === 'marketing') {
+    return 'customer';
+  }
+  if (fnKey === 'ops') {
+    return 'process';
+  }
+  return 'people';
+}
+
+/** APQC-style metric archetype: explicit field wins, else inferred from unit and wording. */
+export function inferMetricArchetype(
+  target: Pick<CeoTarget, 'metricArchetype' | 'unit' | 'title' | 'metric'>,
+): CeoMetricArchetype {
+  if (target.metricArchetype) {
+    return target.metricArchetype;
+  }
+  const folded = foldVietnamese(`${target.unit} ${target.title} ${target.metric}`);
+  if (/ngay|gio|phut|thoi gian|quay vong|dung hen/.test(folded)) {
+    return 'cycle_time';
+  }
+  if (/hao hut|phe pham|loi|tuan thu|an toan|bao hanh/.test(folded)) {
+    return 'quality_sustainability';
+  }
+  if (/nguoi|nhan su|tay nghe|nang suat/.test(folded)) {
+    return 'productivity';
+  }
+  if (/ty|trieu|dong|vnd|chi phi|gia von|bien lai/.test(folded)) {
+    return 'cost';
+  }
+  return 'efficiency';
+}
+
+export interface CeoSbscLayerEntry {
+  functionKey: CeoFunctionKey;
+  target: CeoTarget;
+  rollup: CeoTargetRollup;
+}
+export interface CeoSbscLayerRollup {
+  key: CeoSbscLayerKey;
+  drivesKey: CeoSbscLayerKey | null;
+  entries: CeoSbscLayerEntry[];
+  progressPct: number;
+  health: CeoGoalHealth;
+  totalBudget: number;
+}
+
+const HEALTH_SEVERITY: Record<CeoGoalHealth, number> = {
+  behind: 3,
+  watch: 2,
+  on_track: 1,
+  not_started: 0,
+};
+
+/** Top-to-bottom SBSC cause chain: each layer drives the one above it (people → … → financial). */
+export function computeSbscLayerRollups(
+  plan: Pick<CeoPlanContent, 'functions'>,
+  targetRollups: CeoTargetRollup[],
+): CeoSbscLayerRollup[] {
+  const rollupById = new Map(targetRollups.map((r) => [r.targetId, r]));
+  const buckets = new Map<CeoSbscLayerKey, CeoSbscLayerEntry[]>(
+    CEO_SBSC_LAYERS.map((key) => [key, []]),
+  );
+  for (const fn of plan.functions) {
+    for (const target of fn.targets) {
+      const rollup = rollupById.get(target.id);
+      if (!rollup) {
+        continue;
+      }
+      buckets.get(inferSbscLayer(fn.key, target))?.push({ functionKey: fn.key, target, rollup });
+    }
+  }
+  return CEO_SBSC_LAYERS.map((key, index) => {
+    const entries = buckets.get(key) ?? [];
+    const progressPct = entries.length
+      ? Math.round(entries.reduce((sum, e) => sum + e.rollup.progressPct, 0) / entries.length)
+      : 0;
+    let health: CeoGoalHealth = 'not_started';
+    for (const entry of entries) {
+      if (HEALTH_SEVERITY[entry.rollup.health] > HEALTH_SEVERITY[health]) {
+        health = entry.rollup.health;
+      }
+    }
+    return {
+      key,
+      drivesKey: index === 0 ? null : CEO_SBSC_LAYERS[index - 1],
+      entries,
+      progressPct,
+      health,
+      totalBudget: entries.reduce((sum, e) => sum + e.target.budget, 0),
+    };
+  });
+}
+
+export interface CeoStrategyBlockProgress {
+  lockedCount: number;
+  totalBlocks: 5;
+  pct: number;
+  blocks: { key: CeoStrategyBlockKey; locked: boolean }[];
+  nextBlockKey: CeoStrategyBlockKey;
+}
+
+export function computeStrategyBlockProgress(
+  plan?: CeoPlanContent | null,
+  weekly?: CeoWeeklyContent | null,
+  planStatus?: CeoDocStatus,
+): CeoStrategyBlockProgress {
+  const sb = plan?.strategyBlocks;
+  const lockedByKey: Record<CeoStrategyBlockKey, boolean> = {
+    market: Boolean(sb?.market?.locked),
+    swot: Boolean(sb?.swot?.locked),
+    options: Boolean(sb?.options?.locked),
+    sbsc: Boolean(sb?.sbscLocked || planStatus === 'locked'),
+    execution: Boolean(
+      sb?.executionLocked ||
+        (weekly && weekly.items.some((i) => i.status === 'accepted' || i.status === 'done')),
+    ),
+  };
+  const blocks = CEO_STRATEGY_BLOCK_KEYS.map((key) => ({ key, locked: lockedByKey[key] }));
+  const lockedCount = blocks.filter((b) => b.locked).length;
+  return {
+    lockedCount,
+    totalBlocks: 5,
+    pct: Math.round((lockedCount / 5) * 100),
+    blocks,
+    nextBlockKey: blocks.find((b) => !b.locked)?.key ?? 'execution',
   };
 }
 
@@ -1134,6 +2607,21 @@ export function formatCeoContextToon(params: {
           `${tg.id}|${fn.key}|${tg.title}|${tg.metric}|${tg.from ?? ''}|${tg.to}|${tg.unit}|${tg.ownerRole}|${tg.budget}|${tg.source}`,
         );
       }
+    }
+    const sb = p.strategyBlocks;
+    if (sb) {
+      const flag = (locked?: boolean) => (locked ? 'khoa' : 'mo');
+      const parts = [
+        `thiTruong=${flag(sb.market?.locked)}`,
+        `swot=${flag(sb.swot?.locked)}`,
+        `phuongAn=${flag(sb.options?.locked)}${sb.options?.selectedKey ? `:${sb.options.selectedKey}` : ''}`,
+        `sbsc=${flag(sb.sbscLocked)}`,
+        `thucThi=${flag(sb.executionLocked)}`,
+      ];
+      if (sb.market?.takeawayRule) {
+        parts.push(`quyTac=${sb.market.takeawayRule}`);
+      }
+      lines.push(`#KHOI_CHIEN_LUOC:${parts.join('|')}`);
     }
     if (p.routines.length) {
       lines.push(

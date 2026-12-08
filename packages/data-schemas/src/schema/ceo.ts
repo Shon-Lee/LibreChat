@@ -25,6 +25,7 @@ export interface CeoCompanyStorage {
   tenantId?: string;
   name: string;
   industry: CeoIndustry;
+  customIndustry?: string;
   region: string;
   headcount: number;
   revenueLastYear: number;
@@ -56,6 +57,7 @@ export const ceoCompanySchema: Schema<CeoCompanyStorage> = new Schema<CeoCompany
       enum: ['retail_fnb', 'manufacturing', 'services'],
       required: true,
     },
+    customIndustry: { type: String, default: '', maxlength: 120 },
     region: { type: String, default: '', maxlength: 160 },
     headcount: { type: Number, default: 0, min: 0, max: 100000 },
     revenueLastYear: { type: Number, default: 0, min: 0, max: 1e15 },
