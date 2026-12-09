@@ -1,5 +1,6 @@
 import { itemKey } from './core';
 import type { BuildCtx, Getter } from './core';
+import type { ArchetypeId } from './schema';
 
 export interface BridgeItem {
   id: string;
@@ -140,7 +141,7 @@ export const MILESTONE_ASSUMPTIONS = ['ms.scopeChange', 'ms.milestoneShift', 'ms
 const LABELS: Record<string, string> = {
   volume: 'Do số lượng',
   price: 'Do giá thực thu',
-  mix: 'Do cơ cấu hàng bán',
+  mix: 'Do cơ cấu sản phẩm và dịch vụ',
   newItem: 'Do mảng mới',
   deferral: 'Do tính phần tiền khách đã trả trước vào doanh thu kỳ này',
   newSubs: 'Thuê bao mới',
@@ -154,7 +155,33 @@ const LABELS: Record<string, string> = {
   billable: 'Giờ tính phí tăng thêm',
 };
 
-export const bridgeLabel = (component: string): string => LABELS[component] ?? component;
+/** Words each industry uses for the same revenue movements (student and tuition, order and item). */
+const ARCHETYPE_LABELS: Partial<Record<ArchetypeId, Record<string, string>>> = {
+  manufacturing_b2b: {
+    volume: 'Do sản lượng',
+    price: 'Do giá bán thực thu',
+    mix: 'Do cơ cấu hàng bán',
+    newItem: 'Do mặt hàng mới',
+  },
+  trade_retail: {
+    volume: 'Do số đơn bán',
+    price: 'Do giá bán thực thu',
+    mix: 'Do cơ cấu mặt hàng',
+    newItem: 'Do mặt hàng hoặc cửa hàng mới',
+  },
+  service_education: {
+    volume: 'Do số học viên',
+    price: 'Do học phí thực thu',
+    mix: 'Do cơ cấu khóa học',
+    newItem: 'Do khóa học mới',
+    deferral: 'Do học phí thu trước chỉ ghi nhận dần theo tháng học',
+  },
+};
+
+export const bridgeLabel = (component: string, archetype?: ArchetypeId): string =>
+  (archetype ? ARCHETYPE_LABELS[archetype]?.[component] : undefined) ??
+  LABELS[component] ??
+  component;
 
 export function buildBridge(ctx: BuildCtx): void {
   const { company, add, dep, adapter } = ctx;
@@ -186,7 +213,7 @@ export function buildBridge(ctx: BuildCtx): void {
   add({ id: 'bridge.base', label: 'Doanh thu năm gốc', unit: 'dong', tier: 2, deps: [], integer: true, compute: () => baseRevenue });
 
   const comp = (id: string, unit: string, pick: (g: Getter) => number, deps: string[]): void => {
-    add({ id: `bridge.${id}`, label: bridgeLabel(id), unit, tier: 3, deps, integer: unit === 'dong', compute: pick });
+    add({ id: `bridge.${id}`, label: bridgeLabel(id, company.archetype), unit, tier: 3, deps, integer: unit === 'dong', compute: pick });
   };
 
   if (kind === 'pvm') {

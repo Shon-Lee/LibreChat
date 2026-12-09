@@ -1,6 +1,6 @@
+import { aop } from 'librechat-data-provider';
 import { MemoryRouter } from 'react-router-dom';
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { aop } from 'librechat-data-provider';
 import type { CeoCompany } from 'librechat-data-provider';
 import type { AopSheetIndex } from '../GraphProvider';
 import {
@@ -11,6 +11,7 @@ import {
   parseThresholdInput,
 } from '../SheetView';
 import { AopGraphProvider, useAopGraph } from '../GraphProvider';
+import { apportion, formatSteps, pickScale } from '../rounding';
 import { CeoProvider } from '../../context';
 import SheetView from '../SheetView';
 
@@ -229,5 +230,171 @@ describe('SheetView sheet 6 baseline', () => {
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
     expect(screen.getByTestId('history')).toHaveTextContent('1');
     expect(screen.getByRole('button', { name: `Quay về mốc ngày ${oldDate}` })).toBeInTheDocument();
+  });
+});
+
+describe('rounding helpers', () => {
+  it('spreads rounded parts so they add up to the rounded total', () => {
+    const parts = [6_602e6, 4_142e6, 2.57e6, 4_522e6, -6_151e6];
+    const step = 1e8;
+    const target = Math.round(parts.reduce((a, b) => a + b, 0) / step);
+    const out = apportion(parts, target, step);
+    expect(out.reduce((a, b) => a + b, 0)).toBe(target);
+    expect(out[2]).toBe(0);
+    expect(apportion([0, 0, 0], 0, 1)).toEqual([0, 0, 0]);
+    expect(apportion([1.4, 1.4, 1.4], 5, 1)).toEqual([2, 2, 1]);
+  });
+
+  it('keeps one unit for the whole table', () => {
+    const scale = pickScale([2.4e9, 3e5]);
+    expect(scale).toEqual({ unit: 'ty', digits: 1 });
+    expect(formatSteps(3, scale, true)).toBe('+0,3 tỷ');
+    expect(formatSteps(0, scale)).toBe('0,0 tỷ');
+    expect(pickScale([4e6, 2e5]).unit).toBe('trieu');
+  });
+});
+
+/** Reads a printed amount such as "+1,23 tỷ" back to a number in that unit. */
+const amount = (text: string): number =>
+  Number(
+    text
+      .replace(/\s*(tỷ|triệu|đồng|%)\s*$/, '')
+      .replace(/\./g, '')
+      .replace(',', '.'),
+  );
+const unitOf = (text: string): string => (text.match(/(tỷ|triệu|đồng)\s*$/) ?? [''])[0];
+const close = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThan(1e-6);
+
+/** Cell texts for each body row of a table, the first cell being the label. */
+function tableRows(name: string): string[][] {
+  const table = screen.getByRole('table', { name });
+  return within(table)
+    .getAllByRole('row')
+    .slice(1)
+    .map((row) =>
+      within(row)
+        .queryAllByRole('cell')
+        .map((cell) => cell.textContent ?? ''),
+    );
+}
+
+describe.each(aop.PRESET_IDS)('SheetView with the %s preset', (presetId) => {
+  const preset = aop.buildPreset(presetId);
+
+  beforeEach(() => {
+    localStorage.clear();
+    localStorage.setItem(
+      `cos-aop-v1:${hostCompany.id}`,
+      JSON.stringify({ company: { ...preset, id: hostCompany.id }, batches: [] }),
+    );
+  });
+
+  it("sheet 2 rows add up on screen and speak the trade's words", () => {
+    renderSheet(2);
+    const rows = tableRows('Bảng 2 vì sao doanh thu thay đổi');
+    const base = rows[0];
+    const revenue = rows[rows.length - 1];
+    const total = rows[rows.length - 2];
+    const comps = rows.slice(1, -2);
+    const unit = unitOf(base[1]);
+    for (const row of [...comps, total, revenue]) {
+      expect(unitOf(row[1])).toBe(unit);
+    }
+    close(
+      comps.reduce((sum, row) => sum + amount(row[1]), 0),
+      amount(total[1]),
+    );
+    close(amount(base[1]) + amount(total[1]), amount(revenue[1]));
+    close(
+      comps.reduce((sum, row) => sum + amount(row[2]), 0),
+      amount(total[2]),
+    );
+    const labels = comps.map((row) => row[0]).join(' | ');
+    if (preset.archetype === 'service_education') {
+      expect(labels).toContain('học phí thu trước');
+      expect(labels).toContain('học viên');
+      expect(screen.getByText(/học phí, số học viên/)).toBeInTheDocument();
+    } else {
+      expect(labels).not.toContain('học phí');
+    }
+  });
+
+  it('sheet 1 explains any gap between line-by-line gross profit and the total', () => {
+    renderSheet(1);
+    const rows = tableRows('Bảng 1 danh mục sản phẩm và dịch vụ');
+    const totalRow = rows[rows.length - 1];
+    const gapRow = rows.find((row) => row[0].startsWith('Phần '));
+    if (presetId === 'english-center') {
+      expect(gapRow?.[0]).toContain('học phí thu trước');
+      const lineRow = rows.find((row) => row[0].startsWith('Lãi gộp cộng theo từng dòng'));
+      expect(lineRow).toBeDefined();
+      const grossText = totalRow[2].replace(/^Lãi gộp:\s*/, '');
+      close(amount(lineRow?.[1] ?? '') + amount(gapRow?.[1] ?? ''), amount(grossText));
+    } else {
+      expect(gapRow).toBeUndefined();
+    }
+    expect(screen.queryByText(/sổ bán hàng/)).not.toBeInTheDocument();
+  });
+
+  it('sheet 6 prints one unit per table and every column adds up', () => {
+    renderSheet(6);
+    const pl = Object.fromEntries(
+      tableRows('Báo cáo lãi lỗ và dòng tiền theo quý').map((row) => [row[0], row.slice(1, 6)]),
+    );
+    const plUnits = new Set(Object.values(pl).flat().map(unitOf));
+    expect(plUnits.size).toBe(1);
+    for (const cells of Object.values(pl)) {
+      close(
+        cells.slice(1).reduce((sum, c) => sum + amount(c), 0),
+        amount(cells[0]),
+      );
+    }
+    const n = (label: string, i: number) => amount(pl[label][i]);
+    const cogsLabel = Object.keys(pl)[1];
+    for (let i = 0; i < 5; i++) {
+      close(n('Doanh thu ghi nhận', i) - n(cogsLabel, i), n('Lãi gộp', i));
+      close(
+        n('Lợi nhuận hoạt động', i) - n('Chi phí lãi vay', i) - n('Thuế thu nhập doanh nghiệp', i),
+        n('Lãi ròng sau thuế', i),
+      );
+    }
+
+    const cash = tableRows('Đường tiền mặt cuốn chiếu 12 tháng');
+    const cashUnits = new Set(cash.flatMap((row) => row.slice(1).map(unitOf)));
+    expect(cashUnits.size).toBe(1);
+    const net = cash[cash.length - 2];
+    const balance = cash[cash.length - 1];
+    const streams = cash.slice(0, -2);
+    for (let m = 1; m <= 12; m++) {
+      close(
+        streams.reduce((sum, row) => sum + amount(row[m]), 0),
+        amount(net[m]),
+      );
+      if (m > 1) {
+        close(amount(balance[m - 1]) + amount(net[m]), amount(balance[m]));
+      }
+    }
+  });
+
+  it('sheet 4 uses an example and 6P words that fit the trade', () => {
+    renderSheet(4);
+    const text = document.body.textContent ?? '';
+    if (preset.archetype === 'service_education') {
+      expect(text).not.toContain('Kênh phân phối');
+      expect(text).not.toContain('thu hồi công nợ');
+    }
+    if (preset.sixP.some((row) => row.p === 'place')) {
+      expect(text).toContain(
+        preset.archetype === 'service_education' ? 'Cơ sở và hình thức học' : 'Kênh phân phối',
+      );
+    }
+  });
+
+  it('sheet 7 says the combined risk figure is not a plain sum', () => {
+    renderSheet(7);
+    expect(screen.getByText(/Ảnh hưởng chung lên lãi ròng/)).toBeInTheDocument();
+    if (preset.riskOpps.length > 1) {
+      expect(screen.getByText(/không bằng cộng từng dòng/)).toBeInTheDocument();
+    }
   });
 });

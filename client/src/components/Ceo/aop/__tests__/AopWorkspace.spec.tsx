@@ -112,7 +112,7 @@ describe('Unified AOP 5-Workspace & 7-Sheet DAG UI', () => {
 
     // Visit every sheet 1..7 and verify pl.revenue stays identical on Sheet 1, Sheet 2, Sheet 6
     fireEvent.click(screen.getByRole('tab', { name: /1\. Danh mục/ }));
-    expect(screen.getByRole('table', { name: 'Bảng 1 danh mục hàng bán' })).toBeInTheDocument();
+    expect(screen.getByRole('table', { name: 'Bảng 1 danh mục sản phẩm và dịch vụ' })).toBeInTheDocument();
     expect(container.querySelector('[data-node-id="pl.revenue"]')).toHaveTextContent(expectedRev);
 
     fireEvent.click(screen.getByRole('tab', { name: /2\. Vì sao doanh thu thay đổi/ }));
@@ -392,9 +392,9 @@ describe('Unified AOP 5-Workspace & 7-Sheet DAG UI', () => {
     const preset = aop.buildPreset('phu-an');
     const s2 = buildSheetDelimited(2, preset, evalBase, ',');
     expect(s2).toContain('Khoản làm doanh thu thay đổi');
-    expect(s2).toContain('Do số lượng');
-    expect(s2).toContain('Do giá thực thu');
-    expect(s2).toContain('Do mảng mới');
+    expect(s2).toContain('Do sản lượng');
+    expect(s2).toContain('Do giá bán thực thu');
+    expect(s2).toContain('Do mặt hàng mới');
     expect(s2).toContain('Doanh thu dự kiến cả năm');
 
     const s3 = buildSheetDelimited(3, preset, evalBase, ',');

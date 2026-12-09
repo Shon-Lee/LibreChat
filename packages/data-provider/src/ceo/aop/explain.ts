@@ -75,7 +75,7 @@ export function explain(r: CompanyResult, versus?: CompanyResult): string[] {
     const total = r.get('bridge.total');
     const head = parts[0];
     lines.push(
-      `Doanh thu ${move(total, 'tăng', 'giảm', 'không đổi')} ${money(Math.abs(total))} so với năm gốc, lớn nhất là ${bridgeLabel(head.c).toLowerCase()} ${money(head.v, true)}.`,
+      `Doanh thu ${move(total, 'tăng', 'giảm', 'không đổi')} ${money(Math.abs(total))} so với năm gốc, lớn nhất là ${bridgeLabel(head.c, r.company.archetype).toLowerCase()} ${money(head.v, true)}.`,
     );
   }
 

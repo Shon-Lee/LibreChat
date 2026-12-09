@@ -5,10 +5,13 @@ export default function NodeNumber({
   nodeId,
   signed = false,
   className = '',
+  text,
 }: {
   nodeId: string;
   signed?: boolean;
   className?: string;
+  /** Shown instead of the node's own formatting, so a table can print rounded figures that add up. */
+  text?: string;
 }) {
   const { inspectNode } = useAopGraph();
   const reading = useNode(nodeId, { signed });
@@ -25,7 +28,7 @@ export default function NodeNumber({
         inspectNode(nodeId);
       }}
     >
-      <span>{reading.formatted}</span>
+      <span>{text ?? reading.formatted}</span>
       {reading.isLocked && <Lock size={11} aria-label="Số của anh/chị" />}
     </button>
   );

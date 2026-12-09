@@ -456,7 +456,7 @@ export function applyTabularRows(
   return aop.Company.parse(aop.applyTabularItemsToCompany(company, rows, batchId));
 }
 
-const EXPORT_SIX_P_LABELS: Record<string, string> = {
+const SIX_P_LABELS: Record<string, string> = {
   product: 'Sản phẩm',
   price: 'Giá bán',
   place: 'Kênh phân phối',
@@ -464,6 +464,20 @@ const EXPORT_SIX_P_LABELS: Record<string, string> = {
   people: 'Con người',
   process: 'Quy trình',
 };
+
+/** Where the 6P words read wrong for a trade (a school has no distribution channel), say it its way. */
+const SIX_P_BY_ARCHETYPE: Partial<Record<CompanyT['archetype'], Record<string, string>>> = {
+  service_education: {
+    product: 'Khóa học và dịch vụ',
+    price: 'Học phí',
+    place: 'Cơ sở và hình thức học',
+  },
+  project_agency: { product: 'Dịch vụ', price: 'Giá dịch vụ', place: 'Nơi và cách phục vụ' },
+  saas: { product: 'Gói dịch vụ', price: 'Giá gói', place: 'Kênh bán và cách khách dùng' },
+};
+
+export const sixPLabel = (key: string, archetype: CompanyT['archetype']): string =>
+  SIX_P_BY_ARCHETYPE[archetype]?.[key] ?? SIX_P_LABELS[key] ?? key;
 
 export interface CapexRow {
   id: string;
@@ -633,7 +647,7 @@ export function buildSheetDelimited(sheetIndex: number, company: CompanyT, resul
           : val < 0
             ? 'Làm giảm doanh thu, cần xem lại giả định'
             : 'Không phát sinh chênh lệch ở kịch bản hiện tại';
-      lines.push(row([aop.bridgeLabel(comp), val, share, meaning]));
+      lines.push(row([aop.bridgeLabel(comp, company.archetype), val, share, meaning]));
     }
     const total = result.get('bridge.total');
     lines.push(
@@ -698,7 +712,7 @@ export function buildSheetDelimited(sheetIndex: number, company: CompanyT, resul
         item.nodeId && result.has(item.nodeId)
           ? `${result.specs[item.nodeId]?.label ?? 'Chỉ tiêu'}: ${aop.fmtByUnit(result.get(item.nodeId), result.specs[item.nodeId]?.unit ?? '')}`
           : 'Toàn danh mục';
-      lines.push(row([EXPORT_SIX_P_LABELS[item.p] ?? item.p, item.lesson, item.action, linkedLabel]));
+      lines.push(row([sixPLabel(item.p, company.archetype), item.lesson, item.action, linkedLabel]));
     }
     lines.push(row(['', '', '', '']));
     lines.push(row(['Bộ phận', 'Người phụ trách', 'Công việc phối hợp', 'Từ tháng', 'Đến tháng']));

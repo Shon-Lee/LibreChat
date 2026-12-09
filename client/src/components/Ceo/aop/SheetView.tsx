@@ -4,7 +4,9 @@ import { Download, FileCheck2, AlertTriangle, CheckCircle2 } from 'lucide-react'
 import type { KeyboardEvent } from 'react';
 import type { AopSheetIndex } from './GraphProvider';
 import type { CompanyT } from './companyBridge';
-import { buildSheetDelimited, capexRows } from './companyBridge';
+import type { MoneyScale } from './rounding';
+import { apportion, formatPctSteps, formatSteps, pickScale, stepOf, toSteps } from './rounding';
+import { buildSheetDelimited, capexRows, sixPLabel } from './companyBridge';
 import { formatNodeValue, useAopGraph } from './GraphProvider';
 import { triggerTextDownload } from './ChallengeBox';
 import NodeNumber from './NodeNumber';
@@ -223,14 +225,118 @@ export function ThresholdInput({
   );
 }
 
-const SIX_P_LABELS: Record<string, string> = {
-  product: 'Sản phẩm',
-  price: 'Giá bán',
-  place: 'Kênh phân phối',
-  promotion: 'Tiếp thị',
-  people: 'Con người',
-  process: 'Quy trình',
+type ArchetypeId = CompanyT['archetype'];
+
+/** A first-quarter priority that fits the trade, used as the example in sheet 4. */
+const Q1_EXAMPLE: Record<ArchetypeId, string> = {
+  manufacturing_b2b: 'thu hồi công nợ',
+  trade_retail: 'dọn hàng tồn chậm bán',
+  service_education: 'tuyển sinh khóa hè',
+  project_agency: 'nghiệm thu dứt điểm các dự án cũ',
+  saas: 'giữ chân khách sắp hết hạn gói',
 };
+
+export const q1Example = (archetype: ArchetypeId): string =>
+  Q1_EXAMPLE[archetype] ?? Q1_EXAMPLE.manufacturing_b2b;
+
+/** Sheet 2's heading names the drivers in the trade's own words. */
+export function bridgeTitleFor(archetype: ArchetypeId, bridgeKind: string): string {
+  if (bridgeKind === 'mrr') {
+    return 'Các khoản làm doanh thu gói định kỳ thay đổi (khách mới, nâng gói, hạ gói, rời bỏ)';
+  }
+  if (bridgeKind === 'milestone') {
+    return 'Các khoản làm doanh thu hợp đồng và đợt nghiệm thu thay đổi';
+  }
+  if (archetype === 'service_education') {
+    return 'Các khoản làm doanh thu thay đổi: học phí, số học viên, cơ cấu khóa học, khóa mới và học phí thu trước chỉ ghi nhận dần';
+  }
+  if (archetype === 'trade_retail') {
+    return 'Các khoản làm doanh thu thay đổi: giá bán, số đơn, cơ cấu mặt hàng, mặt hàng hoặc cửa hàng mới';
+  }
+  return 'Các khoản làm doanh thu thay đổi: giá bán, sản lượng, cơ cấu hàng và mặt hàng mới';
+}
+
+type Reader = { get: (id: string) => number; has: (id: string) => boolean };
+
+const PL_LEAVES = [
+  'pl.revenue',
+  'pl.cogs',
+  'pl.opex',
+  'pl.depreciation',
+  'pl.otherIncome',
+  'pl.interest',
+  'pl.tax',
+  'cash.netAnnual',
+] as const;
+
+/**
+ * Printed cells of sheet 6's yearly table, in one unit, as whole steps indexed [year, q1..q4].
+ * Each line's quarters are spread to its rounded year; gross, operating profit and net profit
+ * are then worked out from the rounded lines, so every printed column adds up.
+ */
+export function buildPlCells(result: Reader): {
+  scale: MoneyScale;
+  steps: Record<string, number[]>;
+} {
+  const read = (id: string, q: number) => result.get(q === 0 ? id : aop.quarterId(id, q)) || 0;
+  const scale = pickScale([...PL_LEAVES, 'pl.gross', 'pl.ebit', 'pl.net'].map((id) => read(id, 0)));
+  const steps: Record<string, number[]> = {};
+  for (const id of PL_LEAVES) {
+    const year = toSteps(read(id, 0), scale);
+    steps[id] = [
+      year,
+      ...apportion(
+        [1, 2, 3, 4].map((q) => read(id, q)),
+        year,
+        stepOf(scale),
+      ),
+    ];
+  }
+  const col = (fn: (i: number) => number) => [0, 1, 2, 3, 4].map(fn);
+  steps['pl.gross'] = col((i) => steps['pl.revenue'][i] - steps['pl.cogs'][i]);
+  steps['pl.ebit'] = col(
+    (i) =>
+      steps['pl.gross'][i] -
+      steps['pl.opex'][i] -
+      steps['pl.depreciation'][i] +
+      steps['pl.otherIncome'][i],
+  );
+  steps['pl.net'] = col((i) => steps['pl.ebit'][i] - steps['pl.interest'][i] - steps['pl.tax'][i]);
+  return { scale, steps };
+}
+
+/**
+ * Printed cells of sheet 6's monthly cash table, all in one unit. Month-end balances are rounded
+ * on their own, the month's net is the change between printed balances, and each stream is
+ * spread so the column adds up to that net.
+ */
+export function buildCashCells(
+  result: Reader,
+  streamKeys: string[],
+): { scale: MoneyScale; streams: number[][]; net: number[]; balance: number[] } {
+  const months = aop.MONTHS;
+  const balances = months.map((m) => result.get(aop.monthId('cash.balance', m)));
+  const nets = months.map((m) => result.get(aop.monthId('cash.net', m)));
+  const flows = streamKeys.map((key) =>
+    months.map((m) => result.get(aop.monthId(`cash.${key}`, m))),
+  );
+  const opening = result.has('cash.opening')
+    ? result.get('cash.opening')
+    : (balances[0] ?? 0) - (nets[0] ?? 0);
+  const picked = pickScale([opening, ...balances, ...nets, ...flows.flat()]);
+  const scale: MoneyScale = { unit: picked.unit, digits: picked.unit === 'ty' ? 2 : picked.digits };
+  const balance = balances.map((b) => toSteps(b, scale));
+  const net = balance.map((b, i) => b - (i === 0 ? toSteps(opening, scale) : balance[i - 1]));
+  const byMonth = months.map((_, i) =>
+    apportion(
+      flows.map((row) => row[i]),
+      net[i],
+      stepOf(scale),
+    ),
+  );
+  const streams = streamKeys.map((_, r) => byMonth.map((col) => col[r]));
+  return { scale, streams, net, balance };
+}
 
 export default function SheetView({ standaloneSheet }: { standaloneSheet?: AopSheetIndex } = {}) {
   const {
@@ -280,9 +386,28 @@ export default function SheetView({ standaloneSheet }: { standaloneSheet?: AopSh
       0,
     );
     const hasEstimates = company.items.some((i) => i.source !== 'import' && i.source !== 'ceo');
+    const lineGross = company.items.reduce((sum, item) => {
+      const k = aop.itemKey(item.id);
+      return sum + result.get(`item.${k}.volume`) * result.get(`item.${k}.unitMargin`);
+    }, 0);
+    const gross = result.get('pl.gross');
+    const grossScale = pickScale([gross, lineGross]);
+    const grossSteps = toSteps(gross, grossScale);
+    const [lineSteps, gapSteps] = apportion(
+      [lineGross, gross - lineGross],
+      grossSteps,
+      stepOf(grossScale),
+    );
+    const showGrossGap = gapSteps !== 0;
+    const hasUpfront = company.items.some((i) => i.billing.mode === 'upfront');
+    const gapLabel = hasUpfront
+      ? company.archetype === 'service_education'
+        ? 'Phần học phí thu trước chưa tính vào năm nay vì chỉ ghi nhận dần theo tháng học'
+        : 'Phần tiền khách trả trước chưa tính vào năm nay vì chỉ ghi nhận dần theo tháng phục vụ'
+      : 'Phần chênh giữa lãi gộp từng dòng và bảng lãi lỗ (doanh thu thêm, chi phí chung)';
     return (
       <div className="aop-table-wrap">
-        <table className="aop-table" aria-label="Bảng 1 danh mục hàng bán">
+        <table className="aop-table" aria-label="Bảng 1 danh mục sản phẩm và dịch vụ">
           <thead>
             <tr>
               <th className="al-l">Mã</th>
@@ -366,6 +491,26 @@ export default function SheetView({ standaloneSheet }: { standaloneSheet?: AopSh
                 <td>{aop.fmtMoney(extraRevenue)}</td>
               </tr>
             )}
+            {showGrossGap && (
+              <>
+                <tr className="row-sub">
+                  <td className="al-l" colSpan={7}>
+                    Lãi gộp cộng theo từng dòng (thực bán nhân lãi gộp mỗi đơn vị)
+                  </td>
+                  <td colSpan={3}>{formatSteps(lineSteps, grossScale)}</td>
+                  <td />
+                </tr>
+                <tr>
+                  <td className="al-l" colSpan={7}>
+                    {gapLabel}
+                  </td>
+                  <td colSpan={3} className={gapSteps < 0 ? 'aop-neg' : 'aop-pos'}>
+                    {formatSteps(gapSteps, grossScale, true)}
+                  </td>
+                  <td />
+                </tr>
+              </>
+            )}
             <tr className="row-tot">
               <td className="al-l" colSpan={6}>
                 Tổng cộng toàn danh mục (khớp bảng lãi lỗ)
@@ -374,7 +519,11 @@ export default function SheetView({ standaloneSheet }: { standaloneSheet?: AopSh
                 <NodeNumber nodeId="capacity.blockedUnits" />
               </td>
               <td colSpan={3}>
-                Lãi gộp: <NodeNumber nodeId="pl.gross" />
+                Lãi gộp:{' '}
+                <NodeNumber
+                  nodeId="pl.gross"
+                  text={showGrossGap ? formatSteps(grossSteps, grossScale) : undefined}
+                />
               </td>
               <td>
                 <NodeNumber nodeId="pl.revenue" />
@@ -385,7 +534,8 @@ export default function SheetView({ standaloneSheet }: { standaloneSheet?: AopSh
         {hasEstimates && (
           <p className="aop-note">
             Mục có nhãn &ldquo;ước theo ngành&rdquo; là số ước theo mức phổ biến của ngành, đã làm
-            tròn. Tải sổ bán hàng lên hoặc gõ vào ô trò chuyện để thay bằng số thật.
+            tròn. Tải sổ sách hoặc bảng doanh thu lên, hoặc gõ vào ô trò chuyện, để thay bằng số
+            thật.
           </p>
         )}
       </div>
@@ -393,13 +543,31 @@ export default function SheetView({ standaloneSheet }: { standaloneSheet?: AopSh
   };
 
   const renderSheet2 = () => {
-    const comps = aop.BRIDGE_COMPONENTS[adapter.bridgeKind];
-    const bridgeTitle =
-      adapter.bridgeKind === 'pvm'
-        ? 'Các khoản làm doanh thu thay đổi: giá bán, sản lượng, cơ cấu hàng và mảng mới'
-        : adapter.bridgeKind === 'mrr'
-          ? 'Các khoản làm doanh thu gói định kỳ thay đổi (khách mới, nâng gói, hạ gói, rời bỏ)'
-          : 'Các khoản làm doanh thu hợp đồng và đợt nghiệm thu thay đổi';
+    const comps = aop.BRIDGE_COMPONENTS[adapter.bridgeKind].filter((c) =>
+      result.has(`bridge.${c}`),
+    );
+    const bridgeTitle = bridgeTitleFor(company.archetype, adapter.bridgeKind);
+    const base = result.get('bridge.base');
+    const total = result.get('bridge.total');
+    const revenue = result.get('pl.revenue');
+    const values = comps.map((c) => result.get(`bridge.${c}`));
+    // One unit for the whole table; rounded parts are spread so they add up to the rounded total.
+    const scale = pickScale([base, revenue, total, ...values]);
+    const baseSteps = toSteps(base, scale);
+    const totalSteps = toSteps(base + total, scale) - baseSteps;
+    const compSteps = apportion(values, totalSteps, stepOf(scale));
+    const totalPct = base > 0 ? Math.round((total / base) * 1000) : 0;
+    const compPct = apportion(
+      values.map((v) => (base > 0 ? v / base : 0)),
+      totalPct,
+      0.001,
+    );
+    const revenuePct =
+      base <= 0
+        ? 1000
+        : result.get('bridge.gap') === 0
+          ? 1000 + totalPct
+          : Math.round((revenue / base) * 1000);
 
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -437,26 +605,24 @@ export default function SheetView({ standaloneSheet }: { standaloneSheet?: AopSh
               <tr className="row-sub">
                 <td className="al-l">Doanh thu năm gốc</td>
                 <td>
-                  <NodeNumber nodeId="bridge.base" />
+                  <NodeNumber nodeId="bridge.base" text={formatSteps(baseSteps, scale)} />
                 </td>
                 <td>100,0%</td>
                 <td className="al-l">Mốc xuất phát thực thu của kỳ trước</td>
               </tr>
-              {comps.map((comp) => {
-                const nodeId = `bridge.${comp}`;
-                if (!result.has(nodeId)) {
-                  return null;
-                }
-                const val = result.get(nodeId);
-                const base = result.get('bridge.base');
-                const share = base > 0 ? val / base : 0;
+              {comps.map((comp, i) => {
+                const val = values[i];
                 return (
                   <tr key={comp}>
-                    <td className="al-l">{aop.bridgeLabel(comp)}</td>
+                    <td className="al-l">{aop.bridgeLabel(comp, company.archetype)}</td>
                     <td className={val > 0 ? 'aop-pos' : val < 0 ? 'aop-neg' : ''}>
-                      <NodeNumber nodeId={nodeId} signed />
+                      <NodeNumber
+                        nodeId={`bridge.${comp}`}
+                        signed
+                        text={formatSteps(compSteps[i], scale, true)}
+                      />
                     </td>
-                    <td>{aop.fmtPct(share, 1, true)}</td>
+                    <td>{formatPctSteps(compPct[i], true)}</td>
                     <td className="al-l">
                       {val > 0
                         ? 'Đóng góp kéo doanh thu đi lên'
@@ -470,17 +636,13 @@ export default function SheetView({ standaloneSheet }: { standaloneSheet?: AopSh
               <tr className="row-sub">
                 <td className="al-l">Tổng chênh lệch tăng trưởng</td>
                 <td>
-                  <NodeNumber nodeId="bridge.total" signed />
+                  <NodeNumber
+                    nodeId="bridge.total"
+                    signed
+                    text={formatSteps(totalSteps, scale, true)}
+                  />
                 </td>
-                <td>
-                  {aop.fmtPct(
-                    result.get('bridge.base') > 0
-                      ? result.get('bridge.total') / result.get('bridge.base')
-                      : 0,
-                    1,
-                    true,
-                  )}
-                </td>
+                <td>{formatPctSteps(totalPct, true)}</td>
                 <td className="al-l">Cộng gộp các khoản tăng giảm ở trên</td>
               </tr>
               <tr className="row-tot">
@@ -488,16 +650,12 @@ export default function SheetView({ standaloneSheet }: { standaloneSheet?: AopSh
                   Doanh thu dự kiến cả năm (khớp bảng danh mục và bảng lãi lỗ)
                 </td>
                 <td>
-                  <NodeNumber nodeId="pl.revenue" />
+                  <NodeNumber
+                    nodeId="pl.revenue"
+                    text={formatSteps(toSteps(revenue, scale), scale)}
+                  />
                 </td>
-                <td>
-                  {aop.fmtPct(
-                    result.get('bridge.base') > 0
-                      ? result.get('pl.revenue') / result.get('bridge.base')
-                      : 1,
-                    1,
-                  )}
-                </td>
+                <td>{formatPctSteps(revenuePct)}</td>
                 <td className="al-l">Một con số doanh thu thống nhất trên toàn bộ các bảng</td>
               </tr>
             </tbody>
@@ -660,15 +818,15 @@ export default function SheetView({ standaloneSheet }: { standaloneSheet?: AopSh
               </span>
               {!q1.chosen && (
                 <small>
-                  Chưa chốt trọng tâm Quý 1. Gõ vào ô trò chuyện, ví dụ: &ldquo;ưu tiên quý 1 là thu
-                  hồi công nợ&rdquo;.
+                  Chưa chốt trọng tâm Quý 1. Gõ vào ô trò chuyện, ví dụ: &ldquo;ưu tiên quý 1 là{' '}
+                  {q1Example(company.archetype)}&rdquo;.
                 </small>
               )}
             </>
           ) : (
             <span>
-              Chưa có việc nào trong Quý 1. Gõ vào ô trò chuyện, ví dụ: &ldquo;ưu tiên quý 1 là thu
-              hồi công nợ&rdquo; để chốt trọng tâm.
+              Chưa có việc nào trong Quý 1. Gõ vào ô trò chuyện, ví dụ: &ldquo;ưu tiên quý 1 là{' '}
+              {q1Example(company.archetype)}&rdquo; để chốt trọng tâm.
             </span>
           )}
         </div>
@@ -686,7 +844,7 @@ export default function SheetView({ standaloneSheet }: { standaloneSheet?: AopSh
               {company.sixP.map((row) => (
                 <tr key={row.id}>
                   <td className="al-l">
-                    <strong>{SIX_P_LABELS[row.p] ?? row.p}</strong>
+                    <strong>{sixPLabel(row.p, company.archetype)}</strong>
                   </td>
                   <td className="al-l">{row.lesson}</td>
                   <td className="al-l">{row.action}</td>
@@ -934,13 +1092,21 @@ export default function SheetView({ standaloneSheet }: { standaloneSheet?: AopSh
       aop.MONTHS.some((m) => result.get(aop.monthId(`cash.${stream.key}`, m)) !== 0),
     );
     const actualMonths = new Set(company.actuals.map((a) => a.month));
+    const hasOtherIncome = [0, 1, 2, 3, 4].some(
+      (q) => result.get(q === 0 ? 'pl.otherIncome' : aop.quarterId('pl.otherIncome', q)) !== 0,
+    );
+    const plCells = buildPlCells(result);
+    const cashCells = buildCashCells(
+      result,
+      cashRows.map((stream) => stream.key),
+    );
     const plRows: Array<{ id: string; label: string; highlight?: 'sub' | 'tot' }> = [
       { id: 'pl.revenue', label: 'Doanh thu ghi nhận', highlight: 'sub' },
       { id: 'pl.cogs', label: aop.capFirst(adapter.vocabulary.costOfSales) },
       { id: 'pl.gross', label: 'Lãi gộp', highlight: 'sub' },
       { id: 'pl.opex', label: 'Chi phí vận hành (gồm lương)' },
       { id: 'pl.depreciation', label: 'Khấu hao tài sản' },
-      ...(result.get('pl.otherIncome') ? [{ id: 'pl.otherIncome', label: 'Thu nhập khác' }] : []),
+      ...(hasOtherIncome ? [{ id: 'pl.otherIncome', label: 'Thu nhập khác' }] : []),
       { id: 'pl.ebit', label: 'Lợi nhuận hoạt động' },
       { id: 'pl.interest', label: 'Chi phí lãi vay' },
       { id: 'pl.tax', label: 'Thuế thu nhập doanh nghiệp' },
@@ -1097,24 +1263,27 @@ export default function SheetView({ standaloneSheet }: { standaloneSheet?: AopSh
                   >
                     <td className="al-l">{row.label}</td>
                     <td>
-                      <NodeNumber nodeId={row.id} />
+                      <NodeNumber
+                        nodeId={row.id}
+                        text={formatSteps(plCells.steps[row.id][0], plCells.scale)}
+                      />
                     </td>
-                    <td>
-                      <NodeNumber nodeId={aop.quarterId(row.id, 1)} />
-                    </td>
-                    <td>
-                      <NodeNumber nodeId={aop.quarterId(row.id, 2)} />
-                    </td>
-                    <td>
-                      <NodeNumber nodeId={aop.quarterId(row.id, 3)} />
-                    </td>
-                    <td>
-                      <NodeNumber nodeId={aop.quarterId(row.id, 4)} />
-                    </td>
+                    {[1, 2, 3, 4].map((q) => (
+                      <td key={q}>
+                        <NodeNumber
+                          nodeId={aop.quarterId(row.id, q)}
+                          text={formatSteps(plCells.steps[row.id][q], plCells.scale)}
+                        />
+                      </td>
+                    ))}
                     {signed && (
                       <td>
                         {signedRef != null
-                          ? aop.fmtMoney(result.get(row.id) - signedRef, { signed: true })
+                          ? formatSteps(
+                              toSteps(result.get(row.id) - signedRef, plCells.scale),
+                              plCells.scale,
+                              true,
+                            )
                           : '-'}
                       </td>
                     )}
@@ -1140,29 +1309,40 @@ export default function SheetView({ standaloneSheet }: { standaloneSheet?: AopSh
               </tr>
             </thead>
             <tbody>
-              {cashRows.map((stream) => (
+              {cashRows.map((stream, row) => (
                 <tr key={stream.key}>
                   <td className="al-l">{CASH_ROW_LABELS[stream.key] ?? stream.label}</td>
-                  {aop.MONTHS.map((m) => (
+                  {aop.MONTHS.map((m, i) => (
                     <td key={m}>
-                      <NodeNumber nodeId={aop.monthId(`cash.${stream.key}`, m)} signed />
+                      <NodeNumber
+                        nodeId={aop.monthId(`cash.${stream.key}`, m)}
+                        signed
+                        text={formatSteps(cashCells.streams[row][i], cashCells.scale, true)}
+                      />
                     </td>
                   ))}
                 </tr>
               ))}
               <tr className="row-sub">
                 <td className="al-l">Dòng tiền ròng trong tháng</td>
-                {aop.MONTHS.map((m) => (
+                {aop.MONTHS.map((m, i) => (
                   <td key={m}>
-                    <NodeNumber nodeId={aop.monthId('cash.net', m)} signed />
+                    <NodeNumber
+                      nodeId={aop.monthId('cash.net', m)}
+                      signed
+                      text={formatSteps(cashCells.net[i], cashCells.scale, true)}
+                    />
                   </td>
                 ))}
               </tr>
               <tr className="row-tot">
                 <td className="al-l">Số dư tiền cuối tháng</td>
-                {aop.MONTHS.map((m) => (
+                {aop.MONTHS.map((m, i) => (
                   <td key={m}>
-                    <NodeNumber nodeId={aop.monthId('cash.balance', m)} />
+                    <NodeNumber
+                      nodeId={aop.monthId('cash.balance', m)}
+                      text={formatSteps(cashCells.balance[i], cashCells.scale)}
+                    />
                   </td>
                 ))}
               </tr>
@@ -1181,10 +1361,17 @@ export default function SheetView({ standaloneSheet }: { standaloneSheet?: AopSh
           {company.riskOpps.filter((r) => r.on).length} đang bật thử)
         </span>
         <span className="aop-badge" data-tone={result.get('risk.net') >= 0 ? 'good' : 'bad'}>
-          Cộng dồn ảnh hưởng lên lãi ròng của các tình huống đang bật:{' '}
+          Ảnh hưởng chung lên lãi ròng khi các tình huống đang bật cùng xảy ra:{' '}
           <NodeNumber nodeId="risk.net" signed />
         </span>
       </div>
+      {company.riskOpps.length > 1 && (
+        <p className="aop-note" style={{ margin: 0 }}>
+          Khi bật nhiều tình huống cùng lúc, con số chung này không bằng cộng từng dòng bên dưới, vì
+          các tình huống ảnh hưởng lẫn nhau: một rủi ro đã làm giảm doanh thu thì tình huống khác
+          chỉ còn tác động lên phần doanh thu nhỏ hơn đó.
+        </p>
+      )}
 
       <div className="aop-table-wrap">
         <table className="aop-table" aria-label="Bảng 7 rủi ro và cơ hội">
