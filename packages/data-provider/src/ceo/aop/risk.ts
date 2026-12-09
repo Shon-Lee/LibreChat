@@ -35,3 +35,12 @@ export function riskImpacts(company: CompanyT, opts: EvalOpts = {}): RiskImpact[
     };
   });
 }
+
+/** Rủi ro làm lãi ròng giảm nhiều nhất; lời khuyên và nút bật thử cùng dùng một cách chọn này. */
+export function worstRiskId(company: CompanyT, opts: EvalOpts = {}): string | null {
+  const risks = riskImpacts(company, opts).filter((x) => x.kind === 'risk');
+  if (risks.length === 0) {
+    return null;
+  }
+  return risks.reduce((worst, x) => (x.netImpact < worst.netImpact ? x : worst)).id;
+}

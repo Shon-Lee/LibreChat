@@ -8,10 +8,11 @@ import {
   roundEstimate,
   findQ1Priority,
   calendarSegments,
+  buildPlCells,
   parseThresholdInput,
 } from '../SheetView';
 import { AopGraphProvider, useAopGraph } from '../GraphProvider';
-import { apportion, formatSteps, pickScale } from '../rounding';
+import { apportion, formatSteps, pickScale, toSteps } from '../rounding';
 import { CeoProvider } from '../../context';
 import SheetView from '../SheetView';
 
@@ -251,6 +252,37 @@ describe('rounding helpers', () => {
     expect(formatSteps(3, scale, true)).toBe('+0,3 tỷ');
     expect(formatSteps(0, scale)).toBe('0,0 tỷ');
     expect(pickScale([4e6, 2e5]).unit).toBe('trieu');
+  });
+});
+
+describe('yearly profit table rounding', () => {
+  const companies = aop.PRESET_IDS.flatMap((id) => {
+    const base = aop.buildPreset(id);
+    return [
+      [id, base],
+      ...base.riskOpps.map((r) => [
+        `${id} with ${r.id} on`,
+        { ...base, riskOpps: base.riskOpps.map((x) => ({ ...x, on: x.id === r.id })) },
+      ]),
+    ] as Array<[string, ReturnType<typeof aop.buildPreset>]>;
+  });
+
+  it.each(companies)('%s: the year column prints the rounded true totals and every column adds up', (_n, company) => {
+    const result = aop.evaluateCompany(company);
+    const { scale, steps } = buildPlCells(result);
+    for (const id of ['pl.revenue', 'pl.gross', 'pl.ebit', 'pl.net']) {
+      expect(steps[id][0]).toBe(toSteps(result.get(id), scale));
+    }
+    for (let i = 0; i < 5; i++) {
+      const gross = steps['pl.revenue'][i] - steps['pl.cogs'][i];
+      expect(steps['pl.gross'][i]).toBe(gross);
+      const ebit = gross - steps['pl.opex'][i] - steps['pl.depreciation'][i] + steps['pl.otherIncome'][i];
+      expect(steps['pl.ebit'][i]).toBe(ebit);
+      expect(steps['pl.net'][i]).toBe(ebit - steps['pl.interest'][i] - steps['pl.tax'][i]);
+    }
+    for (const id of ['pl.revenue', 'pl.net', 'pl.tax']) {
+      expect(steps[id].slice(1).reduce((a, b) => a + b, 0)).toBe(steps[id][0]);
+    }
   });
 });
 

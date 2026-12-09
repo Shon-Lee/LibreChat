@@ -13,6 +13,7 @@ import { Archetype, Company, SCENARIO_IDS } from './schema';
 import { goalForward, goalSeek } from './goalseek';
 import { withThresholdLimit } from './adapters';
 import { evaluateCompany } from './graph';
+import { worstRiskId } from './risk';
 import { buildPreset } from './preset';
 
 export type FactKey =
@@ -1935,9 +1936,9 @@ export function getArtifactBuildPrompt(id: ArtifactId, company: CompanyT): Artif
         const midDays = Math.round((planDays + curDays) / 2);
         const days = Array.from(new Set([planDays, midDays, curDays]));
         const labels: Record<number, string> = {
-          [planDays]: `Rút về ${planDays} ngày sau giao hàng`,
-          [midDays]: `Rút vừa phải về ${midDays} ngày`,
-          [curDays]: `Giữ mức hiện tại ${curDays} ngày`,
+          [planDays]: `Rút về ${planDays} ngày sau giao hàng (mức kế hoạch đang dùng)`,
+          [midDays]: `Rút vừa phải về ${midDays} ngày (thu về ít tiền hơn kế hoạch)`,
+          [curDays]: `Giữ mức hiện tại ${curDays} ngày (không rút)`,
         };
         return {
           question:
@@ -2066,7 +2067,7 @@ export function getArtifactBuildPrompt(id: ArtifactId, company: CompanyT): Artif
           'Để mở "Bảng 7: Rủi ro và 5 ngưỡng an toàn", anh/chị có muốn bật thử ngay rủi ro lớn nhất để kiểm sức chịu đựng của dòng tiền không?',
         chips: [
           { label: 'Xem danh sách rủi ro ở trạng thái chuẩn trước', code: 'risk0:off' },
-          { label: 'Bật thử rủi ro số 1 để đo sức chịu đựng', code: 'risk0:on' },
+          { label: 'Bật thử rủi ro nặng nhất để đo sức chịu đựng', code: 'risk0:on' },
           { label: 'Không rõ, ước theo ngành giúp', code: 'risk0:off', isEstimate: true },
         ],
       };
@@ -2855,12 +2856,11 @@ export function applyArtifactPromptCodeToState(
     nextCompany = signCompanyBaseline(nextCompany, nextScenario, nowIso);
   } else if (code.startsWith('risk0:')) {
     const turnOn = code.endsWith(':on');
-    if (nextCompany.riskOpps[0]) {
-      nextCompany = Company.parse({
-        ...nextCompany,
-        riskOpps: nextCompany.riskOpps.map((r, i) => (i === 0 ? { ...r, on: turnOn } : r)),
-      });
-    }
+    const targetId = turnOn ? (worstRiskId(nextCompany) ?? nextCompany.riskOpps[0]?.id) : null;
+    nextCompany = Company.parse({
+      ...nextCompany,
+      riskOpps: nextCompany.riskOpps.map((r) => ({ ...r, on: r.id === targetId })),
+    });
   }
 
   const nextArtifacts: Record<ArtifactId, ArtifactState> = {

@@ -259,8 +259,9 @@ const PL_LEAVES = [
 
 /**
  * Printed cells of sheet 6's yearly table, in one unit, as whole steps indexed [year, q1..q4].
- * Each line's quarters are spread to its rounded year; gross, operating profit and net profit
- * are then worked out from the rounded lines, so every printed column adds up.
+ * The year column is rounded from the true totals first (revenue, gross profit, operating profit,
+ * net profit), so it prints the same figure the advice quotes. The lines between them absorb the
+ * rounding, and each line's quarters are spread to its year, so every printed column adds up.
  */
 export function buildPlCells(result: Reader): {
   scale: MoneyScale;
@@ -268,15 +269,35 @@ export function buildPlCells(result: Reader): {
 } {
   const read = (id: string, q: number) => result.get(q === 0 ? id : aop.quarterId(id, q)) || 0;
   const scale = pickScale([...PL_LEAVES, 'pl.gross', 'pl.ebit', 'pl.net'].map((id) => read(id, 0)));
+  const size = stepOf(scale);
+  const revenue = toSteps(read('pl.revenue', 0), scale);
+  const gross = toSteps(read('pl.gross', 0), scale);
+  const ebit = toSteps(read('pl.ebit', 0), scale);
+  const net = toSteps(read('pl.net', 0), scale);
+  const [opex, depreciation, negOther] = apportion(
+    [read('pl.opex', 0), read('pl.depreciation', 0), -read('pl.otherIncome', 0)],
+    gross - ebit,
+    size,
+  );
+  const [interest, tax] = apportion([read('pl.interest', 0), read('pl.tax', 0)], ebit - net, size);
+  const years: Record<string, number> = {
+    'pl.revenue': revenue,
+    'pl.cogs': revenue - gross,
+    'pl.opex': opex,
+    'pl.depreciation': depreciation,
+    'pl.otherIncome': -negOther,
+    'pl.interest': interest,
+    'pl.tax': tax,
+    'cash.netAnnual': toSteps(read('cash.netAnnual', 0), scale),
+  };
   const steps: Record<string, number[]> = {};
   for (const id of PL_LEAVES) {
-    const year = toSteps(read(id, 0), scale);
     steps[id] = [
-      year,
+      years[id],
       ...apportion(
         [1, 2, 3, 4].map((q) => read(id, q)),
-        year,
-        stepOf(scale),
+        years[id],
+        size,
       ),
     ];
   }
