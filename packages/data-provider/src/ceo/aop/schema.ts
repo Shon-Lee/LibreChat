@@ -342,6 +342,8 @@ export const Company = z.object({
   staff: z.array(StaffDept).default([]),
   actuals: z.array(ActualMonthSnapshot).default([]),
   signedAopSnapshot: SignedAopSnapshot.optional(),
+  /** Earlier signed baselines, newest first, so "sign again" never loses the previous one. */
+  signedAopHistory: z.array(SignedAopSnapshot).max(10).default([]),
   memory: CeoMemory,
 });
 export type CompanyT = z.infer<typeof Company>;

@@ -38,10 +38,22 @@ export interface AttachedIntakeFilePayload {
   summaryNote: string;
 }
 
+/** An import record that also keeps the sheet's lines, so a reload can rebuild the catalog. */
+type StoredBatch = DataBatchRecord & { tabularRows?: aop.TabularAopRow[] };
+
 interface PersistedAopBundle {
   company: CompanyT;
-  batches: DataBatchRecord[];
+  batches: StoredBatch[];
   intakeV2: aop.IntakeV2SessionState;
+  /** Device clock at the last local change; compared with the server's `updatedAt` after a reload. */
+  updatedAtMs?: number;
+}
+
+/** What the "go back to the previous version" action shows before it is used. */
+export interface PreviousVersionInfo {
+  companyName: string;
+  archivedAt: string;
+  confirmedDocs: number;
 }
 
 export interface AopGraphContextValue {
@@ -60,7 +72,7 @@ export interface AopGraphContextValue {
   impacts: aop.RiskImpact[];
   lastDelta: aop.GraphDelta | null;
   dismissDelta: () => void;
-  batches: DataBatchRecord[];
+  batches: StoredBatch[];
   inspectedNodeId: string | null;
   inspectNode: (nodeId: string | null) => void;
   intakeOpen: boolean;
@@ -74,6 +86,8 @@ export interface AopGraphContextValue {
   cycleTaskStatus: (taskId: string) => void;
   recordDecision: (text: string) => void;
   signAopBaseline: (signedBy?: string) => void;
+  /** Brings back the baseline signed before the current one; false when there is none. */
+  undoAopBaseline: () => boolean;
   setExpandMonth: (optionId: string, month: number) => void;
   updateThresholdLimit: (thresholdId: string, nextLimit: number) => void;
   ingestEightNumbers: (input: EightNumbersInput) => void;
@@ -116,12 +130,58 @@ export interface AopGraphContextValue {
   ingestParsedSpreadsheetToStudio: (
     fileName: string,
     parsed: Extract<aop.ParsedIntakeSpreadsheetResult, { ok: true }>,
+    options?: { replaceCompany?: boolean },
   ) => void;
+  /** True when the sheet names another company than the one in progress (ask before replacing). */
+  fileWouldReplaceCompany: (
+    parsed: Extract<aop.ParsedIntakeSpreadsheetResult, { ok: true }>,
+  ) => boolean;
+  /** The version set aside by the last replacement or restart on this device, if any. */
+  previousVersion: PreviousVersionInfo | null;
+  restorePreviousVersion: () => boolean;
 }
 
 const AopGraphContext = createContext<AopGraphContextValue | null>(null);
 
 const storageKey = (companyId: string): string => `cos-aop-v1:${companyId}`;
+const archiveKey = (companyId: string): string => `cos-aop-v1:${companyId}:prev`;
+
+/** A sheet longer than this keeps no lines: a cut-short catalog would give wrong totals. */
+const TABULAR_ROWS_CAP = 5000;
+
+/** The most recent sheet lines kept in the import records, or null when none were kept. */
+function extractTabularRows(batches: StoredBatch[]): aop.TabularAopRow[] | null {
+  const holder = batches.find((b) => b.kind === 'tabular' && (b.tabularRows?.length ?? 0) > 0);
+  return holder?.tabularRows ?? null;
+}
+
+/** Writes the sheet lines onto one tabular record (adding one if needed) and strips them elsewhere. */
+function withTabularRows(
+  batches: StoredBatch[],
+  rows: aop.TabularAopRow[] | null,
+  nowMs: number,
+): StoredBatch[] {
+  const bare = batches.map(({ tabularRows: _drop, ...rest }) => rest as StoredBatch);
+  if (!rows || rows.length === 0 || rows.length > TABULAR_ROWS_CAP) {
+    return bare;
+  }
+  const at = bare.findIndex((b) => b.kind === 'tabular');
+  if (at >= 0) {
+    return bare.map((b, i) => (i === at ? { ...b, tabularRows: rows } : b));
+  }
+  const carrier: StoredBatch = {
+    id: `bat_${nowMs.toString(36)}`,
+    sourceName: 'Danh mục hàng từ tệp',
+    importedAt: new Date(nowMs).toISOString(),
+    rowCount: rows.length,
+    kind: 'tabular',
+    tabularRows: rows,
+  };
+  return [carrier, ...bare];
+}
+
+const confirmedDocCount = (intake: aop.IntakeV2SessionState): number =>
+  aop.countConfirmedArtifacts(intake.artifacts);
 
 const todayVN = (): string => {
   const formatted = aop.fmtDateVN(new Date().toISOString());
@@ -197,8 +257,9 @@ function loadStoredBundle(host: CeoCompany): PersistedAopBundle {
     if (raw) {
       const parsed = JSON.parse(raw) as {
         company?: unknown;
-        batches?: DataBatchRecord[];
+        batches?: StoredBatch[];
         intakeV2?: unknown;
+        updatedAtMs?: unknown;
       };
       const checked = aop.Company.safeParse(parsed.company);
       if (checked.success) {
@@ -209,6 +270,9 @@ function loadStoredBundle(host: CeoCompany): PersistedAopBundle {
           intakeV2: intakeChecked.success
             ? intakeChecked.data
             : aop.createInitialIntakeV2State(checked.data),
+          ...(typeof parsed.updatedAtMs === 'number' && parsed.updatedAtMs > 0
+            ? { updatedAtMs: parsed.updatedAtMs }
+            : {}),
         };
       }
     }
@@ -231,16 +295,69 @@ function saveStoredBundle(hostId: string, bundle: PersistedAopBundle): void {
   }
 }
 
+interface ArchivedVersion {
+  bundle: PersistedAopBundle;
+  archivedAt: string;
+}
+
+function readArchive(hostId: string): ArchivedVersion | null {
+  try {
+    const raw = localStorage.getItem(archiveKey(hostId));
+    if (!raw) {
+      return null;
+    }
+    const parsed = JSON.parse(raw) as { bundle?: Partial<PersistedAopBundle>; archivedAt?: unknown };
+    const company = aop.Company.safeParse(parsed.bundle?.company);
+    const intake = aop.IntakeV2SessionSchema.safeParse(parsed.bundle?.intakeV2);
+    if (!company.success || !intake.success || typeof parsed.archivedAt !== 'string') {
+      return null;
+    }
+    const batches = Array.isArray(parsed.bundle?.batches) ? parsed.bundle.batches : [];
+    return {
+      bundle: { company: company.data, batches, intakeV2: intake.data },
+      archivedAt: parsed.archivedAt,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeArchive(hostId: string, entry: ArchivedVersion): void {
+  try {
+    localStorage.setItem(archiveKey(hostId), JSON.stringify(entry));
+  } catch {
+    /* ignore quota errors: the replacement still goes ahead */
+  }
+}
+
+const describeArchive = (entry: ArchivedVersion | null): PreviousVersionInfo | null =>
+  entry
+    ? {
+        companyName: entry.bundle.company.name,
+        archivedAt: entry.archivedAt,
+        confirmedDocs: confirmedDocCount(entry.bundle.intakeV2),
+      }
+    : null;
+
+/** Nothing worth keeping when the owner has not answered or confirmed anything yet. */
+const hasWorkToKeep = (bundle: PersistedAopBundle): boolean =>
+  bundle.intakeV2.isUserSaved ||
+  bundle.intakeV2.stage === 'studio' ||
+  bundle.intakeV2.stage === 'returning' ||
+  confirmedDocCount(bundle.intakeV2) > 0 ||
+  bundle.intakeV2.answersLog.length > 0;
+
 async function syncServerModel(hostId: string, payload: PersistedAopBundle): Promise<void> {
   if (typeof fetch !== 'function') {
     return;
   }
   try {
+    const { updatedAtMs: _local, ...body } = payload;
     await fetch(`/api/ceo/companies/${encodeURIComponent(hostId)}/aop`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
-      body: JSON.stringify(payload),
+      body: JSON.stringify(body),
     });
   } catch {
     /* offline or test mode keeps local state authoritative */
@@ -264,13 +381,23 @@ export function AopGraphProvider({
   const [inspectedNodeId, setInspectedNodeId] = useState<string | null>(null);
   const [intakeOpen, setIntakeOpen] = useState(false);
   const [forcedIntakeQuestionKey, setForcedIntakeQuestionKey] = useState<aop.FactKey | null>(null);
-  const tabularRowsRef = useRef<aop.TabularAopRow[] | null>(null);
+  const tabularRowsRef = useRef<aop.TabularAopRow[] | null>(extractTabularRows(bundle.batches));
   const hostIdRef = useRef(hostCompany.id);
+  const bundleRef = useRef(bundle);
+  bundleRef.current = bundle;
+  /** Counts local changes so a server answer that began before one of them is never applied. */
+  const mutationSeqRef = useRef(0);
+  const [previousVersion, setPreviousVersion] = useState<PreviousVersionInfo | null>(() =>
+    describeArchive(readArchive(hostCompany.id)),
+  );
 
   useEffect(() => {
     if (hostIdRef.current !== hostCompany.id) {
       hostIdRef.current = hostCompany.id;
       const nextLoaded = loadStoredBundle(hostCompany);
+      bundleRef.current = nextLoaded;
+      tabularRowsRef.current = extractTabularRows(nextLoaded.batches);
+      setPreviousVersion(describeArchive(readArchive(hostCompany.id)));
       setBundle(nextLoaded);
       setScenarioIdState(nextLoaded.intakeV2.scenarioId ?? 'base');
       setLastDelta(null);
@@ -284,6 +411,7 @@ export function AopGraphProvider({
     if (typeof fetch !== 'function') {
       return undefined;
     }
+    const seqAtStart = mutationSeqRef.current;
     fetch(`/api/ceo/companies/${encodeURIComponent(hostCompany.id)}/aop`, {
       method: 'GET',
       credentials: 'include',
@@ -293,33 +421,47 @@ export function AopGraphProvider({
         (
           data: {
             company?: unknown;
-            batches?: DataBatchRecord[];
+            batches?: StoredBatch[];
             intakeV2?: unknown;
+            updatedAt?: unknown;
           } | null,
         ) => {
           if (!active || !data?.company) {
             return;
           }
-          const checked = aop.Company.safeParse(data.company);
-          if (checked.success) {
-            setBundle((prev) => {
-              const serverIntake = aop.IntakeV2SessionSchema.safeParse(data.intakeV2);
-              const nextIntake = serverIntake.success
-                ? serverIntake.data
-                : prev.intakeV2.isUserSaved
-                  ? prev.intakeV2
-                  : aop.createInitialIntakeV2State(checked.data);
-              const keepLocalSavedCompany = !serverIntake.success && prev.intakeV2.isUserSaved;
-              const nextBundle: PersistedAopBundle = {
-                company: keepLocalSavedCompany ? prev.company : checked.data,
-                batches: Array.isArray(data.batches) ? data.batches : prev.batches,
-                intakeV2: nextIntake,
-              };
-              saveStoredBundle(hostCompany.id, nextBundle);
-              setScenarioIdState(nextIntake.scenarioId);
-              return nextBundle;
-            });
+          // Something changed here after this request left: that change is newer than the answer.
+          if (mutationSeqRef.current !== seqAtStart) {
+            return;
           }
+          const checked = aop.Company.safeParse(data.company);
+          if (!checked.success) {
+            return;
+          }
+          const local = bundleRef.current;
+          const localMs = local.updatedAtMs ?? 0;
+          const serverMs =
+            typeof data.updatedAt === 'string' ? Date.parse(data.updatedAt) || 0 : 0;
+          const serverIntake = aop.IntakeV2SessionSchema.safeParse(data.intakeV2);
+          // Local work the server has not seen yet (or has never stored) wins and is sent up.
+          if (localMs > 0 && (localMs > serverMs || !serverIntake.success)) {
+            void syncServerModel(hostCompany.id, local);
+            return;
+          }
+          const nextIntake = serverIntake.success
+            ? serverIntake.data
+            : aop.createInitialIntakeV2State(checked.data);
+          const nextBatches = Array.isArray(data.batches) ? data.batches : local.batches;
+          const nextBundle: PersistedAopBundle = {
+            company: checked.data,
+            batches: nextBatches,
+            intakeV2: nextIntake,
+            ...(serverMs > 0 ? { updatedAtMs: serverMs } : {}),
+          };
+          bundleRef.current = nextBundle;
+          tabularRowsRef.current = extractTabularRows(nextBatches);
+          saveStoredBundle(hostCompany.id, nextBundle);
+          setScenarioIdState(nextIntake.scenarioId);
+          setBundle(nextBundle);
         },
       )
       .catch(() => {
@@ -394,11 +536,24 @@ export function AopGraphProvider({
         scenarioId: nextScenario,
         savedAt: todayVN(),
       };
+      const nowMs = Date.now();
+      // Earlier signed baselines survive a rebuild of the company from the answers.
+      const keepsBaseline =
+        nextCompany.signedAopSnapshot?.signedAt === company.signedAopSnapshot?.signedAt;
+      const carriedCompany: CompanyT =
+        keepsBaseline &&
+        (nextCompany.signedAopHistory ?? []).length === 0 &&
+        (company.signedAopHistory ?? []).length > 0
+          ? { ...nextCompany, signedAopHistory: company.signedAopHistory }
+          : nextCompany;
       const nextBundle: PersistedAopBundle = {
-        company: nextCompany,
-        batches: nextBatches,
+        company: carriedCompany,
+        batches: withTabularRows(nextBatches, tabularRowsRef.current, nowMs),
         intakeV2: syncedIntake,
+        updatedAtMs: nowMs,
       };
+      mutationSeqRef.current += 1;
+      bundleRef.current = nextBundle;
       setBundle(nextBundle);
       if (nextScenario !== scenarioId) {
         setScenarioIdState(nextScenario);
@@ -628,11 +783,60 @@ export function AopGraphProvider({
         ],
         cashByMonth: aop.MONTHS.map((k) => result.get(aop.monthId('cash.balance', k))),
       };
-      const nextCompany: CompanyT = { ...company, signedAopSnapshot: snapshot };
+      // The baseline being replaced moves to the history (newest first) instead of being lost.
+      const earlier = company.signedAopHistory ?? [];
+      const signedAopHistory = company.signedAopSnapshot
+        ? [company.signedAopSnapshot, ...earlier].slice(0, 10)
+        : earlier;
+      const nextCompany: CompanyT = { ...company, signedAopSnapshot: snapshot, signedAopHistory };
       persistAll(nextCompany, batches, intakeV2);
     },
     [company, scenarioId, result, batches, intakeV2, persistAll],
   );
+
+  /** Puts the baseline signed just before the current one back in force; false when there is none. */
+  const undoAopBaseline = useCallback((): boolean => {
+    const [previous, ...rest] = company.signedAopHistory ?? [];
+    if (!previous) {
+      return false;
+    }
+    persistAll(
+      { ...company, signedAopSnapshot: previous, signedAopHistory: rest },
+      batches,
+      intakeV2,
+    );
+    return true;
+  }, [company, batches, intakeV2, persistAll]);
+
+  /** Keeps what is on screen so a replacement can be taken back (one level, this device). */
+  const archiveCurrent = useCallback(() => {
+    const current = bundleRef.current;
+    if (!hasWorkToKeep(current)) {
+      return;
+    }
+    const entry: ArchivedVersion = { bundle: current, archivedAt: new Date().toISOString() };
+    writeArchive(hostCompany.id, entry);
+    setPreviousVersion(describeArchive(entry));
+  }, [hostCompany.id]);
+
+  const restorePreviousVersion = useCallback((): boolean => {
+    const entry = readArchive(hostCompany.id);
+    if (!entry) {
+      return false;
+    }
+    // What is on screen becomes the new "previous", so the swap can itself be undone.
+    archiveCurrent();
+    tabularRowsRef.current = extractTabularRows(entry.bundle.batches);
+    setForcedIntakeQuestionKey(null);
+    persistAll(
+      entry.bundle.company,
+      entry.bundle.batches,
+      entry.bundle.intakeV2,
+      entry.bundle.intakeV2.scenarioId,
+      true,
+    );
+    return true;
+  }, [hostCompany.id, archiveCurrent, persistAll]);
 
   const buildStudioEntryIntake = useCallback(
     (
@@ -876,24 +1080,43 @@ export function AopGraphProvider({
     [hostCompany.id, batches, intakeV2, buildStudioEntryIntake, persistAll],
   );
 
-  const ingestParsedSpreadsheetToStudio = useCallback(
-    (
-      fileName: string,
-      parsed: Extract<aop.ParsedIntakeSpreadsheetResult, { ok: true }>,
-    ) => {
+  /** True when this sheet names another company than the one in progress, so loading it needs a yes. */
+  const fileWouldReplaceCompany = useCallback(
+    (parsed: Extract<aop.ParsedIntakeSpreadsheetResult, { ok: true }>): boolean => {
       const incomingName =
         typeof parsed.extractedFacts.name?.value === 'string'
           ? parsed.extractedFacts.name.value.trim()
           : '';
+      return (
+        hasWorkToKeep(bundleRef.current) &&
+        Boolean(incomingName) &&
+        incomingName.toLowerCase() !== company.name.trim().toLowerCase()
+      );
+    },
+    [company.name],
+  );
+
+  /**
+   * Loads a sheet into the studio. By default it updates the current company and keeps every
+   * confirmed document. `replaceCompany: true` starts the sheet's company from scratch; the version
+   * on screen is archived first and can be brought back with `restorePreviousVersion`.
+   */
+  const ingestParsedSpreadsheetToStudio = useCallback(
+    (
+      fileName: string,
+      parsed: Extract<aop.ParsedIntakeSpreadsheetResult, { ok: true }>,
+      options: { replaceCompany?: boolean } = {},
+    ) => {
+      const replaceCompany = options.replaceCompany === true;
       const hasProgress =
         intakeV2.isUserSaved ||
         intakeV2.stage === 'studio' ||
         intakeV2.stage === 'returning' ||
         aop.countConfirmedArtifacts(intakeV2.artifacts) > 0;
-      const isDifferentCompany =
-        Boolean(incomingName) &&
-        incomingName.toLowerCase() !== company.name.trim().toLowerCase();
-      const preserveExisting = hasProgress && !isDifferentCompany;
+      const preserveExisting = hasProgress && !replaceCompany;
+      if (replaceCompany && hasProgress) {
+        archiveCurrent();
+      }
 
       const mergedFacts: Record<aop.FactKey, aop.FactEntry> = preserveExisting
         ? { ...intakeV2.facts }
@@ -901,6 +1124,10 @@ export function AopGraphProvider({
 
       for (const [k, entry] of Object.entries(parsed.extractedFacts)) {
         const fk = k as aop.FactKey;
+        // Updating the current company never renames it; only a replacement takes the sheet's name.
+        if (preserveExisting && fk === 'name') {
+          continue;
+        }
         if (entry && entry.value !== null) {
           mergedFacts[fk] = { ...mergedFacts[fk], ...entry };
         }
@@ -936,13 +1163,14 @@ export function AopGraphProvider({
         preserveExisting,
         `${parsed.summaryNote} Đã cập nhật đồng bộ toàn bộ tài liệu của ${nextCompany.name} và giữ nguyên các mục đã xác nhận.`,
       );
-      persistAll(nextCompany, [batch, ...batches], nextIntake);
+      persistAll(nextCompany, replaceCompany ? [batch] : [batch, ...batches], nextIntake);
     },
-    [company, batches, intakeV2, buildStudioEntryIntake, persistAll],
+    [company, batches, intakeV2, archiveCurrent, buildStudioEntryIntake, persistAll],
   );
 
   const switchArchetypeStarter = useCallback(
     (archetype: ArchetypeId, customName?: string) => {
+      archiveCurrent();
       const nextCompany = {
         ...buildStarterForArchetype(archetype, customName),
         id: company.id,
@@ -956,7 +1184,7 @@ export function AopGraphProvider({
       );
       persistAll(nextCompany, [], nextIntake, 'base');
     },
-    [company.id, buildStudioEntryIntake, persistAll],
+    [company.id, archiveCurrent, buildStudioEntryIntake, persistAll],
   );
 
   // =========================================================================
@@ -964,12 +1192,13 @@ export function AopGraphProvider({
   // =========================================================================
 
   const startNewIntakeReset = useCallback(() => {
+    archiveCurrent();
     tabularRowsRef.current = null;
     setForcedIntakeQuestionKey(null);
     const freshCompany = { ...buildStarterForArchetype('manufacturing_b2b'), id: company.id };
     const freshIntake = aop.createInitialIntakeV2State(freshCompany);
     persistAll(freshCompany, [], freshIntake, 'base');
-  }, [company.id, persistAll]);
+  }, [company.id, archiveCurrent, persistAll]);
 
   const submitFrontDoorInput = useCallback(
     async (
@@ -985,6 +1214,7 @@ export function AopGraphProvider({
         };
       }
 
+      archiveCurrent();
       tabularRowsRef.current = attachedFile?.tabularRows ?? null;
       setForcedIntakeQuestionKey(null);
 
@@ -1133,7 +1363,7 @@ export function AopGraphProvider({
       persistAll(nextCompany, batches, nextIntake, 'base', true);
       return { ok: true };
     },
-    [hostCompany.id, company.id, batches, buildStudioEntryIntake, persistAll],
+    [hostCompany.id, company.id, batches, archiveCurrent, buildStudioEntryIntake, persistAll],
   );
 
   const confirmIntakeSummary = useCallback(() => {
@@ -1621,6 +1851,7 @@ export function AopGraphProvider({
       cycleTaskStatus,
       recordDecision,
       signAopBaseline,
+      undoAopBaseline,
       setExpandMonth,
       updateThresholdLimit,
       ingestEightNumbers,
@@ -1646,6 +1877,9 @@ export function AopGraphProvider({
       openReturningHome,
       toggleGoalSeekCard,
       ingestParsedSpreadsheetToStudio,
+      fileWouldReplaceCompany,
+      previousVersion,
+      restorePreviousVersion,
     }),
     [
       company,
@@ -1673,6 +1907,7 @@ export function AopGraphProvider({
       cycleTaskStatus,
       recordDecision,
       signAopBaseline,
+      undoAopBaseline,
       setExpandMonth,
       updateThresholdLimit,
       ingestEightNumbers,
@@ -1698,6 +1933,9 @@ export function AopGraphProvider({
       openReturningHome,
       toggleGoalSeekCard,
       ingestParsedSpreadsheetToStudio,
+      fileWouldReplaceCompany,
+      previousVersion,
+      restorePreviousVersion,
     ],
   );
 
