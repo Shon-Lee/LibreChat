@@ -1,6 +1,6 @@
 import { Download, FileCheck2, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { aop } from 'librechat-data-provider';
-import { buildSheetDelimited } from './companyBridge';
+import { buildSheetDelimited, capexRows } from './companyBridge';
 import { triggerTextDownload } from './ChallengeBox';
 import type { AopSheetIndex } from './GraphProvider';
 import { formatNodeValue, useAopGraph } from './GraphProvider';
@@ -476,7 +476,7 @@ export default function SheetView({ standaloneSheet }: { standaloneSheet?: AopSh
 
   const renderSheet5 = () => {
     const opexLines = company.budget.filter((b) => !b.isCapex);
-    const capexLines = company.budget.filter((b) => b.isCapex);
+    const capexLines = capexRows(company, result);
     const plRevenue = result.get('pl.revenue');
     const totalPlOpex = result.get('pl.opex');
     const totalBudgetOpex = result.get('budget.opex');
@@ -553,22 +553,39 @@ export default function SheetView({ standaloneSheet }: { standaloneSheet?: AopSh
                 {capexLines.length === 0 ? (
                   <tr>
                     <td className="al-l" colSpan={4}>
-                      Chưa có khoản mua sắm tài sản lớn ngoài phương án mở thêm công suất ở bảng 3.
+                      Chưa có khoản mua sắm tài sản lớn nào trong năm.
                     </td>
                   </tr>
                 ) : (
                   capexLines.map((line) => (
-                    <tr key={line.id}>
+                    <tr key={line.id} data-capex-row={line.id}>
                       <td className="al-l">{line.label}</td>
                       <td className="al-l">{line.dept}</td>
                       <td>
-                        {line.monthNode && result.has(line.monthNode) ? (
-                          <NodeNumber nodeId={line.monthNode} />
+                        {line.month == null ? (
+                          (line.span ?? 'Chưa lên lịch')
+                        ) : line.monthNode ? (
+                          <button
+                            type="button"
+                            className="aop-num-link"
+                            onClick={() => inspectNode(line.monthNode as string)}
+                          >
+                            T{line.month}
+                          </button>
                         ) : (
-                          `T${line.startMonth}`
+                          `T${line.month}`
                         )}
                       </td>
-                      <td>{aop.fmtMoney(line.amount)}</td>
+                      <td>
+                        {line.counted > 0 ? (
+                          aop.fmtMoney(line.counted)
+                        ) : (
+                          <span className="aop-unspent">
+                            Chưa chi
+                            <small>dự kiến {aop.fmtMoney(line.planned)}</small>
+                          </span>
+                        )}
+                      </td>
                     </tr>
                   ))
                 )}

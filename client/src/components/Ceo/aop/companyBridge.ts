@@ -465,6 +465,86 @@ const EXPORT_SIX_P_LABELS: Record<string, string> = {
   process: 'Quy trình',
 };
 
+export interface CapexRow {
+  id: string;
+  label: string;
+  dept: string;
+  /** Tháng chi trong năm kế hoạch; null khi chưa lên lịch nên chưa tính vào tổng. */
+  month: number | null;
+  /** Tháng hiển thị khi khoản chi trải nhiều tháng, ví dụ "T3-T5". */
+  span: string | null;
+  planned: number;
+  counted: number;
+  /** Ô chọn tháng trong đồ thị, để bấm xem nguồn gốc. */
+  monthNode: string | null;
+  expansion: boolean;
+}
+
+const inYear = (m: number): boolean => m >= 1 && m <= 12;
+
+/**
+ * Các dòng tạo nên capex.total, tính đúng như đồ thị: khoản mua sắm có ô chọn tháng chỉ được tính
+ * khi tháng đó nằm trong năm, khoản trải kỳ chia theo tháng, và mỗi phương án mở thêm công suất
+ * được tính đúng tháng giải ngân. Tổng cột counted luôn bằng capex.total.
+ */
+export function capexRows(company: CompanyT, result: CompanyResult): CapexRow[] {
+  const rows: CapexRow[] = [];
+  for (const line of company.budget) {
+    if (!line.isCapex) {
+      continue;
+    }
+    if (line.monthNode && result.has(line.monthNode)) {
+      const m = Math.round(result.get(line.monthNode));
+      const scheduled = inYear(m);
+      rows.push({
+        id: line.id,
+        label: line.label,
+        dept: line.dept,
+        month: scheduled ? m : null,
+        span: null,
+        planned: line.amount,
+        counted: scheduled ? line.amount : 0,
+        monthNode: line.monthNode,
+        expansion: false,
+      });
+      continue;
+    }
+    const counted = aop.MONTHS.reduce(
+      (s, k) => s + aop.splitSpan(line.amount, line.startMonth, line.endMonth, k),
+      0,
+    );
+    const single = line.startMonth === line.endMonth;
+    rows.push({
+      id: line.id,
+      label: line.label,
+      dept: line.dept,
+      month: counted > 0 && single ? line.startMonth : null,
+      span: counted > 0 && !single ? `T${line.startMonth}-T${line.endMonth}` : null,
+      planned: line.amount,
+      counted,
+      monthNode: null,
+      expansion: false,
+    });
+  }
+  for (const opt of company.capacity.expandOptions) {
+    const nodeId = aop.expandId(opt.id);
+    const m = result.has(nodeId) ? Math.round(result.get(nodeId)) : 0;
+    const scheduled = inYear(m);
+    rows.push({
+      id: nodeId,
+      label: `Mở thêm công suất: ${opt.name}`,
+      dept: 'Theo bảng 3',
+      month: scheduled ? m : null,
+      span: null,
+      planned: opt.capex,
+      counted: scheduled ? opt.capex : 0,
+      monthNode: result.has(nodeId) ? nodeId : null,
+      expansion: true,
+    });
+  }
+  return rows;
+}
+
 /** Xuất bảng tính từ dữ liệu có kiểu của đồ thị cho đúng bảng đang xem (1 đến 7), tuyệt đối không đọc innerText của DOM. */
 export function buildSheetDelimited(sheetIndex: number, company: CompanyT, result: CompanyResult, sep: '\t' | ','): string {
   const quote = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
@@ -650,9 +730,10 @@ export function buildSheetDelimited(sheetIndex: number, company: CompanyT, resul
         plRevenue > 0 ? pctNum(result.get('budget.opex') / plRevenue) : 0,
       ]),
     );
-    for (const line of company.budget.filter((b) => b.isCapex)) {
-      const m = line.monthNode && result.has(line.monthNode) ? result.get(line.monthNode) : line.startMonth;
-      lines.push(row(['Mua sắm tài sản lớn (một lần)', line.label, line.dept, `T${m}`, line.amount, '']));
+    for (const cap of capexRows(company, result)) {
+      const when = cap.month != null ? `T${cap.month}` : (cap.span ?? 'Chưa lên lịch');
+      const amount = cap.counted > 0 ? cap.counted : `Chưa chi (dự kiến ${cap.planned})`;
+      lines.push(row(['Mua sắm tài sản lớn (một lần)', cap.label, cap.dept, when, amount, '']));
     }
     lines.push(row(['Tổng vốn mua sắm tài sản cả năm', 'Gồm mở thêm công suất', '', 'Cả năm', result.get('capex.total'), '']));
     lines.push(row(['', '', '', '', '', '']));

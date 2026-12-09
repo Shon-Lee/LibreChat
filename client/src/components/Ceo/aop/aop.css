@@ -283,6 +283,17 @@
   color: var(--aop-brand);
 }
 
+.aop-unspent {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  color: var(--aop-muted);
+}
+
+.aop-unspent small {
+  font-size: 11px;
+}
+
 .aop-num-link[data-locked="true"] {
   background: var(--aop-ceo-soft);
   border-color: var(--aop-ceo-bd);

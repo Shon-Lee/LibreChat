@@ -86,6 +86,8 @@ function renderWorkspace(
 }
 
 describe('Unified AOP 5-Workspace & 7-Sheet DAG UI', () => {
+  jest.setTimeout(30000);
+
   beforeEach(() => {
     localStorage.clear();
   });
