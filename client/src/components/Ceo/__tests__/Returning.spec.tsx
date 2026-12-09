@@ -1,8 +1,9 @@
-import { fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
 import { aop } from 'librechat-data-provider';
+import { MemoryRouter } from 'react-router-dom';
+import { fireEvent, render, screen } from '@testing-library/react';
 import type { CeoCompany } from 'librechat-data-provider';
 import { AopGraphProvider, useAopGraph } from '../aop';
+import { savedSetText } from '../intake/Returning';
 import { CeoChatIntakeStudio } from '../intake';
 import { CeoProvider } from '../context';
 
@@ -70,23 +71,19 @@ describe('returning home', () => {
     window.localStorage.clear();
   });
 
-  it('says the full set is kept only when all 11 are confirmed, and lists every document on request', () => {
+  it('says the full set is kept only when all 11 are confirmed and lists every document', () => {
     renderApp();
     fireEvent.click(screen.getByRole('button', { name: /^Xem mẫu đã hoàn tất/ }));
 
     expect(
       screen.getByText(/Thanh bên trái giữ trọn bộ 11\/11 tài liệu đã chốt/),
     ).toBeInTheDocument();
-    expect(openButtons()).toHaveLength(6);
-
-    const more = screen.getByRole('button', { name: 'Xem tất cả 11 tài liệu' });
-    expect(more).toHaveAttribute('aria-expanded', 'false');
-    fireEvent.click(more);
     expect(openButtons()).toHaveLength(aop.TOTAL_ARTIFACTS);
-    expect(screen.getByRole('button', { name: 'Thu gọn' })).toHaveAttribute(
-      'aria-expanded',
-      'true',
-    );
+    expect(screen.queryByRole('button', { name: /Xem tất cả/ })).not.toBeInTheDocument();
+    const count = aop.buildPreset('phu-an').thresholds.length;
+    expect(
+      screen.getByRole('button', { name: `Mở lại: Hôm nay & ${count} ngưỡng an toàn` }),
+    ).toBeInTheDocument();
   });
 
   it('does not claim a full set before anything is confirmed', () => {
@@ -95,9 +92,17 @@ describe('returning home', () => {
 
     expect(screen.queryByText(/giữ trọn bộ/)).not.toBeInTheDocument();
     expect(
-      screen.getByText(/Thanh bên trái có đủ 11 tài liệu .*chưa chốt tài liệu nào\./),
+      screen.getByText(/Thanh bên trái có đủ 11 tài liệu .*đã chốt 0\/11\./),
     ).toBeInTheDocument();
     expect(screen.queryByText('chưa làm')).not.toBeInTheDocument();
-    expect(screen.getAllByText('Chưa chốt')).toHaveLength(6);
+    expect(screen.getAllByText('Chưa chốt')).toHaveLength(aop.TOTAL_ARTIFACTS);
+    expect(openButtons()).toHaveLength(aop.TOTAL_ARTIFACTS);
+  });
+
+  it('counts confirmed documents out of the full set when only some are done', () => {
+    expect(savedSetText(4, 11)).toBe(
+      'Thanh bên trái có đủ 11 tài liệu (4 góc nhìn điều hành và 7 bảng kế hoạch năm), đã chốt 4/11.',
+    );
+    expect(savedSetText(11, 11)).toContain('giữ trọn bộ 11/11');
   });
 });

@@ -1,4 +1,5 @@
 import { aop } from 'librechat-data-provider';
+import { thresholdWords } from '../aop/companyBridge';
 
 type CompanyT = aop.CompanyT;
 type CompanyResult = aop.CompanyResult;
@@ -56,6 +57,16 @@ export function countEstimatedFacts(facts: Record<aop.FactKey, aop.FactEntry>): 
 export const plainTitle = (id: aop.ArtifactId): string =>
   aop.getArtifactMeta(id).shortTitle.replace(/^\d+\.\s*/, '');
 
+/** What moves revenue, in each trade's own words, for sheet 2's purpose line. */
+const BRIDGE_DRIVERS: Record<aop.ArchetypeId, string> = {
+  manufacturing_b2b: 'do giá bán, do sản lượng và do mặt hàng mới',
+  trade_retail: 'do giá bán, do số đơn và do mặt hàng hoặc cửa hàng mới',
+  service_education:
+    'do học phí, do số học viên, do khóa học mới và do học phí thu trước chỉ ghi nhận dần theo tháng học',
+  project_agency: 'do hợp đồng ký mới, hợp đồng mất, thay đổi phạm vi và dời đợt nghiệm thu',
+  saas: 'do khách mới, khách nâng gói, khách hạ gói và khách rời bỏ',
+};
+
 export function docPurpose(id: aop.ArtifactId, adapter: aop.ArchetypeAdapterT): string {
   const { capacityName, outputUnit } = adapter.vocabulary;
   switch (id) {
@@ -70,7 +81,7 @@ export function docPurpose(id: aop.ArtifactId, adapter: aop.ArchetypeAdapterT): 
     case 'sheet-1':
       return `Bảng này cho biết mỗi mặt hàng hay dịch vụ lãi bao nhiêu trên từng ${outputUnit}, để anh/chị quyết giữ, tăng giá hay bớt dòng nào.`;
     case 'sheet-2':
-      return 'Bảng này tách phần doanh thu tăng giảm do giá, do số lượng và do mảng mới, để anh/chị biết con số năm tới dựa vào điều gì.';
+      return `Bảng này tách phần doanh thu tăng giảm ${BRIDGE_DRIVERS[adapter.archetype]}, để anh/chị biết con số năm tới dựa vào điều gì.`;
     case 'sheet-3':
       return `Bảng này cho biết ${capacityName} có đủ cho kế hoạch bán không và tháng nào chạm trần, để anh/chị quyết có cần mở thêm công suất.`;
     case 'sheet-4':
@@ -459,12 +470,12 @@ function adviseDataChat(ctx: DocContext): DocAdvice {
     actions.push(ASK_GOAL_SEEK);
   }
   actions.push({ kind: 'open', label: 'Xem Tiền mặt 12 tháng', artifactId: 'sheet-6' });
-  actions.push({ kind: 'open', label: 'Xem 5 ngưỡng hôm nay', artifactId: 'today' });
+  actions.push({ kind: 'open', label: `Xem ${thresholdWords(company)} hôm nay`, artifactId: 'today' });
   return {
     tone: estimated > 0 ? 'neutral' : 'good',
     notes,
     actions,
-    next: { id: 'today', reason: 'Nên xem 5 ngưỡng an toàn với bộ số hiện tại.' },
+    next: { id: 'today', reason: `Nên xem ${thresholdWords(company)} với bộ số hiện tại.` },
   };
 }
 
@@ -531,7 +542,7 @@ function adviseBridge(ctx: DocContext): DocAdvice {
     const part = total !== 0 ? Math.abs(top.v / total) : 0;
     const partText = part > 0 && part <= 1 ? `, khoảng ${aop.fmtPct(part, 0)} phần thay đổi` : '';
     notes.push(
-      `Phần lớn nhất ${aop.bridgeLabel(top.c).toLowerCase()}: ${money(top.v, true)}${partText}.`,
+      `Phần lớn nhất ${aop.bridgeLabel(top.c, adapter.archetype).toLowerCase()}: ${money(top.v, true)}${partText}.`,
     );
   }
   const actions: DocAction[] = [];
@@ -635,7 +646,7 @@ function adviseCalendar(ctx: DocContext): DocAdvice {
     tone: q1.length === 0 ? 'watch' : 'neutral',
     notes,
     actions: [
-      { kind: 'open', label: 'Xem 5 ngưỡng hôm nay', artifactId: 'today' },
+      { kind: 'open', label: `Xem ${thresholdWords(company)} hôm nay`, artifactId: 'today' },
       { kind: 'open', label: 'Xem chi phí và nhân sự', artifactId: 'sheet-5' },
     ],
     next: { id: 'sheet-5', reason: 'Mỗi việc cần người và tiền, nên xem Chi phí và nhân sự.' },
@@ -762,7 +773,10 @@ function adviseRisks(ctx: DocContext): DocAdvice {
     tone: on.some((r) => r.kind === 'risk') ? 'watch' : 'neutral',
     notes,
     actions,
-    next: { id: 'today', reason: 'Nên xem 5 ngưỡng an toàn để biết rủi ro nào làm vượt ngưỡng.' },
+    next: {
+      id: 'today',
+      reason: `Nên xem ${thresholdWords(company)} để biết rủi ro nào làm vượt ngưỡng.`,
+    },
   };
 }
 

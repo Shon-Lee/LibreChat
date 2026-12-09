@@ -1,9 +1,10 @@
-import { CheckCircle2, AlertTriangle, FileCheck2, ArrowRight, MessageSquare } from 'lucide-react';
 import { aop } from 'librechat-data-provider';
-import { useCeo } from '../context';
+import { CheckCircle2, AlertTriangle, FileCheck2, ArrowRight, MessageSquare } from 'lucide-react';
 import type { AopSheetIndex, UnifiedPlanSpace } from './GraphProvider';
 import { formatNodeValue, useAopGraph } from './GraphProvider';
+import { thresholdWords } from './companyBridge';
 import NodeNumber from './NodeNumber';
+import { useCeo } from '../context';
 import SheetView from './SheetView';
 
 function stepForRange(unit: string, min: number, max: number): number {
@@ -221,7 +222,7 @@ export default function DecisionView({
                     <ArrowRight size={13} aria-hidden="true" />
                   </button>
                   <button type="button" className="aop-btn" onClick={() => openSheet(7)}>
-                    <span>Xem bảng 7: Rủi ro và 5 ngưỡng</span>
+                    <span>Xem bảng 7: Rủi ro và {thresholdWords(company)}</span>
                     <ArrowRight size={13} aria-hidden="true" />
                   </button>
                 </div>
@@ -291,7 +292,10 @@ export default function DecisionView({
               </ul>
 
               <div className="aop-table-wrap" style={{ marginTop: 6 }}>
-                <table className="aop-table" aria-label="5 ngưỡng kiểm soát hôm nay">
+                <table
+                  className="aop-table"
+                  aria-label={`${aop.capFirst(thresholdWords(company))} hôm nay`}
+                >
                   <thead>
                     <tr>
                       <th className="al-l">Ngưỡng kiểm soát</th>
@@ -420,7 +424,7 @@ export default function DecisionView({
                       className="aop-badge"
                       data-tone={val > 0 ? 'good' : val < 0 ? 'bad' : undefined}
                     >
-                      {aop.bridgeLabel(comp)}: <NodeNumber nodeId={id} signed />
+                      {aop.bridgeLabel(comp, company.archetype)}: <NodeNumber nodeId={id} signed />
                     </span>
                   );
                 })}

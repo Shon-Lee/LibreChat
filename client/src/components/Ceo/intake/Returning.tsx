@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { aop } from 'librechat-data-provider';
 import { Check, ArrowRight } from 'lucide-react';
+import { thresholdWords } from '../aop/companyBridge';
 import { greetingFor } from './parts';
 import { useAopGraph } from '../aop';
 
@@ -11,13 +12,21 @@ const SCENARIO_LABEL: Record<aop.ScenarioId, string> = {
   custom: 'Của tôi',
 };
 
-const QUICK_OPEN_LIMIT = 6;
-
-const REOPEN_CHIPS: Array<{ id: aop.ArtifactId; label: string }> = [
-  { id: 'today', label: 'Mở lại: Hôm nay & 5 ngưỡng' },
-  { id: 'leaks', label: 'Mở lại: Rò rỉ lợi nhuận' },
-  { id: 'sheet-6', label: 'Mở lại: 6. Tiền mặt và lãi lỗ' },
+/** Shortcut chips; the first names the company's real number of thresholds. */
+const reopenChips = (company: Parameters<typeof thresholdWords>[0]) => [
+  { id: 'today' as const, label: `Mở lại: Hôm nay & ${thresholdWords(company)}` },
+  { id: 'leaks' as const, label: 'Mở lại: Rò rỉ lợi nhuận' },
+  { id: 'sheet-6' as const, label: 'Mở lại: 6. Tiền mặt và lãi lỗ' },
 ];
+
+/** The opening line: the full set when every document is confirmed, otherwise how many of them are. */
+export function savedSetText(doneCount: number, total: number): string {
+  const kinds = '4 góc nhìn điều hành và 7 bảng kế hoạch năm';
+  if (doneCount >= total) {
+    return `Thanh bên trái giữ trọn bộ ${total}/${total} tài liệu đã chốt (${kinds}).`;
+  }
+  return `Thanh bên trái có đủ ${total} tài liệu (${kinds}), đã chốt ${doneCount}/${total}.`;
+}
 
 /** Screen 08: the saved set of 11 documents, four headline numbers and one place to ask. */
 export default function Returning() {
@@ -31,21 +40,11 @@ export default function Returning() {
     sendStudioChatMessage,
   } = useAopGraph();
   const [draft, setDraft] = useState('');
-  const [showAll, setShowAll] = useState(false);
 
   const doneCount = aop.countConfirmedArtifacts(intakeV2.artifacts);
   const violations = result.get('thr.violations');
   const thresholdTotal = company.thresholds.length;
-  const total = aop.TOTAL_ARTIFACTS;
-  const doneText =
-    doneCount === total
-      ? `Thanh bên trái giữ trọn bộ ${total}/${total} tài liệu đã chốt (4 góc nhìn điều hành và 7 bảng kế hoạch năm).`
-      : `Thanh bên trái có đủ ${total} tài liệu (4 góc nhìn điều hành và 7 bảng kế hoạch năm), ${
-          doneCount > 0 ? `${doneCount} đã chốt` : 'chưa chốt tài liệu nào'
-        }.`;
-  const quickOpen = showAll
-    ? aop.ARTIFACT_CATALOG
-    : aop.ARTIFACT_CATALOG.slice(0, QUICK_OPEN_LIMIT);
+  const doneText = savedSetText(doneCount, aop.TOTAL_ARTIFACTS);
 
   return (
     <div className="ci-root" data-intake-stage="returning">
@@ -134,7 +133,7 @@ export default function Returning() {
               </button>
             </div>
             <div className="ci-chip-group">
-              {REOPEN_CHIPS.map((chip) => (
+              {reopenChips(company).map((chip) => (
                 <button
                   key={chip.id}
                   type="button"
@@ -157,7 +156,7 @@ export default function Returning() {
                 {doneCount}/{aop.TOTAL_ARTIFACTS} đã chốt
               </span>
             </div>
-            {quickOpen.map((meta) => {
+            {aop.ARTIFACT_CATALOG.map((meta) => {
               const st = intakeV2.artifacts[meta.id];
               return (
                 <div key={meta.id} className="ci-list-row">
@@ -184,18 +183,6 @@ export default function Returning() {
                 </div>
               );
             })}
-            {aop.ARTIFACT_CATALOG.length > QUICK_OPEN_LIMIT && (
-              <div className="ci-list-row">
-                <button
-                  type="button"
-                  className="ci-text-link"
-                  aria-expanded={showAll}
-                  onClick={() => setShowAll((v) => !v)}
-                >
-                  {showAll ? 'Thu gọn' : `Xem tất cả ${aop.ARTIFACT_CATALOG.length} tài liệu`}
-                </button>
-              </div>
-            )}
           </section>
         </div>
       </main>
