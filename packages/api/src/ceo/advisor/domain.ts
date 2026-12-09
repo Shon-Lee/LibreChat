@@ -1,5 +1,5 @@
 import { foldVietnamese } from 'librechat-data-provider';
-import type { CeoCompany, CeoIndustry } from 'librechat-data-provider';
+import type { aop, CeoCompany, CeoIndustry } from 'librechat-data-provider';
 
 /** Business domain the advisor speaks in. Finer than the 3 stored `CeoIndustry` buckets. */
 export type CeoDomainKey =
@@ -397,6 +397,33 @@ function countHits(folded: string, key: CeoDomainKey): number {
 
 export function getDomainProfile(key: CeoDomainKey): DomainProfile {
   return PROFILES[key];
+}
+
+const DOMAIN_ARCHETYPE: Record<CeoDomainKey, aop.ArchetypeId> = {
+  manufacturing: 'manufacturing_b2b',
+  retail_fnb: 'trade_retail',
+  wholesale: 'trade_retail',
+  logistics: 'trade_retail',
+  education: 'service_education',
+  healthcare: 'service_education',
+  b2b_services: 'project_agency',
+  construction: 'project_agency',
+};
+
+const INDUSTRY_ARCHETYPE: Record<CeoIndustry, aop.ArchetypeId> = {
+  manufacturing: 'manufacturing_b2b',
+  retail_fnb: 'trade_retail',
+  services: 'project_agency',
+};
+
+/** Maps a finer advisor domain onto the calculation engine's archetype. */
+export function domainToArchetype(key: CeoDomainKey): aop.ArchetypeId {
+  return DOMAIN_ARCHETYPE[key];
+}
+
+/** Maps one of the 3 stored industry buckets onto the calculation engine's archetype. */
+export function industryToArchetype(industry: CeoIndustry): aop.ArchetypeId {
+  return INDUSTRY_ARCHETYPE[industry] ?? INDUSTRY_ARCHETYPE.services;
 }
 
 /** Picks the domain from the profile text; name/description/extra text weigh 1, custom industry 5. */

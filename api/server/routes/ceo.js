@@ -87,5 +87,12 @@ router.post(
 );
 router.get('/companies/:companyId/files', handlers('files'));
 router.get('/companies/:companyId/files/:fileId', handlers('file'));
+router.get('/companies/:companyId/aop', handlers('aopGet'));
+router.post('/companies/:companyId/aop', handlers('aopSave'));
+router.post('/companies/:companyId/aop/ingest', handlers('aopIngest'));
+router.post('/companies/:companyId/aop/override', handlers('aopOverride'));
+router.get('/company/:companyId/graph', handlers('aopGet'));
+router.post('/company/:companyId/ingest', handlers('aopIngest'));
+router.post('/company/:companyId/override', handlers('aopOverride'));
 
 module.exports = router;

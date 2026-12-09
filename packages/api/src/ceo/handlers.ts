@@ -2,6 +2,7 @@ import { z } from 'zod';
 import path from 'node:path';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import {
+  aop,
   CEO_LIMITS,
   ceoWeekOf,
   foldVietnamese,
@@ -52,6 +53,14 @@ import { applyStrategyBlocksPatch } from './strategy';
 import { applyFlowsPatch } from './flows';
 import { CeoAdvisorError } from './advisor/types';
 import { getCeoMcpManifest } from './mcp';
+import {
+  applyAopAction,
+  hydrateAopFromHostCompany,
+  ingestEightNumbers,
+  ingestTabularDelimited,
+  ingestWorkbookBuffer,
+} from './aop';
+import type { AopDataBatch } from './aop';
 
 export type CeoOperation =
   | 'status'
@@ -82,7 +91,11 @@ export type CeoOperation =
   | 'itemPatch'
   | 'fileUpload'
   | 'files'
-  | 'file';
+  | 'file'
+  | 'aopGet'
+  | 'aopSave'
+  | 'aopIngest'
+  | 'aopOverride';
 
 export interface CeoLogger {
   error(message: string, meta?: Record<string, unknown>): void;
@@ -108,6 +121,7 @@ class CeoHttpError extends Error {
   constructor(
     readonly status: number,
     readonly code: string,
+    readonly messageText?: string,
   ) {
     super(code);
     this.name = 'CeoHttpError';
@@ -1363,6 +1377,45 @@ export function createCeoHandlers(
     });
   }
 
+  const aopFallbackStore = new Map<string, { company: aop.CompanyT; batches: AopDataBatch[] }>();
+  const aopKey = (scope: CeoScope): string => `${scope.userId}:${scope.companyId}`;
+
+  async function readAopBundle(
+    scope: CeoScope,
+    hostCompany: CeoCompany,
+  ): Promise<{ company: aop.CompanyT; batches: AopDataBatch[] }> {
+    if (typeof db.getCeoAopModel === 'function') {
+      const existing = await db.getCeoAopModel(scope);
+      if (existing) {
+        return existing;
+      }
+    } else {
+      const mem = aopFallbackStore.get(aopKey(scope));
+      if (mem) {
+        return mem;
+      }
+    }
+    return {
+      company: hydrateAopFromHostCompany(hostCompany),
+      batches: [],
+    };
+  }
+
+  async function writeAopBundle(
+    scope: CeoScope,
+    bundle: { company: aop.CompanyT; batches: AopDataBatch[] },
+  ): Promise<{ company: aop.CompanyT; batches: AopDataBatch[] }> {
+    const validated = {
+      company: aop.Company.parse(bundle.company),
+      batches: bundle.batches,
+    };
+    if (typeof db.saveCeoAopModel === 'function') {
+      return db.saveCeoAopModel(scope, validated);
+    }
+    aopFallbackStore.set(aopKey(scope), validated);
+    return validated;
+  }
+
   async function run(
     operation: CeoOperation,
     req: CeoRequest,
@@ -1522,6 +1575,123 @@ export function createCeoHandlers(
         res.json(file);
         return;
       }
+      case 'aopGet': {
+        const hostCompany = await requireCompany(scope);
+        const stored = await readAopBundle(scope, hostCompany);
+        const evaluated = aop.evaluateCompany(stored.company);
+        res.json({
+          company: stored.company,
+          batches: stored.batches,
+          summary: aop.summarize(evaluated),
+          explanations: aop.explain(evaluated),
+        });
+        return;
+      }
+      case 'aopSave': {
+        await requireCompany(scope);
+        const body = (req.body ?? {}) as { company?: unknown; batches?: AopDataBatch[] };
+        const checked = aop.Company.safeParse(body.company);
+        if (!checked.success) {
+          throw new CeoHttpError(400, 'CEO_INVALID_AOP', 'Dữ liệu kế hoạch năm chưa đúng định dạng.');
+        }
+        const saved = await writeAopBundle(scope, {
+          company: checked.data,
+          batches: Array.isArray(body.batches) ? body.batches : [],
+        });
+        const evaluated = aop.evaluateCompany(saved.company);
+        res.json({
+          company: saved.company,
+          batches: saved.batches,
+          summary: aop.summarize(evaluated),
+          explanations: aop.explain(evaluated),
+        });
+        return;
+      }
+      case 'aopIngest': {
+        const hostCompany = await requireCompany(scope);
+        const current = await readAopBundle(scope, hostCompany);
+        const body = (req.body ?? {}) as Record<string, unknown>;
+        if (body.kind === 'xlsx') {
+          const rawB64 = typeof body.base64 === 'string' ? body.base64 : '';
+          const buf = Buffer.from(rawB64, 'base64');
+          const outcome = ingestWorkbookBuffer(
+            current.company,
+            typeof body.sourceName === 'string' ? body.sourceName : 'Tệp Excel',
+            buf,
+            now(),
+          );
+          if (!outcome.ok) {
+            throw new CeoHttpError(400, outcome.error.code, outcome.error.message);
+          }
+          const saved = await writeAopBundle(scope, {
+            company: outcome.value.company,
+            batches: [outcome.value.batch, ...current.batches],
+          });
+          res.status(201).json({
+            company: saved.company,
+            batches: saved.batches,
+            summary: outcome.value.summary,
+            headlineDelta: outcome.value.headlineDelta,
+          });
+          return;
+        }
+        if (body.kind === 'tabular') {
+          const outcome = ingestTabularDelimited(
+            current.company,
+            typeof body.sourceName === 'string' ? body.sourceName : 'Tệp bảng tính',
+            typeof body.rawText === 'string' ? body.rawText : '',
+            now(),
+          );
+          if (!outcome.ok) {
+            throw new CeoHttpError(400, outcome.error.code, outcome.error.message);
+          }
+          const saved = await writeAopBundle(scope, {
+            company: outcome.value.company,
+            batches: [outcome.value.batch, ...current.batches],
+          });
+          res.status(201).json({
+            company: saved.company,
+            batches: saved.batches,
+            summary: outcome.value.summary,
+            headlineDelta: outcome.value.headlineDelta,
+          });
+          return;
+        }
+        const outcome = ingestEightNumbers(current.company, body, now());
+        if (!outcome.ok) {
+          throw new CeoHttpError(400, outcome.error.code, outcome.error.message);
+        }
+        const saved = await writeAopBundle(scope, {
+          company: outcome.value.company,
+          batches: [outcome.value.batch, ...current.batches],
+        });
+        res.status(201).json({
+          company: saved.company,
+          batches: saved.batches,
+          summary: outcome.value.summary,
+          firstInsight: outcome.value.firstInsight,
+          explanations: outcome.value.explanations,
+        });
+        return;
+      }
+      case 'aopOverride': {
+        const hostCompany = await requireCompany(scope);
+        const current = await readAopBundle(scope, hostCompany);
+        const outcome = applyAopAction(current.company, req.body, now());
+        if (!outcome.ok) {
+          throw new CeoHttpError(400, outcome.error.code, outcome.error.message);
+        }
+        const saved = await writeAopBundle(scope, {
+          company: outcome.value.company,
+          batches: current.batches,
+        });
+        res.json({
+          company: saved.company,
+          batches: saved.batches,
+          summary: outcome.value.summary,
+        });
+        return;
+      }
     }
   }
 
@@ -1539,7 +1709,11 @@ export function createCeoHandlers(
           return;
         }
         if (error instanceof CeoHttpError) {
-          res.status(error.status).json({ code: error.code });
+          res.status(error.status).json(
+            error.messageText
+              ? { code: error.code, message: error.messageText }
+              : { code: error.code },
+          );
           return;
         }
         if (error instanceof CeoAdvisorError) {

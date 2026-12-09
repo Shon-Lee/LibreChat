@@ -1,4 +1,7 @@
 export * from './advisor';
+export * from './aop';
+export { domainToArchetype, industryToArchetype } from './advisor/domain';
+export { inferOnboardArchetype } from './onboard';
 export * from './content';
 export * from './files';
 export * from './handlers';

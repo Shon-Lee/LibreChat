@@ -1,9 +1,9 @@
 import { CEO_INDUSTRIES, foldVietnamese } from 'librechat-data-provider';
-import type { CeoIndustry } from 'librechat-data-provider';
+import type { aop, CeoIndustry } from 'librechat-data-provider';
 import { resolveHostnameSSRF } from '../auth/domain';
 import { parseCompanyNumbers } from './advisor/numbers';
 import type { CeoCompanyNumbers } from './advisor/types';
-import { resolveDomainProfile } from './advisor/domain';
+import { domainToArchetype, resolveDomainProfile } from './advisor/domain';
 import type { CeoDomainKey } from './advisor/domain';
 
 export interface OnboardProfile {
@@ -35,6 +35,12 @@ export function inferOnboardIndustry(text: string): CeoIndustry {
   const folded = foldVietnamese(text);
   const hit = INDUSTRY_HINTS.find(([, re]) => re.test(folded));
   return hit?.[0] ?? CEO_INDUSTRIES[2];
+}
+
+/** Picks the calculation-engine archetype from free text, through the same domain scoring the advisor uses. */
+export function inferOnboardArchetype(text: string): aop.ArchetypeId {
+  const industry = inferOnboardIndustry(text);
+  return domainToArchetype(resolveDomainProfile({ name: '', industry, description: text }).key);
 }
 
 /** Returns the first URL host that points at an internal address, else null. */

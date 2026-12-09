@@ -218,3 +218,45 @@ export const ceoFileSchema: Schema<CeoFileStorage> = new Schema<CeoFileStorage>(
   options,
 );
 ceoFileSchema.index({ user: 1, companyId: 1, createdAt: -1 });
+
+export interface CeoDataBatchStorage {
+  id: string;
+  sourceName: string;
+  importedAt: string;
+  rowCount: number;
+  kind: 'eight_numbers' | 'tabular';
+}
+
+export interface CeoAopStorage {
+  user: Types.ObjectId;
+  tenantId?: string;
+  companyId: string;
+  /** Validated against `aop.Company` Zod schema before every write. */
+  model: unknown;
+  batches: CeoDataBatchStorage[];
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const dataBatchSchema = new Schema<CeoDataBatchStorage>(
+  {
+    id: { type: String, required: true, maxlength: 64 },
+    sourceName: { type: String, required: true, maxlength: 255 },
+    importedAt: { type: String, required: true, maxlength: 40 },
+    rowCount: { type: Number, required: true, min: 0 },
+    kind: { type: String, enum: ['eight_numbers', 'tabular'], required: true },
+  },
+  { _id: false },
+);
+
+export const ceoAopSchema: Schema<CeoAopStorage> = new Schema<CeoAopStorage>(
+  {
+    user: owner,
+    tenantId: tenant,
+    companyId: company,
+    model: { type: Schema.Types.Mixed, required: true },
+    batches: { type: [dataBatchSchema], default: [] },
+  },
+  options,
+);
+ceoAopSchema.index({ user: 1, companyId: 1 }, { unique: true });

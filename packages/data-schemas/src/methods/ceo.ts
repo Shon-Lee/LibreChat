@@ -1,4 +1,5 @@
 import {
+  aop,
   foldVietnamese,
   ceoFileSearchText,
   ceoPlanContentSchema,
@@ -24,6 +25,8 @@ import type {
 } from 'librechat-data-provider';
 import type { FilterQuery } from 'mongoose';
 import type {
+  CeoAopStorage,
+  CeoDataBatchStorage,
   CeoDocStorage,
   CeoFileStorage,
   CeoThreadStorage,
@@ -139,6 +142,15 @@ export interface CeoMethods {
   listCeoFiles(scope: CeoScope, params?: CeoFileListParams): Promise<CeoFile[]>;
   /** Removes every thread, doc and file record of one company (the company itself stays). */
   clearCeoCompanyContent(scope: CeoScope): Promise<CeoClearResult>;
+  /** Loads the stored AOP causal graph model and import batches for one company. */
+  getCeoAopModel?(
+    scope: CeoScope,
+  ): Promise<{ company: aop.CompanyT; batches: CeoDataBatchStorage[] } | null>;
+  /** Validates and upserts the AOP causal graph model and import batches for one company. */
+  saveCeoAopModel?(
+    scope: CeoScope,
+    data: { company: aop.CompanyT; batches: CeoDataBatchStorage[] },
+  ): Promise<{ company: aop.CompanyT; batches: CeoDataBatchStorage[] }>;
 }
 
 export interface CeoClearResult {
@@ -290,7 +302,7 @@ function toFile(row: Lean<CeoFileStorage>): CeoFile {
 const companyFields = ceoCompanyInputSchema.partial();
 
 export function createCeoMethods(mongoose: typeof import('mongoose')): CeoMethods {
-  const { CeoCompany, CeoThread, CeoDoc, CeoFile } = createCeoModels(mongoose);
+  const { CeoCompany, CeoThread, CeoDoc, CeoFile, CeoAop } = createCeoModels(mongoose);
   const userOf = (userId: string) => new mongoose.Types.ObjectId(userId);
   const scoped = (scope: CeoScope) => ({ user: userOf(scope.userId), companyId: scope.companyId });
   const validScope = (scope: CeoScope) => isId(scope.userId) && isId(scope.companyId);
@@ -335,6 +347,7 @@ export function createCeoMethods(mongoose: typeof import('mongoose')): CeoMethod
         CeoThread.deleteMany(filter),
         CeoDoc.deleteMany(filter),
         CeoFile.deleteMany(filter),
+        CeoAop.deleteMany(filter),
       ]);
       return {
         threads: threads.deletedCount,
@@ -702,6 +715,52 @@ export function createCeoMethods(mongoose: typeof import('mongoose')): CeoMethod
       const q = params.q ? ceoFileSearchText(params.q) : '';
       const files = rows.map(toFile);
       return q ? files.filter((file) => ceoFileSearchText(file.name).includes(q)) : files;
+    },
+
+    async getCeoAopModel(scope) {
+      if (!validScope(scope)) {
+        return null;
+      }
+      const row = await CeoAop.findOne(scoped(scope)).lean<Lean<CeoAopStorage>>();
+      if (!row) {
+        return null;
+      }
+      const checked = aop.Company.safeParse(row.model);
+      if (!checked.success) {
+        return null;
+      }
+      return {
+        company: checked.data,
+        batches: (row.batches ?? []).map((b) => ({
+          id: b.id,
+          sourceName: b.sourceName,
+          importedAt: b.importedAt,
+          rowCount: b.rowCount,
+          kind: b.kind,
+        })),
+      };
+    },
+
+    async saveCeoAopModel(scope, data) {
+      const validCompany = aop.Company.parse(data.company);
+      const cleanBatches: CeoDataBatchStorage[] = (data.batches ?? []).map((b) => ({
+        id: String(b.id).slice(0, 64),
+        sourceName: String(b.sourceName).slice(0, 255),
+        importedAt: String(b.importedAt).slice(0, 40),
+        rowCount: Math.max(0, Math.round(Number(b.rowCount) || 0)),
+        kind: b.kind === 'tabular' ? 'tabular' : 'eight_numbers',
+      }));
+      await CeoAop.findOneAndUpdate(
+        scoped(scope),
+        {
+          $set: {
+            model: validCompany,
+            batches: cleanBatches,
+          },
+        },
+        { upsert: true, new: true, setDefaultsOnInsert: true },
+      );
+      return { company: validCompany, batches: cleanBatches };
     },
   };
 }
