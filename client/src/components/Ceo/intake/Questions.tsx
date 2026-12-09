@@ -7,6 +7,7 @@ import {
   formatFactDisplay,
   formatFactValue,
   isComposing,
+  isIndustryEstimate,
   sourceTone,
 } from './parts';
 import { useResetGuard } from './ResetGuard';
@@ -79,7 +80,7 @@ export default function Questions() {
   const missingKeys = aop.getMissingFactKeys(intakeV2.facts);
   const understood = aop.countUnderstoodFacts(intakeV2.facts);
   const activeKey = intakeV2.summaryConfirmed ? (missingKeys[0] ?? null) : null;
-  const activeSpec = activeKey ? aop.getIntakeQuestionSpec(activeKey, p) : null;
+  const activeSpec = activeKey ? aop.getIntakeQuestionSpec(activeKey, p, intakeV2.facts) : null;
   const formOpen = summaryForm !== null || p.unreachableUrl;
   const form = summaryForm ?? pickSummary(p);
   const canReturnToStudio = intakeV2.isUserSaved || doneCount > 0 || missingKeys.length === 0;
@@ -131,14 +132,13 @@ export default function Questions() {
       setQuestionError(null);
       return;
     }
-    const parsed = aop.parseVietnameseNumber(trimmed);
-    if (parsed === null) {
+    const value = aop.parseFactAnswer(activeKey, trimmed, p);
+    if (value === null) {
       setQuestionError(
-        'Chưa nhận ra con số cụ thể. Anh/chị hãy gõ một số không âm (ví dụ: 35,5 hoặc 0) hoặc bấm nút "Không rõ, ước theo ngành giúp".',
+        'Chưa nhận ra con số cụ thể. Anh/chị hãy gõ một số không âm (ví dụ: 35,5, 80 triệu hoặc 0) hoặc bấm nút "Không rõ, ước theo ngành giúp".',
       );
       return;
     }
-    const value = activeKey === 'staff' ? Math.round(parsed) : parsed;
     const label = formatFactValue(activeKey, { ...intakeV2.facts[activeKey], value });
     answerIntakeQuestion(activeKey, value, label, false);
     setDockDraft('');
@@ -165,12 +165,12 @@ export default function Questions() {
       setEditingKey(null);
       return;
     }
-    const parsed = aop.parseVietnameseNumber(editingDraft);
+    const parsed = aop.parseFactAnswer(key, editingDraft, p);
     if (parsed === null) {
-      setEditingError('Hãy nhập một con số hợp lệ từ 0 trở lên.');
+      setEditingError('Hãy nhập một con số hợp lệ từ 0 trở lên (ví dụ: 2,5 tỷ hoặc 80 triệu).');
       return;
     }
-    editIntakeFactInline(key, key === 'staff' ? Math.round(parsed) : parsed);
+    editIntakeFactInline(key, parsed);
     setEditingKey(null);
   };
 
@@ -217,7 +217,7 @@ export default function Questions() {
           <div className="ci-chat-scroll" ref={scrollRef}>
             <div className="ci-chat-stream">
               <div className="ci-msg-user">
-                <span>{p.sourceInput}</span>
+                <span>{p.story ? `${p.sourceInput}, ${p.story}` : p.sourceInput}</span>
               </div>
 
               <div className="ci-msg-advisor">
@@ -234,9 +234,10 @@ export default function Questions() {
                 <div className="ci-summary-panel">
                   {p.unreachableUrl && (
                     <div className="ci-alert" data-tone="warn" role="alert">
-                      Chưa đọc trực tiếp được nội dung công khai từ địa chỉ{' '}
-                      <strong>{p.sourceInput}</strong>. Hệ thống không tự đoán số liệu; anh/chị vui
-                      lòng điền vài dòng mô tả bên dưới để tiếp tục.
+                      Chưa đọc được nội dung công khai từ địa chỉ <strong>{p.sourceInput}</strong>.{' '}
+                      {p.story
+                        ? 'Tôi dựa vào những gì anh/chị đã kể; mục nào chưa biết tôi sẽ ước theo ngành và ghi rõ là số ước để anh/chị sửa sau. Anh/chị có thể bổ sung mô tả bên dưới hoặc bấm "Ước phần còn thiếu" để đi tiếp ngay.'
+                        : 'Anh/chị kể vài dòng về công ty bên dưới (ngành, số người, doanh thu nếu nhớ); mục nào chưa biết tôi sẽ ước theo ngành và ghi rõ là số ước.'}
                     </div>
                   )}
 
@@ -466,6 +467,7 @@ export default function Questions() {
             {RAIL_ORDER.map((key) => {
               const entry = intakeV2.facts[key];
               const filled = entry.value !== null && entry.value !== '';
+              const editLabel = !filled ? 'Điền luôn' : isIndustryEstimate(entry) ? 'Nhập số thật' : 'Sửa';
               if (editingKey === key) {
                 return (
                   <div key={key} className="ci-fact-item" data-editing="true" data-fact-key={key}>
@@ -549,10 +551,10 @@ export default function Questions() {
                     <button
                       type="button"
                       className="ci-btn ci-btn-xs"
-                      aria-label={`${filled ? 'Sửa' : 'Điền luôn'} ${entry.label}`}
+                      aria-label={`${editLabel} ${entry.label}`}
                       onClick={() => startEditing(key)}
                     >
-                      {filled ? 'Sửa' : 'Điền luôn'}
+                      {editLabel}
                     </button>
                   </div>
                 </div>
@@ -571,7 +573,7 @@ export default function Questions() {
                 <span>Bắt đầu dựng tài liệu</span>
                 <ArrowRight size={13} aria-hidden="true" />
               </button>
-            ) : understood >= 3 ? (
+            ) : understood >= 3 || Boolean(p.story) ? (
               <button
                 type="button"
                 className="ci-btn ci-btn-sm"

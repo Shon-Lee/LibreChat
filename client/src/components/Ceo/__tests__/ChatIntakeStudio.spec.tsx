@@ -1,12 +1,12 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
 import { aop } from 'librechat-data-provider';
+import { MemoryRouter } from 'react-router-dom';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { CeoCompany } from 'librechat-data-provider';
 import type { ReactNode } from 'react';
 import { AopGraphProvider, DataIntakeModal, useAopGraph } from '../aop';
+import { CeoChatIntakeStudio } from '../intake';
 import LiquidSidebar from '../LiquidSidebar';
 import { CeoProvider } from '../context';
-import { CeoChatIntakeStudio } from '../intake';
 
 jest.mock('~/hooks', () => ({
   useLocalize: () => (key: string) => key,
@@ -44,7 +44,7 @@ const hostPhuAn: CeoCompany = {
   name: aop.buildPreset('phu-an').name,
   industry: 'manufacturing',
   region: 'Bình Dương',
-  headcount: 218,
+  headcount: 214,
   revenueLastYear: 186_400_000_000,
   cashOnHand: 29_000_000_000,
   monthlyFixedCost: 1_650_000_000,
@@ -285,5 +285,76 @@ describe('CEO OS Chat-First Intake v2 & 11 Standalone Artifacts Studio (Client)'
 
     fireEvent.keyDown(composer, { key: 'Enter' });
     expect(await screen.findByRole('button', { name: 'Đúng' })).toBeInTheDocument();
+  });
+
+  describe('front door: link and story in one box', () => {
+    const COMPOSER = 'Dán website, gửi file, hoặc kể về công ty anh/chị';
+    const STORY = 'gaithanh.com, công ty tôi bán tiêu, 12 người';
+
+    function sendFrontDoor(text: string) {
+      const composer = screen.getByLabelText(COMPOSER);
+      fireEvent.change(composer, { target: { value: text } });
+      fireEvent.keyDown(composer, { key: 'Enter' });
+    }
+
+    it('reads the address apart from the story, keeps 12 people and never says the system will not guess', async () => {
+      renderIntakeApp();
+      sendFrontDoor(STORY);
+
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent(/Chưa đọc được nội dung công khai từ địa chỉ gaithanh\.com/);
+      expect(alert).not.toHaveTextContent(/không tự đoán/i);
+      expect(alert).toHaveTextContent(/ước theo ngành/i);
+      // The whole message stays visible as the owner's own words
+      expect(screen.getAllByText(STORY).length).toBeGreaterThan(0);
+      // The head count they said is a company fact, not something to ask again
+      const staffRow = document.querySelector('[data-fact-key="staff"]') as HTMLElement;
+      expect(within(staffRow).getByText('12 người')).toBeInTheDocument();
+      expect(within(staffRow).getByRole('button', { name: /^Sửa /i })).toBeInTheDocument();
+      // They can move on without filling anything
+      expect(screen.getByRole('button', { name: 'Ước phần còn thiếu' })).toBeInTheDocument();
+    });
+
+    it('asks revenue in ranges around 12 people with small tiers, and a missing fact reads as an industry guess with a way to fix it', async () => {
+      renderIntakeApp();
+      sendFrontDoor(STORY);
+      fireEvent.click(await screen.findByRole('button', { name: 'Lưu mô tả và hỏi tiếp phần số liệu' }));
+
+      expect(await screen.findByRole('button', { name: 'Dưới 5 tỷ' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: '10 đến 25 tỷ' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: '100 đến 250 tỷ' })).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Không rõ, ước theo ngành giúp' }));
+      const revenueRow = document.querySelector('[data-fact-key="revenue"]') as HTMLElement;
+      await waitFor(() => {
+        expect(revenueRow).toHaveTextContent(/Chưa biết, tạm ước khoảng/);
+      });
+      expect(revenueRow).toHaveTextContent(/theo ngành/);
+      expect(
+        within(revenueRow).getByRole('button', { name: /^Nhập số thật /i }),
+      ).toBeInTheDocument();
+    });
+
+    it('takes a monthly amount typed in millions', async () => {
+      renderIntakeApp();
+      sendFrontDoor(STORY);
+      fireEvent.click(await screen.findByRole('button', { name: 'Lưu mô tả và hỏi tiếp phần số liệu' }));
+      fireEvent.click(await screen.findByRole('button', { name: '5 đến 10 tỷ' }));
+      fireEvent.click(await screen.findByRole('button', { name: '20% đến 28%' }));
+
+      expect(
+        await screen.findByText(/Chọn mức gần nhất hoặc gõ số tiền mỗi tháng, ví dụ: 80 triệu, 80tr hoặc 1,2 tỷ/),
+      ).toBeInTheDocument();
+      const dock = screen.getByPlaceholderText(/80 triệu, 80tr, 1,2 tỷ/);
+      fireEvent.change(dock, { target: { value: '80 triệu' } });
+      fireEvent.submit(dock.closest('form') as HTMLFormElement);
+
+      await waitFor(() => {
+        const fixedRow = document.querySelector('[data-fact-key="fixedCost"]') as HTMLElement;
+        expect(fixedRow).toHaveTextContent(/0,08 tỷ/);
+      });
+      const fixedRow = document.querySelector('[data-fact-key="fixedCost"]') as HTMLElement;
+      expect(fixedRow).not.toHaveTextContent(/Chưa biết, tạm ước/);
+    });
   });
 });

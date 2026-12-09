@@ -1,19 +1,19 @@
 import { z } from 'zod';
-import { withThresholdLimit } from './adapters';
-import { MONTHS, itemKey, monthCum, monthId, quarterId } from './core';
-import { capFirst, fmtByUnit, fmtDateVN, fmtMoney, fmtMonths, fmtNumber } from './format';
-import { goalForward, goalSeek } from './goalseek';
-import { evaluateCompany } from './graph';
-import type { EvalOpts } from './graph';
-import { buildPreset } from './preset';
-import { Archetype, Company, SCENARIO_IDS } from './schema';
 import type { ArchetypeId, CompanyT, ScenarioId } from './schema';
+import type { TabularAopRow } from './tabular';
+import type { EvalOpts } from './graph';
 import {
   applyTabularItemsToCompany,
   parseDelimitedAopText,
   parseTabularAopMatrix,
 } from './tabular';
-import type { TabularAopRow } from './tabular';
+import { capFirst, fmtByUnit, fmtDateVN, fmtMoney, fmtMonths, fmtNumber } from './format';
+import { MONTHS, itemKey, monthCum, monthId, quarterId } from './core';
+import { Archetype, Company, SCENARIO_IDS } from './schema';
+import { goalForward, goalSeek } from './goalseek';
+import { withThresholdLimit } from './adapters';
+import { evaluateCompany } from './graph';
+import { buildPreset } from './preset';
 
 export type FactKey =
   | 'name'
@@ -171,6 +171,8 @@ export interface FactEntry {
 export interface IntakeCompanyProfile {
   archetype: ArchetypeId;
   sourceInput: string;
+  /** Phần lời kể đi kèm địa chỉ web trong cùng một ô nhập (nếu có). */
+  story?: string;
   isSimulatedWebsite: boolean;
   unreachableUrl: boolean;
   name: string;
@@ -233,6 +235,7 @@ export const IntakeV2SessionSchema: z.ZodType<IntakeV2SessionState> = z.object({
   profile: z.object({
     archetype: Archetype,
     sourceInput: z.string(),
+    story: z.string().optional(),
     isSimulatedWebsite: z.boolean(),
     unreachableUrl: z.boolean(),
     name: z.string(),
@@ -456,6 +459,117 @@ export function extractUrlHostname(text: string): string | null {
   }
 }
 
+const BARE_DOMAIN_TLDS = String.raw`com\.vn|net\.vn|org\.vn|edu\.vn|gov\.vn|online|store|shop|info|site|tech|asia|com|net|org|edu|biz|app|xyz|vn|io|co|me`;
+const URL_IN_TEXT = new RegExp(
+  String.raw`(https?:\/\/[^\s,;"'<>]+)|(?<![\w@./-])((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:${BARE_DOMAIN_TLDS})(?:\/[^\s,;"'<>]*)?)(?![\w@-])`,
+  'i',
+);
+
+/**
+ * Một ô nhập có thể chứa cả link lẫn lời kể ("gaithanh.com, công ty tôi bán tiêu, 12 người").
+ * Tách địa chỉ website (kể cả domain trần) khỏi phần lời kể để đọc website riêng và dùng lời kể làm thông tin.
+ */
+export function splitIntakeInput(raw: string): { url: string | null; story: string } {
+  const text = String(raw ?? '').trim();
+  const m = URL_IN_TEXT.exec(text);
+  if (!m) {
+    return { url: null, story: text };
+  }
+  const url = (m[1] ?? m[2] ?? '').replace(/[.,;:!?)\]]+$/, '');
+  if (!url || /\.(xlsx|xls|csv|tsv|txt|pdf)$/i.test(url)) {
+    return { url: null, story: text };
+  }
+  const rest = `${text.slice(0, m.index)} ${text.slice(m.index + m[0].length)}`
+    .replace(/\s+/g, ' ')
+    .trim();
+  const story = rest.replace(/^[\s,;:.\-\u2013\u2014]+/, '').replace(/[\s,;:\-\u2013\u2014]+$/, '');
+  return { url, story };
+}
+
+const roundSmall = (n: number): number => Math.round(n * 1e6) / 1e6;
+
+const MONEY_UNIT_TO_BILLIONS: Array<[RegExp, number]> = [
+  [/^(tỷ|tỉ|ty|ti|b)$/i, 1],
+  [/^(triệu|trieu|tr|m)$/i, 1 / 1e3],
+  [/^(nghìn|nghin|ngàn|ngan|k)$/i, 1 / 1e6],
+];
+
+/** Số tiền gõ tay: "80 triệu", "80tr", "1,2 tỷ", "80 triệu/tháng". Số trần đọc theo tỷ đồng; số lớn từ một triệu đồng trở lên đọc là đồng. */
+export function parseMoneyBillions(raw: string): number | null {
+  const s = String(raw ?? '').trim().toLowerCase();
+  if (!s || /(chưa tổng kết|chưa rõ|không rõ|không biết|chưa biết|chưa có|không nhớ)/.test(s)) {
+    return null;
+  }
+  const m = /(\d+(?:[.,]\d+)*)\s*(tỷ|tỉ|ty|ti|triệu|trieu|tr|nghìn|nghin|ngàn|ngan|k|m|b)?(?![a-zà-ỹ])/i.exec(s);
+  if (!m) {
+    return null;
+  }
+  const n = parseVietnameseNumber(m[1]);
+  if (n === null) {
+    return null;
+  }
+  const word = m[2];
+  if (word) {
+    const hit = MONEY_UNIT_TO_BILLIONS.find(([re]) => re.test(word));
+    return hit ? roundSmall(n * hit[1]) : n;
+  }
+  return n >= 1e6 ? roundSmall(n / 1e9) : n;
+}
+
+/** Đọc câu trả lời gõ tay theo từng mục: tiền nhận triệu/tỷ, sản lượng nhận kg/tấn/nghìn theo đơn vị của ngành. */
+export function parseFactAnswer(
+  key: FactKey,
+  raw: string,
+  profile?: Pick<IntakeCompanyProfile, 'unitName'>,
+): number | null {
+  switch (key) {
+    case 'name':
+      return null;
+    case 'revenue':
+    case 'cash':
+    case 'wc':
+      return parseMoneyBillions(raw);
+    case 'fixedCost': {
+      const v = parseMoneyBillions(raw);
+      // "80" cho chi phí tháng chỉ có nghĩa là 80 triệu: không công ty nhỏ nào chi 80 tỷ mỗi tháng.
+      const bare = !/(tỷ|tỉ|ty|ti|triệu|trieu|tr|nghìn|nghin|ngàn|ngan|k|m|b|đ|vnd)/i.test(raw);
+      return v !== null && bare && v >= 20 && v < 1e3 ? roundSmall(v / 1e3) : v;
+    }
+    case 'grossMargin': {
+      const v = parseVietnameseNumber(String(raw).replace(/%/g, ''));
+      return v !== null && v <= 100 ? v : null;
+    }
+    case 'staff': {
+      const v = parseVietnameseNumber(raw);
+      return v === null ? null : Math.round(v);
+    }
+    case 'volume': {
+      const m = /(\d+(?:[.,]\d+)*)\s*(kg|ký|kí|cân|tấn|tan|nghìn|ngàn|k|triệu|tr|tỷ)?(?![a-zà-ỹ])/i.exec(
+        String(raw ?? '').toLowerCase(),
+      );
+      const n = m ? parseVietnameseNumber(m[1]) : null;
+      if (n === null) {
+        return null;
+      }
+      const unit = (profile?.unitName ?? '').toLowerCase();
+      const word = (m?.[2] ?? '').toLowerCase();
+      if (/^(kg|ký|kí|cân)$/.test(word)) {
+        return unit.includes('tấn') ? roundSmall(n / 1000) : n;
+      }
+      if (/^(tấn|tan)$/.test(word)) {
+        return unit === 'kg' ? n * 1000 : n;
+      }
+      if (/^(nghìn|ngàn|k)$/.test(word)) {
+        return unit.startsWith('nghìn') ? n : unit.startsWith('triệu') ? roundSmall(n / 1000) : n * 1000;
+      }
+      if (/^(triệu|tr)$/.test(word)) {
+        return unit.startsWith('triệu') ? n : unit.startsWith('nghìn') ? n * 1000 : n * 1e6;
+      }
+      return n;
+    }
+  }
+}
+
 export function detectCsvSeparator(headerLine: string): string {
   let inQuotes = false;
   const counts: Record<string, number> = { '\t': 0, ';': 0, ',': 0 };
@@ -576,41 +690,78 @@ export const DEMO_WEBSITE_PROFILES: Record<
   },
 };
 
+/** Nhãn nguồn cho mọi con số do hệ thống ước theo ngành: giao diện nhận ra nhãn này để ghi "chưa biết, tạm ước". */
+export const INDUSTRY_ESTIMATE_SOURCE = 'Ước theo ngành';
+
+const AGRI_KEYWORDS =
+  /(?<![\p{L}])(?:nông sản|thu mua|sơ chế|hạt tiêu|tiêu(?!\s*(?:dùng|thụ|chuẩn|chí))|hạt điều|điều|gạo|chanh dây|thanh long|sầu riêng|cao su|cà phê nhân|nhân xanh|thủy sản|tôm|cá tra|trồng trọt|chăn nuôi|rau củ|trái cây)(?![\p{L}])/iu;
+
+export function detectIndustryFromText(rawLower: string): {
+  archetype: ArchetypeId;
+  unitName: string;
+  wcLabel: string;
+  matched: boolean;
+} {
+  const lower = rawLower.toLowerCase();
+  if (
+    /(cửa hàng|quán|cà phê|cafe|bán lẻ|shop|siêu thị|thời trang|tạp hóa|nhà hàng|ăn uống)/i.test(
+      lower,
+    )
+  ) {
+    return {
+      archetype: 'trade_retail',
+      unitName: 'đơn hàng',
+      wcLabel: 'Giá trị hàng tồn kho hiện tại',
+      matched: true,
+    };
+  }
+  if (/(trung tâm|đào tạo|anh ngữ|dạy|học viên|phòng khám|nha khoa|spa)/i.test(lower)) {
+    return {
+      archetype: 'service_education',
+      unitName: 'học viên',
+      wcLabel: 'Tiền khách đóng trước chưa dùng hết',
+      matched: true,
+    };
+  }
+  if (/(phần mềm|thuê bao|nền tảng số)/i.test(lower)) {
+    return {
+      archetype: 'saas',
+      unitName: 'gói thuê bao',
+      wcLabel: 'Tiền gói thuê bao khách đóng trước',
+      matched: true,
+    };
+  }
+  if (/(dự án|tư vấn|thiết kế|xây dựng|hợp đồng dịch vụ)/i.test(lower)) {
+    return {
+      archetype: 'project_agency',
+      unitName: 'hợp đồng',
+      wcLabel: 'Phần việc chờ khách nghiệm thu',
+      matched: true,
+    };
+  }
+  if (AGRI_KEYWORDS.test(lower)) {
+    return {
+      archetype: 'manufacturing_b2b',
+      unitName: 'tấn',
+      wcLabel: 'Công nợ khách chưa thu',
+      matched: true,
+    };
+  }
+  return {
+    archetype: 'manufacturing_b2b',
+    unitName: 'triệu thùng',
+    wcLabel: 'Công nợ khách chưa thu',
+    matched: false,
+  };
+}
+
 export function inferIntakeFromFreeText(cleanedRaw: string): {
   profile: IntakeCompanyProfile;
   facts: Record<FactKey, FactEntry>;
 } {
   const cleaned = cleanedRaw.replace(/\[đã lược[^\]]*\]/g, '').replace(/\s{2,}/g, ' ').trim();
   const lower = cleaned.toLowerCase();
-  let archetype: ArchetypeId = 'manufacturing_b2b';
-  let unitName = 'triệu đơn vị';
-  let wcLabel = 'Công nợ khách chưa thu';
-
-  if (
-    /(cửa hàng|quán|cà phê|cafe|bán lẻ|shop|siêu thị|thời trang|tạp hóa|nhà hàng|ăn uống)/i.test(
-      lower,
-    )
-  ) {
-    archetype = 'trade_retail';
-    unitName = 'nghìn đơn hàng';
-    wcLabel = 'Giá trị hàng tồn kho hiện tại';
-  } else if (/(trung tâm|đào tạo|anh ngữ|dạy|học viên|phòng khám|nha khoa|spa)/i.test(lower)) {
-    archetype = 'service_education';
-    unitName = 'nghìn suất dịch vụ';
-    wcLabel = 'Tiền khách đóng trước chưa dùng hết';
-  } else if (/(phần mềm|thuê bao|nền tảng số)/i.test(lower)) {
-    archetype = 'saas';
-    unitName = 'gói thuê bao';
-    wcLabel = 'Tiền gói thuê bao khách đóng trước';
-  } else if (/(dự án|tư vấn|thiết kế|xây dựng|hợp đồng dịch vụ)/i.test(lower)) {
-    archetype = 'project_agency';
-    unitName = 'hợp đồng';
-    wcLabel = 'Phần việc chờ khách nghiệm thu';
-  } else {
-    archetype = 'manufacturing_b2b';
-    unitName = 'triệu thùng';
-    wcLabel = 'Công nợ khách chưa thu';
-  }
+  const { archetype, unitName, wcLabel } = detectIndustryFromText(lower);
 
   const facts = makeEmptyFacts(wcLabel, unitName);
 
@@ -663,46 +814,60 @@ export function inferIntakeFromFreeText(cleanedRaw: string): {
     }
   }
 
-  const revTyMatch = /doanh thu[^,;\n]*?(\d+(?:[.,]\d+)?)\s*tỷ/i.exec(cleaned);
-  const revTrieuMatch = /doanh thu[^,;\n]*?(\d+(?:[.,]\d+)?)\s*triệu/i.exec(cleaned);
-  if (revTyMatch) {
-    const r = parseVietnameseNumber(revTyMatch[1]);
-    if (r !== null) {
-      facts.revenue = { label: 'Doanh thu năm trước', value: r, unit: 'tỷ', source: 'Từ lời kể' };
-    }
-  } else if (revTrieuMatch) {
-    const r = parseVietnameseNumber(revTrieuMatch[1]);
-    if (r !== null) {
-      facts.revenue = {
-        label: 'Doanh thu năm trước',
-        value: Math.round((r / 1000) * 100) / 100,
-        unit: 'tỷ',
-        source: 'Từ lời kể',
-      };
+  const putMoney = (key: 'revenue' | 'cash' | 'wc', value: number, source = 'Từ lời kể'): void => {
+    facts[key] = { ...facts[key], value, source };
+  };
+  const rangeRev =
+    /doanh thu[^;\n]*?(\d+(?:[.,]\d+)?)\s*(?:-|\u2013|\u2014|đến|tới)\s*(\d+(?:[.,]\d+)?)\s*(tỷ|tỉ|triệu|tr)(?![\p{L}])/iu.exec(
+      cleaned,
+    );
+  if (rangeRev) {
+    const lo = parseMoneyBillions(`${rangeRev[1]} ${rangeRev[3]}`);
+    const hi = parseMoneyBillions(`${rangeRev[2]} ${rangeRev[3]}`);
+    if (lo !== null && hi !== null && hi >= lo) {
+      putMoney(
+        'revenue',
+        roundSmall((lo + hi) / 2),
+        `Từ lời kể (anh/chị nói khoảng ${rangeRev[1]} đến ${rangeRev[2]} ${rangeRev[3]}, lấy điểm giữa)`,
+      );
     }
   }
-
-  const cashTyMatch = /tiền mặt[^,;\n]*?(\d+(?:[.,]\d+)?)\s*tỷ/i.exec(cleaned);
-  const cashTrieuMatch = /tiền mặt[^,;\n]*?(\d+(?:[.,]\d+)?)\s*triệu/i.exec(cleaned);
-  if (cashTyMatch) {
-    const c = parseVietnameseNumber(cashTyMatch[1]);
-    if (c !== null) {
-      facts.cash = {
-        label: 'Tiền mặt hiện có trong két',
-        value: c,
-        unit: 'tỷ',
-        source: 'Từ lời kể',
-      };
+  const moneyAfter = (keyword: string): number | null => {
+    const m = new RegExp(
+      String.raw`${keyword}[^,;\n]*?(\d+(?:[.,]\d+)?\s*(?:tỷ|tỉ|triệu|tr)(?![\p{L}]))`,
+      'iu',
+    ).exec(cleaned);
+    return m ? parseMoneyBillions(m[1]) : null;
+  };
+  if (facts.revenue.value === null) {
+    const r = moneyAfter('doanh thu');
+    if (r !== null) {
+      putMoney('revenue', r);
     }
-  } else if (cashTrieuMatch) {
-    const c = parseVietnameseNumber(cashTrieuMatch[1]);
-    if (c !== null) {
-      facts.cash = {
-        label: 'Tiền mặt hiện có trong két',
-        value: Math.round((c / 1000) * 100) / 100,
-        unit: 'tỷ',
-        source: 'Từ lời kể',
-      };
+  }
+  const cashV = moneyAfter('(?:tiền mặt|tiền trong két|tiền trong tài khoản)');
+  if (cashV !== null) {
+    putMoney('cash', cashV);
+  }
+  const wcV = moneyAfter('(?:công nợ|phải thu|hàng tồn|tồn kho)');
+  if (wcV !== null) {
+    putMoney('wc', wcV);
+  }
+  const fixedM =
+    /(?:chi phí cố định|chi cố định|chi phí vận hành|mặt bằng|chi phí|cố định)[^,;\n]*?(\d+(?:[.,]\d+)?\s*(?:tỷ|tỉ|triệu|tr))(?![\p{L}])\s*(?:\/|một|mỗi|trên)?\s*tháng/iu.exec(
+      cleaned,
+    );
+  if (fixedM) {
+    const f = parseMoneyBillions(fixedM[1]);
+    if (f !== null) {
+      facts.fixedCost = { ...facts.fixedCost, value: f, source: 'Từ lời kể' };
+    }
+  }
+  const marginM = /(?:lãi gộp|biên lợi nhuận gộp|biên lãi|lãi)[^,;\n]*?(\d+(?:[.,]\d+)?)\s*%/i.exec(cleaned);
+  if (marginM) {
+    const g = parseVietnameseNumber(marginM[1]);
+    if (g !== null && g <= 100) {
+      facts.grossMargin = { ...facts.grossMargin, value: g, source: 'Từ lời kể' };
     }
   }
 
@@ -802,6 +967,261 @@ export function inferIntakeFromWebsiteHtml(
     },
     facts,
     strippedCategories,
+  };
+}
+
+const GENERIC_STORY_FACTS: FactKey[] = ['revenue', 'grossMargin', 'fixedCost', 'cash', 'wc', 'staff'];
+
+/**
+ * Phần lời kể đi kèm link ("gaithanh.com, công ty tôi bán tiêu, 12 người") trở thành thông tin có sẵn:
+ * số người, doanh thu, ngành... được điền vào, mục nào anh/chị đã nói thì không hỏi lại.
+ * Số đã nói được giữ đúng như vậy, không làm tròn sang khoảng.
+ */
+export function mergeStoryIntoIntake(
+  base: { profile: IntakeCompanyProfile; facts: Record<FactKey, FactEntry> },
+  story: string,
+): { profile: IntakeCompanyProfile; facts: Record<FactKey, FactEntry> } {
+  const text = story.trim();
+  if (!text) {
+    return base;
+  }
+  const told = inferIntakeFromFreeText(text);
+  const industry = detectIndustryFromText(text.toLowerCase());
+  const useToldIndustry = industry.matched && !base.profile.isSimulatedWebsite;
+  const archetype = useToldIndustry ? industry.archetype : base.profile.archetype;
+  const unitName = useToldIndustry ? industry.unitName : base.profile.unitName;
+  const wcLabel = useToldIndustry ? industry.wcLabel : base.profile.wcLabel;
+
+  const facts = makeEmptyFacts(wcLabel, unitName);
+  (Object.keys(facts) as FactKey[]).forEach((k) => {
+    facts[k] = { ...facts[k], ...(base.facts[k].value !== null ? base.facts[k] : {}) };
+    if (k === 'wc') {
+      facts.wc.label = wcLabel;
+    }
+    if (k === 'volume') {
+      facts.volume.unit = unitName;
+    }
+  });
+  const overridable = (k: FactKey): boolean =>
+    base.facts[k].value === null ||
+    base.facts[k].value === '' ||
+    /Mô phỏng/i.test(base.facts[k].source);
+  GENERIC_STORY_FACTS.forEach((k) => {
+    if (told.facts[k].value !== null && overridable(k)) {
+      facts[k] = { ...facts[k], value: told.facts[k].value, source: told.facts[k].source };
+    }
+  });
+  if (facts.name.value === null || facts.name.value === '') {
+    facts.name = { ...facts.name, ...told.facts.name };
+  }
+
+  const unreadable = base.profile.unreachableUrl;
+  const profile: IntakeCompanyProfile = {
+    ...base.profile,
+    story: text,
+    archetype,
+    unitName,
+    wcLabel,
+    name: base.profile.name || told.profile.name,
+    industry: base.profile.industry || told.profile.industry,
+    products: base.profile.products || told.profile.products,
+    channels: unreadable || !base.profile.channels ? told.profile.channels : base.profile.channels,
+    customers: unreadable || !base.profile.customers ? told.profile.customers : base.profile.customers,
+    location: base.profile.location || told.profile.location,
+  };
+  return { profile, facts };
+}
+
+/** Tỷ đồng doanh thu trên mỗi người, theo từng loại hình: chỉ dùng để đoán quy mô khi chủ chưa nói doanh thu. */
+function revenuePerHead(archetype: ArchetypeId): number {
+  switch (archetype) {
+    case 'manufacturing_b2b':
+      return 186.4 / 214;
+    case 'trade_retail':
+      return 1.8;
+    case 'service_education':
+      return 0.7;
+    case 'saas':
+      return 1.2;
+    default:
+      return 1.3;
+  }
+}
+
+/** Doanh thu năm (tỷ đồng) đã biết hoặc suy ra được từ số người; null nếu chưa có gì để xoay quanh. */
+export function getKnownScaleBillions(
+  profile: Pick<IntakeCompanyProfile, 'archetype'>,
+  facts?: Record<FactKey, FactEntry>,
+): number | null {
+  if (!facts) {
+    return null;
+  }
+  const rev = facts.revenue.value;
+  if (typeof rev === 'number' && rev > 0) {
+    return rev;
+  }
+  const staff = facts.staff.value;
+  if (typeof staff === 'number' && staff > 0) {
+    return staff * revenuePerHead(profile.archetype);
+  }
+  return null;
+}
+
+const RATIO_MANUFACTURING = { fixedCost: 1.65 / 186.4, cash: 29 / 186.4, wc: 27.6 / 186.4 };
+const RATIO_OTHER = { fixedCost: 0.012, cash: 0.08, wc: 0.06 };
+
+const LADDER_REVENUE = [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500];
+const LADDER_MONEY = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 35, 50, 100, 250, 500, 1000];
+const LADDER_MONTHLY = [0.01, 0.02, 0.05, 0.1, 0.25, 0.5, 1.2, 2.5, 5, 10, 25];
+const LADDER_STAFF = [5, 10, 20, 50, 100, 250, 500, 1000, 2500];
+const LADDER_VOLUME = [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 25000, 100000];
+
+function niceRound(v: number): number {
+  const digits = v >= 10 ? 1 : v >= 1 ? 2 : 3;
+  const f = 10 ** digits;
+  return Math.round(v * f) / f;
+}
+
+function vnNum(n: number): string {
+  return String(Math.round(n * 100) / 100).replace('.', ',');
+}
+
+/** Ba mốc chia bốn khoảng, sao cho khoảng thứ ba chứa quy mô đã biết (mốc ngay dưới và ngay trên nó). */
+function ladderAround(ladder: number[], scale: number): [number, number, number] {
+  const padded = [ladder[0] / 2, ...ladder, ladder[ladder.length - 1] * 2.5];
+  let idx = 0;
+  padded.forEach((v, i) => {
+    if (v <= scale) {
+      idx = i;
+    }
+  });
+  idx = Math.min(Math.max(idx, 1), padded.length - 2);
+  return [padded[idx - 1], padded[idx], padded[idx + 1]];
+}
+
+function bandValues(bounds: [number, number, number], scale: number, round: (n: number) => number): number[] {
+  const [b0, b1, b2] = bounds;
+  const reps = [b0 * 0.6, Math.sqrt(b0 * b1), Math.sqrt(b1 * b2), b2 * 1.5].map(round);
+  const band = scale < b0 ? 0 : scale < b1 ? 1 : scale < b2 ? 2 : 3;
+  reps[band] = round(scale);
+  return reps;
+}
+
+type BoundLabel = (n: number) => string;
+
+function labelsFor(
+  bounds: [number, number, number],
+  fmt: BoundLabel,
+  range: (lo: number, hi: number) => string,
+  suffix = '',
+): string[] {
+  const [b0, b1, b2] = bounds;
+  return [
+    `Dưới ${fmt(b0)}${suffix}`,
+    `${range(b0, b1)}${suffix}`,
+    `${range(b1, b2)}${suffix}`,
+    `Trên ${fmt(b2)}${suffix}`,
+  ];
+}
+
+/** Tiền từ nửa tỷ trở lên đọc theo tỷ, dưới đó đọc theo triệu cho chủ công ty nhỏ. */
+const fmtVnd: BoundLabel = (n) => (n < 0.5 ? `${vnNum(n * 1000)} triệu` : `${vnNum(n)} tỷ`);
+function rangeVnd(lo: number, hi: number): string {
+  if (hi < 0.5) {
+    return `${vnNum(lo * 1000)} đến ${vnNum(hi * 1000)} triệu`;
+  }
+  if (lo >= 0.5) {
+    return `${vnNum(lo)} đến ${vnNum(hi)} tỷ`;
+  }
+  return `${fmtVnd(lo)} đến ${fmtVnd(hi)}`;
+}
+
+function scaledChips(
+  ladder: number[],
+  scale: number,
+  fmt: BoundLabel,
+  range: (lo: number, hi: number) => string,
+  round: (n: number) => number,
+  suffix = '',
+): IntakeQuestionChip[] {
+  const bounds = ladderAround(ladder, scale);
+  const labels = labelsFor(bounds, fmt, range, suffix);
+  const values = bandValues(bounds, scale, round);
+  return labels.map((label, i) => ({ label, value: values[i] }));
+}
+
+const GENERIC_UNITS = new Set(['', 'đơn vị', 'triệu đơn vị']);
+
+/** Doanh thu (tỷ đồng) trên mỗi đơn vị sản lượng, chỉ để gợi ý khoảng sản lượng cho hợp ngành. */
+function revenuePerUnit(unitName: string): number | null {
+  const u = unitName.trim().toLowerCase();
+  if (GENERIC_UNITS.has(u)) {
+    return null;
+  }
+  if (u === 'tấn') {
+    return 0.08;
+  }
+  if (u === 'kg') {
+    return 0.00008;
+  }
+  if (u === 'học viên') {
+    return 0.012;
+  }
+  if (u === 'đơn hàng') {
+    return 0.0003;
+  }
+  if (u.startsWith('triệu thùng')) {
+    return 186.4 / 18.4;
+  }
+  if (u.startsWith('nghìn đơn hàng')) {
+    return 0.3;
+  }
+  if (u.startsWith('nghìn suất')) {
+    return 12;
+  }
+  if (u === 'hợp đồng') {
+    return 0.5;
+  }
+  if (u === 'gói thuê bao') {
+    return 0.0006;
+  }
+  return null;
+}
+
+function volumeCopy(unitName: string): { title: (n: string) => string; example: string; label: string } {
+  const u = unitName.trim().toLowerCase();
+  if (GENERIC_UNITS.has(u)) {
+    return {
+      title: (n) => `Năm vừa rồi tổng sản lượng bán ra của ${n} khoảng bao nhiêu?`,
+      example: 'ví dụ: 120 tấn, 3000 đơn hàng hoặc 250 học viên, anh/chị gõ kèm đơn vị mình hay dùng',
+      label: '',
+    };
+  }
+  if (u === 'tấn') {
+    return {
+      title: (n) => `Năm vừa rồi ${n} bán ra khoảng bao nhiêu tấn hàng?`,
+      example: 'ví dụ: 120 tấn (hoặc 120000 kg, hệ thống tự đổi sang tấn)',
+      label: 'tấn',
+    };
+  }
+  if (u === 'học viên') {
+    return {
+      title: (n) => `Năm vừa rồi ${n} có khoảng bao nhiêu học viên theo học?`,
+      example: 'ví dụ: 250 học viên',
+      label: 'học viên',
+    };
+  }
+  if (u === 'đơn hàng') {
+    return {
+      title: (n) => `Năm vừa rồi ${n} bán được khoảng bao nhiêu đơn hàng?`,
+      example: 'ví dụ: 3000 đơn hàng',
+      label: 'đơn hàng',
+    };
+  }
+  return {
+    title: (n) => `Năm vừa rồi tổng sản lượng bán ra của ${n} (${unitName}) khoảng bao nhiêu?`,
+    example: `ví dụ: 18,4 ${unitName}`,
+    label: unitName,
   };
 }
 
@@ -1216,11 +1636,25 @@ export interface IntakeQuestionSpec {
   chips: IntakeQuestionChip[];
 }
 
+const ESTIMATE_CHIP: IntakeQuestionChip = {
+  label: 'Không rõ, ước theo ngành giúp',
+  value: 0,
+  isEstimate: true,
+};
+
+function estimateChip(value: number): IntakeQuestionChip {
+  return { ...ESTIMATE_CHIP, value };
+}
+
 export function getIntakeQuestionSpec(
   key: FactKey,
   profile: IntakeCompanyProfile,
+  facts?: Record<FactKey, FactEntry>,
 ): IntakeQuestionSpec {
   const companyName = profile.name || 'Doanh nghiệp của anh/chị';
+  const isManufacturing = profile.archetype === 'manufacturing_b2b';
+  const scale = getKnownScaleBillions(profile, facts);
+  const ratios = isManufacturing ? RATIO_MANUFACTURING : RATIO_OTHER;
   switch (key) {
     case 'name':
       return {
@@ -1230,29 +1664,42 @@ export function getIntakeQuestionSpec(
         placeholder: 'Ví dụ: Cửa hàng cà phê Hương Giang...',
         chips: [{ label: companyName, value: companyName }],
       };
-    case 'revenue':
+    case 'revenue': {
+      const legacy: IntakeQuestionChip[] = isManufacturing
+        ? [
+            { label: 'Dưới 50 tỷ', value: 35 },
+            { label: '50 đến 100 tỷ', value: 75 },
+            { label: '100 đến 250 tỷ', value: 186.4 },
+            { label: 'Trên 250 tỷ', value: 310 },
+            estimateChip(186.4),
+          ]
+        : [
+            { label: 'Dưới 5 tỷ', value: 3 },
+            { label: '5 đến 30 tỷ', value: 18 },
+            { label: '30 đến 100 tỷ', value: 65 },
+            { label: 'Trên 100 tỷ', value: 145 },
+            estimateChip(25),
+          ];
       return {
         key: 'revenue',
         title: `Năm vừa rồi tổng doanh thu của ${companyName} khoảng bao nhiêu?`,
-        hint: 'Chọn khoảng gần nhất bên dưới hoặc gõ con số thực tế (ví dụ: 186,4 hoặc 3,5) vào ô chat theo đơn vị tỷ đồng.',
-        placeholder: 'Gõ doanh thu năm trước theo tỷ đồng (ví dụ: 186,4 hoặc 3)...',
+        hint: 'Chọn khoảng gần nhất bên dưới hoặc gõ đúng con số anh/chị biết (ví dụ: 15 tỷ, 800 triệu hoặc 186,4 tỷ).',
+        placeholder: 'Gõ doanh thu năm trước (ví dụ: 15 tỷ, 800 triệu, 186,4)...',
         chips:
-          profile.archetype === 'manufacturing_b2b'
-            ? [
-                { label: 'Dưới 50 tỷ', value: 35 },
-                { label: '50 đến 100 tỷ', value: 75 },
-                { label: '100 đến 250 tỷ', value: 186.4 },
-                { label: 'Trên 250 tỷ', value: 310 },
-                { label: 'Không rõ, ước theo ngành giúp', value: 186.4, isEstimate: true },
-              ]
+          scale === null
+            ? legacy
             : [
-                { label: 'Dưới 5 tỷ', value: 3 },
-                { label: '5 đến 30 tỷ', value: 18 },
-                { label: '30 đến 100 tỷ', value: 65 },
-                { label: 'Trên 100 tỷ', value: 145 },
-                { label: 'Không rõ, ước theo ngành giúp', value: 25, isEstimate: true },
+                ...scaledChips(
+                  LADDER_REVENUE,
+                  scale,
+                  (n) => `${vnNum(n)} tỷ`,
+                  (lo, hi) => `${vnNum(lo)} đến ${vnNum(hi)} tỷ`,
+                  niceRound,
+                ),
+                estimateChip(niceRound(scale)),
               ],
       };
+    }
     case 'grossMargin':
       return {
         key: 'grossMargin',
@@ -1265,107 +1712,168 @@ export function getIntakeQuestionSpec(
           { label: '15% đến 20%', value: 18.0 },
           { label: '20% đến 28%', value: 22.4 },
           { label: 'Trên 28%', value: 35.0 },
-          { label: 'Không rõ, ước theo ngành giúp', value: 22.4, isEstimate: true },
+          estimateChip(22.4),
         ],
       };
-    case 'fixedCost':
+    case 'fixedCost': {
+      const legacy: IntakeQuestionChip[] = isManufacturing
+        ? [
+            { label: 'Dưới 0,5 tỷ / tháng', value: 0.35 },
+            { label: '0,5 đến 1,2 tỷ / tháng', value: 0.85 },
+            { label: '1,2 đến 2,5 tỷ / tháng', value: 1.65 },
+            { label: 'Trên 2,5 tỷ / tháng', value: 3.2 },
+            estimateChip(1.65),
+          ]
+        : [
+            { label: 'Dưới 100 triệu / tháng', value: 0.06 },
+            { label: '100 đến 500 triệu / tháng', value: 0.25 },
+            { label: '0,5 đến 1,5 tỷ / tháng', value: 0.9 },
+            { label: 'Trên 1,5 tỷ / tháng', value: 2.0 },
+            estimateChip(0.3),
+          ];
+      const target = scale === null ? null : niceRound(scale * ratios.fixedCost);
       return {
         key: 'fixedCost',
         title:
           'Chi phí vận hành cố định mỗi tháng (mặt bằng, lương bộ phận gián tiếp, điện nước quản lý) khoảng bao nhiêu?',
-        hint: 'Chọn mức gần nhất hoặc gõ số tỷ đồng mỗi tháng (ví dụ: 0,08 cho 80 triệu/tháng hoặc 1,65 cho 1,65 tỷ/tháng).',
-        placeholder: 'Gõ chi phí cố định mỗi tháng theo tỷ đồng (ví dụ: 1,65 hoặc 0,08)...',
+        hint: 'Chọn mức gần nhất hoặc gõ số tiền mỗi tháng, ví dụ: 80 triệu, 80tr hoặc 1,2 tỷ.',
+        placeholder: 'Gõ chi phí cố định mỗi tháng (ví dụ: 80 triệu, 80tr, 1,2 tỷ)...',
         chips:
-          profile.archetype === 'manufacturing_b2b'
-            ? [
-                { label: 'Dưới 0,5 tỷ / tháng', value: 0.35 },
-                { label: '0,5 đến 1,2 tỷ / tháng', value: 0.85 },
-                { label: '1,2 đến 2,5 tỷ / tháng', value: 1.65 },
-                { label: 'Trên 2,5 tỷ / tháng', value: 3.2 },
-                { label: 'Không rõ, ước theo ngành giúp', value: 1.65, isEstimate: true },
-              ]
+          target === null
+            ? legacy
             : [
-                { label: 'Dưới 100 triệu / tháng (0,06 tỷ)', value: 0.06 },
-                { label: '100 đến 500 triệu / tháng (0,25 tỷ)', value: 0.25 },
-                { label: '0,5 đến 1,5 tỷ / tháng', value: 0.9 },
-                { label: 'Trên 1,5 tỷ / tháng', value: 2.0 },
-                { label: 'Không rõ, ước theo ngành giúp', value: 0.3, isEstimate: true },
+                ...scaledChips(LADDER_MONTHLY, target, fmtVnd, rangeVnd, niceRound, ' / tháng'),
+                estimateChip(target),
               ],
       };
-    case 'cash':
+    }
+    case 'cash': {
+      const legacy: IntakeQuestionChip[] = isManufacturing
+        ? [
+            { label: 'Dưới 10 tỷ', value: 6 },
+            { label: '10 đến 20 tỷ', value: 15 },
+            { label: '20 đến 35 tỷ', value: 29 },
+            { label: 'Trên 35 tỷ', value: 45 },
+            estimateChip(29),
+          ]
+        : [
+            { label: 'Dưới 500 triệu', value: 0.3 },
+            { label: '0,5 đến 3 tỷ', value: 1.5 },
+            { label: '3 đến 15 tỷ', value: 8 },
+            { label: 'Trên 15 tỷ', value: 22 },
+            estimateChip(2.0),
+          ];
+      const target = scale === null ? null : niceRound(scale * ratios.cash);
       return {
         key: 'cash',
         title:
           'Hiện trong két và tài khoản ngân hàng của công ty có sẵn khoảng bao nhiêu tiền mặt?',
-        hint: 'Chỉ hỏi riêng số dư tiền mặt hiện có (có thể nhập 0 nếu đang dùng hết tiền mặt).',
-        placeholder: 'Gõ số tiền mặt hiện có theo tỷ đồng (từ 0 trở lên, ví dụ: 29 hoặc 0)...',
+        hint: 'Chỉ hỏi riêng số dư tiền mặt hiện có (có thể nhập 0 nếu đang dùng hết tiền mặt). Có thể gõ 500 triệu hoặc 2,5 tỷ.',
+        placeholder: 'Gõ số tiền mặt hiện có (ví dụ: 29 tỷ, 500 triệu hoặc 0)...',
         chips:
-          profile.archetype === 'manufacturing_b2b'
-            ? [
-                { label: 'Dưới 10 tỷ', value: 6 },
-                { label: '10 đến 20 tỷ', value: 15 },
-                { label: '20 đến 35 tỷ', value: 29 },
-                { label: 'Trên 35 tỷ', value: 45 },
-                { label: 'Không rõ, ước theo ngành giúp', value: 29, isEstimate: true },
-              ]
+          target === null
+            ? legacy
             : [
-                { label: 'Dưới 500 triệu (0,3 tỷ)', value: 0.3 },
-                { label: '0,5 đến 3 tỷ', value: 1.5 },
-                { label: '3 đến 15 tỷ', value: 8 },
-                { label: 'Trên 15 tỷ', value: 22 },
-                { label: 'Không rõ, ước theo ngành giúp', value: 2.0, isEstimate: true },
+                ...scaledChips(LADDER_MONEY, target, fmtVnd, rangeVnd, niceRound),
+                estimateChip(target),
               ],
       };
-    case 'wc':
+    }
+    case 'wc': {
+      const legacy: IntakeQuestionChip[] = isManufacturing
+        ? [
+            { label: 'Dưới 10 tỷ', value: 7 },
+            { label: '10 đến 20 tỷ', value: 15 },
+            { label: '20 đến 35 tỷ', value: 27.6 },
+            { label: 'Trên 35 tỷ', value: 42 },
+            estimateChip(27.6),
+          ]
+        : [
+            { label: 'Dưới 300 triệu', value: 0.2 },
+            { label: '0,3 đến 2 tỷ', value: 1.0 },
+            { label: '2 đến 10 tỷ', value: 5.0 },
+            { label: 'Trên 10 tỷ', value: 15.0 },
+            estimateChip(1.5),
+          ];
+      const target = scale === null ? null : niceRound(scale * ratios.wc);
       return {
         key: 'wc',
         title: `Hiện mức "${profile.wcLabel.toLowerCase()}" của công ty khoảng bao nhiêu?`,
-        hint: 'Con số này giúp tính lượng vốn đang nằm ngoài két và số tiền có thể thu hồi thêm.',
-        placeholder: 'Gõ giá trị theo tỷ đồng (từ 0 trở lên, ví dụ: 27,6 hoặc 0)...',
+        hint: 'Con số này giúp tính lượng vốn đang nằm ngoài két và số tiền có thể thu hồi thêm. Có thể gõ 300 triệu hoặc 2,5 tỷ.',
+        placeholder: 'Gõ giá trị (ví dụ: 27,6 tỷ, 300 triệu hoặc 0)...',
         chips:
-          profile.archetype === 'manufacturing_b2b'
-            ? [
-                { label: 'Dưới 10 tỷ', value: 7 },
-                { label: '10 đến 20 tỷ', value: 15 },
-                { label: '20 đến 35 tỷ', value: 27.6 },
-                { label: 'Trên 35 tỷ', value: 42 },
-                { label: 'Không rõ, ước theo ngành giúp', value: 27.6, isEstimate: true },
-              ]
+          target === null
+            ? legacy
             : [
-                { label: 'Dưới 300 triệu (0,2 tỷ)', value: 0.2 },
-                { label: '0,3 đến 2 tỷ', value: 1.0 },
-                { label: '2 đến 10 tỷ', value: 5.0 },
-                { label: 'Trên 10 tỷ', value: 15.0 },
-                { label: 'Không rõ, ước theo ngành giúp', value: 1.5, isEstimate: true },
+                ...scaledChips(LADDER_MONEY, target, fmtVnd, rangeVnd, niceRound),
+                estimateChip(target),
               ],
       };
-    case 'staff':
+    }
+    case 'staff': {
+      const revenue = facts?.revenue.value;
+      const staffScale =
+        typeof revenue === 'number' && revenue > 0
+          ? Math.max(1, Math.round(revenue / revenuePerHead(profile.archetype)))
+          : null;
       return {
         key: 'staff',
         title: `Hiện ${companyName} có tổng cộng khoảng bao nhiêu nhân sự?`,
         hint: 'Tính cả nhân sự trực tiếp và gián tiếp (có thể nhập 0 nếu tự vận hành).',
         placeholder: 'Gõ tổng số người (ví dụ: 12 hoặc 0)...',
-        chips: [
-          { label: 'Dưới 10 người', value: 6 },
-          { label: '10 đến 50 người', value: 28 },
-          { label: '50 đến 250 người', value: 140 },
-          { label: 'Trên 250 người', value: 320 },
-          { label: 'Không rõ, ước theo ngành giúp', value: 25, isEstimate: true },
-        ],
+        chips:
+          staffScale === null
+            ? [
+                { label: 'Dưới 10 người', value: 6 },
+                { label: '10 đến 50 người', value: 28 },
+                { label: '50 đến 250 người', value: 140 },
+                { label: 'Trên 250 người', value: 320 },
+                estimateChip(25),
+              ]
+            : [
+                ...scaledChips(
+                  LADDER_STAFF,
+                  staffScale,
+                  (n) => `${vnNum(n)} người`,
+                  (lo, hi) => `${vnNum(lo)} đến ${vnNum(hi)} người`,
+                  (n) => Math.max(1, Math.round(n)),
+                ),
+                estimateChip(staffScale),
+              ],
       };
-    case 'volume':
+    }
+    case 'volume': {
+      const copy = volumeCopy(profile.unitName);
+      const unitSuffix = copy.label ? ` ${copy.label}` : '';
+      const perUnit = revenuePerUnit(profile.unitName);
+      const knownVolume =
+        scale !== null && perUnit !== null ? scale / perUnit : null;
+      const legacyChips: IntakeQuestionChip[] = [
+        { label: `Dưới 5${unitSuffix}`, value: 3 },
+        { label: `5 đến 25${unitSuffix}`, value: 18.4 },
+        { label: `Trên 25${unitSuffix}`, value: 40 },
+        estimateChip(18.4),
+      ];
       return {
         key: 'volume',
-        title: `Năm vừa rồi tổng sản lượng bán ra (${profile.unitName}) khoảng bao nhiêu?`,
-        hint: `Đơn vị tính: ${profile.unitName}.`,
-        placeholder: `Gõ sản lượng theo ${profile.unitName} (ví dụ: 18,4)...`,
-        chips: [
-          { label: `Dưới 5 ${profile.unitName}`, value: 3 },
-          { label: `5 đến 25 ${profile.unitName}`, value: 18.4 },
-          { label: `Trên 25 ${profile.unitName}`, value: 40 },
-          { label: 'Không rõ, ước theo ngành giúp', value: 18.4, isEstimate: true },
-        ],
+        title: copy.title(companyName),
+        hint: `Gõ số kèm đơn vị (${copy.example}).`,
+        placeholder: `Gõ sản lượng năm trước (${copy.example})...`,
+        chips:
+          knownVolume === null
+            ? legacyChips
+            : [
+                ...scaledChips(
+                  LADDER_VOLUME,
+                  knownVolume,
+                  (n) => `${vnNum(n)}${unitSuffix}`,
+                  (lo, hi) => `${vnNum(lo)} đến ${vnNum(hi)}${unitSuffix}`,
+                  niceRound,
+                ),
+                estimateChip(niceRound(knownVolume)),
+              ],
       };
+    }
   }
 }
 

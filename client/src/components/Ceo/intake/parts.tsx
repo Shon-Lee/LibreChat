@@ -43,13 +43,23 @@ export function formatFactValue(key: aop.FactKey, entry: aop.FactEntry): string 
   return `${aop.fmtNumber(num, digits)}${entry.unit === '%' ? '%' : ` ${entry.unit}`}`;
 }
 
+/** True for a figure the system guessed from the industry, not one the owner or a file gave. */
+export function isIndustryEstimate(entry: aop.FactEntry): boolean {
+  return entry.source === aop.INDUSTRY_ESTIMATE_SOURCE && typeof entry.value === 'number';
+}
+
 /**
  * An estimated fact (industry estimate, website simulation or sample data) is rounded to two
  * significant figures and marked "khoảng", so it never reads like a figure from the books.
+ * A figure estimated from the industry says outright that it is not known yet.
  */
 export function formatFactDisplay(key: aop.FactKey, entry: aop.FactEntry): string {
-  if (typeof entry.value !== 'number' || entry.value === 0 || !isEstimateSource(entry.source)) {
+  const industry = isIndustryEstimate(entry);
+  if (typeof entry.value !== 'number' || !isEstimateSource(entry.source)) {
     return formatFactValue(key, entry);
+  }
+  if (entry.value === 0) {
+    return industry ? `Chưa biết, tạm ước ${formatFactValue(key, entry)} theo ngành` : formatFactValue(key, entry);
   }
   const rounded = Number(entry.value.toPrecision(2));
   let digits = 0;
@@ -57,7 +67,8 @@ export function formatFactDisplay(key: aop.FactKey, entry: aop.FactEntry): strin
     digits = Math.abs(rounded) < 1 ? 2 : 1;
   }
   const unit = entry.unit === '%' ? '%' : ` ${entry.unit}`;
-  return `khoảng ${aop.fmtNumber(rounded, digits)}${unit}`;
+  const approx = `khoảng ${aop.fmtNumber(rounded, digits)}${unit}`;
+  return industry ? `Chưa biết, tạm ước ${approx} theo ngành` : approx;
 }
 
 export function greetingFor(date: Date): string {

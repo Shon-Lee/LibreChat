@@ -1,10 +1,10 @@
 import { aop, CEO_INDUSTRIES, foldVietnamese } from 'librechat-data-provider';
 import type { CeoIndustry } from 'librechat-data-provider';
-import { resolveHostnameSSRF } from '../auth/domain';
-import { parseCompanyNumbers } from './advisor/numbers';
 import type { CeoCompanyNumbers } from './advisor/types';
-import { domainToArchetype, resolveDomainProfile } from './advisor/domain';
 import type { CeoDomainKey } from './advisor/domain';
+import { domainToArchetype, resolveDomainProfile } from './advisor/domain';
+import { parseCompanyNumbers } from './advisor/numbers';
+import { resolveHostnameSSRF } from '../auth/domain';
 
 export interface OnboardProfile {
   name: string;
@@ -100,11 +100,33 @@ export type PublicWebsiteIntakeResult =
 
 /**
  * Đọc trang thông tin doanh nghiệp công khai có kiểm soát SSRF và lược bỏ đủ 4 nhóm dữ liệu cá nhân
- * trước khi trả kết quả hoặc gửi tới dịch vụ trí tuệ nhân tạo.
+ * trước khi trả kết quả hoặc gửi tới dịch vụ trí tuệ nhân tạo. Ô nhập có thể gồm cả địa chỉ lẫn lời kể
+ * ("gaithanh.com, công ty tôi bán tiêu, 12 người"): chỉ địa chỉ được đem đi đọc, lời kể trở thành thông tin có sẵn.
  */
 export async function inspectPublicWebsiteForIntake(
   rawInput: string,
   fetchImpl: typeof fetch | undefined = globalThis.fetch,
+): Promise<PublicWebsiteIntakeResult> {
+  const { cleaned, strippedCategories } = aop.stripPersonalInfo(rawInput);
+  const { url, story } = aop.splitIntakeInput(cleaned);
+  const result = await inspectPublicWebsiteUrl(url ?? cleaned, fetchImpl);
+  if (!result.ok) {
+    return result;
+  }
+  const merged = story
+    ? aop.mergeStoryIntoIntake({ profile: result.profile, facts: result.facts }, story)
+    : { profile: result.profile, facts: result.facts };
+  return {
+    ok: true,
+    profile: merged.profile,
+    facts: merged.facts,
+    strippedCategories: [...new Set([...strippedCategories, ...result.strippedCategories])],
+  };
+}
+
+async function inspectPublicWebsiteUrl(
+  rawInput: string,
+  fetchImpl: typeof fetch | undefined,
 ): Promise<PublicWebsiteIntakeResult> {
   const { cleaned, strippedCategories: inputStripped } = aop.stripPersonalInfo(rawInput);
   const trimmed = cleaned.trim();

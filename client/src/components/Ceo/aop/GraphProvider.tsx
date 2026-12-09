@@ -1236,16 +1236,19 @@ export function AopGraphProvider({
       tabularRowsRef.current = attachedFile?.tabularRows ?? null;
       setForcedIntakeQuestionKey(null);
 
+      const { url: frontUrl, story: frontStory } = cleaned
+        ? aop.splitIntakeInput(cleaned)
+        : { url: null, story: '' };
       let nextProfile: aop.IntakeCompanyProfile;
       let nextFacts: Record<aop.FactKey, aop.FactEntry>;
       let mergedStripped = [...strippedCategories];
       let summaryConfirmed = false;
 
-      if (cleaned && aop.looksLikeUrl(cleaned)) {
-        const host = aop.extractUrlHostname(cleaned);
+      if (frontUrl) {
+        const host = aop.extractUrlHostname(frontUrl);
         const localDemo = host ? aop.DEMO_WEBSITE_PROFILES[host] : undefined;
         if (localDemo) {
-          nextProfile = { ...localDemo.profile, sourceInput: cleaned };
+          nextProfile = { ...localDemo.profile, sourceInput: frontUrl };
           nextFacts = aop.makeEmptyFacts(localDemo.profile.wcLabel, localDemo.profile.unitName);
           for (const [k, v] of Object.entries(localDemo.initialFacts)) {
             if (v) {
@@ -1262,7 +1265,7 @@ export function AopGraphProvider({
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 credentials: 'include',
-                body: JSON.stringify({ kind: 'website', url: cleaned }),
+                body: JSON.stringify({ kind: 'website', url: frontUrl }),
               },
             );
             const data = (await res.json()) as {
@@ -1288,22 +1291,26 @@ export function AopGraphProvider({
                 mergedStripped = [...new Set([...mergedStripped, ...data.strippedCategories])];
               }
             } else {
-              const unreach = aop.buildUnreachableUrlIntake(cleaned);
+              const unreach = aop.buildUnreachableUrlIntake(frontUrl);
               nextProfile = unreach.profile;
               nextFacts = unreach.facts;
             }
           } catch {
-            const unreach = aop.buildUnreachableUrlIntake(cleaned);
+            const unreach = aop.buildUnreachableUrlIntake(frontUrl);
             nextProfile = unreach.profile;
             nextFacts = unreach.facts;
           }
           summaryConfirmed = false;
         } else {
-          const unreach = aop.buildUnreachableUrlIntake(cleaned);
+          const unreach = aop.buildUnreachableUrlIntake(frontUrl);
           nextProfile = unreach.profile;
           nextFacts = unreach.facts;
           summaryConfirmed = false;
         }
+        ({ profile: nextProfile, facts: nextFacts } = aop.mergeStoryIntoIntake(
+          { profile: nextProfile, facts: nextFacts },
+          frontStory,
+        ));
       } else if (cleaned) {
         const inferred = aop.inferIntakeFromFreeText(cleaned);
         nextProfile = inferred.profile;
@@ -1475,7 +1482,7 @@ export function AopGraphProvider({
         [key]: {
           ...intakeV2.facts[key],
           value: val,
-          source: isEstimate ? 'Ước theo ngành' : 'Anh/chị chọn',
+          source: isEstimate ? aop.INDUSTRY_ESTIMATE_SOURCE : 'Anh/chị chọn',
         },
       };
       const nextProfile: aop.IntakeCompanyProfile =
@@ -1525,12 +1532,16 @@ export function AopGraphProvider({
     const nextFacts: Record<aop.FactKey, aop.FactEntry> = { ...intakeV2.facts };
     let nextLog = [...intakeV2.answersLog];
     for (const key of missing) {
-      const spec = aop.getIntakeQuestionSpec(key, intakeV2.profile);
+      const spec = aop.getIntakeQuestionSpec(key, intakeV2.profile, nextFacts);
       const estimate = spec.chips.find((ch) => ch.isEstimate) ?? spec.chips[0];
       if (!estimate) {
         continue;
       }
-      nextFacts[key] = { ...nextFacts[key], value: estimate.value, source: 'Ước theo ngành' };
+      nextFacts[key] = {
+        ...nextFacts[key],
+        value: estimate.value,
+        source: aop.INDUSTRY_ESTIMATE_SOURCE,
+      };
       nextLog = nextLog
         .filter((a) => a.key !== key)
         .concat({ key, questionShort: intakeV2.facts[key].label, answer: estimate.label });
@@ -1545,6 +1556,7 @@ export function AopGraphProvider({
     );
     let nextIntake: aop.IntakeV2SessionState = {
       ...intakeV2,
+      profile: { ...intakeV2.profile, unreachableUrl: false },
       summaryConfirmed: true,
       facts: nextFacts,
       answersLog: nextLog,

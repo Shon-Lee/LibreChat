@@ -104,4 +104,47 @@ describe('CEO OS Chat-First Intake v2 API layer (0-value preservation, SSRF & PI
       expect(parsed.extractedFacts.staff?.value).toBe(0);
     }
   });
+
+  it('reads only the address of a "link + story" box and keeps the story as known facts', async () => {
+    const seen: string[] = [];
+    const fakeFetch = (async (url: string) => {
+      seen.push(String(url));
+      return new Response(
+        '<html><head><title>Gai Thanh | Tiêu sạch</title></head><body><h1>Gai Thanh</h1></body></html>',
+        { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } },
+      );
+    }) as unknown as typeof fetch;
+
+    const res = await inspectPublicWebsiteForIntake(
+      'gaithanh.example.com, công ty tôi bán tiêu, 12 người',
+      fakeFetch,
+    );
+    expect(seen).toEqual(['https://gaithanh.example.com']);
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.profile.unreachableUrl).toBe(false);
+      expect(res.profile.name).toBe('Gai Thanh');
+      expect(res.profile.unitName).toBe('tấn');
+      expect(res.facts.staff).toMatchObject({ value: 12, source: 'Từ lời kể' });
+      expect(res.facts.revenue.value).toBeNull();
+    }
+  });
+
+  it('keeps the story as facts when the address itself cannot be read', async () => {
+    const brokenFetch = (async () => {
+      throw new Error('offline');
+    }) as unknown as typeof fetch;
+    const res = await inspectPublicWebsiteForIntake(
+      'gaithanh.example.com, công ty tôi bán tiêu, 12 người, doanh thu khoảng 15-25 tỷ',
+      brokenFetch,
+    );
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.profile.unreachableUrl).toBe(true);
+      expect(res.profile.sourceInput).toBe('gaithanh.example.com');
+      expect(res.facts.staff.value).toBe(12);
+      expect(res.facts.revenue.value).toBe(20);
+      expect(aop.getMissingFactKeys(res.facts)).not.toContain('staff');
+    }
+  });
 });
