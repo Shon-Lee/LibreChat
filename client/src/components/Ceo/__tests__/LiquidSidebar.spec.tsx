@@ -59,13 +59,13 @@ const company: CeoCompany = {
 
 type SidebarProps = Partial<Parameters<typeof LiquidSidebar>[0]>;
 
-function renderSidebar(props: SidebarProps = {}, path = '/plan') {
+function renderSidebar(props: SidebarProps = {}, path = '/plan/today') {
   const onOpenSettings = jest.fn();
   const utils = render(
     <MemoryRouter initialEntries={[path]}>
       <LiquidSidebar
         company={company}
-        route={{ screen: 'plan', view: 'plan' }}
+        route={{ screen: 'plan', view: 'today' }}
         largeFont={false}
         onToggleLargeFont={jest.fn()}
         onOpenSettings={onOpenSettings}
@@ -114,7 +114,13 @@ describe('LiquidSidebar light ceramic docked/push sidebar', () => {
     expect(screen.getByRole('button', { name: 'Trò chuyện mới' })).toBeInTheDocument();
     const group = screen.getByRole('group', { name: 'Không gian làm việc' });
     const links = Array.from(group.querySelectorAll('a')).map((a) => a.textContent);
-    expect(links).toEqual(['Bức tranh & Kế hoạch', 'Luồng việc & Việc tuần', 'Kho dữ liệu chung2']);
+    expect(links).toEqual([
+      'Hôm nay',
+      'Thị trường và tăng trưởng',
+      'Rò rỉ lợi nhuận',
+      'Kế hoạch năm',
+      'Trò chuyện và dữ liệu',
+    ]);
 
     fireEvent.click(screen.getByRole('button', { name: 'com_cos_settings' }));
     expect(onOpenSettings).toHaveBeenCalledTimes(1);
@@ -210,8 +216,8 @@ describe('LiquidSidebar light ceramic docked/push sidebar', () => {
     const { nav, slot } = renderSidebar();
 
     peek(nav);
-    fireEvent.click(screen.getByRole('link', { name: /Bức tranh & Kế hoạch/ }));
-    expect(mockNavigate).toHaveBeenCalledWith('/plan/strategy');
+    fireEvent.click(screen.getByRole('link', { name: /Kế hoạch năm/ }));
+    expect(mockNavigate).toHaveBeenCalledWith('/plan/aop');
     expect(mockNavigate).toHaveBeenCalled();
     expect(nav).toHaveAttribute('data-expanded', 'false');
 
@@ -227,16 +233,16 @@ describe('LiquidSidebar light ceramic docked/push sidebar', () => {
     expect(nav).toHaveAttribute('data-expanded', 'true');
   });
 
-  it('points the flows link at flowsHref when provided, else the weekly view', () => {
+  it('points the legacy detail link at flowsHref when provided, else the library view', () => {
     const { unmount } = renderSidebar();
-    expect(screen.getByRole('link', { name: /Luồng việc & Việc tuần/ })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: /Kho tài liệu và lịch sử/ })).toHaveAttribute(
       'href',
-      '/plan/week',
+      '/plan/library',
     );
     unmount();
 
     renderSidebar({ flowsHref: '/plan/flows', flowsCount: 4, flowsActive: true });
-    const link = screen.getByRole('link', { name: /Luồng việc & Việc tuần/ });
+    const link = screen.getByRole('link', { name: /Kho tài liệu và lịch sử/ });
     expect(link).toHaveAttribute('href', '/plan/flows');
     expect(link).toHaveAttribute('aria-current', 'page');
     expect(link).toHaveTextContent('4');
