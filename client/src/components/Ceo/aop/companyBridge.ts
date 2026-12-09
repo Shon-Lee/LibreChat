@@ -1,0 +1,764 @@
+import { aop } from 'librechat-data-provider';
+import type { CeoCompany } from 'librechat-data-provider';
+
+export type ArchetypeId = aop.ArchetypeId;
+export type CompanyT = aop.CompanyT;
+export type CompanyResult = aop.CompanyResult;
+export type ScenarioId = aop.ScenarioId;
+
+export interface DataBatchRecord {
+  id: string;
+  sourceName: string;
+  importedAt: string;
+  rowCount: number;
+  kind: 'eight_numbers' | 'tabular';
+}
+
+export interface EightNumbersInput {
+  name: string;
+  archetype: ArchetypeId;
+  revenueLastYear: number;
+  grossMarginRatio: number;
+  monthlyFixedCost: number;
+  cashOnHand: number;
+  workingCapitalBalance: number;
+  headcount: number;
+  annualVolume: number;
+}
+
+export const ARCHETYPE_LABELS: Record<ArchetypeId, { title: string; subtitle: string; wcLabel: string }> = {
+  manufacturing_b2b: {
+    title: 'Xưởng sản xuất, gia công',
+    subtitle: 'Nhà máy, xưởng sản xuất theo đơn hàng và giờ máy',
+    wcLabel: 'Công nợ khách hàng chưa thu hiện tại (đồng)',
+  },
+  trade_retail: {
+    title: 'Cửa hàng và bán lẻ',
+    subtitle: 'Chuỗi cửa hàng, đại lý phân phối và bán trên sàn',
+    wcLabel: 'Giá trị hàng tồn kho hiện tại (đồng)',
+  },
+  service_education: {
+    title: 'Trung tâm đào tạo và dịch vụ',
+    subtitle: 'Trung tâm học thuật, phòng khám, cơ sở thu phí trước',
+    wcLabel: 'Tiền khách đã đóng trước chưa học/dùng hết (đồng)',
+  },
+  project_agency: {
+    title: 'Làm dự án và hợp đồng dịch vụ',
+    subtitle: 'Nhận hợp đồng theo từng đợt nghiệm thu và giờ công',
+    wcLabel: 'Phần việc đã làm chờ khách nghiệm thu (đồng)',
+  },
+  saas: {
+    title: 'Phần mềm và gói định kỳ',
+    subtitle: 'Thu phí thuê bao hằng tháng hoặc hằng năm',
+    wcLabel: 'Tiền gói thuê bao khách đóng trước (đồng)',
+  },
+};
+
+function buildAgencyStarter(name: string): CompanyT {
+  const adapter = aop.getAdapter('project_agency');
+  return aop.Company.parse({
+    id: 'agency-starter',
+    name,
+    archetype: 'project_agency',
+    asOf: '2026-12-09',
+    isDemo: true,
+    fiscalYear: 2027,
+    items: [
+      {
+        id: 'P01',
+        name: 'Gói triển khai hệ thống chuẩn',
+        group: 'Hợp đồng triển khai',
+        unitLabel: adapter.vocabulary.outputUnit,
+        isNew: false,
+        base: { volume: 18, listPrice: 1500000000, discountRate: 0.04, channelFeeRate: 0, netPrice: 1440000000, unitCost: 920000000 },
+        plan: { volume: 22, listPrice: 1550000000, discountRate: 0.0387, channelFeeRate: 0, netPrice: 1490000000, unitCost: 940000000 },
+        seasonShare: [0.22, 0.25, 0.26, 0.27],
+      },
+      {
+        id: 'P02',
+        name: 'Hợp đồng bảo trì và vận hành năm',
+        group: 'Dịch vụ định kỳ',
+        unitLabel: adapter.vocabulary.outputUnit,
+        isNew: false,
+        base: { volume: 14, listPrice: 600000000, discountRate: 0.03, channelFeeRate: 0, netPrice: 582000000, unitCost: 340000000 },
+        plan: { volume: 18, listPrice: 620000000, discountRate: 0.0323, channelFeeRate: 0, netPrice: 600000000, unitCost: 345000000 },
+        seasonShare: [0.25, 0.25, 0.25, 0.25],
+      },
+      {
+        id: 'P03',
+        name: 'Gói tư vấn dữ liệu chuyên sâu',
+        group: 'Dịch vụ mới',
+        unitLabel: adapter.vocabulary.outputUnit,
+        isNew: true,
+        base: { volume: 0, listPrice: 900000000, discountRate: 0, channelFeeRate: 0, netPrice: 900000000, unitCost: 510000000 },
+        plan: { volume: 8, listPrice: 900000000, discountRate: 0, channelFeeRate: 0, netPrice: 900000000, unitCost: 510000000 },
+        seasonShare: [0.15, 0.25, 0.3, 0.3],
+      },
+    ],
+    market: {
+      icp: [{ id: 'icp1', name: 'Doanh nghiệp cỡ vừa cần chuẩn hóa vận hành', size: 320, fit: 0.78 }],
+      antiPersona: [{ id: 'ap1', name: 'Dự án nhỏ yêu cầu sửa không giới hạn', reason: 'Sửa ngoài hợp đồng nhiều nên không còn lãi' }],
+      offer: [{ id: 'of1', name: 'Triển khai trọn gói kèm bảo trì', itemIds: ['P01', 'P02'] }],
+      funnel: [
+        { stage: 'Hồ sơ đề xuất', count: 64, conv: 0.5 },
+        { stage: 'Thuyết trình giải pháp', count: 32, conv: 0.65 },
+        { stage: 'Ký hợp đồng', count: 21, conv: 0.8 },
+      ],
+      retention: { periodMonths: 12, rate: 0.78 },
+    },
+    capacity: {
+      resourceName: adapter.capacityTemplate.resourceName,
+      unitLabel: adapter.capacityTemplate.unitLabel,
+      ceilingPerPeriod: 3600,
+      usagePerUnit: { P01: 820, P02: 320, P03: 540 },
+      expandOptions: [{ id: 'team2', name: 'Tuyển thêm tổ chuyên gia triển khai', addCeiling: 640, capex: 600000000, leadMonths: 2 }],
+    },
+    assumptions: [
+      { id: 'price_delta', label: 'Chênh đơn giá hợp đồng', unit: 'ratio', value: 0, min: -0.2, max: 0.3, source: 'preset' },
+      { id: 'existing_growth_delta', label: 'Tăng trưởng hợp đồng hiện hữu', unit: 'ratio', value: 0, min: -0.3, max: 0.5, source: 'preset' },
+      { id: 'ms.scopeChange', label: 'Phụ lục mở rộng phạm vi', unit: 'dong', value: 1800000000, min: -5000000000, max: 10000000000, source: 'preset' },
+      { id: 'ms.milestoneShift', label: 'Dịch chuyển mốc nghiệm thu', unit: 'dong', value: -600000000, min: -5000000000, max: 5000000000, source: 'preset' },
+      { id: 'ms.billableExtra', label: 'Giờ tính phí tăng thêm', unit: 'dong', value: 900000000, min: -2000000000, max: 6000000000, source: 'preset' },
+      { id: 'dso_days', label: 'Số ngày chờ nghiệm thu thanh toán', unit: 'ngày', value: 45, min: 10, max: 120, source: 'preset' },
+      { id: 'dso_days_current', label: 'Số ngày chờ thanh toán hiện tại', unit: 'ngày', value: 58, min: 10, max: 120, source: 'preset' },
+      { id: 'project.scopeCreepPct', label: 'Tỷ lệ việc phát sinh ngoài hợp đồng chưa thu phí', unit: 'ratio', value: 0.075, min: 0, max: 0.4, source: 'preset' },
+      { id: 'top_client_revenue', label: 'Doanh thu khách lớn nhất', unit: 'dong', value: 9500000000, min: 0, max: 90000000000, source: 'preset' },
+      { id: 'tax_rate', label: 'Thuế thu nhập', unit: 'ratio', value: 0.2, min: 0, max: 0.4, source: 'preset' },
+      { id: 'interest_rate', label: 'Lãi vay', unit: 'ratio', value: 0.08, min: 0, max: 0.3, source: 'preset' },
+      { id: 'debt_balance', label: 'Dư nợ vay', unit: 'dong', value: 3000000000, min: 0, max: 50000000000, source: 'preset' },
+      { id: 'depreciation_annual', label: 'Khấu hao năm', unit: 'dong', value: 450000000, min: 0, max: 10000000000, source: 'preset' },
+      { id: 'opening_cash', label: 'Tiền mặt đầu năm', unit: 'dong', value: 12500000000, min: 0, max: 100000000000, source: 'preset' },
+      { id: 'expand.team2', label: 'Tháng mở thêm tổ triển khai', unit: 'tháng', value: 0, min: 0, max: 12, source: 'preset' },
+    ],
+    derived: [
+      { id: 'conc.topClient', label: 'Một khách trên doanh thu', unit: 'ratio', op: 'ratio', args: ['top_client_revenue', 'pl.revenue'] },
+    ],
+    scenarios: [
+      { id: 'conservative', label: 'Thận trọng', overrides: { existing_growth_delta: -0.08, 'project.scopeCreepPct': 0.11 } },
+      { id: 'base', label: 'Chuẩn', overrides: {} },
+      { id: 'stretch', label: 'Bứt phá', overrides: { existing_growth_delta: 0.12, 'ms.scopeChange': 3200000000 } },
+    ],
+    riskOpps: [
+      { id: 'r1', kind: 'risk', title: 'Khách dời ký nghiệm thu sang quý sau', probability: 0.35, effect: { nodeId: 'dso_days', delta: 14, mode: 'add' }, on: false, owner: 'Điều phối' },
+      { id: 'o1', kind: 'opportunity', title: 'Chốt thêm phụ lục mở rộng giai đoạn 2', probability: 0.4, effect: { nodeId: 'ms.scopeChange', delta: 1500000000, mode: 'add' }, on: false, owner: 'Bán hàng' },
+    ],
+    thresholds: adapter.defaultThresholds,
+    sixP: [
+      { id: 'p1', p: 'process', lesson: 'Sửa yêu cầu miệng làm đội dự án mất 12% giờ', action: 'Khóa biên bản phạm vi trước mỗi mốc nghiệm thu', nodeId: 'project.scopeCreepPct' },
+    ],
+    calendar: [
+      { id: 'c1', dept: 'Bán hàng', label: 'Đấu thầu gói chuyển đổi đầu năm', startMonth: 1, endMonth: 4, owner: 'Giám đốc kinh doanh', nodeIds: ['existing_growth_delta'] },
+      { id: 'c2', dept: 'Thực hiện dự án', label: 'Nghiệm thu cuốn chiếu theo tháng', startMonth: 1, endMonth: 12, owner: 'Giám đốc dự án', nodeIds: ['dso_days'] },
+    ],
+    budget: [
+      { id: 'b1', label: 'Đấu thầu và hội thảo khách hàng', dept: 'Bán hàng', isCapex: false, amount: 1800000000, startMonth: 1, endMonth: 12 },
+      { id: 'b2', label: 'Văn phòng và công cụ quản lý dự án', dept: 'Điều phối', isCapex: false, amount: 2400000000, startMonth: 1, endMonth: 12 },
+    ],
+    staff: [
+      { id: 's1', name: 'Thực hiện dự án', costBucket: 'in_unit_cost', headcountBase: 24, headcountPlan: 26, hireMonth: 3, monthlyCostPerHead: 28000000 },
+      { id: 's2', name: 'Bán hàng và Điều phối', costBucket: 'opex', headcountBase: 8, headcountPlan: 9, hireMonth: 4, monthlyCostPerHead: 24000000 },
+    ],
+    actuals: [],
+    memory: { overrides: [], decisions: [], notes: [], tasks: [] },
+  });
+}
+
+function buildSaasStarter(name: string): CompanyT {
+  const adapter = aop.getAdapter('saas');
+  return aop.Company.parse({
+    id: 'saas-starter',
+    name,
+    archetype: 'saas',
+    asOf: '2026-12-09',
+    isDemo: true,
+    fiscalYear: 2027,
+    items: [
+      {
+        id: 'S01',
+        name: 'Gói Chuyên nghiệp trả theo tháng',
+        group: 'Thuê bao vừa và nhỏ',
+        unitLabel: adapter.vocabulary.outputUnit,
+        isNew: false,
+        base: { volume: 620, listPrice: 36000000, discountRate: 0.05, channelFeeRate: 0, netPrice: 34200000, unitCost: 6800000 },
+        plan: { volume: 780, listPrice: 38000000, discountRate: 0.05, channelFeeRate: 0, netPrice: 36100000, unitCost: 6900000 },
+        seasonShare: [0.23, 0.24, 0.26, 0.27],
+      },
+      {
+        id: 'S02',
+        name: 'Gói Doanh nghiệp trả trước cả năm',
+        group: 'Thuê bao doanh nghiệp',
+        unitLabel: adapter.vocabulary.outputUnit,
+        isNew: false,
+        base: { volume: 110, listPrice: 144000000, discountRate: 0.08, channelFeeRate: 0, netPrice: 132480000, unitCost: 24000000 },
+        plan: { volume: 148, listPrice: 150000000, discountRate: 0.08, channelFeeRate: 0, netPrice: 138000000, unitCost: 24500000 },
+        seasonShare: [0.22, 0.25, 0.25, 0.28],
+        billing: { mode: 'upfront', serviceMonths: 12 },
+        costFollowsRevenue: true,
+      },
+      {
+        id: 'S03',
+        name: 'Gói Trợ lý tự động tích hợp thêm',
+        group: 'Tiện ích mở rộng mới',
+        unitLabel: adapter.vocabulary.outputUnit,
+        isNew: true,
+        base: { volume: 0, listPrice: 48000000, discountRate: 0, channelFeeRate: 0, netPrice: 48000000, unitCost: 14000000 },
+        plan: { volume: 120, listPrice: 48000000, discountRate: 0, channelFeeRate: 0, netPrice: 48000000, unitCost: 14000000 },
+        seasonShare: [0.15, 0.25, 0.3, 0.3],
+      },
+    ],
+    market: {
+      icp: [{ id: 'icp1', name: 'Công ty 30 đến 300 nhân sự cần quản trị tập trung', size: 2400, fit: 0.81 }],
+      antiPersona: [{ id: 'ap1', name: 'Tài khoản cá nhân dùng ngắn hạn 1 tháng', reason: 'Tỷ lệ rời bỏ cao, tốn chi phí hỗ trợ' }],
+      offer: [{ id: 'of1', name: 'Gói năm tặng kèm thiết lập dữ liệu ban đầu', itemIds: ['S02', 'S03'] }],
+      funnel: [
+        { stage: 'Đăng ký dùng thử', count: 1800, conv: 0.28 },
+        { stage: 'Kích hoạt dữ liệu thật', count: 504, conv: 0.52 },
+        { stage: 'Chuyển sang trả phí', count: 262, conv: 0.85 },
+      ],
+      retention: { periodMonths: 12, rate: 0.88 },
+    },
+    capacity: {
+      resourceName: adapter.capacityTemplate.resourceName,
+      unitLabel: adapter.capacityTemplate.unitLabel,
+      ceilingPerPeriod: 520,
+      usagePerUnit: { S01: 2, S02: 8, S03: 6 },
+      expandOptions: [{ id: 'cluster2', name: 'Mở thêm máy chủ chạy phần mềm', addCeiling: 180, capex: 900000000, leadMonths: 1 }],
+    },
+    assumptions: [
+      { id: 'price_delta', label: 'Chênh giá gói thuê bao', unit: 'ratio', value: 0, min: -0.2, max: 0.3, source: 'preset' },
+      { id: 'existing_growth_delta', label: 'Tăng trưởng thuê bao hiện hữu', unit: 'ratio', value: 0, min: -0.3, max: 0.5, source: 'preset' },
+      { id: 'retention.monthlyChurn', label: 'Tỷ lệ rời bỏ hằng tháng', unit: 'ratio', value: 0.022, min: 0, max: 0.15, source: 'preset' },
+      { id: 'unit.cacPaybackMonths', label: 'Số tháng thu hồi chi phí tìm khách mới', unit: 'tháng', value: 11, min: 1, max: 36, source: 'preset' },
+      { id: 'unit.nrr', label: 'Tỷ lệ giữ doanh thu ròng sau mở rộng', unit: 'ratio', value: 1.06, min: 0.5, max: 1.6, source: 'preset' },
+      { id: 'tax_rate', label: 'Thuế thu nhập', unit: 'ratio', value: 0.2, min: 0, max: 0.4, source: 'preset' },
+      { id: 'interest_rate', label: 'Lãi vay', unit: 'ratio', value: 0.08, min: 0, max: 0.3, source: 'preset' },
+      { id: 'debt_balance', label: 'Dư nợ vay', unit: 'dong', value: 0, min: 0, max: 50000000000, source: 'preset' },
+      { id: 'depreciation_annual', label: 'Khấu hao hạ tầng', unit: 'dong', value: 600000000, min: 0, max: 10000000000, source: 'preset' },
+      { id: 'opening_cash', label: 'Tiền mặt đầu năm', unit: 'dong', value: 24000000000, min: 0, max: 200000000000, source: 'preset' },
+      { id: 'expand.cluster2', label: 'Tháng nâng cụm máy chủ', unit: 'tháng', value: 0, min: 0, max: 12, source: 'preset' },
+    ],
+    derived: [],
+    scenarios: [
+      { id: 'conservative', label: 'Thận trọng', overrides: { existing_growth_delta: -0.08, 'retention.monthlyChurn': 0.032 } },
+      { id: 'base', label: 'Chuẩn', overrides: {} },
+      { id: 'stretch', label: 'Bứt phá', overrides: { existing_growth_delta: 0.14, 'unit.nrr': 1.12 } },
+    ],
+    riskOpps: [
+      { id: 'r1', kind: 'risk', title: 'Rời bỏ hằng tháng tăng thêm 1 điểm phần trăm', probability: 0.3, effect: { nodeId: 'retention.monthlyChurn', delta: 0.01, mode: 'add' }, on: false, owner: 'Thành công khách hàng' },
+      { id: 'o1', kind: 'opportunity', title: 'Bán kèm gói tự động hóa tăng 25% nhu cầu S03', probability: 0.4, effect: { nodeId: 'item.s03.demand', delta: 0.25, mode: 'mul' }, on: false, owner: 'Bán hàng' },
+    ],
+    thresholds: adapter.defaultThresholds,
+    sixP: [
+      { id: 'p1', p: 'product', lesson: 'Khách kích hoạt dữ liệu thật trong 48 giờ giữ chân cao gấp đôi', action: 'Tự động hóa bước nạp bảng tính ban đầu', nodeId: 'retention.monthlyChurn' },
+    ],
+    calendar: [
+      { id: 'c1', dept: 'Sản phẩm', label: 'Phát hành gói trợ lý tự động', startMonth: 2, endMonth: 4, owner: 'Giám đốc sản phẩm', nodeIds: ['unit.nrr'] },
+      { id: 'c2', dept: 'Thành công khách hàng', label: 'Chiến dịch chuyển gói tháng lên gói năm', startMonth: 5, endMonth: 10, owner: 'Trưởng CSKH', nodeIds: ['retention.monthlyChurn'] },
+    ],
+    budget: [
+      { id: 'b1', label: 'Quảng cáo tìm khách doanh nghiệp', dept: 'Bán hàng', isCapex: false, amount: 4800000000, startMonth: 1, endMonth: 12 },
+      { id: 'b2', label: 'Bảo mật, bản quyền và vận hành chung', dept: 'Kỹ thuật', isCapex: false, amount: 3200000000, startMonth: 1, endMonth: 12 },
+    ],
+    staff: [
+      { id: 's1', name: 'Kỹ thuật và Sản phẩm', costBucket: 'opex', headcountBase: 16, headcountPlan: 18, hireMonth: 3, monthlyCostPerHead: 38000000 },
+      { id: 's2', name: 'Bán hàng và Thành công khách hàng', costBucket: 'opex', headcountBase: 12, headcountPlan: 14, hireMonth: 4, monthlyCostPerHead: 25000000 },
+    ],
+    actuals: [],
+    memory: { overrides: [], decisions: [], notes: [], tasks: [] },
+  });
+}
+
+export function buildStarterForArchetype(archetype: ArchetypeId, customName?: string): CompanyT {
+  let base: CompanyT;
+  if (archetype === 'manufacturing_b2b') {
+    base = aop.buildPreset('phu-an');
+  } else if (archetype === 'service_education') {
+    base = aop.buildPreset('english-center');
+  } else if (archetype === 'trade_retail') {
+    base = aop.buildPreset('retail-chain');
+  } else if (archetype === 'project_agency') {
+    base = buildAgencyStarter(customName ?? 'Công ty tư vấn và triển khai');
+  } else {
+    base = buildSaasStarter(customName ?? 'Công ty phần mềm quản lý');
+  }
+  return customName ? { ...base, name: customName } : base;
+}
+
+export function mapHostIndustryToArchetype(industry: CeoCompany['industry']): ArchetypeId {
+  if (industry === 'manufacturing') {
+    return 'manufacturing_b2b';
+  }
+  if (industry === 'retail_fnb') {
+    return 'trade_retail';
+  }
+  return 'service_education';
+}
+
+export function hydrateFromHostCompany(host: CeoCompany): CompanyT {
+  const archetype = mapHostIndustryToArchetype(host.industry);
+  const starter = buildStarterForArchetype(archetype, host.name);
+  if (host.revenueLastYear <= 0 || starter.name === host.name) {
+    return { ...starter, id: host.id, name: host.name };
+  }
+  return applyEightNumbers(
+    { ...starter, id: host.id },
+    {
+      name: host.name,
+      archetype,
+      revenueLastYear: host.revenueLastYear,
+      grossMarginRatio: 0.24,
+      monthlyFixedCost: host.monthlyFixedCost > 0 ? host.monthlyFixedCost : Math.round(host.revenueLastYear * 0.12 / 12),
+      cashOnHand: host.cashOnHand > 0 ? host.cashOnHand : Math.round(host.revenueLastYear * 0.15),
+      workingCapitalBalance: Math.round(host.revenueLastYear * 0.1),
+      headcount: host.headcount > 0 ? host.headcount : 30,
+      annualVolume: 10000,
+    },
+  );
+}
+
+/** Biến 8 con số cốt lõi của doanh nghiệp mới thành trọn bộ mô hình 7 Sheet hợp lệ trong dưới 5ms. */
+export function applyEightNumbers(
+  template: CompanyT,
+  input: EightNumbersInput,
+  batchId?: string,
+): CompanyT {
+  const starter = buildStarterForArchetype(input.archetype, input.name);
+  const baseRevCurrent = starter.items.reduce((s, it) => s + it.base.volume * it.base.netPrice, 0);
+  const scale = baseRevCurrent > 0 && input.revenueLastYear > 0 ? input.revenueLastYear / baseRevCurrent : 1;
+  const gm = Math.min(0.85, Math.max(0.05, input.grossMarginRatio));
+
+  const items = starter.items.map((it) => {
+    const bVol = Math.max(1, Math.round(it.base.volume * scale));
+    const pVol = it.plan.volume === 0 ? 0 : Math.max(1, Math.round(it.plan.volume * scale));
+    const bCost = Math.max(1, Math.round(it.base.netPrice * (1 - gm)));
+    const pCost = Math.max(1, Math.round(it.plan.netPrice * (1 - gm)));
+    return {
+      ...it,
+      source: 'import' as const,
+      ...(batchId ? { batchId } : {}),
+      base: { ...it.base, volume: it.base.volume === 0 ? 0 : bVol, unitCost: bCost },
+      plan: { ...it.plan, volume: pVol, unitCost: pCost },
+      ...(it.volumeDriver
+        ? { volumeDriver: { ...it.volumeDriver, perUnit: it.volumeDriver.perUnit * scale } }
+        : {}),
+    };
+  });
+
+  const targetAnnualOpex = Math.max(1, Math.round(input.monthlyFixedCost * 12));
+  const curBudgetOpex = starter.budget.filter((b) => !b.isCapex).reduce((s, b) => s + b.amount, 0);
+  const opexScale = curBudgetOpex > 0 ? (targetAnnualOpex * 0.55) / curBudgetOpex : 1;
+  const budget = starter.budget.map((b) =>
+    b.isCapex ? { ...b, amount: Math.round(b.amount * scale) } : { ...b, amount: Math.max(1, Math.round(b.amount * opexScale)) },
+  );
+
+  const curHeads = starter.staff.reduce((s, d) => s + d.headcountPlan, 0);
+  const headScale = curHeads > 0 && input.headcount > 0 ? input.headcount / curHeads : 1;
+  const staff = starter.staff.map((d) => ({
+    ...d,
+    headcountBase: Math.max(1, Math.round(d.headcountBase * headScale)),
+    headcountPlan: Math.max(1, Math.round(d.headcountPlan * headScale)),
+  }));
+
+  const assumptions = starter.assumptions.map((a) => {
+    if (a.id === 'opening_cash') {
+      const val = Math.max(0, Math.round(input.cashOnHand));
+      return {
+        ...a,
+        value: val,
+        max: Math.max(a.max, val * 4),
+        source: 'import' as const,
+        ...(batchId ? { batchId } : {}),
+      };
+    }
+    if (a.id === 'top_client_revenue') {
+      const val = Math.round(input.revenueLastYear * 0.18);
+      return {
+        ...a,
+        value: val,
+        max: Math.max(a.max, val * 5),
+        source: 'import' as const,
+        ...(batchId ? { batchId } : {}),
+      };
+    }
+    return a;
+  });
+
+  return aop.Company.parse({
+    ...starter,
+    id: template.id,
+    name: input.name.trim() || starter.name,
+    archetype: input.archetype,
+    isDemo: false,
+    items,
+    capacity: {
+      ...starter.capacity,
+      ceilingPerPeriod: Math.max(10, Math.round(starter.capacity.ceilingPerPeriod * scale)),
+    },
+    budget,
+    staff,
+    assumptions,
+  });
+}
+
+export type TabularRowInput = aop.TabularAopRow;
+
+export function parseDelimitedItems(
+  raw: string,
+): { ok: true; rows: TabularRowInput[] } | { ok: false; error: string } {
+  const res = aop.parseDelimitedAopText(raw);
+  return res.ok ? { ok: true, rows: res.rows } : res;
+}
+
+export function applyTabularRows(
+  company: CompanyT,
+  rows: TabularRowInput[],
+  batchId?: string,
+): CompanyT {
+  return aop.Company.parse(aop.applyTabularItemsToCompany(company, rows, batchId));
+}
+
+const EXPORT_SIX_P_LABELS: Record<string, string> = {
+  product: 'Sản phẩm',
+  price: 'Giá bán',
+  place: 'Kênh phân phối',
+  promotion: 'Tiếp thị',
+  people: 'Con người',
+  process: 'Quy trình',
+};
+
+/** Xuất bảng tính từ dữ liệu có kiểu của đồ thị cho đúng bảng đang xem (1 đến 7), tuyệt đối không đọc innerText của DOM. */
+export function buildSheetDelimited(sheetIndex: number, company: CompanyT, result: CompanyResult, sep: '\t' | ','): string {
+  const quote = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
+  const row = (cells: Array<string | number>) => cells.map(quote).join(sep);
+  const pctNum = (ratio: number) => Math.round(ratio * 1000) / 10;
+  const humanUnit = (u: string) =>
+    u === 'dong' || u === 'đồng'
+      ? 'đồng'
+      : u === 'months' || u === 'month' || u === 'tháng'
+        ? 'tháng'
+        : u === 'ratio' || u === '%'
+          ? '%'
+          : u === 'count' || u === 'unit'
+            ? 'số lượng'
+            : u;
+  const exportMetricVal = (val: number, u: string) =>
+    u === 'ratio' || u === '%' ? pctNum(val) : u === 'months' || u === 'month' || u === 'tháng' ? Math.round(val * 10) / 10 : val;
+
+  const adapter = aop.getAdapter(company.archetype);
+  const lines: string[] = [];
+
+  if (sheetIndex === 1) {
+    lines.push(
+      row([
+        'Mã',
+        'Nhóm',
+        'Mặt hàng hoặc gói',
+        `Năm trước (${adapter.vocabulary.outputUnit})`,
+        'Nhu cầu dự kiến',
+        'Thực bán',
+        'Vượt công suất',
+        'Giá thực thu (đồng)',
+        `${aop.capFirst(adapter.vocabulary.costOfSales)} / đơn vị (đồng)`,
+        'Lãi gộp / đơn vị (đồng)',
+        'Doanh thu ghi nhận (đồng)',
+      ]),
+    );
+    for (const it of company.items) {
+      const k = aop.itemKey(it.id);
+      lines.push(
+        row([
+          it.id,
+          it.group,
+          it.name,
+          it.base.volume,
+          result.get(`item.${k}.demand`),
+          result.get(`item.${k}.volume`),
+          result.get(`item.${k}.blocked`),
+          result.get(`item.${k}.price`),
+          result.get(`item.${k}.unitCost`),
+          result.get(`item.${k}.unitMargin`),
+          result.get(`item.${k}.revenue`),
+        ]),
+      );
+    }
+    lines.push(
+      row([
+        'Tổng cộng',
+        '',
+        'Toàn danh mục (khớp bảng lãi lỗ)',
+        '',
+        '',
+        '',
+        result.get('capacity.blockedUnits'),
+        '',
+        '',
+        result.get('pl.gross'),
+        result.get('pl.revenue'),
+      ]),
+    );
+  } else if (sheetIndex === 2) {
+    const comps = aop.BRIDGE_COMPONENTS[adapter.bridgeKind];
+    const base = result.get('bridge.base');
+    lines.push(row(['Khoản làm doanh thu thay đổi', 'Giá trị đóng góp (đồng)', 'Tỷ trọng trên doanh thu gốc (%)', 'Ý nghĩa điều hành']));
+    lines.push(row(['Doanh thu năm gốc', base, 100, 'Mốc xuất phát thực thu của kỳ trước']));
+    for (const comp of comps) {
+      const nodeId = `bridge.${comp}`;
+      if (!result.has(nodeId)) {
+        continue;
+      }
+      const val = result.get(nodeId);
+      const share = base > 0 ? pctNum(val / base) : 0;
+      const meaning =
+        val > 0
+          ? 'Đóng góp kéo doanh thu đi lên'
+          : val < 0
+            ? 'Làm giảm doanh thu, cần xem lại giả định'
+            : 'Không phát sinh chênh lệch ở kịch bản hiện tại';
+      lines.push(row([aop.bridgeLabel(comp), val, share, meaning]));
+    }
+    const total = result.get('bridge.total');
+    lines.push(
+      row([
+        'Tổng chênh lệch tăng trưởng',
+        total,
+        base > 0 ? pctNum(total / base) : 0,
+        'Cộng gộp các khoản tăng giảm ở trên',
+      ]),
+    );
+    const rev = result.get('pl.revenue');
+    lines.push(
+      row([
+        'Doanh thu dự kiến cả năm',
+        rev,
+        base > 0 ? pctNum(rev / base) : 100,
+        'Một con số doanh thu thống nhất trên toàn bộ các bảng',
+      ]),
+    );
+  } else if (sheetIndex === 3) {
+    const conservative = aop.evaluateCompany(company, { scenarioId: 'conservative' });
+    const baseRes = aop.evaluateCompany(company, { scenarioId: 'base' });
+    const stretch = aop.evaluateCompany(company, { scenarioId: 'stretch' });
+    const compareRows: Array<{ label: string; id: string }> = [
+      { label: 'Doanh thu năm', id: 'pl.revenue' },
+      { label: 'Lãi ròng sau thuế', id: 'pl.net' },
+      { label: 'Dòng tiền ròng năm', id: 'cash.netAnnual' },
+      { label: 'Tiền đủ chi thấp nhất', id: 'cash.minRunwayMonths' },
+      { label: aop.peakCapacityLabel(company.capacity.resourceName), id: 'capacity.peakUtil' },
+      { label: 'Số tháng vượt công suất', id: 'capacity.breachMonths' },
+      { label: `Sản lượng vượt công suất (${adapter.vocabulary.outputUnit})`, id: 'capacity.blockedUnits' },
+      { label: 'Vốn cần để mở thêm công suất', id: 'capacity.capexNeeded' },
+      { label: 'Số ngưỡng vi phạm', id: 'thr.violations' },
+    ];
+    lines.push(row(['Chỉ tiêu so sánh', 'Thận trọng', 'Chuẩn', 'Bứt phá', 'Đơn vị']));
+    for (const r of compareRows) {
+      const u = result.specs[r.id]?.unit ?? '';
+      lines.push(
+        row([
+          r.label,
+          exportMetricVal(conservative.get(r.id), u),
+          exportMetricVal(baseRes.get(r.id), u),
+          exportMetricVal(stretch.get(r.id), u),
+          humanUnit(u),
+        ]),
+      );
+    }
+    lines.push(row(['', '', '', '', '']));
+    lines.push(
+      row([
+        `Năng lực ${company.capacity.resourceName} (${company.capacity.unitLabel})`,
+        ...aop.MONTHS.map((m) => `T${m}`),
+      ]),
+    );
+    lines.push(row(['Nhu cầu đặt hàng', ...aop.MONTHS.map((m) => result.get(aop.monthId('capacity.used', m)))]));
+    lines.push(row(['Mức đáp ứng tối đa', ...aop.MONTHS.map((m) => result.get(aop.monthId('capacity.ceiling', m)))]));
+    lines.push(row(['Phần vượt quá công suất', ...aop.MONTHS.map((m) => result.get(aop.monthId('capacity.over', m)))]));
+  } else if (sheetIndex === 4) {
+    lines.push(row(['Mảng việc', 'Kinh nghiệm thực tế từ năm trước', 'Việc cụ thể sẽ làm năm nay', 'Chỉ tiêu gắn kèm']));
+    for (const item of company.sixP) {
+      const linkedLabel =
+        item.nodeId && result.has(item.nodeId)
+          ? `${result.specs[item.nodeId]?.label ?? 'Chỉ tiêu'}: ${aop.fmtByUnit(result.get(item.nodeId), result.specs[item.nodeId]?.unit ?? '')}`
+          : 'Toàn danh mục';
+      lines.push(row([EXPORT_SIX_P_LABELS[item.p] ?? item.p, item.lesson, item.action, linkedLabel]));
+    }
+    lines.push(row(['', '', '', '']));
+    lines.push(row(['Bộ phận', 'Người phụ trách', 'Công việc phối hợp', 'Từ tháng', 'Đến tháng']));
+    for (const act of company.calendar) {
+      lines.push(row([act.dept, act.owner, act.label, `Tháng ${act.startMonth}`, `Tháng ${act.endMonth}`]));
+    }
+  } else if (sheetIndex === 5) {
+    const plRevenue = result.get('pl.revenue');
+    lines.push(row(['Nhóm khoản chi', 'Khoản mục', 'Bộ phận', 'Kỳ hoặc tháng chi', 'Số tiền (đồng)', 'Tỷ trọng doanh thu (%)']));
+    for (const line of company.budget.filter((b) => !b.isCapex)) {
+      lines.push(
+        row([
+          'Chi vận hành hằng năm',
+          line.label,
+          line.dept,
+          `T${line.startMonth}-T${line.endMonth}`,
+          line.amount,
+          plRevenue > 0 ? pctNum(line.amount / plRevenue) : 0,
+        ]),
+      );
+    }
+    lines.push(
+      row([
+        'Tổng chi hoạt động thường xuyên',
+        'Không gồm mua sắm tài sản lớn',
+        '',
+        'Cả năm',
+        result.get('budget.opex'),
+        plRevenue > 0 ? pctNum(result.get('budget.opex') / plRevenue) : 0,
+      ]),
+    );
+    for (const line of company.budget.filter((b) => b.isCapex)) {
+      const m = line.monthNode && result.has(line.monthNode) ? result.get(line.monthNode) : line.startMonth;
+      lines.push(row(['Mua sắm tài sản lớn (một lần)', line.label, line.dept, `T${m}`, line.amount, '']));
+    }
+    lines.push(row(['Tổng vốn mua sắm tài sản cả năm', 'Gồm mở thêm công suất', '', 'Cả năm', result.get('capex.total'), '']));
+    lines.push(row(['', '', '', '', '', '']));
+    lines.push(row(['Bộ phận', 'Tính vào khoản nào', 'Nhân sự đầu năm (người)', 'Dự kiến cuối năm (người)', 'Tháng tuyển', 'Chi phí / người / tháng (đồng)']));
+    for (const dept of company.staff) {
+      lines.push(
+        row([
+          dept.name,
+          dept.costBucket === 'opex' ? 'Quỹ lương vận hành hằng năm' : 'Đã tính trong giá vốn sản phẩm',
+          dept.headcountBase,
+          dept.headcountPlan,
+          `Tháng ${dept.hireMonth}`,
+          dept.monthlyCostPerHead,
+        ]),
+      );
+    }
+    lines.push(row(['Tổng nhân sự và quỹ lương vận hành năm', '', '', result.get('staff.headcount'), '', result.get('staff.payroll')]));
+  } else if (sheetIndex === 6) {
+    const signed = company.signedAopSnapshot;
+    const actualMonths = new Set(company.actuals.map((a) => a.month));
+    const plHeader = [
+      'Chỉ tiêu lãi lỗ và tiền mặt',
+      `Cả năm ${company.fiscalYear} (đồng)`,
+      'Quý 1 (đồng)',
+      'Quý 2 (đồng)',
+      'Quý 3 (đồng)',
+      'Quý 4 (đồng)',
+      ...(signed ? ['Chênh so với bản đầu năm (đồng)'] : []),
+    ];
+    lines.push(row(plHeader));
+    for (const [id, label] of [
+      ['pl.revenue', 'Doanh thu ghi nhận'],
+      ['pl.cogs', aop.capFirst(adapter.vocabulary.costOfSales)],
+      ['pl.gross', 'Lãi gộp'],
+      ['pl.opex', 'Chi phí vận hành (gồm lương)'],
+      ['pl.depreciation', 'Khấu hao tài sản'],
+      ['pl.ebit', 'Lợi nhuận hoạt động'],
+      ['pl.interest', 'Chi phí lãi vay'],
+      ['pl.tax', 'Thuế thu nhập doanh nghiệp'],
+      ['pl.net', 'Lãi ròng sau thuế'],
+      ['cash.netAnnual', 'Dòng tiền ròng cả năm'],
+    ] as const) {
+      const signedRef =
+        signed && id === 'pl.revenue'
+          ? signed.revenue
+          : signed && id === 'pl.gross'
+            ? signed.gross
+            : signed && id === 'pl.net'
+              ? signed.net
+              : signed && id === 'cash.netAnnual'
+                ? signed.netAnnual
+                : null;
+      const cells: Array<string | number> = [
+        label,
+        result.get(id),
+        result.get(`${id}.q1`),
+        result.get(`${id}.q2`),
+        result.get(`${id}.q3`),
+        result.get(`${id}.q4`),
+      ];
+      if (signed) {
+        cells.push(signedRef != null ? result.get(id) - signedRef : '-');
+      }
+      lines.push(row(cells));
+    }
+    lines.push(row(signed ? ['', '', '', '', '', '', ''] : ['', '', '', '', '', '']));
+    lines.push(
+      row([
+        `Dòng tiền 12 tháng (số liệu đến ${aop.fmtDateVN(company.asOf)})`,
+        ...aop.MONTHS.map((m) => `T${m} (${actualMonths.has(m) ? 'Đã chốt' : 'Dự báo'})`),
+      ]),
+    );
+    for (const [prefix, label] of [
+      ['cash.operating.recurring', 'Tiền từ vận hành'],
+      ['cash.workingCapital.recurring', 'Vốn lưu động theo tăng trưởng'],
+      ['cash.workingCapital.oneOff', 'Vốn lưu động một lần (đổi hạn nợ và tồn kho)'],
+      ['cash.deferredRevenueIn.recurring', 'Tiền khách đóng trước chưa ghi nhận'],
+      ['cash.capex.oneOff', 'Chi mua sắm tài sản lớn (một lần)'],
+      ['cash.net', 'Dòng tiền ròng trong tháng'],
+      ['cash.balance', 'Số dư tiền cuối tháng'],
+    ] as const) {
+      lines.push(row([label, ...aop.MONTHS.map((m) => result.get(aop.monthId(prefix, m)))]));
+    }
+  } else {
+    const impacts = aop.riskImpacts(company);
+    lines.push(
+      row([
+        'Loại',
+        'Tình huống rủi ro hoặc cơ hội',
+        'Trạng thái thử',
+        'Người phụ trách',
+        'Khả năng xảy ra (%)',
+        'Ảnh hưởng lãi ròng (đồng)',
+        'Ảnh hưởng dòng tiền (đồng)',
+        'Đổi số tháng đủ chi (tháng)',
+        'Mức ảnh hưởng bình quân (đồng)',
+      ]),
+    );
+    for (const item of company.riskOpps) {
+      const imp = impacts.find((i) => i.id === item.id);
+      lines.push(
+        row([
+          item.kind === 'opportunity' ? 'Cơ hội' : 'Rủi ro',
+          item.title,
+          item.on ? 'Đang bật' : 'Đang tắt',
+          item.owner ?? adapter.departments[0],
+          pctNum(item.probability),
+          imp?.netImpact ?? 0,
+          imp?.cashImpact ?? 0,
+          Math.round((imp?.runwayImpact ?? 0) * 10) / 10,
+          imp?.expectedNet ?? 0,
+        ]),
+      );
+    }
+    lines.push(row(['', '', '', '', '', '', '', '', '']));
+    lines.push(row(['5 ngưỡng an toàn của doanh nghiệp', 'Điều kiện', 'Mốc giới hạn', 'Giá trị hiện tại', 'Đơn vị', 'Trạng thái']));
+    for (const thr of company.thresholds) {
+      const isPct = thr.unit === '%' || thr.unit === 'ratio';
+      const curVal = result.get(`thr.${thr.id}.value`);
+      const ok = result.get(`thr.${thr.id}.ok`) === 1;
+      lines.push(
+        row([
+          thr.label,
+          thr.op,
+          isPct ? pctNum(thr.limit) : thr.limit,
+          isPct ? pctNum(curVal) : exportMetricVal(curVal, thr.unit),
+          isPct ? '%' : humanUnit(thr.unit),
+          ok ? 'Đạt ngưỡng' : 'Vi phạm ngưỡng',
+        ]),
+      );
+    }
+  }
+  return '\uFEFF' + lines.join('\n');
+}
+
+export function buildTasksMarkdown(company: CompanyT): string {
+  const header = `# Phiếu giao việc - ${company.name} (${aop.fmtDateVN(company.asOf)})\n`;
+  if (company.memory.tasks.length === 0) {
+    return `${header}\n- Chưa có đầu việc nào được giao.\n`;
+  }
+  const items = company.memory.tasks.map((t, idx) => {
+    const validDue = aop.parseValidDateVN(t.due);
+    const dueLabel = validDue ? `hạn ${validDue}` : 'Chưa có hạn hợp lệ';
+    const statusLabel = t.status === 'done' ? 'Hoàn tất' : t.status === 'accepted' ? 'Đã nhận' : 'Mới giao';
+    return `${idx + 1}. [${statusLabel}] **${t.assignee}** (${dueLabel}): ${t.title}`;
+  });
+  return `${header}\n${items.join('\n')}\n`;
+}

@@ -5,7 +5,8 @@ import {
   ChevronRight,
   Compass,
   Database,
-  GitBranch,
+  Filter,
+  LayoutDashboard,
   MessageSquare,
   PanelLeftClose,
   PanelLeftOpen,
@@ -13,6 +14,8 @@ import {
   Search,
   Settings,
   SquarePen,
+  Table2,
+  TrendingUp,
   Type,
 } from 'lucide-react';
 import type { CeoCompany, CeoFunctionKey, CeoOverview } from 'librechat-data-provider';
@@ -20,7 +23,7 @@ import type { MouseEvent, ReactNode } from 'react';
 import type { CeoRoute } from './paths';
 import { useCeoDocsQuery, useCeoThreadsQuery } from '~/data-provider';
 import { CEO_PRODUCT_NAME, chatPath, PLAN_PATHS } from './paths';
-import { INDUSTRY_SHORT, formatShortDate } from './format';
+import { INDUSTRY_SHORT, formatDate } from './format';
 import { useLocalize } from '~/hooks';
 
 const PIN_KEY = 'cos-lg-pinned';
@@ -29,19 +32,22 @@ const LEAVE_GRACE_MS = 280;
 export const PEEK_INTENT_MS = 140;
 const MAX_THREADS = 40;
 
-/**
- * Lean shell copy. Defaults are the shipped Vietnamese wording; the host passes localized
- * strings through `labels` once these keys land in the translation files.
- */
 export type SidebarLabels = {
   newChat: string;
   workspaceTitle: string;
-  plan: string;
-  planCap: string;
-  flows: string;
-  flowsCap: string;
-  data: string;
-  dataCap: string;
+  today: string;
+  todayCap: string;
+  growth: string;
+  growthCap: string;
+  leaks: string;
+  leaksCap: string;
+  aop: string;
+  aopCap: string;
+  chatData: string;
+  chatDataCap: string;
+  legacyTitle: string;
+  legacy: string;
+  legacyCap: string;
   threadsTitle: string;
   threadsEmpty: string;
   searchEmpty: string;
@@ -50,14 +56,21 @@ export type SidebarLabels = {
 export const SIDEBAR_LABELS: SidebarLabels = {
   newChat: 'Trò chuyện mới',
   workspaceTitle: 'Không gian làm việc',
-  plan: 'Bức tranh & Kế hoạch',
-  planCap: 'Kế hoạch',
-  flows: 'Luồng việc & Việc tuần',
-  flowsCap: 'Luồng việc',
-  data: 'Kho dữ liệu chung',
-  dataCap: 'Dữ liệu',
+  today: 'Hôm nay',
+  todayCap: 'Hôm nay',
+  growth: 'Thị trường và tăng trưởng',
+  growthCap: 'Tăng trưởng',
+  leaks: 'Rò rỉ lợi nhuận',
+  leaksCap: 'Rò rỉ',
+  aop: 'Kế hoạch năm',
+  aopCap: 'Kế hoạch',
+  chatData: 'Trò chuyện và dữ liệu',
+  chatDataCap: 'Trò chuyện',
+  legacyTitle: 'Lịch sử và chi tiết',
+  legacy: 'Kho tài liệu và lịch sử',
+  legacyCap: 'Tài liệu',
   threadsTitle: 'Các chủ đề đã lưu',
-  threadsEmpty: 'Chưa có chủ đề nào. Bấm “Trò chuyện mới” để bắt đầu.',
+  threadsEmpty: 'Chưa có chủ đề nào. Bấm "Trò chuyện mới" để bắt đầu.',
   searchEmpty: 'Không tìm thấy chủ đề phù hợp.',
 };
 
@@ -151,9 +164,7 @@ export default function LiquidSidebar({
 }: {
   company: CeoCompany;
   route: CeoRoute;
-  /** Kept for host compatibility; the lean shell no longer renders plan rollups. */
   overview?: CeoOverview;
-  /** Kept for host compatibility; the thread list already links every saved topic. */
   lastThreadId?: string | null;
   largeFont: boolean;
   onToggleLargeFont: () => void;
@@ -161,9 +172,7 @@ export default function LiquidSidebar({
   companies?: CeoCompany[];
   onSelectCompany?: (companyId: string) => void;
   onOpenNewCompany?: () => void;
-  /** Starts a fresh topic; defaults to opening the empty chat. */
   onNewChat?: () => void;
-  /** Points "Luồng việc & Việc tuần" at the flows screen once it exists (else the weekly view). */
   flowsHref?: string;
   flowsCount?: number;
   flowsActive?: boolean;
@@ -179,7 +188,6 @@ export default function LiquidSidebar({
   const [query, setQuery] = useState('');
   const leaveTimer = useRef<ReturnType<typeof setTimeout>>();
   const intentTimer = useRef<ReturnType<typeof setTimeout>>();
-  /** Set by |< and nav clicks: the pointer is still over the rail, so hover must not re-open it. */
   const suppressHoverUntilLeaveRef = useRef(false);
 
   const threads = useCeoThreadsQuery(company.id);
@@ -254,7 +262,6 @@ export default function LiquidSidebar({
     const next = !pinned;
     setPinned(next);
     if (!next) {
-      // |< collapses to the 64px rail at once; hover stays off until the pointer leaves the rail.
       suppressHoverUntilLeaveRef.current = true;
       closePeek();
     }
@@ -265,7 +272,6 @@ export default function LiquidSidebar({
     }
   };
 
-  /** Navigation retracts a hover-peek immediately so the page underneath is never left covered. */
   const retractPeek = () => {
     if (!pinned) {
       suppressHoverUntilLeaveRef.current = true;
@@ -326,39 +332,63 @@ export default function LiquidSidebar({
     badge?: number;
   }> = [
     {
-      key: 'plan',
-      href: PLAN_PATHS.strategy,
-      active: view === 'strategy' || view === 'plan',
-      icon: <Compass size={18} strokeWidth={1.5} />,
-      label: copy.plan,
-      cap: copy.planCap,
+      key: 'today',
+      href: PLAN_PATHS.today,
+      active: view === 'today',
+      icon: <LayoutDashboard size={18} strokeWidth={1.5} />,
+      label: copy.today,
+      cap: copy.todayCap,
     },
     {
-      key: 'flows',
-      href: flowsHref ?? PLAN_PATHS.week,
-      active: flowsActive === true || view === 'week' || view === 'org',
-      icon: <GitBranch size={18} strokeWidth={1.5} />,
-      label: copy.flows,
-      cap: copy.flowsCap,
-      badge: flowsCount,
+      key: 'growth',
+      href: PLAN_PATHS.growth,
+      active: view === 'growth',
+      icon: <TrendingUp size={18} strokeWidth={1.5} />,
+      label: copy.growth,
+      cap: copy.growthCap,
     },
     {
-      key: 'data',
-      href: PLAN_PATHS.library,
-      active: view === 'library',
-      icon: <Database size={18} strokeWidth={1.5} />,
-      label: copy.data,
-      cap: copy.dataCap,
-      badge: libCount,
+      key: 'leaks',
+      href: PLAN_PATHS.leaks,
+      active: view === 'leaks',
+      icon: <Filter size={18} strokeWidth={1.5} />,
+      label: copy.leaks,
+      cap: copy.leaksCap,
+    },
+    {
+      key: 'aop',
+      href: PLAN_PATHS.aop,
+      active: view === 'aop',
+      icon: <Table2 size={18} strokeWidth={1.5} />,
+      label: copy.aop,
+      cap: copy.aopCap,
+    },
+    {
+      key: 'chat-data',
+      href: chatPath(),
+      active: route.screen === 'chat',
+      icon: <MessageSquare size={18} strokeWidth={1.5} />,
+      label: copy.chatData,
+      cap: copy.chatDataCap,
     },
   ];
   const visibleWorkspaces = workspaces.filter((w) => match(w.label));
+
+  const legacyHref = flowsHref ?? PLAN_PATHS.library;
+  const legacyBadge = flowsCount != null && flowsCount > 0 ? flowsCount : libCount;
+  const legacyActive =
+    flowsActive === true ||
+    view === 'library' ||
+    view === 'strategy' ||
+    view === 'plan' ||
+    view === 'flows' ||
+    view === 'week' ||
+    view === 'org';
 
   const newChatActive = route.screen === 'chat' && !route.threadId && pathname === chatPath();
 
   return (
     <>
-      {/* Docked slot: reserves 64px (rail) or 260px (pinned) so the workspace is pushed, never covered */}
       <div className="cos-lg-slot" data-pinned={pinned || undefined} aria-hidden="true" />
       {peeking && <div className="cos-lg-scrim" aria-hidden="true" onClick={closePeek} />}
 
@@ -486,6 +516,24 @@ export default function LiquidSidebar({
           ))}
         </div>
 
+        {match(copy.legacy) && (
+          <div className="cos-lg-sec" role="group" aria-label={copy.legacyTitle}>
+            {expanded && <span className="cos-lg-sec-label">{copy.legacyTitle}</span>}
+            <div className="cos-lg-nav-row">
+              <NavItem
+                href={legacyHref}
+                active={legacyActive}
+                expanded={expanded}
+                icon={<Database size={18} strokeWidth={1.5} />}
+                label={copy.legacy}
+                cap={copy.legacyCap}
+                badge={legacyBadge}
+                onNavigate={(event) => go(event, legacyHref)}
+              />
+            </div>
+          </div>
+        )}
+
         <div className="cos-lg-scroll">
           {expanded && (
             <div className="cos-lg-sec">
@@ -505,7 +553,7 @@ export default function LiquidSidebar({
                       >
                         <MessageSquare size={13} strokeWidth={1.5} aria-hidden="true" />
                         <span className="cos-lg-thread-title">{item.title}</span>
-                        <small className="num">{formatShortDate(item.updatedAt)}</small>
+                        <small className="num">{formatDate(item.updatedAt)}</small>
                       </button>
                     </li>
                   ))}

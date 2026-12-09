@@ -12,8 +12,9 @@ import {
   FolderOpen,
   ShieldCheck,
   MessageSquare,
+  Upload,
 } from 'lucide-react';
-import { CEO_SBSC_LAYERS } from 'librechat-data-provider';
+import { aop, CEO_SBSC_LAYERS } from 'librechat-data-provider';
 import type {
   CeoCompany,
   CeoOverview,
@@ -56,12 +57,44 @@ import FlowsView, { countOpenGaps } from './plan/FlowsView';
 import WeekView from './plan/Week';
 import OrgView from './plan/Org';
 import Board from './plan/Board';
+import {
+  AopGraphProvider,
+  AopWorkspaceShell,
+  DataIntakeModal,
+  useAopGraph,
+} from './aop';
+import type { UnifiedPlanSpace } from './aop';
 import './ceo-v1.css';
 
 const LAST_THREAD_KEY = 'cos-last-thread';
 const LARGE_FONT_KEY = 'cos-font-large';
 const ACTIVE_COMPANY_KEY = 'cos-active-company';
-const DEMO_COMPANY_NAME = 'Bao Bì Phú An';
+const DEMO_COMPANY_NAME = aop.buildPreset('phu-an').name;
+
+const UNIFIED_SPACE_TITLES: Record<UnifiedPlanSpace, string> = {
+  today: 'Hôm nay',
+  growth: 'Thị trường và tăng trưởng',
+  leaks: 'Rò rỉ lợi nhuận',
+  aop: 'Kế hoạch năm',
+};
+
+function isUnifiedAopView(view: PlanViewKey): view is UnifiedPlanSpace {
+  return view === 'today' || view === 'growth' || view === 'leaks' || view === 'aop';
+}
+
+function ChatIntakeButton() {
+  const { setIntakeOpen } = useAopGraph();
+  return (
+    <button
+      type="button"
+      className="cos-btn cos-btn-sm"
+      onClick={() => setIntakeOpen(true)}
+    >
+      <Upload size={14} aria-hidden="true" />
+      <span className="cos-hide-phone">Nạp dữ liệu (5 phút)</span>
+    </button>
+  );
+}
 
 function readStoredString(key: string): string | null {
   try {
@@ -342,7 +375,9 @@ const VIEW_GROUPS: {
   },
 ];
 
-const VIEW_TITLE: Record<PlanViewKey, TranslationKeys> = {
+type LegacyPlanViewKey = Exclude<PlanViewKey, UnifiedPlanSpace>;
+
+const VIEW_TITLE: Record<LegacyPlanViewKey, TranslationKeys> = {
   strategy: 'com_cos_grp_plan',
   plan: 'com_cos_grp_plan',
   flows: 'com_cos_grp_flows',
@@ -352,7 +387,7 @@ const VIEW_TITLE: Record<PlanViewKey, TranslationKeys> = {
 };
 
 const EMPTY_PLAN_COPY: Record<
-  Exclude<PlanViewKey, 'library'>,
+  Exclude<LegacyPlanViewKey, 'library'>,
   { title: TranslationKeys; body: TranslationKeys }
 > = {
   strategy: { title: 'com_cos_strategy_empty_title', body: 'com_cos_strategy_empty_body' },
@@ -362,7 +397,7 @@ const EMPTY_PLAN_COPY: Record<
   org: { title: 'com_cos_org_empty_title', body: 'com_cos_org_empty_body' },
 };
 
-function PlanEmpty({ view = 'plan' }: { view?: Exclude<PlanViewKey, 'library'> }) {
+function PlanEmpty({ view = 'plan' }: { view?: Exclude<LegacyPlanViewKey, 'library'> }) {
   const localize = useLocalize();
   const { askAdvisor } = useCeo();
   const year = new Date().getMonth() >= 8 ? new Date().getFullYear() + 1 : new Date().getFullYear();
@@ -437,6 +472,9 @@ function GroupTabs({ group, active }: { group: 'plan' | 'flows' | 'library'; act
 function PlanScreen({ route, overview }: { route: PlanRoute; overview?: CeoOverview }) {
   const navigate = useNavigate();
   const { search } = useLocation();
+  if (isUnifiedAopView(route.view)) {
+    return <AopWorkspaceShell space={route.view} />;
+  }
   const query = new URLSearchParams(search);
   const fnQuery = query.get('fn') as CeoFunctionKey | null;
   const layerQuery = query.get('sbsc');
@@ -573,7 +611,7 @@ function Shell({
 
   useEffect(() => rememberThread(threadId), [threadId]);
   useEffect(() => {
-    document.title = `${CEO_PRODUCT_NAME} — ${company.name}`;
+    document.title = `${CEO_PRODUCT_NAME} - ${company.name}`;
   }, [company.name]);
 
   const toggleLargeFont = useCallback(() => {
@@ -624,10 +662,10 @@ function Shell({
         {localize('com_cos_nav_chat')}
       </a>
       <a
-        href={PLAN_PATHS.plan}
+        href={PLAN_PATHS.today}
         className="cos-nav"
         aria-current={route.screen === 'plan' ? 'page' : undefined}
-        onClick={(event) => go(event, PLAN_PATHS.plan)}
+        onClick={(event) => go(event, PLAN_PATHS.today)}
       >
         <FolderOpen size={20} aria-hidden="true" />
         {localize('com_cos_nav_plan')}
@@ -708,13 +746,14 @@ function Shell({
       setTheme={setTheme}
       toggleTheme={toggleTheme}
     >
-      <div
-        className="cos"
-        data-cos-theme={theme}
-        data-screen={route.screen}
-        data-canvas={canvasOpen ? 'open' : undefined}
-        data-font={largeFont ? 'large' : undefined}
-      >
+      <AopGraphProvider hostCompany={company}>
+        <div
+          className="cos"
+          data-cos-theme={theme}
+          data-screen={route.screen}
+          data-canvas={canvasOpen ? 'open' : undefined}
+          data-font={largeFont ? 'large' : undefined}
+        >
         <a href="#cos-main-workspace" className="cos-skip-link">
           {localize('com_cos_skip_link')}
         </a>
@@ -738,10 +777,14 @@ function Shell({
           {route.screen === 'plan' ? (
             <header className="cos-top cos-top-plan">
               <div className="cos-company">
-                <h1>{localize(VIEW_TITLE[route.view])}</h1>
+                <h1>
+                  {isUnifiedAopView(route.view)
+                    ? UNIFIED_SPACE_TITLES[route.view]
+                    : localize(VIEW_TITLE[route.view])}
+                </h1>
                 <small title={company.name}>{company.name}</small>
               </div>
-              <PlanTabs view={route.view} />
+              {!isUnifiedAopView(route.view) && <PlanTabs view={route.view} />}
               <div className="cos-top-actions">
                 {companyModeSwitch}
                 {themeToggle}
@@ -772,6 +815,7 @@ function Shell({
                 <small>{localize('com_cos_top_chat_sub')}</small>
               </div>
               <div className="cos-top-actions">
+                <ChatIntakeButton />
                 {companyModeSwitch}
                 {themeToggle}
                 <button
@@ -837,8 +881,14 @@ function Shell({
             onClose={() => setNewCompanyOpen(false)}
           />
         )}
-        <McpInspectorModal open={engineOpen} onClose={() => setEngineOpen(false)} />
-      </div>
+          {route.screen === 'chat' && (
+            <div className="cos-aop-shell" style={{ padding: 0, overflow: 'visible' }}>
+              <DataIntakeModal />
+            </div>
+          )}
+          <McpInspectorModal open={engineOpen} onClose={() => setEngineOpen(false)} />
+        </div>
+      </AopGraphProvider>
     </CeoProvider>
   );
 }

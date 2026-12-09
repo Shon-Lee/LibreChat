@@ -38,7 +38,7 @@ export function isMoneyUnit(unit: string): boolean {
 /** A target or milestone value in its unit: money as tỷ/triệu, percent glued, others spaced. */
 export function formatValue(value: number | null | undefined, unit: string): string {
   if (value == null) {
-    return '—';
+    return '-';
   }
   if (isMoneyUnit(unit)) {
     return formatMoney(value);

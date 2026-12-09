@@ -27,7 +27,7 @@ import { usePhone, useViewportWidth } from '../hooks';
 import StrategyBlocks from '../plan/StrategyBlocks';
 import { isCanvasBlock } from '../plan/strategy';
 import { CeoScope, useCeo } from '../context';
-import { formatShortDate } from '../format';
+import { formatDate } from '../format';
 import DocView from '../plan/DocView';
 import { useLocalize } from '~/hooks';
 import FilePill from './FilePill';
@@ -474,7 +474,7 @@ export default function ChatScreen({
                 >
                   <strong>{item.title}</strong>
                   <span>
-                    {formatShortDate(item.updatedAt)}: {item.lastText}
+                    {formatDate(item.updatedAt)}: {item.lastText}
                   </span>
                 </button>
               </li>
