@@ -1,14 +1,37 @@
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 
-const SIDEBAR = 'Danh sách tài liệu đã làm và chưa làm';
+const SIDEBAR = 'Danh sách 11 tài liệu, mở tài liệu nào cũng được';
 const ESTIMATE_CHIP = 'Không rõ, ước theo ngành giúp';
 const SHOT_DIR = 'test-results/ceo-intake-v2-shots';
+const COMPOSER = 'Dán website, gửi file, hoặc kể về công ty anh/chị';
+const SIDEBAR_DATE = /^chốt \d{2}\/\d{2}\/\d{4}$/;
+const LAPTOPS = [
+  { width: 1440, height: 900 },
+  { width: 1366, height: 768 },
+];
 
 const overflowPx = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
 const stageText = (page: Page) => page.locator('.ci-artifact-stage .ci-stage-body').innerText();
+
+const sidebarOf = (page: Page) => page.getByLabel(SIDEBAR);
+const itemOf = (page: Page, id: string) =>
+  sidebarOf(page).locator(`[data-select-artifact="${id}"]`);
+const companyNameOf = (page: Page) => sidebarOf(page).locator('.ci-sb-company-name');
+
+/** Collects uncaught errors and console errors so a test can assert there were none. */
+function watchErrors(page: Page) {
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') {
+      errors.push(`console: ${msg.text()}`);
+    }
+  });
+  return errors;
+}
 
 /** Click the "Không rõ" chip until the 8/8 facts are collected and the studio opens. */
 async function answerAllWithEstimate(page: Page) {
@@ -24,6 +47,41 @@ async function answerAllWithEstimate(page: Page) {
   return rail;
 }
 
+/** Screen 01 -> 02 -> 03 -> studio, for a sample link or the retail story. */
+async function startFromSample(page: Page, link: string) {
+  await page.getByRole('button', { name: link, exact: true }).click();
+  await page.getByRole('button', { name: 'Đúng', exact: true }).click();
+  await answerAllWithEstimate(page);
+  await expect(sidebarOf(page)).toBeVisible();
+}
+
+/** Studio with 8 answered facts (no estimates), so a document reads "Chưa chốt" after its answer. */
+async function startFromEightFields(page: Page, name: string) {
+  await page.getByRole('button', { name: /Đã có sẵn sổ sách\? Điền 8 thông tin/ }).click();
+  await page.getByRole('tab', { name: 'Điền 8 thông tin cơ bản' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Nhập nhanh từ sổ sách có sẵn' });
+  await dialog.getByLabel(/^1\./).fill(name);
+  const values = ['85', '38', '1,2', '18', '11', '64', '4200'];
+  for (const [idx, value] of values.entries()) {
+    await dialog.getByLabel(new RegExp(`^${idx + 2}\\.`)).fill(value);
+  }
+  await dialog.getByRole('button', { name: 'Tạo ngay bộ tài liệu điều hành' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('[data-intake-stage="studio"]')).toBeVisible();
+}
+
+const answerWith = (page: Page, label: string | RegExp) =>
+  page.locator('.ci-question-box').getByRole('button', { name: label });
+
+/** Answers the open document's one question with its first non-estimate chip. */
+async function answerFirstRealChip(page: Page) {
+  const chips = page.locator('.ci-question-box .ci-chip-btn:not([data-kind="estimate"])');
+  await chips.first().click();
+  await expect(page.getByText('Nhận xét từ số của công ty')).toBeVisible();
+}
+
+const confirmButton = (page: Page) => page.getByRole('button', { name: 'Chốt bản này' });
+
 test.describe('CEO OS chat-first intake v2', () => {
   test.beforeEach(async ({ page, request }) => {
     await request.post('/api/ceo/__reset');
@@ -35,37 +93,31 @@ test.describe('CEO OS chat-first intake v2', () => {
   test('screen 01 start has one composer, no sidebar list and 0px overflow at both laptop sizes', async ({
     page,
   }) => {
+    const errors = watchErrors(page);
     await expect(
       page.getByRole('heading', { name: 'Bắt đầu kế hoạch năm bằng một cuộc trò chuyện' }),
     ).toBeVisible();
-    await expect(
-      page.getByLabel('Dán website, gửi file, hoặc kể về công ty anh/chị'),
-    ).toBeVisible();
-    await expect(page.getByLabel(SIDEBAR)).toHaveCount(0);
+    await expect(page.getByLabel(COMPOSER)).toBeVisible();
+    await expect(sidebarOf(page)).toHaveCount(0);
 
-    for (const size of [
-      { width: 1440, height: 900 },
-      { width: 1366, height: 768 },
-    ]) {
+    for (const size of LAPTOPS) {
       await page.setViewportSize(size);
       expect(
         await overflowPx(page),
         `overflow at ${size.width}x${size.height}`,
       ).toBeLessThanOrEqual(0);
     }
+    expect(errors).toEqual([]);
   });
 
-  test('website -> 8/8 with estimate chips -> "Hôm nay" opens right -> confirm -> sidebar tick with date -> assumption change syncs across documents', async ({
+  test('website -> 8/8 with estimate chips -> studio lists 11 documents, any of them opens, old pills are gone', async ({
     page,
   }) => {
-    const pageErrors: string[] = [];
-    page.on('pageerror', (err) => pageErrors.push(err.message));
+    const errors = watchErrors(page);
     await page.setViewportSize({ width: 1440, height: 900 });
 
     // Screen 01 -> 02: paste a sample website into the composer
-    await page
-      .getByLabel('Dán website, gửi file, hoặc kể về công ty anh/chị')
-      .fill('baobiphuan.vn');
+    await page.getByLabel(COMPOSER).fill('baobiphuan.vn');
     await page.getByRole('button', { name: 'Bắt đầu cùng quân sư' }).click();
     await expect(page.getByText(/Đã hiểu \d\/8/).first()).toBeVisible();
     expect(await overflowPx(page)).toBeLessThanOrEqual(0);
@@ -77,13 +129,15 @@ test.describe('CEO OS chat-first intake v2', () => {
     await page.screenshot({ path: `${SHOT_DIR}/03-question-1440.png` });
     await answerAllWithEstimate(page);
 
-    // Screen 05: 8/8 reached and the studio opens with the sidebar list
-    const sidebar = page.getByLabel(SIDEBAR);
+    // Screen 05: 8/8 reached, the studio opens with the sidebar of 11 documents
+    const sidebar = sidebarOf(page);
     await expect(sidebar).toBeVisible();
     await expect(sidebar).toContainText('Góc nhìn điều hành');
     await expect(sidebar).toContainText('Kế hoạch năm (7 bảng)');
-    const todayItem = sidebar.locator('[data-select-artifact="today"]');
-    await expect(todayItem).toHaveAttribute('data-selected', 'true');
+    await expect(sidebar.locator('[data-select-artifact]')).toHaveCount(11);
+    await expect(sidebar).toContainText('Mở tài liệu nào cũng được, không cần theo thứ tự');
+    await expect(sidebar).toContainText('8/8 thông tin gốc đang ước theo ngành');
+    await expect(itemOf(page, 'today')).toHaveAttribute('data-selected', 'true');
 
     // The 8/8 facts are all collected: the "8 thông tin gốc" editor shows the full rail
     await sidebar.getByRole('button', { name: '8 thông tin gốc' }).click();
@@ -93,41 +147,131 @@ test.describe('CEO OS chat-first intake v2', () => {
     );
     expect(await overflowPx(page)).toBeLessThanOrEqual(0);
     await page.screenshot({ path: `${SHOT_DIR}/04-rail-8of8-1440.png` });
-    await page
-      .getByRole('button', { name: /Bắt đầu dựng tài liệu|Quay lại tài liệu đang rà/ })
-      .first()
-      .click();
+    await page.getByRole('button', { name: 'Quay lại tài liệu đang xem' }).first().click();
     await expect(page.locator('[data-intake-stage="studio"]')).toBeVisible();
 
-    // Ask-then-build: answer the "Hôm nay" build question, document opens on the right
-    await page.getByRole('button', { name: ESTIMATE_CHIP }).click();
+    // Nothing is forced: the open document says it still uses estimates, no "rà soát" gate remains
+    const stage = page.locator('.ci-artifact-stage');
     await expect(page.getByRole('heading', { level: 1 }).first()).toContainText('Hôm nay');
-    await expect(page.locator('.ci-artifact-stage')).toContainText('Đang rà soát');
-    await expect(sidebar).toContainText('0/');
-    await page.screenshot({ path: `${SHOT_DIR}/05-today-reviewing-1440.png` });
+    await expect(stage).toContainText('Đang dùng số ước');
+    for (const gone of [
+      'Đang rà soát',
+      'Làm tiếp',
+      'Đang chuẩn bị mở',
+      'Mở xem ngay với mặc định ngành',
+    ]) {
+      await expect(page.getByText(gone)).toHaveCount(0);
+    }
+    await expect(page.getByRole('button', { name: /Xác nhận và lưu vào danh sách/ })).toHaveCount(
+      0,
+    );
+    await page.screenshot({ path: `${SHOT_DIR}/05-today-estimate-1440.png` });
+    expect(errors).toEqual([]);
+  });
+
+  test('opens any document straight away (Sheet 6) without confirming another one first', async ({
+    page,
+  }) => {
+    const errors = watchErrors(page);
+    await startFromSample(page, 'baobiphuan.vn');
+    const sidebar = sidebarOf(page);
+    await expect(sidebar.locator('[data-status="confirmed"]')).toHaveCount(0);
+
+    await itemOf(page, 'sheet-6').click();
+    await expect(itemOf(page, 'sheet-6')).toHaveAttribute('data-selected', 'true');
+    await expect(page.locator('[data-intake-stage="studio"]')).toHaveAttribute(
+      'data-active-artifact',
+      'sheet-6',
+    );
+    await expect(page.getByRole('heading', { level: 1 }).first()).toContainText(/^Bảng 6/);
+    await expect(page.getByText('Tài liệu này để làm gì')).toBeVisible();
+    await expect(page.locator('.ci-question-box .ci-question-title')).toBeVisible();
+    await expect(page.locator('.ci-artifact-stage')).toContainText('tiền mặt');
+    await expect(sidebar.locator('[data-status="confirmed"]')).toHaveCount(0);
     expect(await overflowPx(page)).toBeLessThanOrEqual(0);
+    await page.screenshot({ path: `${SHOT_DIR}/07-sheet6-direct-1440.png` });
+    expect(errors).toEqual([]);
+  });
 
-    // Confirm: sidebar shows tick plus a dd/mm/yyyy date
-    await page
-      .getByRole('button', { name: /Xác nhận và lưu vào danh sách/ })
-      .first()
-      .click();
-    await expect(todayItem).toHaveAttribute('data-status', 'confirmed');
-    await expect(todayItem.locator('.ci-sb-ico-done')).toBeVisible();
-    await expect(todayItem.locator('.ci-sb-date')).toHaveText(/^\d{2}\/\d{2}\/\d{4}$/);
-    await expect(sidebar).toContainText('1/');
+  test('answering the question shows "Nhận xét từ số của công ty", up to 3 choices and "Nên xem tiếp"', async ({
+    page,
+  }) => {
+    const errors = watchErrors(page);
+    await startFromEightFields(page, 'Học viện Anh ngữ Sao Khuê');
+    await expect(page.getByText('Nhận xét từ số của công ty')).toHaveCount(0);
+    await expect(page.locator('.ci-artifact-stage')).toContainText('Đang dùng số ước');
+
+    await answerFirstRealChip(page);
+    await expect(page.locator('.ci-artifact-stage')).toContainText('Chưa chốt');
+    const choices = page.getByRole('group', { name: 'Lựa chọn tiếp theo' }).getByRole('button');
+    expect(await choices.count()).toBeGreaterThanOrEqual(1);
+    expect(await choices.count()).toBeLessThanOrEqual(3);
+    await expect(page.locator('.ci-advice-notes li').first()).toBeVisible();
+
+    const next = page.getByRole('button', { name: /^Nên xem tiếp:/ });
+    await expect(next).toBeVisible();
+    await expect(page.locator('.ci-next-reason')).not.toBeEmpty();
+    const before = await page
+      .locator('[data-intake-stage="studio"]')
+      .getAttribute('data-active-artifact');
+    await next.click();
+    await expect(page.locator('[data-intake-stage="studio"]')).not.toHaveAttribute(
+      'data-active-artifact',
+      before ?? '',
+    );
+    expect(await overflowPx(page)).toBeLessThanOrEqual(0);
+    expect(errors).toEqual([]);
+  });
+
+  test('"Chốt bản này" is optional and writes the date in the sidebar; a reload keeps answer and confirmation', async ({
+    page,
+  }) => {
+    const errors = watchErrors(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await startFromSample(page, 'baobiphuan.vn');
+    const today = itemOf(page, 'today');
+
+    await answerWith(page, ESTIMATE_CHIP).click();
+    await expect(page.getByText('Nhận xét từ số của công ty')).toBeVisible();
+    await expect(page.locator('.ci-chot-hint')).toContainText('Không bắt buộc');
+    await expect(today).toHaveAttribute('data-status', /^(?!confirmed).*/);
+    await expect(page.locator('.ci-artifact-stage')).toContainText('Đang dùng số ước');
+    await page.screenshot({ path: `${SHOT_DIR}/05-today-advised-1440.png` });
+
+    await confirmButton(page).click();
+    await expect(today).toHaveAttribute('data-status', 'confirmed');
+    await expect(today.locator('.ci-sb-ico-done')).toBeVisible();
+    await expect(today.locator('.ci-sb-date')).toHaveText(SIDEBAR_DATE);
+    await expect(sidebarOf(page)).toContainText('1 đã chốt');
+    await expect(page.locator('.ci-artifact-stage')).toContainText(/Đã chốt · \d{2}\/\d{2}\/\d{4}/);
+    await expect(confirmButton(page)).toHaveCount(0);
+    await expect(page.locator('.ci-chot-note')).toContainText('Đã chốt ngày');
     await page.screenshot({ path: `${SHOT_DIR}/06-today-confirmed-1440.png` });
+    const dateText = await today.locator('.ci-sb-date').innerText();
+    const answerText = await page.locator('.ci-msg-user').first().innerText();
 
-    // 1366x768: studio still has no horizontal overflow
+    await page.reload({ waitUntil: 'networkidle' });
+    await expect(sidebarOf(page)).toBeVisible();
+    await expect(itemOf(page, 'today')).toHaveAttribute('data-status', 'confirmed');
+    await expect(itemOf(page, 'today').locator('.ci-sb-date')).toHaveText(dateText);
+    await expect(sidebarOf(page)).toContainText('1 đã chốt');
+    await itemOf(page, 'today').click();
+    await expect(page.locator('.ci-msg-user').first()).toHaveText(answerText);
+    await expect(page.getByText('Nhận xét từ số của công ty')).toBeVisible();
+    await page.screenshot({ path: `${SHOT_DIR}/06-today-after-reload-1440.png` });
+
     await page.setViewportSize({ width: 1366, height: 768 });
     expect(await overflowPx(page)).toBeLessThanOrEqual(0);
     await page.screenshot({ path: `${SHOT_DIR}/06-today-confirmed-1366.png` });
-    await page.setViewportSize({ width: 1440, height: 900 });
+    expect(errors).toEqual([]);
+  });
 
-    // Cross-document sync: change the collection days from the chat of one document
+  test('a changed assumption syncs across documents', async ({ page }) => {
+    const errors = watchErrors(page);
+    await startFromSample(page, 'baobiphuan.vn');
     const todayBefore = await stageText(page);
-    await sidebar.locator('[data-select-artifact="leaks"]').click();
-    await page.getByRole('button', { name: ESTIMATE_CHIP }).click();
+    await itemOf(page, 'leaks').click();
+    await answerWith(page, ESTIMATE_CHIP).click();
     const leaksBefore = await stageText(page);
     await page
       .getByLabel('Nhắn quân sư chỉnh số liệu hoặc hỏi dò mục tiêu')
@@ -136,74 +280,129 @@ test.describe('CEO OS chat-first intake v2', () => {
     await expect(page.locator('.ci-studio-chat')).toContainText('70 ngày');
     expect(await stageText(page)).not.toBe(leaksBefore);
 
-    await todayItem.click();
+    await itemOf(page, 'today').click();
     await expect.poll(() => stageText(page)).not.toBe(todayBefore);
-    expect(pageErrors).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  test('every document keeps 0px horizontal overflow at 1440x900 and 1366x768', async ({
+    page,
+  }) => {
+    const errors = watchErrors(page);
+    await startFromSample(page, 'baobiphuan.vn');
+    for (const id of ['today', 'growth', 'leaks', 'sheet-1', 'sheet-4', 'sheet-6', 'sheet-7']) {
+      await itemOf(page, id).click();
+      await expect(itemOf(page, id)).toHaveAttribute('data-selected', 'true');
+      for (const size of LAPTOPS) {
+        await page.setViewportSize(size);
+        expect(await overflowPx(page), `${id} at ${size.width}x${size.height}`).toBeLessThanOrEqual(
+          0,
+        );
+      }
+    }
+    expect(errors).toEqual([]);
+  });
+
+  test('loading a different company file asks first; "Lấy lại" brings the previous version back', async ({
+    page,
+  }) => {
+    const errors = watchErrors(page);
+    await startFromSample(page, 'baobiphuan.vn');
+    const ownName = (await companyNameOf(page).innerText()).trim();
+    await answerWith(page, ESTIMATE_CHIP).click();
+    await confirmButton(page).click();
+    await expect(itemOf(page, 'today')).toHaveAttribute('data-status', 'confirmed');
+
+    const openBooks = async () => {
+      await sidebarOf(page).getByRole('button', { name: 'Sổ sách' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Nhập nhanh từ sổ sách có sẵn' });
+      await expect(dialog).toBeVisible();
+      return dialog;
+    };
+    const fillEight = async (dialog: Locator, name: string) => {
+      await dialog.getByRole('tab', { name: 'Điền 8 thông tin cơ bản' }).click();
+      await dialog.getByLabel(/^1\./).fill(name);
+      const values = ['85', '38', '1,2', '18', '11', '64', '4200'];
+      for (const [idx, value] of values.entries()) {
+        await dialog.getByLabel(new RegExp(`^${idx + 2}\\.`)).fill(value);
+      }
+      await dialog.getByRole('button', { name: 'Tạo ngay bộ tài liệu điều hành' }).click();
+    };
+
+    // 1) The question appears and "Giữ" leaves everything as it was
+    const other = 'Cửa hàng Hòa Bình';
+    let dialog = await openBooks();
+    await fillEight(dialog, other);
+    const confirm = dialog.getByRole('alertdialog', { name: `Thay ${ownName} bằng ${other}?` });
+    await expect(confirm).toBeVisible();
+    await expect(confirm).toContainText('1 tài liệu đã chốt');
+    await expect(confirm).toContainText(`Lấy lại ${ownName}`);
+    await page.screenshot({ path: `${SHOT_DIR}/09-replace-confirm-1440.png` });
+    await confirm.getByRole('button', { name: `Giữ ${ownName}` }).click();
+    await expect(confirm).toBeHidden();
+    await expect(companyNameOf(page)).toHaveText(ownName);
+
+    // 2) Replace, then restore the previous version from the books dialog
+    await dialog.getByRole('button', { name: 'Tạo ngay bộ tài liệu điều hành' }).click();
+    await dialog.getByRole('button', { name: `Thay bằng ${other}` }).click();
+    await expect(dialog).toBeHidden();
+    await expect(companyNameOf(page)).toHaveText(other);
+    await expect(sidebarOf(page).locator('[data-status="confirmed"]')).toHaveCount(0);
+
+    dialog = await openBooks();
+    await expect(dialog).toContainText(`Bản trước của ${ownName} đang được cất`);
+    await dialog.getByRole('button', { name: `Lấy lại ${ownName}` }).click();
+    await expect(dialog).toBeHidden();
+    await expect(companyNameOf(page)).toHaveText(ownName);
+    await expect(itemOf(page, 'today')).toHaveAttribute('data-status', 'confirmed');
+    await expect(itemOf(page, 'today').locator('.ci-sb-date')).toHaveText(SIDEBAR_DATE);
+    expect(await overflowPx(page)).toBeLessThanOrEqual(0);
+    expect(errors).toEqual([]);
   });
 
   test('8-field shortcut from the start screen builds the studio without the Q&A', async ({
     page,
   }) => {
-    await page.getByRole('button', { name: /Đã có sẵn sổ sách\? Điền 8 thông tin/ }).click();
-    await page.getByRole('tab', { name: 'Điền 8 thông tin cơ bản' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Nhập nhanh từ sổ sách có sẵn' });
-    await dialog.getByLabel(/^1\./).fill('Học viện Anh ngữ Sao Khuê');
-    const values = ['85', '38', '1,2', '18', '11', '64', '4200'];
-    for (const [idx, value] of values.entries()) {
-      await dialog.getByLabel(new RegExp(`^${idx + 2}\\.`)).fill(value);
-    }
-    await dialog.getByRole('button', { name: 'Tạo ngay bộ tài liệu điều hành' }).click();
-    await expect(dialog).toBeHidden();
-    const sidebar = page.getByLabel(SIDEBAR);
-    await expect(sidebar).toContainText('Học viện Anh ngữ Sao Khuê');
-    await expect(page.locator('[data-intake-stage="studio"]')).toBeVisible();
+    const errors = watchErrors(page);
+    await startFromEightFields(page, 'Học viện Anh ngữ Sao Khuê');
+    await expect(sidebarOf(page)).toContainText('Học viện Anh ngữ Sao Khuê');
     expect(await overflowPx(page)).toBeLessThanOrEqual(0);
+    expect(errors).toEqual([]);
   });
 
   test('retail story: channel-concentration threshold is wired into sheet 7', async ({ page }) => {
-    await page.getByRole('button', { name: 'lời kể mẫu' }).click();
-    await page.getByRole('button', { name: 'Đúng', exact: true }).click();
-    await answerAllWithEstimate(page);
-    const sidebar = page.getByLabel(SIDEBAR);
-    await sidebar.locator('[data-select-artifact="sheet-7"]').click();
-    await page.getByRole('button', { name: ESTIMATE_CHIP }).click();
+    await startFromSample(page, 'lời kể mẫu');
+    await itemOf(page, 'sheet-7').click();
+    await answerWith(page, ESTIMATE_CHIP).click();
     const t4 = page.locator('tr[data-threshold-id="t4"]');
     await expect(t4).toContainText('Phụ thuộc một sàn/kênh ngoài');
     await expect(t4).toContainText('Đạt ngưỡng');
   });
 
-  // Open product bug (white screen): a CSV with a channel column after the retail Q&A throws
-  // "Rủi ro cơ hội o1 trỏ tới nút không có: item.o01.demand". Flip to test() once fixed.
-  test.fail(
-    'retail CSV with channel column updates concentration without crashing',
-    async ({ page }) => {
-      const pageErrors: string[] = [];
-      page.on('pageerror', (err) => pageErrors.push(err.message));
-      await page.getByRole('button', { name: 'lời kể mẫu' }).click();
-      await page.getByRole('button', { name: 'Đúng', exact: true }).click();
-      await answerAllWithEstimate(page);
-      const sidebar = page.getByLabel(SIDEBAR);
-      await sidebar.locator('[data-select-artifact="sheet-7"]').click();
-      await page.getByRole('button', { name: ESTIMATE_CHIP }).click();
-      await sidebar.getByRole('button', { name: 'Sổ sách' }).click();
-      const csv = [
-        'Tên mặt hàng,SL gốc,SL kế hoạch,Giá thực thu,Giá vốn,Nhóm,Kênh',
-        'coat,1000,1000,450,1,Clothing,Cửa hàng',
-        'pants,1000,1000,400,1,Clothing,Shopee',
-        'dress,1000,1000,150,1,Clothing,Lazada',
-      ].join('\n');
-      await page.getByLabel('Chọn tệp Excel, CSV, TSV hoặc sổ xuất MISA').setInputFiles({
-        name: 'kenh.csv',
-        mimeType: 'text/csv',
-        buffer: Buffer.from(csv, 'utf8'),
-      });
-      await page.getByRole('button', { name: 'Đọc sổ và mở tài liệu' }).click();
-      await expect(page.locator('tr[data-threshold-id="t4"]')).toContainText('39,2%', {
-        timeout: 3_000,
-      });
-      expect(pageErrors).toEqual([]);
-    },
-  );
+  test('retail CSV with channel column updates concentration without crashing', async ({
+    page,
+  }) => {
+    const errors = watchErrors(page);
+    await startFromSample(page, 'lời kể mẫu');
+    const sidebar = sidebarOf(page);
+    await itemOf(page, 'sheet-7').click();
+    await answerWith(page, ESTIMATE_CHIP).click();
+    await sidebar.getByRole('button', { name: 'Sổ sách' }).click();
+    const csv = [
+      'Tên mặt hàng,SL gốc,SL kế hoạch,Giá thực thu,Giá vốn,Nhóm,Kênh',
+      'coat,1000,1000,450,1,Clothing,Cửa hàng',
+      'pants,1000,1000,400,1,Clothing,Shopee',
+      'dress,1000,1000,150,1,Clothing,Lazada',
+    ].join('\n');
+    await page.getByLabel('Chọn tệp Excel, CSV, TSV hoặc sổ xuất MISA').setInputFiles({
+      name: 'kenh.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from(csv, 'utf8'),
+    });
+    await page.getByRole('button', { name: 'Đọc sổ và mở tài liệu' }).click();
+    await expect(page.locator('tr[data-threshold-id="t4"]')).toContainText('39,2%');
+    expect(errors).toEqual([]);
+  });
 
   const SAMPLES = [
     { link: 'baobiphuan.vn', archetype: 'sản xuất', t4: /Một khách lớn nhất/ },
@@ -216,17 +415,13 @@ test.describe('CEO OS chat-first intake v2', () => {
   ];
   for (const sample of SAMPLES) {
     test(`sample link "${sample.link}" builds the ${sample.archetype} model`, async ({ page }) => {
-      const pageErrors: string[] = [];
-      page.on('pageerror', (err) => pageErrors.push(err.message));
-      await page.getByRole('button', { name: sample.link, exact: true }).click();
-      await page.getByRole('button', { name: 'Đúng', exact: true }).click();
-      await answerAllWithEstimate(page);
-      const sidebar = page.getByLabel(SIDEBAR);
-      await sidebar.locator('[data-select-artifact="sheet-7"]').click();
-      await page.getByRole('button', { name: ESTIMATE_CHIP }).click();
+      const errors = watchErrors(page);
+      await startFromSample(page, sample.link);
+      await itemOf(page, 'sheet-7').click();
+      await answerWith(page, ESTIMATE_CHIP).click();
       const t4 = page.locator('tr[data-threshold-id="t4"]');
       await expect(t4).toContainText(sample.t4);
-      expect(pageErrors).toEqual([]);
+      expect(errors).toEqual([]);
     });
   }
 });

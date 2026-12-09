@@ -102,7 +102,7 @@ test.describe('CEO OS Unified Causal Graph & 5-Workspace E2E (P3-P5)', () => {
 
     await page.locator('[data-node-id="pl.revenue"]').first().click();
     await expect(page.getByRole('dialog', { name: /Chi tiết chỉ tiêu/ })).toContainText(
-      'Đã nạp từ dữ liệu doanh nghiệp',
+      'Đã nạp từ lô dữ liệu: misa-export-2027.xlsx',
     );
     await page.getByRole('button', { name: 'Đóng ngăn chi tiết' }).click();
 
@@ -125,33 +125,28 @@ test.describe('CEO OS Unified Causal Graph & 5-Workspace E2E (P3-P5)', () => {
     );
   });
 
-  // Open product gap: the studio ingest path tags nodes as "import" but drops the batchId,
-  // so the inspector cannot name the uploaded file. Flip to a plain test() once it is fixed.
-  test.fail(
-    'P4(d): node inspector names the uploaded file after a studio ingest',
-    async ({ page }) => {
-      const wb = XLSX.utils.book_new();
-      const ws = XLSX.utils.aoa_to_sheet([
-        ['Mã hàng', 'Tên VTHH', 'Số lượng', 'Đơn giá bán', 'Đơn giá vốn', 'Nhóm VTHH'],
-        ['SP01', 'Thùng thủy sản kho lạnh xuất khẩu', 12_000_000, 14_500, 10_200, 'Kho lạnh'],
-      ]);
-      XLSX.utils.book_append_sheet(wb, ws, 'MISA_Export');
-      const buffer = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
-      await page
-        .getByRole('button', { name: /Nạp dữ liệu \(5 phút\)/ })
-        .first()
-        .click();
-      await page.getByLabel('Chọn tệp Excel, CSV, TSV hoặc sổ xuất MISA').setInputFiles({
-        name: 'misa-export-2027.xlsx',
-        mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        buffer,
-      });
-      await page.getByRole('button', { name: 'Đọc sổ và mở tài liệu' }).click();
-      await page.locator('[data-node-id="pl.revenue"]').first().click();
-      await expect(page.getByRole('dialog', { name: /Chi tiết chỉ tiêu/ })).toContainText(
-        'Đã nạp từ lô dữ liệu: misa-export-2027.xlsx',
-        { timeout: 3_000 },
-      );
-    },
-  );
+  test('P4(d): node inspector names the uploaded file after a studio ingest', async ({ page }) => {
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.aoa_to_sheet([
+      ['Mã hàng', 'Tên VTHH', 'Số lượng', 'Đơn giá bán', 'Đơn giá vốn', 'Nhóm VTHH'],
+      ['SP01', 'Thùng thủy sản kho lạnh xuất khẩu', 12_000_000, 14_500, 10_200, 'Kho lạnh'],
+    ]);
+    XLSX.utils.book_append_sheet(wb, ws, 'MISA_Export');
+    const buffer = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
+    await page
+      .getByRole('button', { name: /Nạp dữ liệu \(5 phút\)/ })
+      .first()
+      .click();
+    await page.getByLabel('Chọn tệp Excel, CSV, TSV hoặc sổ xuất MISA').setInputFiles({
+      name: 'misa-export-2027.xlsx',
+      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      buffer,
+    });
+    await page.getByRole('button', { name: 'Đọc sổ và mở tài liệu' }).click();
+    await page.locator('[data-node-id="pl.revenue"]').first().click();
+    await expect(page.getByRole('dialog', { name: /Chi tiết chỉ tiêu/ })).toContainText(
+      'Đã nạp từ lô dữ liệu: misa-export-2027.xlsx',
+      { timeout: 3_000 },
+    );
+  });
 });
