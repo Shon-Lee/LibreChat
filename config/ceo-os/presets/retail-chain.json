@@ -1,0 +1,966 @@
+{
+  "id": "retail-chain",
+  "name": "Chuỗi bán lẻ Hoa Mai",
+  "archetype": "trade_retail",
+  "asOf": "2026-12-09",
+  "isDemo": true,
+  "fiscalYear": 2027,
+  "items": [
+    {
+      "id": "S01",
+      "name": "Thời trang tại cửa hàng",
+      "group": "Cửa hàng tự vận hành",
+      "unitLabel": "đơn",
+      "isNew": false,
+      "base": {
+        "volume": 93600,
+        "listPrice": 551600,
+        "discountRate": 0.0849,
+        "channelFeeRate": 0,
+        "netPrice": 504769,
+        "unitCost": 347767
+      },
+      "plan": {
+        "volume": 100800,
+        "listPrice": 560000,
+        "discountRate": 0.07,
+        "channelFeeRate": 0,
+        "netPrice": 520800,
+        "unitCost": 351280
+      },
+      "seasonShare": [
+        0.1,
+        0.07,
+        0.07,
+        0.06,
+        0.06,
+        0.07,
+        0.07,
+        0.07,
+        0.08,
+        0.09,
+        0.11,
+        0.15
+      ],
+      "serviceCostPerUnit": 0,
+      "volumeDriver": {
+        "factors": [
+          "stores.count"
+        ],
+        "perUnit": 3600
+      },
+      "billing": {
+        "mode": "on_delivery",
+        "serviceMonths": 1
+      },
+      "costFollowsRevenue": false,
+      "returnable": false
+    },
+    {
+      "id": "S02",
+      "name": "Mỹ phẩm tại cửa hàng",
+      "group": "Cửa hàng tự vận hành",
+      "unitLabel": "đơn",
+      "isNew": false,
+      "base": {
+        "volume": 52000,
+        "listPrice": 403850,
+        "discountRate": 0.0849,
+        "channelFeeRate": 0,
+        "netPrice": 369563,
+        "unitCost": 246688
+      },
+      "plan": {
+        "volume": 56000,
+        "listPrice": 410000,
+        "discountRate": 0.07,
+        "channelFeeRate": 0,
+        "netPrice": 381300,
+        "unitCost": 249180
+      },
+      "seasonShare": [
+        0.1,
+        0.07,
+        0.07,
+        0.06,
+        0.06,
+        0.07,
+        0.07,
+        0.07,
+        0.08,
+        0.09,
+        0.11,
+        0.15
+      ],
+      "serviceCostPerUnit": 0,
+      "volumeDriver": {
+        "factors": [
+          "stores.count"
+        ],
+        "perUnit": 2000
+      },
+      "billing": {
+        "mode": "on_delivery",
+        "serviceMonths": 1
+      },
+      "costFollowsRevenue": false,
+      "returnable": false
+    },
+    {
+      "id": "S03",
+      "name": "Gia dụng tại cửa hàng",
+      "group": "Cửa hàng tự vận hành",
+      "unitLabel": "đơn",
+      "isNew": false,
+      "base": {
+        "volume": 44200,
+        "listPrice": 679650,
+        "discountRate": 0.0849,
+        "channelFeeRate": 0,
+        "netPrice": 621948,
+        "unitCost": 448510
+      },
+      "plan": {
+        "volume": 47600,
+        "listPrice": 690000,
+        "discountRate": 0.07,
+        "channelFeeRate": 0,
+        "netPrice": 641700,
+        "unitCost": 453040
+      },
+      "seasonShare": [
+        0.1,
+        0.07,
+        0.07,
+        0.06,
+        0.06,
+        0.07,
+        0.07,
+        0.07,
+        0.08,
+        0.09,
+        0.11,
+        0.15
+      ],
+      "serviceCostPerUnit": 0,
+      "volumeDriver": {
+        "factors": [
+          "stores.count"
+        ],
+        "perUnit": 1700
+      },
+      "billing": {
+        "mode": "on_delivery",
+        "serviceMonths": 1
+      },
+      "costFollowsRevenue": false,
+      "returnable": false
+    },
+    {
+      "id": "O01",
+      "name": "Thời trang trên sàn A",
+      "group": "Sàn ngoài A",
+      "unitLabel": "đơn",
+      "isNew": false,
+      "base": {
+        "volume": 52000,
+        "listPrice": 591000,
+        "discountRate": 0.1149,
+        "channelFeeRate": 0.11,
+        "netPrice": 465554,
+        "unitCost": 325919
+      },
+      "plan": {
+        "volume": 60000,
+        "listPrice": 600000,
+        "discountRate": 0.1,
+        "channelFeeRate": 0.11,
+        "netPrice": 480600,
+        "unitCost": 329211
+      },
+      "seasonShare": [
+        0.1,
+        0.07,
+        0.07,
+        0.06,
+        0.06,
+        0.07,
+        0.07,
+        0.07,
+        0.08,
+        0.09,
+        0.11,
+        0.15
+      ],
+      "serviceCostPerUnit": 0,
+      "billing": {
+        "mode": "on_delivery",
+        "serviceMonths": 1
+      },
+      "costFollowsRevenue": false,
+      "returnable": true
+    },
+    {
+      "id": "O02",
+      "name": "Mỹ phẩm trên sàn A",
+      "group": "Sàn ngoài A",
+      "unitLabel": "đơn",
+      "isNew": false,
+      "base": {
+        "volume": 42000,
+        "listPrice": 423550,
+        "discountRate": 0.1149,
+        "channelFeeRate": 0.11,
+        "netPrice": 333647,
+        "unitCost": 226415
+      },
+      "plan": {
+        "volume": 48000,
+        "listPrice": 430000,
+        "discountRate": 0.1,
+        "channelFeeRate": 0.11,
+        "netPrice": 344430,
+        "unitCost": 228702
+      },
+      "seasonShare": [
+        0.1,
+        0.07,
+        0.07,
+        0.06,
+        0.06,
+        0.07,
+        0.07,
+        0.07,
+        0.08,
+        0.09,
+        0.11,
+        0.15
+      ],
+      "serviceCostPerUnit": 0,
+      "billing": {
+        "mode": "on_delivery",
+        "serviceMonths": 1
+      },
+      "costFollowsRevenue": false,
+      "returnable": true
+    },
+    {
+      "id": "O03",
+      "name": "Gia dụng trên sàn B",
+      "group": "Sàn ngoài B",
+      "unitLabel": "đơn",
+      "isNew": false,
+      "base": {
+        "volume": 26000,
+        "listPrice": 728900,
+        "discountRate": 0.1149,
+        "channelFeeRate": 0.11,
+        "netPrice": 574183,
+        "unitCost": 420451
+      },
+      "plan": {
+        "volume": 30000,
+        "listPrice": 740000,
+        "discountRate": 0.1,
+        "channelFeeRate": 0.11,
+        "netPrice": 592740,
+        "unitCost": 424698
+      },
+      "seasonShare": [
+        0.1,
+        0.07,
+        0.07,
+        0.06,
+        0.06,
+        0.07,
+        0.07,
+        0.07,
+        0.08,
+        0.09,
+        0.11,
+        0.15
+      ],
+      "serviceCostPerUnit": 0,
+      "billing": {
+        "mode": "on_delivery",
+        "serviceMonths": 1
+      },
+      "costFollowsRevenue": false,
+      "returnable": true
+    }
+  ],
+  "market": {
+    "icp": [
+      {
+        "id": "icp1",
+        "name": "Gia đình trẻ ở đô thị",
+        "size": 9000,
+        "fit": 0.78
+      },
+      {
+        "id": "icp2",
+        "name": "Nhân viên văn phòng mua trực tuyến",
+        "size": 6200,
+        "fit": 0.7
+      }
+    ],
+    "antiPersona": [
+      {
+        "id": "ap1",
+        "name": "Người chỉ săn mã giảm giá sâu",
+        "reason": "Nhiều đơn bị trả lại nên bán không có lãi"
+      }
+    ],
+    "offer": [
+      {
+        "id": "of1",
+        "name": "Combo gia đình",
+        "itemIds": [
+          "S01",
+          "S03"
+        ]
+      },
+      {
+        "id": "of2",
+        "name": "Làm đẹp trực tuyến",
+        "itemIds": [
+          "O02"
+        ]
+      }
+    ],
+    "funnel": [
+      {
+        "stage": "Ghé cửa hàng hoặc xem sàn",
+        "count": 90000,
+        "conv": 0.4
+      },
+      {
+        "stage": "Chốt đơn",
+        "count": 36000,
+        "conv": 0.55
+      },
+      {
+        "stage": "Mua lại",
+        "count": 19800,
+        "conv": 0.5
+      }
+    ],
+    "retention": {
+      "periodMonths": 12,
+      "rate": 0.48
+    }
+  },
+  "capacity": {
+    "resourceName": "sức chứa kho",
+    "unitLabel": "đơn",
+    "ceilingPerPeriod": 52500,
+    "usagePerUnit": {
+      "S01": 1,
+      "S02": 1,
+      "S03": 1,
+      "O01": 1,
+      "O02": 1,
+      "O03": 1
+    },
+    "expandOptions": [
+      {
+        "id": "satellite",
+        "name": "Kho vệ tinh",
+        "addCeiling": 6000,
+        "capex": 1800000000,
+        "leadMonths": 2
+      }
+    ]
+  },
+  "assumptions": [
+    {
+      "id": "price_delta",
+      "label": "Chênh giá bán so với kế hoạch",
+      "unit": "ratio",
+      "value": 0,
+      "min": -0.2,
+      "max": 0.3,
+      "source": "preset"
+    },
+    {
+      "id": "input_cost_delta",
+      "label": "Giá nhập hàng tăng",
+      "unit": "ratio",
+      "value": 0,
+      "min": -0.3,
+      "max": 0.5,
+      "source": "preset"
+    },
+    {
+      "id": "input_cost_share",
+      "label": "Hàng nhập trên giá vốn",
+      "unit": "ratio",
+      "value": 0.8,
+      "min": 0,
+      "max": 1,
+      "source": "preset"
+    },
+    {
+      "id": "input_cost_passthrough",
+      "label": "Phần giá nhập tăng đẩy sang khách",
+      "unit": "ratio",
+      "value": 0.5,
+      "min": 0,
+      "max": 1,
+      "source": "preset"
+    },
+    {
+      "id": "existing_growth_delta",
+      "label": "Tăng trưởng đơn trực tuyến",
+      "unit": "ratio",
+      "value": 0,
+      "min": -0.3,
+      "max": 0.5,
+      "source": "preset"
+    },
+    {
+      "id": "stores.count",
+      "label": "Số cửa hàng",
+      "unit": "cửa hàng",
+      "value": 28,
+      "min": 10,
+      "max": 80,
+      "source": "preset"
+    },
+    {
+      "id": "ops.returnRate",
+      "label": "Tỷ lệ hoàn đơn trực tuyến",
+      "unit": "ratio",
+      "value": 0.045,
+      "min": 0,
+      "max": 0.3,
+      "source": "preset"
+    },
+    {
+      "id": "dso_days",
+      "label": "Số ngày sàn thanh toán",
+      "unit": "ngày",
+      "value": 9,
+      "min": 0,
+      "max": 60,
+      "source": "preset"
+    },
+    {
+      "id": "dio_days",
+      "label": "Số ngày tồn kho kế hoạch",
+      "unit": "ngày",
+      "value": 78,
+      "min": 0,
+      "max": 180,
+      "source": "preset"
+    },
+    {
+      "id": "dio_days_current",
+      "label": "Số ngày tồn kho hiện tại",
+      "unit": "ngày",
+      "value": 90,
+      "min": 0,
+      "max": 180,
+      "source": "preset"
+    },
+    {
+      "id": "dpo_days",
+      "label": "Số ngày trả nhà cung cấp",
+      "unit": "ngày",
+      "value": 35,
+      "min": 0,
+      "max": 90,
+      "source": "preset"
+    },
+    {
+      "id": "wc.deadStockRate",
+      "label": "Tồn kho chết kế hoạch",
+      "unit": "ratio",
+      "value": 0.12,
+      "min": 0,
+      "max": 0.5,
+      "source": "preset"
+    },
+    {
+      "id": "wc.deadStockRateCurrent",
+      "label": "Tồn kho chết hiện tại",
+      "unit": "ratio",
+      "value": 0.15,
+      "min": 0,
+      "max": 0.5,
+      "source": "preset"
+    },
+    {
+      "id": "tax_rate",
+      "label": "Thuế thu nhập",
+      "unit": "ratio",
+      "value": 0.2,
+      "min": 0,
+      "max": 0.4,
+      "source": "preset"
+    },
+    {
+      "id": "interest_rate",
+      "label": "Lãi vay",
+      "unit": "ratio",
+      "value": 0.09,
+      "min": 0,
+      "max": 0.3,
+      "source": "preset"
+    },
+    {
+      "id": "debt_balance",
+      "label": "Dư nợ vay",
+      "unit": "dong",
+      "value": 18000000000,
+      "min": 0,
+      "max": 200000000000,
+      "source": "preset"
+    },
+    {
+      "id": "depreciation_annual",
+      "label": "Khấu hao hiện hữu",
+      "unit": "dong",
+      "value": 3000000000,
+      "min": 0,
+      "max": 50000000000,
+      "source": "preset"
+    },
+    {
+      "id": "capex_life_years",
+      "label": "Số năm khấu hao đầu tư mới",
+      "unit": "năm",
+      "value": 6,
+      "min": 1,
+      "max": 30,
+      "source": "preset"
+    },
+    {
+      "id": "opening_cash",
+      "label": "Tiền đầu năm",
+      "unit": "dong",
+      "value": 28000000000,
+      "min": 0,
+      "max": 300000000000,
+      "source": "preset"
+    },
+    {
+      "id": "other_income",
+      "label": "Thu nhập khác",
+      "unit": "dong",
+      "value": 0,
+      "min": 0,
+      "max": 20000000000,
+      "source": "preset"
+    },
+    {
+      "id": "opex_adjustment",
+      "label": "Điều chỉnh chi phí vận hành",
+      "unit": "dong",
+      "value": 0,
+      "min": -20000000000,
+      "max": 20000000000,
+      "source": "preset"
+    },
+    {
+      "id": "payroll_delta",
+      "label": "Chênh quỹ lương",
+      "unit": "ratio",
+      "value": 0,
+      "min": -0.2,
+      "max": 0.3,
+      "source": "preset"
+    },
+    {
+      "id": "capex.new_store.month",
+      "label": "Tháng chi cửa hàng mới",
+      "unit": "tháng",
+      "value": 5,
+      "min": 1,
+      "max": 12,
+      "source": "preset"
+    },
+    {
+      "id": "expand.satellite",
+      "label": "Tháng chi kho vệ tinh (0 là không làm)",
+      "unit": "tháng",
+      "value": 0,
+      "min": 0,
+      "max": 12,
+      "source": "preset"
+    }
+  ],
+  "derived": [
+    {
+      "id": "channel.store.revenue",
+      "label": "Doanh thu cửa hàng tự vận hành",
+      "unit": "dong",
+      "op": "sum",
+      "args": [
+        "item.s01.revenue",
+        "item.s02.revenue",
+        "item.s03.revenue"
+      ]
+    },
+    {
+      "id": "channel.platformA.revenue",
+      "label": "Doanh thu sàn ngoài A",
+      "unit": "dong",
+      "op": "sum",
+      "args": [
+        "item.o01.revenue",
+        "item.o02.revenue"
+      ]
+    },
+    {
+      "id": "channel.platformB.revenue",
+      "label": "Doanh thu sàn ngoài B",
+      "unit": "dong",
+      "op": "sum",
+      "args": [
+        "item.o03.revenue"
+      ]
+    },
+    {
+      "id": "channel.topExternal.revenue",
+      "label": "Doanh thu sàn ngoài lớn nhất",
+      "unit": "dong",
+      "op": "max",
+      "args": [
+        "channel.platformA.revenue",
+        "channel.platformB.revenue"
+      ]
+    },
+    {
+      "id": "conc.topChannel",
+      "label": "Phụ thuộc một sàn/kênh ngoài",
+      "unit": "ratio",
+      "op": "ratio",
+      "args": [
+        "channel.topExternal.revenue",
+        "pl.revenue"
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "conservative",
+      "label": "Thận trọng",
+      "overrides": {
+        "stores.count": 27,
+        "existing_growth_delta": -0.06,
+        "ops.returnRate": 0.055
+      }
+    },
+    {
+      "id": "base",
+      "label": "Chuẩn",
+      "overrides": {}
+    },
+    {
+      "id": "stretch",
+      "label": "Bứt phá",
+      "overrides": {
+        "stores.count": 30,
+        "existing_growth_delta": 0.07,
+        "wc.deadStockRate": 0.1
+      }
+    }
+  ],
+  "riskOpps": [
+    {
+      "id": "r1",
+      "kind": "risk",
+      "title": "Tỷ lệ đơn trực tuyến bị trả lại tăng 2 điểm phần trăm",
+      "owner": "Vận hành cửa hàng",
+      "probability": 0.35,
+      "effect": {
+        "nodeId": "ops.returnRate",
+        "delta": 0.02,
+        "mode": "add"
+      },
+      "on": false
+    },
+    {
+      "id": "r2",
+      "kind": "risk",
+      "title": "Giá nhập hàng tăng 6%",
+      "owner": "Mua hàng",
+      "probability": 0.3,
+      "effect": {
+        "nodeId": "input_cost_delta",
+        "delta": 0.06,
+        "mode": "add"
+      },
+      "on": false
+    },
+    {
+      "id": "r3",
+      "kind": "risk",
+      "title": "Tỷ lệ hàng khó bán tăng 3 điểm phần trăm",
+      "owner": "Kho",
+      "probability": 0.3,
+      "effect": {
+        "nodeId": "wc.deadStockRate",
+        "delta": 0.03,
+        "mode": "add"
+      },
+      "on": false
+    },
+    {
+      "id": "o1",
+      "kind": "opportunity",
+      "title": "Mùa cuối năm bán mạnh thêm 8%",
+      "owner": "Marketing",
+      "probability": 0.3,
+      "effect": {
+        "nodeId": "item.o01.demand",
+        "delta": 0.08,
+        "mode": "mul"
+      },
+      "on": false
+    },
+    {
+      "id": "o2",
+      "kind": "opportunity",
+      "title": "Thương lượng giảm giá nhập 3%",
+      "owner": "Mua hàng",
+      "probability": 0.25,
+      "effect": {
+        "nodeId": "input_cost_delta",
+        "delta": -0.03,
+        "mode": "add"
+      },
+      "on": false
+    }
+  ],
+  "thresholds": [
+    {
+      "id": "t1",
+      "label": "Tiền mặt đủ chi",
+      "nodeId": "cash.minRunwayMonths",
+      "op": ">=",
+      "limit": 2,
+      "unit": "tháng",
+      "reason": "Đệm tiền mặt tối thiểu 2 tháng đủ trả tiền thuê mặt bằng và lô hàng gối đầu"
+    },
+    {
+      "id": "t2",
+      "label": "Tồn kho chết",
+      "nodeId": "wc.deadStockRate",
+      "op": "<=",
+      "limit": 0.08,
+      "unit": "%",
+      "reason": "Hàng chậm luân chuyển quá 8% khóa chặt tiền mặt và buộc phải xả lỗ cuối mùa"
+    },
+    {
+      "id": "t3",
+      "label": "Hoàn đơn",
+      "nodeId": "ops.returnRate",
+      "op": "<=",
+      "limit": 0.06,
+      "unit": "%",
+      "reason": "Hoàn đơn vượt 6% làm mất hai chiều phí vận chuyển và hư hỏng bao bì hàng hóa"
+    },
+    {
+      "id": "t4",
+      "label": "Phụ thuộc một sàn/kênh ngoài",
+      "nodeId": "conc.topChannel",
+      "op": "<=",
+      "limit": 0.4,
+      "unit": "%",
+      "reason": "Một sàn hoặc kênh phân phối ngoài không vượt 40% doanh thu (cửa hàng và web tự vận hành không tính vào kênh ngoài)"
+    },
+    {
+      "id": "t5",
+      "label": "Dòng tiền cả năm không âm",
+      "nodeId": "cash.netAnnual",
+      "op": ">=",
+      "limit": 0,
+      "unit": "đồng",
+      "reason": "Tổng dòng tiền ròng cả năm phải từ 0 đồng trở lên để không ăn lẹm vốn gốc"
+    }
+  ],
+  "sixP": [
+    {
+      "id": "p1",
+      "p": "product",
+      "lesson": "Mỹ phẩm có biên cao nhất",
+      "action": "Mở rộng mặt hàng làm đẹp",
+      "nodeId": "item.s02.unitMargin"
+    },
+    {
+      "id": "p2",
+      "p": "price",
+      "lesson": "Phí sàn nuốt gần nửa biên đơn trực tuyến",
+      "action": "Đẩy khách trực tuyến sang ứng dụng riêng",
+      "nodeId": "item.o01.price"
+    },
+    {
+      "id": "p3",
+      "p": "place",
+      "lesson": "Cửa hàng mới mất 4 tháng mới hòa vốn tải",
+      "action": "Mở cửa hàng mới trước mùa cuối năm",
+      "nodeId": "stores.count"
+    },
+    {
+      "id": "p4",
+      "p": "promotion",
+      "lesson": "Khuyến mãi mùa kéo tồn kho chết",
+      "action": "Gom hàng chậm bán vào đợt giảm giá",
+      "nodeId": "wc.deadStockRate"
+    },
+    {
+      "id": "p5",
+      "p": "people",
+      "lesson": "Nhân viên cửa hàng nghỉ nhiều sau Tết",
+      "action": "Thưởng giữ chân sau Tết",
+      "nodeId": "payroll_delta"
+    },
+    {
+      "id": "p6",
+      "p": "process",
+      "lesson": "Tồn kho 90 ngày là quá dài",
+      "action": "Giảm xuống 78 ngày bằng đặt hàng theo tuần",
+      "nodeId": "dio_days"
+    }
+  ],
+  "calendar": [
+    {
+      "id": "c1",
+      "dept": "Marketing",
+      "label": "Đợt khuyến mãi mùa cuối năm",
+      "startMonth": 10,
+      "endMonth": 12,
+      "owner": "Trưởng marketing",
+      "nodeIds": [
+        "wc.deadStockRate"
+      ]
+    },
+    {
+      "id": "c2",
+      "dept": "Vận hành cửa hàng",
+      "label": "Mở hai cửa hàng mới",
+      "startMonth": 4,
+      "endMonth": 6,
+      "owner": "Giám đốc vận hành",
+      "nodeIds": [
+        "capex.new_store.month"
+      ]
+    },
+    {
+      "id": "c3",
+      "dept": "Kho",
+      "label": "Dọn tồn kho chậm bán",
+      "startMonth": 1,
+      "endMonth": 3,
+      "owner": "Trưởng kho",
+      "nodeIds": [
+        "wc.deadStockRate"
+      ]
+    }
+  ],
+  "budget": [
+    {
+      "id": "b1",
+      "label": "Thuê mặt bằng cửa hàng",
+      "dept": "Vận hành cửa hàng",
+      "isCapex": false,
+      "amount": 9200000000,
+      "startMonth": 1,
+      "endMonth": 12
+    },
+    {
+      "id": "b2",
+      "label": "Quảng cáo và khuyến mãi",
+      "dept": "Marketing",
+      "isCapex": false,
+      "amount": 3800000000,
+      "startMonth": 1,
+      "endMonth": 12
+    },
+    {
+      "id": "b3",
+      "label": "Điện nước và vật tư cửa hàng",
+      "dept": "Vận hành cửa hàng",
+      "isCapex": false,
+      "amount": 2100000000,
+      "startMonth": 1,
+      "endMonth": 12
+    },
+    {
+      "id": "b4",
+      "label": "Thuê kho và vận chuyển nội bộ",
+      "dept": "Kho",
+      "isCapex": false,
+      "amount": 2600000000,
+      "startMonth": 1,
+      "endMonth": 12
+    },
+    {
+      "id": "b5",
+      "activityId": "new_store",
+      "label": "Cửa hàng mới",
+      "dept": "Vận hành cửa hàng",
+      "isCapex": true,
+      "amount": 3200000000,
+      "startMonth": 5,
+      "endMonth": 5,
+      "monthNode": "capex.new_store.month"
+    }
+  ],
+  "staff": [
+    {
+      "id": "s1",
+      "name": "Mua hàng",
+      "costBucket": "opex",
+      "headcountBase": 12,
+      "headcountPlan": 12,
+      "hireMonth": 1,
+      "monthlyCostPerHead": 16000000
+    },
+    {
+      "id": "s2",
+      "name": "Kho",
+      "costBucket": "opex",
+      "headcountBase": 24,
+      "headcountPlan": 26,
+      "hireMonth": 5,
+      "monthlyCostPerHead": 9000000
+    },
+    {
+      "id": "s3",
+      "name": "Vận hành cửa hàng",
+      "costBucket": "opex",
+      "headcountBase": 140,
+      "headcountPlan": 150,
+      "hireMonth": 5,
+      "monthlyCostPerHead": 9000000
+    },
+    {
+      "id": "s4",
+      "name": "Marketing",
+      "costBucket": "opex",
+      "headcountBase": 10,
+      "headcountPlan": 10,
+      "hireMonth": 1,
+      "monthlyCostPerHead": 15000000
+    },
+    {
+      "id": "s5",
+      "name": "Tài chính",
+      "costBucket": "opex",
+      "headcountBase": 8,
+      "headcountPlan": 8,
+      "hireMonth": 1,
+      "monthlyCostPerHead": 15000000
+    }
+  ],
+  "actuals": [],
+  "memory": {
+    "overrides": [],
+    "decisions": [],
+    "notes": [],
+    "tasks": []
+  }
+}

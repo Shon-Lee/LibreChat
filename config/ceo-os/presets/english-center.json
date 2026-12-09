@@ -1,0 +1,853 @@
+{
+  "id": "english-center",
+  "name": "Trung tâm Anh ngữ Sao Việt",
+  "archetype": "service_education",
+  "asOf": "2026-12-09",
+  "isDemo": true,
+  "fiscalYear": 2027,
+  "items": [
+    {
+      "id": "E01",
+      "name": "Khóa giao tiếp 6 tháng",
+      "group": "Khóa hiện hữu",
+      "unitLabel": "học viên",
+      "isNew": false,
+      "base": {
+        "volume": 1300,
+        "listPrice": 18624000,
+        "discountRate": 0.0785,
+        "channelFeeRate": 0,
+        "netPrice": 17162016,
+        "unitCost": 10612224
+      },
+      "plan": {
+        "volume": 1404,
+        "listPrice": 19200000,
+        "discountRate": 0.06,
+        "channelFeeRate": 0,
+        "netPrice": 18048000,
+        "unitCost": 10828800
+      },
+      "seasonShare": [
+        0.05,
+        0.04,
+        0.06,
+        0.06,
+        0.09,
+        0.1,
+        0.09,
+        0.17,
+        0.14,
+        0.07,
+        0.07,
+        0.06
+      ],
+      "serviceCostPerUnit": 0,
+      "volumeDriver": {
+        "factors": [
+          "classes.e01",
+          "capacity.fillRate"
+        ],
+        "perUnit": 20
+      },
+      "billing": {
+        "mode": "upfront",
+        "serviceMonths": 6
+      },
+      "costFollowsRevenue": true,
+      "returnable": false
+    },
+    {
+      "id": "E02",
+      "name": "Khóa học thuật 9 tháng",
+      "group": "Khóa hiện hữu",
+      "unitLabel": "học viên",
+      "isNew": false,
+      "base": {
+        "volume": 800,
+        "listPrice": 26966000,
+        "discountRate": 0.0835,
+        "channelFeeRate": 0,
+        "netPrice": 24714339,
+        "unitCost": 15538615
+      },
+      "plan": {
+        "volume": 874,
+        "listPrice": 27800000,
+        "discountRate": 0.065,
+        "channelFeeRate": 0,
+        "netPrice": 25993000,
+        "unitCost": 15855730
+      },
+      "seasonShare": [
+        0.05,
+        0.04,
+        0.06,
+        0.06,
+        0.09,
+        0.1,
+        0.09,
+        0.17,
+        0.14,
+        0.07,
+        0.07,
+        0.06
+      ],
+      "serviceCostPerUnit": 0,
+      "volumeDriver": {
+        "factors": [
+          "classes.e02",
+          "capacity.fillRate"
+        ],
+        "perUnit": 20
+      },
+      "billing": {
+        "mode": "upfront",
+        "serviceMonths": 9
+      },
+      "costFollowsRevenue": true,
+      "returnable": false
+    },
+    {
+      "id": "E03",
+      "name": "Khóa luyện thi 12 tháng",
+      "group": "Khóa hiện hữu",
+      "unitLabel": "học viên",
+      "isNew": false,
+      "base": {
+        "volume": 600,
+        "listPrice": 43650000,
+        "discountRate": 0.0855,
+        "channelFeeRate": 0,
+        "netPrice": 39917925,
+        "unitCost": 25921539
+      },
+      "plan": {
+        "volume": 655,
+        "listPrice": 45000000,
+        "discountRate": 0.067,
+        "channelFeeRate": 0,
+        "netPrice": 41985000,
+        "unitCost": 26450550
+      },
+      "seasonShare": [
+        0.05,
+        0.04,
+        0.06,
+        0.06,
+        0.09,
+        0.1,
+        0.09,
+        0.17,
+        0.14,
+        0.07,
+        0.07,
+        0.06
+      ],
+      "serviceCostPerUnit": 0,
+      "volumeDriver": {
+        "factors": [
+          "classes.e03",
+          "capacity.fillRate"
+        ],
+        "perUnit": 20
+      },
+      "billing": {
+        "mode": "upfront",
+        "serviceMonths": 12
+      },
+      "costFollowsRevenue": true,
+      "returnable": false
+    },
+    {
+      "id": "E04",
+      "name": "Gia hạn khóa kế tiếp",
+      "group": "Khóa hiện hữu",
+      "unitLabel": "học viên",
+      "isNew": false,
+      "base": {
+        "volume": 560,
+        "listPrice": 14550000,
+        "discountRate": 0.08850000000000001,
+        "channelFeeRate": 0,
+        "netPrice": 13262325,
+        "unitCost": 7655760
+      },
+      "plan": {
+        "volume": 620,
+        "listPrice": 15000000,
+        "discountRate": 0.07,
+        "channelFeeRate": 0,
+        "netPrice": 13950000,
+        "unitCost": 7812000
+      },
+      "seasonShare": [
+        0.05,
+        0.04,
+        0.06,
+        0.06,
+        0.09,
+        0.1,
+        0.09,
+        0.17,
+        0.14,
+        0.07,
+        0.07,
+        0.06
+      ],
+      "serviceCostPerUnit": 0,
+      "volumeDriver": {
+        "factors": [
+          "students.completing",
+          "retention.renewRate"
+        ],
+        "perUnit": 1
+      },
+      "billing": {
+        "mode": "upfront",
+        "serviceMonths": 6
+      },
+      "costFollowsRevenue": true,
+      "returnable": false
+    },
+    {
+      "id": "E05",
+      "name": "Khóa 9 tháng cơ sở mới",
+      "group": "Cơ sở mới",
+      "unitLabel": "học viên",
+      "isNew": true,
+      "base": {
+        "volume": 0,
+        "listPrice": 25220000,
+        "discountRate": 0.08850000000000001,
+        "channelFeeRate": 0,
+        "netPrice": 22988030,
+        "unitCost": 15639624
+      },
+      "plan": {
+        "volume": 180,
+        "listPrice": 26000000,
+        "discountRate": 0.07,
+        "channelFeeRate": 0,
+        "netPrice": 24180000,
+        "unitCost": 15958800
+      },
+      "seasonShare": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0.22,
+        0.3,
+        0.2,
+        0.12,
+        0.08,
+        0.08
+      ],
+      "serviceCostPerUnit": 0,
+      "volumeDriver": {
+        "factors": [
+          "classes.newbranch",
+          "capacity.fillRate"
+        ],
+        "perUnit": 20
+      },
+      "billing": {
+        "mode": "upfront",
+        "serviceMonths": 9
+      },
+      "costFollowsRevenue": true,
+      "returnable": false
+    }
+  ],
+  "market": {
+    "icp": [
+      {
+        "id": "icp1",
+        "name": "Phụ huynh có con 10 đến 15 tuổi",
+        "size": 5200,
+        "fit": 0.8
+      },
+      {
+        "id": "icp2",
+        "name": "Sinh viên cần chứng chỉ ra trường",
+        "size": 2100,
+        "fit": 0.7
+      }
+    ],
+    "antiPersona": [
+      {
+        "id": "ap1",
+        "name": "Học viên chỉ tìm khóa giá rẻ nhất",
+        "reason": "Bỏ lớp sớm, kéo tụt tỷ lệ lấp đầy"
+      }
+    ],
+    "offer": [
+      {
+        "id": "of1",
+        "name": "Gói giao tiếp rồi gia hạn",
+        "itemIds": [
+          "E01",
+          "E04"
+        ]
+      },
+      {
+        "id": "of2",
+        "name": "Gói luyện thi dài hạn",
+        "itemIds": [
+          "E02",
+          "E03"
+        ]
+      }
+    ],
+    "funnel": [
+      {
+        "stage": "Học thử",
+        "count": 4200,
+        "conv": 0.5
+      },
+      {
+        "stage": "Ghi danh",
+        "count": 2100,
+        "conv": 0.62
+      },
+      {
+        "stage": "Gia hạn",
+        "count": 1300,
+        "conv": 0.62
+      }
+    ],
+    "retention": {
+      "periodMonths": 6,
+      "rate": 0.62
+    }
+  },
+  "capacity": {
+    "resourceName": "ghế lớp",
+    "unitLabel": "ghế",
+    "ceilingPerPeriod": 690,
+    "usagePerUnit": {
+      "E01": 1,
+      "E02": 1,
+      "E03": 1,
+      "E04": 1,
+      "E05": 1
+    },
+    "expandOptions": [
+      {
+        "id": "room",
+        "name": "Thêm phòng học",
+        "addCeiling": 80,
+        "capex": 1200000000,
+        "leadMonths": 2
+      }
+    ]
+  },
+  "assumptions": [
+    {
+      "id": "price_delta",
+      "label": "Chênh học phí so với kế hoạch",
+      "unit": "ratio",
+      "value": 0,
+      "min": -0.2,
+      "max": 0.3,
+      "source": "preset"
+    },
+    {
+      "id": "existing_growth_delta",
+      "label": "Tăng trưởng học viên hiện hữu",
+      "unit": "ratio",
+      "value": 0,
+      "min": -0.3,
+      "max": 0.5,
+      "source": "preset"
+    },
+    {
+      "id": "classes.e01",
+      "label": "Số lớp giao tiếp trong năm",
+      "unit": "lớp",
+      "value": 90,
+      "min": 0,
+      "max": 400,
+      "source": "preset"
+    },
+    {
+      "id": "classes.e02",
+      "label": "Số lớp học thuật trong năm",
+      "unit": "lớp",
+      "value": 56,
+      "min": 0,
+      "max": 400,
+      "source": "preset"
+    },
+    {
+      "id": "classes.e03",
+      "label": "Số lớp luyện thi trong năm",
+      "unit": "lớp",
+      "value": 42,
+      "min": 0,
+      "max": 400,
+      "source": "preset"
+    },
+    {
+      "id": "classes.newbranch",
+      "label": "Số lớp cơ sở mới trong năm",
+      "unit": "lớp",
+      "value": 12,
+      "min": 0,
+      "max": 200,
+      "source": "preset"
+    },
+    {
+      "id": "capacity.fillRate",
+      "label": "Tỷ lệ lấp đầy lớp",
+      "unit": "ratio",
+      "value": 0.78,
+      "min": 0,
+      "max": 1,
+      "source": "preset"
+    },
+    {
+      "id": "students.completing",
+      "label": "Học viên hoàn thành khóa trong năm",
+      "unit": "học viên",
+      "value": 1000,
+      "min": 0,
+      "max": 10000,
+      "source": "preset"
+    },
+    {
+      "id": "retention.renewRate",
+      "label": "Tỷ lệ học viên gia hạn",
+      "unit": "ratio",
+      "value": 0.62,
+      "min": 0,
+      "max": 1,
+      "source": "preset"
+    },
+    {
+      "id": "tax_rate",
+      "label": "Thuế thu nhập",
+      "unit": "ratio",
+      "value": 0.2,
+      "min": 0,
+      "max": 0.4,
+      "source": "preset"
+    },
+    {
+      "id": "interest_rate",
+      "label": "Lãi vay",
+      "unit": "ratio",
+      "value": 0.09,
+      "min": 0,
+      "max": 0.3,
+      "source": "preset"
+    },
+    {
+      "id": "debt_balance",
+      "label": "Dư nợ vay",
+      "unit": "dong",
+      "value": 8000000000,
+      "min": 0,
+      "max": 100000000000,
+      "source": "preset"
+    },
+    {
+      "id": "depreciation_annual",
+      "label": "Khấu hao hiện hữu",
+      "unit": "dong",
+      "value": 1200000000,
+      "min": 0,
+      "max": 20000000000,
+      "source": "preset"
+    },
+    {
+      "id": "capex_life_years",
+      "label": "Số năm khấu hao đầu tư mới",
+      "unit": "năm",
+      "value": 6,
+      "min": 1,
+      "max": 30,
+      "source": "preset"
+    },
+    {
+      "id": "opening_cash",
+      "label": "Tiền đầu năm",
+      "unit": "dong",
+      "value": 50000000000,
+      "min": 0,
+      "max": 200000000000,
+      "source": "preset"
+    },
+    {
+      "id": "other_income",
+      "label": "Thu nhập khác",
+      "unit": "dong",
+      "value": 0,
+      "min": 0,
+      "max": 10000000000,
+      "source": "preset"
+    },
+    {
+      "id": "opex_adjustment",
+      "label": "Điều chỉnh chi phí vận hành",
+      "unit": "dong",
+      "value": 0,
+      "min": -10000000000,
+      "max": 10000000000,
+      "source": "preset"
+    },
+    {
+      "id": "payroll_delta",
+      "label": "Chênh quỹ lương",
+      "unit": "ratio",
+      "value": 0,
+      "min": -0.2,
+      "max": 0.3,
+      "source": "preset"
+    },
+    {
+      "id": "capex.new_branch.month",
+      "label": "Tháng chi cơ sở mới",
+      "unit": "tháng",
+      "value": 6,
+      "min": 1,
+      "max": 12,
+      "source": "preset"
+    },
+    {
+      "id": "expand.room",
+      "label": "Tháng chi thêm phòng học (0 là không làm)",
+      "unit": "tháng",
+      "value": 0,
+      "min": 0,
+      "max": 12,
+      "source": "preset"
+    }
+  ],
+  "derived": [],
+  "scenarios": [
+    {
+      "id": "conservative",
+      "label": "Thận trọng",
+      "overrides": {
+        "capacity.fillRate": 0.72,
+        "retention.renewRate": 0.56,
+        "classes.newbranch": 8
+      }
+    },
+    {
+      "id": "base",
+      "label": "Chuẩn",
+      "overrides": {}
+    },
+    {
+      "id": "stretch",
+      "label": "Bứt phá",
+      "overrides": {
+        "capacity.fillRate": 0.86,
+        "retention.renewRate": 0.68,
+        "classes.e01": 98,
+        "classes.newbranch": 14
+      }
+    }
+  ],
+  "riskOpps": [
+    {
+      "id": "r1",
+      "kind": "risk",
+      "title": "Tỷ lệ học viên đăng ký tiếp giảm 6 điểm phần trăm",
+      "owner": "Học thuật",
+      "probability": 0.3,
+      "effect": {
+        "nodeId": "retention.renewRate",
+        "delta": -0.06,
+        "mode": "add"
+      },
+      "on": false
+    },
+    {
+      "id": "r2",
+      "kind": "risk",
+      "title": "Giá thuê cơ sở tăng, chi phí vận hành thêm 0,8 tỷ",
+      "owner": "Vận hành cơ sở",
+      "probability": 0.35,
+      "effect": {
+        "nodeId": "opex_adjustment",
+        "delta": 800000000,
+        "mode": "add"
+      },
+      "on": false
+    },
+    {
+      "id": "r3",
+      "kind": "risk",
+      "title": "Lớp luyện thi mở chậm, nhu cầu giảm 12%",
+      "owner": "Tuyển sinh",
+      "probability": 0.25,
+      "effect": {
+        "nodeId": "item.e03.demand",
+        "delta": -0.12,
+        "mode": "mul"
+      },
+      "on": false
+    },
+    {
+      "id": "o1",
+      "kind": "opportunity",
+      "title": "Học phí giao tiếp tăng 5%",
+      "owner": "Tuyển sinh",
+      "probability": 0.3,
+      "effect": {
+        "nodeId": "item.e01.price",
+        "delta": 0.05,
+        "mode": "mul"
+      },
+      "on": false
+    },
+    {
+      "id": "o2",
+      "kind": "opportunity",
+      "title": "Đối tác trường học thêm lớp ngoài giờ",
+      "owner": "Tuyển sinh",
+      "probability": 0.3,
+      "effect": {
+        "nodeId": "item.e02.demand",
+        "delta": 0.1,
+        "mode": "mul"
+      },
+      "on": false
+    }
+  ],
+  "thresholds": [
+    {
+      "id": "t1",
+      "label": "Tiền mặt đủ chi",
+      "nodeId": "cash.minRunwayMonths",
+      "op": ">=",
+      "limit": 3,
+      "unit": "tháng",
+      "reason": "Giữ tối thiểu 3 tháng lương giảng viên và tiền thuê cơ sở qua mùa thấp điểm tuyển sinh"
+    },
+    {
+      "id": "t2",
+      "label": "Lấp đầy lớp",
+      "nodeId": "capacity.fillRate",
+      "op": ">=",
+      "limit": 0.7,
+      "unit": "%",
+      "reason": "Lớp dưới 70% sĩ số không đủ bù định phí giảng viên và phòng học"
+    },
+    {
+      "id": "t3",
+      "label": "Học tiếp",
+      "nodeId": "retention.renewRate",
+      "op": ">=",
+      "limit": 0.6,
+      "unit": "%",
+      "reason": "Tỷ lệ tái ghi danh trên 60% giữ chi phí tuyển sinh trong ngưỡng có lãi"
+    },
+    {
+      "id": "t4",
+      "label": "Học phí thu trước không vượt 75% tiền mặt đang có",
+      "nodeId": "wc.deferredShareOfCash",
+      "op": "<=",
+      "limit": 0.75,
+      "unit": "%",
+      "reason": "Đảm bảo tiền mặt trong két luôn phủ 100% nghĩa vụ dạy cho học phí đã thu trước kèm tối thiểu 25% đệm vốn tự có"
+    },
+    {
+      "id": "t5",
+      "label": "Dòng tiền cả năm không âm",
+      "nodeId": "cash.netAnnual",
+      "op": ">=",
+      "limit": 0,
+      "unit": "đồng",
+      "reason": "Tổng dòng tiền ròng cả năm phải từ 0 đồng trở lên để không ăn lẹm vốn gốc"
+    }
+  ],
+  "sixP": [
+    {
+      "id": "p1",
+      "p": "product",
+      "lesson": "Khóa luyện thi giữ chân tốt nhất",
+      "action": "Mở thêm lớp luyện thi cuối tuần",
+      "nodeId": "classes.e03"
+    },
+    {
+      "id": "p2",
+      "p": "price",
+      "lesson": "Chiết khấu ghi danh sớm kéo dòng tiền về trước",
+      "action": "Giữ chiết khấu 6 đến 7%",
+      "nodeId": "price_delta"
+    },
+    {
+      "id": "p3",
+      "p": "place",
+      "lesson": "Cơ sở mới cần đủ học viên mới bù chi phí",
+      "action": "Mở cơ sở thứ ba ở quý 3",
+      "nodeId": "classes.newbranch"
+    },
+    {
+      "id": "p4",
+      "p": "promotion",
+      "lesson": "Học thử chuyển ghi danh tốt qua giới thiệu",
+      "action": "Thưởng giới thiệu học viên cũ",
+      "nodeId": "capacity.fillRate"
+    },
+    {
+      "id": "p5",
+      "p": "people",
+      "lesson": "Giáo viên bản ngữ quyết định gia hạn",
+      "action": "Giữ chính sách lương cạnh tranh",
+      "nodeId": "retention.renewRate"
+    },
+    {
+      "id": "p6",
+      "p": "process",
+      "lesson": "Tiền thu trước dễ bị tiêu như lãi",
+      "action": "Tách quỹ tiền thu trước khỏi tiền hoạt động",
+      "nodeId": "wc.deferredShareOfCash"
+    }
+  ],
+  "calendar": [
+    {
+      "id": "c1",
+      "dept": "Tuyển sinh",
+      "label": "Chiến dịch hè",
+      "startMonth": 5,
+      "endMonth": 7,
+      "owner": "Trưởng tuyển sinh",
+      "nodeIds": [
+        "capacity.fillRate"
+      ]
+    },
+    {
+      "id": "c2",
+      "dept": "Vận hành cơ sở",
+      "label": "Khai trương cơ sở mới",
+      "startMonth": 5,
+      "endMonth": 7,
+      "owner": "Giám đốc vận hành",
+      "nodeIds": [
+        "capex.new_branch.month"
+      ]
+    },
+    {
+      "id": "c3",
+      "dept": "Học thuật",
+      "label": "Chuẩn hóa đánh giá đầu ra",
+      "startMonth": 1,
+      "endMonth": 4,
+      "owner": "Trưởng học thuật",
+      "nodeIds": [
+        "retention.renewRate"
+      ]
+    }
+  ],
+  "budget": [
+    {
+      "id": "b1",
+      "label": "Quảng cáo và tuyển sinh",
+      "dept": "Marketing",
+      "isCapex": false,
+      "amount": 4500000000,
+      "startMonth": 1,
+      "endMonth": 12
+    },
+    {
+      "id": "b2",
+      "label": "Thuê trụ sở và điện nước",
+      "dept": "Vận hành cơ sở",
+      "isCapex": false,
+      "amount": 2400000000,
+      "startMonth": 1,
+      "endMonth": 12
+    },
+    {
+      "id": "b3",
+      "label": "Phần mềm quản lý lớp",
+      "dept": "Vận hành cơ sở",
+      "isCapex": false,
+      "amount": 900000000,
+      "startMonth": 1,
+      "endMonth": 12
+    },
+    {
+      "id": "b4",
+      "label": "Chi phí chung khác",
+      "dept": "Tài chính",
+      "isCapex": false,
+      "amount": 1200000000,
+      "startMonth": 1,
+      "endMonth": 12
+    },
+    {
+      "id": "b5",
+      "activityId": "new_branch",
+      "label": "Cơ sở mới",
+      "dept": "Vận hành cơ sở",
+      "isCapex": true,
+      "amount": 3000000000,
+      "startMonth": 6,
+      "endMonth": 6,
+      "monthNode": "capex.new_branch.month"
+    }
+  ],
+  "staff": [
+    {
+      "id": "s1",
+      "name": "Tuyển sinh",
+      "costBucket": "opex",
+      "headcountBase": 18,
+      "headcountPlan": 20,
+      "hireMonth": 4,
+      "monthlyCostPerHead": 14000000
+    },
+    {
+      "id": "s2",
+      "name": "Học thuật",
+      "costBucket": "in_unit_cost",
+      "headcountBase": 64,
+      "headcountPlan": 68,
+      "hireMonth": 6,
+      "monthlyCostPerHead": 18000000
+    },
+    {
+      "id": "s3",
+      "name": "Vận hành cơ sở",
+      "costBucket": "opex",
+      "headcountBase": 26,
+      "headcountPlan": 28,
+      "hireMonth": 6,
+      "monthlyCostPerHead": 9000000
+    },
+    {
+      "id": "s4",
+      "name": "Marketing",
+      "costBucket": "opex",
+      "headcountBase": 8,
+      "headcountPlan": 9,
+      "hireMonth": 3,
+      "monthlyCostPerHead": 15000000
+    },
+    {
+      "id": "s5",
+      "name": "Tài chính",
+      "costBucket": "opex",
+      "headcountBase": 6,
+      "headcountPlan": 6,
+      "hireMonth": 1,
+      "monthlyCostPerHead": 15000000
+    }
+  ],
+  "actuals": [],
+  "memory": {
+    "overrides": [],
+    "decisions": [],
+    "notes": [],
+    "tasks": []
+  }
+}
