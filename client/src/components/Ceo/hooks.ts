@@ -8,6 +8,11 @@ function matches(query: string): boolean {
     : false;
 }
 
+/** Scroll behaviour for a programmatic jump: instant when the owner asked the system for less motion. */
+export function scrollBehavior(): ScrollBehavior {
+  return matches('(prefers-reduced-motion: reduce)') ? 'auto' : 'smooth';
+}
+
 /** True at phone width (the bottom-sheet layout), kept in sync with the CSS breakpoint. */
 export function usePhone(): boolean {
   const [phone, setPhone] = useState(() => matches(PHONE_QUERY));

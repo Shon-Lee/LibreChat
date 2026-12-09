@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
 import { Upload, SlidersHorizontal, MessageSquare } from 'lucide-react';
 import { aop } from 'librechat-data-provider';
+import { isEstimateSource } from './docGuide';
+import { formatFactDisplay } from './parts';
 import { useAopGraph } from '../aop';
 
 const GOALSEEK_SHOCK = 0.12;
@@ -212,21 +214,11 @@ export default function DataChatArtifactView() {
               <tbody>
                 {aop.QUESTION_ORDER.map((k) => {
                   const f = intakeV2.facts[k];
-                  const numVal = typeof f.value === 'number' ? f.value : 0;
                   const valStr =
                     f.value === null || f.value === ''
                       ? 'Theo mẫu khởi tạo'
-                      : k === 'name'
-                        ? String(f.value)
-                        : k === 'staff'
-                          ? `${aop.fmtNumber(numVal, 0)} ${f.unit}`
-                          : `${aop.fmtNumber(numVal, numVal !== 0 && Math.abs(numVal) < 1 ? 2 : 1)}${
-                              f.unit === '%' ? '%' : ` ${f.unit}`
-                            }`;
-                  const isEst =
-                    f.source.includes('Ước') ||
-                    f.source.includes('mẫu') ||
-                    f.source.includes('Mô phỏng');
+                      : formatFactDisplay(k, f);
+                  const isEst = isEstimateSource(f.source);
                   return (
                     <tr key={k}>
                       <td className="al-l">

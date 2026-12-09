@@ -68,7 +68,7 @@ import LockBar from './LockBar';
 import { usePlanState } from './state';
 import { PLAN_PATHS } from '../paths';
 import { useLocalize } from '~/hooks';
-import { usePhone } from '../hooks';
+import { scrollBehavior, usePhone } from '../hooks';
 import { useCeo } from '../context';
 
 export type BoardSection = 'sbsc' | 'week' | 'pva';
@@ -438,7 +438,7 @@ export default function Board({
     setCollapsedGroups((prev) => ({ ...prev, [initialLayer]: false }));
     const node = document.getElementById(`cos-sbsc-${initialLayer}`);
     if (node && typeof node.scrollIntoView === 'function') {
-      node.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      node.scrollIntoView({ block: 'start', behavior: scrollBehavior() });
     }
   }, [initialLayer]);
 

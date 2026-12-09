@@ -1,5 +1,6 @@
 import { aop } from 'librechat-data-provider';
 import type { KeyboardEvent } from 'react';
+import { isEstimateSource } from './docGuide';
 import { CEO_PRODUCT_NAME } from '../paths';
 
 export function BrandButton({ onClick }: { onClick: () => void }) {
@@ -24,7 +25,7 @@ export function AdvisorLabel({ text }: { text: string }) {
 
 /** Sources that are simulated or estimated read as "check this" (amber); the owner's own input reads as settled (green). */
 export function sourceTone(source: string): 'warn' | 'good' {
-  return /Ước|Mô phỏng|mẫu/i.test(source) ? 'warn' : 'good';
+  return isEstimateSource(source) ? 'warn' : 'good';
 }
 
 export function formatFactValue(key: aop.FactKey, entry: aop.FactEntry): string {
@@ -40,6 +41,23 @@ export function formatFactValue(key: aop.FactKey, entry: aop.FactEntry): string 
   }
   const digits = num !== 0 && Math.abs(num) < 1 ? 2 : 1;
   return `${aop.fmtNumber(num, digits)}${entry.unit === '%' ? '%' : ` ${entry.unit}`}`;
+}
+
+/**
+ * An estimated fact (industry estimate, website simulation or sample data) is rounded to two
+ * significant figures and marked "khoảng", so it never reads like a figure from the books.
+ */
+export function formatFactDisplay(key: aop.FactKey, entry: aop.FactEntry): string {
+  if (typeof entry.value !== 'number' || entry.value === 0 || !isEstimateSource(entry.source)) {
+    return formatFactValue(key, entry);
+  }
+  const rounded = Number(entry.value.toPrecision(2));
+  let digits = 0;
+  if (!Number.isInteger(rounded)) {
+    digits = Math.abs(rounded) < 1 ? 2 : 1;
+  }
+  const unit = entry.unit === '%' ? '%' : ` ${entry.unit}`;
+  return `khoảng ${aop.fmtNumber(rounded, digits)}${unit}`;
 }
 
 export function greetingFor(date: Date): string {

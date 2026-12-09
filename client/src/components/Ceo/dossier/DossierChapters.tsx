@@ -3,6 +3,7 @@ import type { CeoDossierTone, CeoStrategyDossier } from 'librechat-data-provider
 import type { ReactNode } from 'react';
 import type { TranslationKeys } from '~/hooks/useLocalize';
 import { useLocalize } from '~/hooks';
+import { scrollBehavior } from '../hooks';
 
 const SEGMENT_ROW: Record<string, 'win' | 'drop' | undefined> = { good: 'win', bad: 'drop' };
 export type DossierChapterKey = 'c1' | 'c2' | 'c3' | 'c4' | 'c5' | 'c6' | 'app';
@@ -1004,7 +1005,7 @@ export default function DossierReader({
     (key: DossierChapterKey) => {
       const node = document.getElementById(sectionId(key));
       if (node && typeof node.scrollIntoView === 'function') {
-        node.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        node.scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
       }
     },
     [sectionId],

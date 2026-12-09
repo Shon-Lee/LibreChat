@@ -1,7 +1,14 @@
 import { useState, useEffect, useRef } from 'react';
 import { aop } from 'librechat-data-provider';
 import { Shield, ArrowRight } from 'lucide-react';
-import { AdvisorLabel, BrandButton, formatFactValue, isComposing, sourceTone } from './parts';
+import {
+  AdvisorLabel,
+  BrandButton,
+  formatFactDisplay,
+  formatFactValue,
+  isComposing,
+  sourceTone,
+} from './parts';
 import { useResetGuard } from './ResetGuard';
 import { useAopGraph } from '../aop';
 
@@ -537,7 +544,7 @@ export default function Questions() {
                   </div>
                   <div className="ci-fact-row">
                     <span className={key === 'name' ? 'ci-fact-value' : 'ci-fact-value ci-num'}>
-                      {formatFactValue(key, entry)}
+                      {formatFactDisplay(key, entry)}
                     </span>
                     <button
                       type="button"
