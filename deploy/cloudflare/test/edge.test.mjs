@@ -32,12 +32,63 @@ test('demo session sets HttpOnly cookie', async () => {
   assert.ok(token);
 });
 
-test('companies seeded with Bao Bì Phú An', async () => {
+test('a fresh session starts on the start screen: one empty company, no sample', async () => {
   const { res, data } = await call('GET', '/api/ceo/companies');
   assert.equal(res.status, 200);
+  assert.equal(data.items.length, 1);
+  assert.notEqual(data.items[0].name, 'Bao Bì Phú An');
+  const docs = await call('GET', `/api/ceo/companies/${data.items[0].id}/docs`);
+  assert.equal((docs.data.items ?? docs.data).length, 0);
+});
+
+test('the sample opens only on request, inside the caller own space', async () => {
+  const sample = await call('POST', '/api/ceo/demo-sample', {});
+  assert.equal(sample.res.status, 200);
+  const { data } = await call('GET', '/api/ceo/companies');
   const c = data.items.find((x) => x.name === 'Bao Bì Phú An');
   assert.ok(c);
   companyId = c.id;
+});
+
+test('two sessions never see each other, a returning cookie keeps its own space', async () => {
+  const open = async (cookie) => {
+    const res = await fetch(`${BASE}/api/ceo/demo-session`, { method: 'POST', headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}) }, body: '{}' });
+    const set = res.headers.get('set-cookie') || '';
+    const refresh = /refreshToken=([^;]+)/.exec(set)?.[1] ?? '';
+    return { res, token: (await res.json()).token, cookie: `refreshToken=${refresh}` };
+  };
+  const as = (t) => async (path, init = {}) => {
+    const res = await fetch(`${BASE}${path}`, { ...init, headers: { authorization: `Bearer ${t}`, 'content-type': 'application/json' } });
+    return { res, data: await res.json() };
+  };
+  const a = await open();
+  const b = await open();
+  const askA = as(a.token);
+  const askB = as(b.token);
+  const listA = (await askA('/api/ceo/companies')).data.items;
+  const listB = (await askB('/api/ceo/companies')).data.items;
+  assert.equal(listA.length, 1);
+  assert.equal(listB.length, 1);
+  assert.notEqual(listA[0].id, listB[0].id);
+  // B cannot read A's company, nor its saved plan.
+  assert.equal((await askB(`/api/ceo/companies/${listA[0].id}/overview`)).res.status, 404);
+  assert.notEqual((await askB(`/api/ceo/companies/${listA[0].id}/aop`)).res.status, 200);
+  // A's own cookie brings A back, not a new visitor; the seeded demo workspace of `token` is not shared either.
+  const again = await open(a.cookie);
+  assert.equal((await as(again.token)('/api/ceo/companies')).data.items[0].id, listA[0].id);
+  assert.ok(!listA.concat(listB).some((c) => c.id === companyId));
+  // A refresh with no cookie also starts a new empty visitor instead of the sample.
+  const refresh = await fetch(`${BASE}/api/auth/refresh`, { method: 'POST' });
+  assert.equal(refresh.status, 200);
+  const fresh = (await as((await refresh.json()).token)('/api/ceo/companies')).data.items;
+  assert.equal(fresh.length, 1);
+  assert.notEqual(fresh[0].name, 'Bao Bì Phú An');
+});
+
+test('the SPA pinned-order list is an array', async () => {
+  const { res, data } = await call('GET', '/api/user/settings/pinned-order');
+  assert.equal(res.status, 200);
+  assert.ok(Array.isArray(data));
 });
 
 test('overview + docs contain a locked plan', async () => {

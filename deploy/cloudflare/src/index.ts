@@ -10,6 +10,7 @@ import {
 import { publicUser, startupConfig } from './boot';
 import { buildHandlers } from './handlers';
 import { ensureDemoWorkspace } from './seed';
+import { createAnonUser } from './anon';
 import { ingestPlanDossier } from './edge-knowledge';
 import { runHandler } from './shim';
 import { ingestUploadedFile } from './upload';
@@ -97,33 +98,37 @@ const EMPTY_LISTS: Record<string, unknown> = {
   '/api/search/enable': false,
   '/api/agents/chat/active': { activeJobIds: [] },
   '/api/user/settings/favorites': [],
-  '/api/user/settings/pinned-order': { order: [] },
+  /* The SPA types this as string[] and iterates it; an object here crashes the sidebar render. */
+  '/api/user/settings/pinned-order': [],
 };
 
 const json = (body: unknown, status = 200, headers?: HeadersInit) =>
   Response.json(body, { status, headers });
 const noStore = { 'Cache-Control': 'no-store' };
 
-async function demoUser(env: Env) {
-  const email = (env.CEO_OS_DEMO_EMAIL || 'demo@ceo-os.local').trim().toLowerCase();
-  const found = await env.DB.prepare('SELECT * FROM users WHERE email = ?').bind(email).first<{
-    id: string;
-    email: string;
-    name: string;
-    created_at: string;
-  }>();
-  if (found) return found;
-  const row = { id: newId(), email, name: 'Anh Phú', created_at: new Date().toISOString() };
-  await env.DB.prepare(
-    'INSERT OR IGNORE INTO users (id, email, name, created_at) VALUES (?, ?, ?, ?)',
-  )
-    .bind(row.id, row.email, row.name, row.created_at)
-    .run();
-  const stored = await env.DB.prepare('SELECT * FROM users WHERE email = ?')
-    .bind(email)
-    .first<typeof row>();
-  return stored ?? row;
+/**
+ * Public demo entry: a valid refresh cookie keeps its own anonymous visitor; a missing, expired or
+ * legacy shared-demo cookie gets a new one. Capped per IP per hour so D1 cannot be spammed.
+ */
+async function anonSession(request: Request, env: Env): Promise<Response> {
+  const cookie = readCookie(request.headers.get('Cookie'), REFRESH_COOKIE);
+  const userId = cookie ? await verifyToken(await sessionKey(env), cookie, 'refresh') : null;
+  const own = userId ? await userById(env, userId) : null;
+  if (own && own.email !== SHARED_DEMO_EMAIL(env)) return sessionResponse(env, own.id);
+  const created = await createAnonUser(env, request.headers.get('CF-Connecting-IP') ?? '');
+  if (!created.ok) {
+    return json(
+      { code: created.error.code, message: 'Too many new visitors from this network' },
+      429,
+      { ...noStore, 'Retry-After': '3600' },
+    );
+  }
+  return sessionResponse(env, created.userId);
 }
+
+/** The retired shared account: cookies still pointing at it are replaced, never reused. */
+const SHARED_DEMO_EMAIL = (env: Env) =>
+  (env.CEO_OS_DEMO_EMAIL || 'demo@ceo-os.local').trim().toLowerCase();
 
 async function userById(env: Env, id: string) {
   return env.DB.prepare('SELECT * FROM users WHERE id = ?')
@@ -177,9 +182,15 @@ async function handleCeo(
   const path = url.pathname.slice('/api/ceo'.length) || '/';
   if (request.method === 'POST' && path === '/demo-session') {
     if (env.ALLOW_DEMO_SESSION !== 'true') return json({ code: 'CEO_NOT_FOUND' }, 404, noStore);
-    const user = await demoUser(env);
-    await ensureDemoWorkspace(env, ctx, user.id);
-    return sessionResponse(env, user.id);
+    return anonSession(request, env);
+  }
+  if (request.method === 'POST' && path === '/demo-sample') {
+    // The finished Phú An story, built inside the caller's own space on request.
+    const sampleUser = await authenticate(request, env);
+    if (!sampleUser) return json({ code: 'CEO_UNAUTHORIZED' }, 401, noStore);
+    if (env.ALLOW_DEMO_SESSION !== 'true') return json({ code: 'CEO_NOT_FOUND' }, 404, noStore);
+    await ensureDemoWorkspace(env, ctx, sampleUser);
+    return json({ ok: true }, 200, noStore);
   }
   const publicToken = /^\/public\/dossier\/([^/]+)$/.exec(path);
   if (request.method === 'GET' && publicToken) {
@@ -283,7 +294,8 @@ async function handleApi(
     return handleCeo(request, env, ctx, url);
   if (method === 'GET' && pathname === '/api/config')
     return json(startupConfig(url.origin), 200, noStore);
-  if (method === 'GET' && pathname === '/api/banner') return json([], 200, noStore);
+  // LibreChat reads any truthy body as a banner and draws an empty dismissible strip; none is null.
+  if (method === 'GET' && pathname === '/api/banner') return json(null, 200, noStore);
   if (method === 'GET' && pathname === '/api/endpoints') return json({}, 200, noStore);
   if (method === 'GET' && pathname === '/api/models') return json({}, 200, noStore);
   if (method === 'GET' && pathname in EMPTY_LISTS) return json(EMPTY_LISTS[pathname], 200, noStore);
@@ -295,16 +307,10 @@ async function handleApi(
     );
   }
   if (method === 'POST' && pathname === '/api/auth/refresh') {
+    if (env.ALLOW_DEMO_SESSION === 'true') return anonSession(request, env);
     const cookie = readCookie(request.headers.get('Cookie'), REFRESH_COOKIE);
-    const key = await sessionKey(env);
-    const userId = cookie ? await verifyToken(key, cookie, 'refresh') : null;
+    const userId = cookie ? await verifyToken(await sessionKey(env), cookie, 'refresh') : null;
     if (userId) return sessionResponse(env, userId);
-    // Public demo: a visitor without a session enters the shared demo workspace directly.
-    if (env.ALLOW_DEMO_SESSION === 'true') {
-      const user = await demoUser(env);
-      await ensureDemoWorkspace(env, ctx, user.id);
-      return sessionResponse(env, user.id);
-    }
     return json({ message: 'Refresh token not provided' }, 401, noStore);
   }
   if (method === 'POST' && pathname === '/api/auth/logout') {
