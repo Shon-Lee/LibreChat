@@ -30,6 +30,7 @@ import { ESTIMATE_CHIP_LABEL, adviseDoc, countEstimatedFacts } from './intake/do
 import { useCeoDocsQuery, useCeoThreadsQuery } from '~/data-provider';
 import { CEO_PRODUCT_NAME, chatPath, PLAN_PATHS } from './paths';
 import { INDUSTRY_SHORT, formatDate } from './format';
+import { useResetGuard } from './intake/ResetGuard';
 import { useOptionalAopGraph } from './aop';
 import { useLocalize } from '~/hooks';
 import './intake/intake.css';
@@ -133,7 +134,9 @@ function ArtifactProgressSidebar({
     openIntakeEditorFromStudio,
     setIntakeOpen,
     startNewIntakeReset,
+    previousVersion,
   } = aopCtx;
+  const reset = useResetGuard({ companyName: aopCompany.name, intakeV2, previousVersion });
   const doneCount = aop.countConfirmedArtifacts(intakeV2.artifacts);
   const estimatedFacts = countEstimatedFacts(intakeV2.facts);
 
@@ -284,10 +287,15 @@ function ArtifactProgressSidebar({
         <button type="button" className="ci-sb-foot-btn" onClick={() => setIntakeOpen(true)}>
           Sổ sách
         </button>
-        <button type="button" className="ci-sb-foot-btn" onClick={startNewIntakeReset}>
+        <button
+          type="button"
+          className="ci-sb-foot-btn"
+          onClick={() => reset.guard(startNewIntakeReset)}
+        >
           + Mới
         </button>
       </div>
+      {reset.dialog}
     </aside>
   );
 }

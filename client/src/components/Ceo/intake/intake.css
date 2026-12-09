@@ -1603,6 +1603,10 @@
   flex-direction: column;
 }
 
+.cos .ci-dialog[data-size='sm'] {
+  width: min(460px, 100%);
+}
+
 .cos .ci-dialog-head {
   padding: 18px 20px 16px;
   border-bottom: 1px solid var(--ci-line);

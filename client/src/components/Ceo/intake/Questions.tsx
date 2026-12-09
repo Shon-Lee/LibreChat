@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { aop } from 'librechat-data-provider';
 import { Shield, ArrowRight } from 'lucide-react';
 import { AdvisorLabel, BrandButton, formatFactValue, isComposing, sourceTone } from './parts';
+import { useResetGuard } from './ResetGuard';
 import { useAopGraph } from '../aop';
 
 type SummaryForm = Pick<
@@ -53,7 +54,10 @@ export default function Questions() {
     estimateMissingIntakeFacts,
     editIntakeFactInline,
     returnToStudioFromIntakeEditor,
+    company,
+    previousVersion,
   } = useAopGraph();
+  const reset = useResetGuard({ companyName: company.name, intakeV2, previousVersion });
 
   const [summaryForm, setSummaryForm] = useState<SummaryForm | null>(null);
   const [summaryNotice, setSummaryNotice] = useState<string | null>(null);
@@ -172,7 +176,7 @@ export default function Questions() {
     <div className="ci-root" data-intake-stage="intake">
       <header className="ci-topbar" data-bordered="true">
         <div className="ci-topbar-left">
-          <BrandButton onClick={startNewIntakeReset} />
+          <BrandButton onClick={() => reset.guard(startNewIntakeReset)} />
           <span className="ci-crumb-sep" aria-hidden="true">
             /
           </span>
@@ -191,7 +195,11 @@ export default function Questions() {
           <button type="button" className="ci-ghost-link" onClick={() => setIntakeOpen(true)}>
             Nhập từ sổ sách có sẵn
           </button>
-          <button type="button" className="ci-btn ci-btn-sm" onClick={startNewIntakeReset}>
+          <button
+            type="button"
+            className="ci-btn ci-btn-sm"
+            onClick={() => reset.guard(startNewIntakeReset)}
+          >
             + Công ty hoặc tệp mới
           </button>
         </div>
@@ -576,6 +584,7 @@ export default function Questions() {
           </div>
         </aside>
       </div>
+      {reset.dialog}
     </div>
   );
 }

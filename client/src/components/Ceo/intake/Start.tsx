@@ -2,8 +2,9 @@ import { useRef, useState } from 'react';
 import { aop } from 'librechat-data-provider';
 import { Paperclip, ArrowRight, FileSpreadsheet, X } from 'lucide-react';
 import type { AttachedIntakeFilePayload } from '../aop';
-import { readIntakeFile } from './files';
 import { BrandButton, isComposing } from './parts';
+import { useResetGuard } from './ResetGuard';
+import { readIntakeFile } from './files';
 import { useAopGraph } from '../aop';
 
 const SAMPLE_STORY =
@@ -18,7 +19,9 @@ export default function Start() {
     startNewIntakeReset,
     submitFrontDoorInput,
     openReturningHome,
+    previousVersion,
   } = useAopGraph();
+  const reset = useResetGuard({ companyName: company.name, intakeV2, previousVersion });
 
   const [draft, setDraft] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -63,10 +66,21 @@ export default function Start() {
     setAttached(null);
   };
 
+  /** A new input replaces the current company, so ask first when there is work on screen. */
+  const send = (overrideText?: string) => {
+    const text = overrideText ?? draft;
+    const hasInput = text.trim() !== '' || (overrideText === undefined && attached != null);
+    if (!hasInput) {
+      void submit(overrideText);
+      return;
+    }
+    reset.guard(() => void submit(overrideText));
+  };
+
   return (
     <div className="ci-root" data-intake-stage="start">
       <header className="ci-topbar" data-bordered="false">
-        <BrandButton onClick={startNewIntakeReset} />
+        <BrandButton onClick={() => reset.guard(startNewIntakeReset)} />
         <div className="ci-topbar-right">
           <button
             type="button"
@@ -106,7 +120,7 @@ export default function Start() {
             }}
             onSubmit={(e) => {
               e.preventDefault();
-              void submit();
+              send();
             }}
           >
             <label htmlFor="ci-frontdoor-input" className="sr-only">
@@ -125,7 +139,7 @@ export default function Start() {
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey && !isComposing(e)) {
                   e.preventDefault();
-                  void submit();
+                  send();
                 }
               }}
             />
@@ -189,11 +203,7 @@ export default function Start() {
 
           <div className="ci-example-row">
             <span>Thử ví dụ mẫu:</span>
-            <button
-              type="button"
-              className="ci-text-link"
-              onClick={() => void submit('baobiphuan.vn')}
-            >
+            <button type="button" className="ci-text-link" onClick={() => send('baobiphuan.vn')}>
               baobiphuan.vn
             </button>
             <span className="ci-example-sep" aria-hidden="true">
@@ -202,18 +212,14 @@ export default function Start() {
             <button
               type="button"
               className="ci-text-link"
-              onClick={() => void submit('anhngusaomai.edu.vn')}
+              onClick={() => send('anhngusaomai.edu.vn')}
             >
               anhngusaomai.edu.vn
             </button>
             <span className="ci-example-sep" aria-hidden="true">
               ·
             </span>
-            <button
-              type="button"
-              className="ci-text-link"
-              onClick={() => void submit(SAMPLE_STORY)}
-            >
+            <button type="button" className="ci-text-link" onClick={() => send(SAMPLE_STORY)}>
               lời kể mẫu
             </button>
           </div>
@@ -226,6 +232,7 @@ export default function Start() {
           </button>
         </div>
       </main>
+      {reset.dialog}
     </div>
   );
 }
