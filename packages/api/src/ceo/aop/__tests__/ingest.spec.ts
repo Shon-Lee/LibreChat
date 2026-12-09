@@ -227,7 +227,8 @@ describe('Phase 4 + Phase 5 ingestion, persistence & 5-archetype onboarding', ()
   });
 
   it('persists ingested batches, CEO driver overrides and signed 6A baseline across REST calls while rejecting rollup overrides', async () => {
-    let savedStore: { company: aop.CompanyT; batches: unknown[] } | null = null;
+    type SavedStore = { company: aop.CompanyT; batches: unknown[] };
+    let savedStore = null as SavedStore | null;
     const db = {
       getCeoCompany: async () => sampleHostCompany,
       getCeoAopModel: async () => savedStore,
