@@ -1,5 +1,6 @@
 import { Component, Fragment, createContext, useContext, useEffect } from 'react';
 import { AlertTriangle } from 'lucide-react';
+import { request } from 'librechat-data-provider';
 import type { ReactNode } from 'react';
 import { useAopGraph } from './GraphProvider';
 
@@ -69,12 +70,15 @@ export default class PlanBoundary extends Component<Props, State> {
     }
     if (previous && typeof fetch === 'function') {
       try {
-        await fetch(`/api/ceo/companies/${encodeURIComponent(companyId)}/aop`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          credentials: 'include',
-          body: previous,
-        });
+        await request.authenticatedFetch(
+          `/api/ceo/companies/${encodeURIComponent(companyId)}/aop`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',
+            body: previous,
+          },
+        );
       } catch {
         /* offline keeps the restored local copy authoritative */
       }

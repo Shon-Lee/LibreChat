@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { aop } from 'librechat-data-provider';
+import { aop, request } from 'librechat-data-provider';
 import type { CeoCompany } from 'librechat-data-provider';
 import PlanBoundary, { PlanCheckpoint } from '../Boundary';
 import { AopGraphProvider } from '../GraphProvider';
@@ -97,6 +97,13 @@ describe('PlanBoundary', () => {
     expect(alert).not.toHaveTextContent('item.o01.demand');
     expect(localStorage.getItem(KEY)).toBe(BROKEN);
 
+    const original = global.fetch;
+    const bare = jest.fn();
+    global.fetch = bare as unknown as typeof fetch;
+    const authed = jest
+      .spyOn(request, 'authenticatedFetch')
+      .mockResolvedValue({ ok: true, json: async () => ({}) } as unknown as Response);
+
     explode = false;
     fireEvent.click(screen.getByRole('button', { name: 'Quay lại bản trước' }));
 
@@ -104,5 +111,11 @@ describe('PlanBoundary', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     const restored = JSON.parse(localStorage.getItem(KEY) ?? '{}') as { company?: { id?: string } };
     expect(restored.company?.id).toBe(host.id);
+    expect(authed).toHaveBeenCalledWith(
+      `/api/ceo/companies/${host.id}/aop`,
+      expect.objectContaining({ method: 'POST' }),
+    );
+    expect(bare).not.toHaveBeenCalled();
+    global.fetch = original;
   });
 });

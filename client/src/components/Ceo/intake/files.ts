@@ -1,4 +1,4 @@
-import { aop } from 'librechat-data-provider';
+import { aop, request } from 'librechat-data-provider';
 
 type ParsedOk = Extract<aop.ParsedIntakeSpreadsheetResult, { ok: true }>;
 type ProfileUnits = Pick<aop.IntakeCompanyProfile, 'wcLabel' | 'unitName'>;
@@ -31,18 +31,21 @@ export async function readIntakeFile(
 
   if (ext === 'xlsx' || ext === 'xls') {
     try {
-      const res = await fetch(`/api/ceo/companies/${encodeURIComponent(companyId)}/aop/ingest`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({
-          kind: 'intake_xlsx',
-          sourceName: file.name,
-          base64: toBase64(await file.arrayBuffer()),
-          wcLabel: units.wcLabel,
-          unitName: units.unitName,
-        }),
-      });
+      const res = await request.authenticatedFetch(
+        `/api/ceo/companies/${encodeURIComponent(companyId)}/aop/ingest`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({
+            kind: 'intake_xlsx',
+            sourceName: file.name,
+            base64: toBase64(await file.arrayBuffer()),
+            wcLabel: units.wcLabel,
+            unitName: units.unitName,
+          }),
+        },
+      );
       const data = (await res.json()) as aop.ParsedIntakeSpreadsheetResult & { message?: string };
       if (!res.ok || !data.ok) {
         const fallback = 'error' in data ? data.error : 'Không đọc được tệp Excel đã chọn.';
