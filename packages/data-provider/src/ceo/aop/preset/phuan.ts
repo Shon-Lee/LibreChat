@@ -233,7 +233,7 @@ export function buildPhuAn(): CompanyT {
   }
   return finish('manufacturing_b2b', {
     id: 'phu-an',
-    name: 'Bao bì Phú An',
+    name: 'Bao Bì Phú An',
     asOf: '2026-11-30',
     isDemo: true,
     fiscalYear: 2027,

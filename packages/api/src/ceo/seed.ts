@@ -36,14 +36,14 @@ const demoCompanyFields = () => ({
   name: CEO_DEMO_COMPANY_NAME,
   industry: 'manufacturing' as const,
   region: 'Bình Dương',
-  headcount: 46,
-  revenueLastYear: 18.2e9,
-  cashOnHand: 3.1e9,
-  monthlyFixedCost: 620e6,
+  headcount: 214,
+  revenueLastYear: 186.4e9,
+  cashOnHand: 29e9,
+  monthlyFixedCost: 1.65e9,
   description:
-    'Xưởng in và sản xuất thùng carton, túi giấy cho các nhà máy thực phẩm và đồ gia dụng ở Bình Dương. ' +
-    'Khách chính là 12 nhà máy quen, đơn hàng theo mùa, cao điểm từ tháng 8 đến Tết.',
-  roles: ceoDefaultRoles('manufacturing', 46),
+    'Sản xuất thùng carton và bao bì giấy cho nhà máy thực phẩm, thủy sản đông lạnh, dược phẩm ở Bình Dương. ' +
+    'Bán trực tiếp theo hợp đồng và qua 25 đại lý khu vực, đơn hàng theo mùa, cao điểm từ tháng 8 đến Tết.',
+  roles: ceoDefaultRoles('manufacturing', 214),
 });
 
 /**

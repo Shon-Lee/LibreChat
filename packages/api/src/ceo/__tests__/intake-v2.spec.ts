@@ -37,7 +37,7 @@ describe('CEO OS Chat-First Intake v2 API layer (0-value preservation, SSRF & PI
     const demo = await inspectPublicWebsiteForIntake('https://baobiphuan.vn');
     expect(demo.ok).toBe(true);
     if (demo.ok) {
-      expect(demo.profile.name).toBe('Bao bì Phú An');
+      expect(demo.profile.name).toBe('Bao Bì Phú An');
       expect(demo.facts.revenue.value).toBeNull();
     }
 

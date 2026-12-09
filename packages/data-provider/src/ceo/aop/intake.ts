@@ -517,7 +517,7 @@ export const DEMO_WEBSITE_PROFILES: Record<
       sourceInput: 'baobiphuan.vn',
       isSimulatedWebsite: true,
       unreachableUrl: false,
-      name: 'Bao bì Phú An',
+      name: 'Bao Bì Phú An',
       industry: 'Sản xuất thùng carton và bao bì giấy cho nhà máy',
       products: 'Thùng giấy 3 lớp, 5 lớp, hộp in màu và thùng chống ẩm kho lạnh',
       channels: 'Bán trực tiếp theo hợp đồng cho nhà máy và qua 25 đại lý khu vực',
@@ -527,8 +527,8 @@ export const DEMO_WEBSITE_PROFILES: Record<
       wcLabel: 'Công nợ khách chưa thu',
     },
     initialFacts: {
-      name: { value: 'Bao bì Phú An', source: 'Mô phỏng từ website' },
-      staff: { value: 218, source: 'Mô phỏng từ website' },
+      name: { value: 'Bao Bì Phú An', source: 'Mô phỏng từ website' },
+      staff: { value: 214, source: 'Mô phỏng từ website' },
       volume: { value: 18.4, source: 'Mô phỏng từ website' },
     },
   },
@@ -2006,7 +2006,7 @@ export function buildCompanyFromIntakeFacts(
     (facts.fixedCost.value === null || Number(facts.fixedCost.value) === 1.65) &&
     (facts.cash.value === null || Number(facts.cash.value) === 29) &&
     (facts.wc.value === null || Number(facts.wc.value) === 27.6) &&
-    (facts.staff.value === null || Number(facts.staff.value) === 218);
+    (facts.staff.value === null || Number(facts.staff.value) === 214);
 
   if (!isExactDefaultPhuAn) {
     if (tabularRows && tabularRows.length > 0) {
