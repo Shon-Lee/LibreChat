@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { ceoScreenSpan } from './ceo-layout';
 
 const SIDEBAR = 'Danh sách 11 tài liệu, mở tài liệu nào cũng được';
 const ESTIMATE_CHIP = 'Không rõ, ước theo ngành giúp';
@@ -300,6 +301,33 @@ test.describe('CEO OS chat-first intake v2', () => {
         );
       }
     }
+    expect(errors).toEqual([]);
+  });
+
+  test('at 1440x900 the start screen and the studio use the whole width, and "Hôm nay" stays on one line beside its date', async ({
+    page,
+  }) => {
+    const errors = watchErrors(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(page.locator('[data-intake-stage="start"]')).toBeVisible();
+    expect(await ceoScreenSpan(page), 'start screen').toBeGreaterThanOrEqual(1400);
+
+    await startFromSample(page, 'baobiphuan.vn');
+    expect(await ceoScreenSpan(page), 'studio').toBeGreaterThanOrEqual(1400);
+    const host = await page.locator('.cos > .cos-modal-host').evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      return { display: getComputedStyle(el).display, width: box.width };
+    });
+    expect(host).toEqual({ display: 'contents', width: 0 });
+
+    const today = itemOf(page, 'today');
+    await answerWith(page, ESTIMATE_CHIP).click();
+    await confirmButton(page).click();
+    await expect(today.locator('.ci-sb-date')).toHaveText(SIDEBAR_DATE);
+    const title = today.locator('.ci-sb-item-title');
+    const lineHeight = await title.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight));
+    expect((await title.boundingBox())?.height ?? 0).toBeLessThan(lineHeight * 1.5);
+    await page.screenshot({ path: `${SHOT_DIR}/07-full-width-1440.png` });
     expect(errors).toEqual([]);
   });
 

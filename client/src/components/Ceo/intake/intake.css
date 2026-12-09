@@ -1332,9 +1332,10 @@
   background: transparent;
   color: var(--ci-ink2);
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 4px 6px;
   cursor: pointer;
   text-align: left;
   font-size: 13px;
@@ -1352,7 +1353,10 @@
   font-weight: 600;
 }
 
+/* The title keeps at least 8em; when the date and tags do not fit beside it they move to a
+ * second line instead of squeezing the title to one letter per line. */
 .cos .ci-sb-item-main {
+  flex: 1 1 8em;
   display: inline-flex;
   align-items: flex-start;
   gap: 9px;
@@ -1360,12 +1364,13 @@
 }
 
 .cos .ci-sb-item-title {
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
   line-height: 1.35;
 }
 
 .cos .ci-sb-tags {
   flex: 0 0 auto;
+  margin-left: auto;
   display: inline-flex;
   align-items: center;
   gap: 4px;

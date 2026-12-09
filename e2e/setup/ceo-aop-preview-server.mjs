@@ -104,13 +104,10 @@ import type { CeoCompany } from 'librechat-data-provider';
 import { CeoProvider } from '${normClient}/src/components/Ceo/context';
 import LiquidSidebar from '${normClient}/src/components/Ceo/LiquidSidebar';
 import { parseRoute } from '${normClient}/src/components/Ceo/paths';
-import {
-  AopGraphProvider,
-  AopWorkspaceShell,
-  DataIntakeModal,
-} from '${normClient}/src/components/Ceo/aop';
+import { AopGraphProvider, AopWorkspaceShell } from '${normClient}/src/components/Ceo/aop';
 import type { UnifiedPlanSpace } from '${normClient}/src/components/Ceo/aop';
 import { CeoChatIntakeStudio } from '${normClient}/src/components/Ceo/intake';
+import IntakeModalHost from '${normClient}/src/components/Ceo/ModalHost';
 import '${normClient}/src/components/Ceo/ceo-v1.css';
 import '${normClient}/src/components/Ceo/aop/aop.css';
 
@@ -136,17 +133,6 @@ const TITLES: Record<UnifiedPlanSpace, string> = {
   leaks: 'Rò rỉ lợi nhuận',
   aop: 'Kế hoạch năm',
 };
-
-function ChatWorkspacePreview() {
-  return (
-    <>
-      <CeoChatIntakeStudio />
-      <div className="cos-aop-shell" style={{ padding: 0, overflow: 'visible', height: 0 }}>
-        <DataIntakeModal />
-      </div>
-    </>
-  );
-}
 
 function PreviewShell() {
   const { pathname } = useLocation();
@@ -212,13 +198,15 @@ function PreviewShell() {
               </header>
             )}
             {route.screen === 'chat' ? (
-              <ChatWorkspacePreview />
+              <CeoChatIntakeStudio />
             ) : (
               <main className="cos-plan">
                 <AopWorkspaceShell space={space} />
               </main>
             )}
           </div>
+          {/* Same place as the app (Ceo/index.tsx): a direct child of the row-flex .cos. */}
+          {route.screen === 'chat' && <IntakeModalHost />}
         </div>
       </AopGraphProvider>
     </CeoProvider>
@@ -231,6 +219,19 @@ createRoot(el).render(
     <PreviewShell />
   </BrowserRouter>,
 );
+`,
+  'utf8',
+);
+
+/** The CEO module plus `request`: the preview has no sign-in, so the authed fetch is a plain one. */
+const mockProviderTs = path.join(distDir, 'mockProvider.ts');
+fs.writeFileSync(
+  mockProviderTs,
+  `
+export * from '${repoRoot.replace(/\\/g, '/')}/packages/data-provider/src/ceo';
+export const request = {
+  authenticatedFetch: (url: string, init?: RequestInit) => fetch(url, init),
+};
 `,
   'utf8',
 );
@@ -250,9 +251,7 @@ const aliasPlugin = {
       }
       return { path: base };
     });
-    build.onResolve({ filter: /^librechat-data-provider$/ }, () => ({
-      path: path.join(repoRoot, 'packages/data-provider/src/ceo.ts'),
-    }));
+    build.onResolve({ filter: /^librechat-data-provider$/ }, () => ({ path: mockProviderTs }));
   },
 };
 

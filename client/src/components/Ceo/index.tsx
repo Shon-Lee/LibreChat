@@ -50,6 +50,7 @@ import CompanyForm from './company/CompanyForm';
 import { CeoProvider, useCeo } from './context';
 import { useWorkspaceTheme } from './archify/theme';
 import LiquidSidebar from './LiquidSidebar';
+import IntakeModalHost from './ModalHost';
 import PillTabs from './PillTabs';
 import VoiceSetting from './voice/Setting';
 import ChatScreen from './chat/ChatScreen';
@@ -60,7 +61,6 @@ import Board from './plan/Board';
 import {
   AopGraphProvider,
   AopWorkspaceShell,
-  DataIntakeModal,
   PlanBoundary,
   PlanCheckpoint,
   useAopGraph,
@@ -888,11 +888,7 @@ function Shell({
                 onClose={() => setNewCompanyOpen(false)}
               />
             )}
-            {route.screen === 'chat' && (
-              <div className="cos-aop-shell" style={{ padding: 0, overflow: 'visible' }}>
-                <DataIntakeModal />
-              </div>
-            )}
+            {route.screen === 'chat' && <IntakeModalHost />}
             <McpInspectorModal open={engineOpen} onClose={() => setEngineOpen(false)} />
           </div>
         </AopGraphProvider>
