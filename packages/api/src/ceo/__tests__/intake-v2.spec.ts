@@ -1,0 +1,107 @@
+import * as XLSX from 'xlsx';
+import { aop } from 'librechat-data-provider';
+import { ingestEightNumbers, parseIntakeWorkbookBuffer } from '../aop/ingest';
+import { inspectPublicWebsiteForIntake } from '../onboard';
+
+describe('CEO OS Chat-First Intake v2 API layer (0-value preservation, SSRF & PII website reader, Excel intake)', () => {
+  it('preserves 0 headcount, 0 cashOnHand, and 0 workingCapitalBalance in ingestEightNumbers without coercing 0 to 1', () => {
+    const base = aop.buildPreset('retail-chain');
+    const res = ingestEightNumbers(base, {
+      name: 'Tiệm Cà Phê Một Mình',
+      archetype: 'trade_retail',
+      revenueLastYear: 1_800_000_000,
+      grossMarginRatio: 0.45,
+      monthlyFixedCost: 25_000_000,
+      cashOnHand: 0,
+      workingCapitalBalance: 0,
+      headcount: 0,
+      annualVolume: 36000,
+    });
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      const evaluated = aop.evaluateCompany(res.value.company);
+      expect(evaluated.get('staff.headcount')).toBe(0);
+      expect(
+        res.value.company.assumptions.find((a) => a.id === 'opening_cash')?.value,
+      ).toBe(0);
+    }
+  });
+
+  it('blocks internal SSRF hosts and strips all 4 PII categories when reading public website HTML', async () => {
+    const blocked = await inspectPublicWebsiteForIntake('http://localhost:8080/internal');
+    expect(blocked.ok).toBe(false);
+    if (!blocked.ok) {
+      expect(blocked.code).toBe('CEO_BLOCKED_URL');
+    }
+
+    const demo = await inspectPublicWebsiteForIntake('https://baobiphuan.vn');
+    expect(demo.ok).toBe(true);
+    if (demo.ok) {
+      expect(demo.profile.name).toBe('Bao bì Phú An');
+      expect(demo.facts.revenue.value).toBeNull();
+    }
+
+    const fakeFetch = (async () =>
+      new Response(
+        `<html>
+          <head>
+            <title>Xưởng Gỗ Minh Long | Nội thất xuất khẩu</title>
+            <meta name="description" content="Sản xuất bàn ghế gỗ xuất khẩu tại Bình Dương. Giám đốc: Lê Minh Long, Hotline: 0912 345 678, email long.le@minhlong.vn" />
+          </head>
+          <body>
+            <h1>Xưởng Gỗ Minh Long</h1>
+            <img src="https://example.com/ceo-portrait.jpg" />
+            <p>Liên hệ anh Lê Minh Long qua SĐT: 0912345678</p>
+          </body>
+        </html>`,
+        {
+          status: 200,
+          headers: { 'content-type': 'text/html; charset=utf-8' },
+        },
+      )) as unknown as typeof fetch;
+
+    const publicRes = await inspectPublicWebsiteForIntake('https://xuonggominhlong.example.com', fakeFetch);
+    expect(publicRes.ok).toBe(true);
+    if (publicRes.ok && !publicRes.profile.unreachableUrl) {
+      expect(publicRes.profile.name).toBe('Xưởng Gỗ Minh Long');
+      expect(publicRes.strippedCategories).toEqual(
+        expect.arrayContaining([
+          'hình ảnh cá nhân',
+          'email cá nhân',
+          'số điện thoại',
+          'tên cá nhân',
+        ]),
+      );
+      expect(publicRes.profile.industry).not.toContain('0912');
+      expect(publicRes.profile.industry).not.toContain('long.le@minhlong.vn');
+      expect(publicRes.facts.revenue.value).toBeNull();
+    }
+  });
+
+  it('parses 2-column 8-fact Excel (.xlsx) workbooks including 0 values via parseIntakeWorkbookBuffer', () => {
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.aoa_to_sheet([
+      ['Chỉ tiêu', 'Giá trị'],
+      ['Tên doanh nghiệp', 'Cửa hàng An Bình'],
+      ['Doanh thu năm trước (tỷ)', 4.2],
+      ['Tỷ lệ lãi gộp (%)', 26],
+      ['Chi phí cố định tháng (tỷ)', 0.12],
+      ['Tiền mặt hiện có', 0],
+      ['Tồn kho hiện tại', 0],
+      ['Nhân sự', 0],
+      ['Sản lượng', 15],
+    ]);
+    XLSX.utils.book_append_sheet(wb, ws, 'TongHop');
+    const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
+
+    const parsed = parseIntakeWorkbookBuffer('an-binh.xlsx', buf);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.extractedFacts.name?.value).toBe('Cửa hàng An Bình');
+      expect(parsed.extractedFacts.revenue?.value).toBe(4.2);
+      expect(parsed.extractedFacts.cash?.value).toBe(0);
+      expect(parsed.extractedFacts.wc?.value).toBe(0);
+      expect(parsed.extractedFacts.staff?.value).toBe(0);
+    }
+  });
+});

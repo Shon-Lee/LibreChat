@@ -1,4 +1,4 @@
-import { fmtByUnit, fmtMoney, fmtPct } from './format';
+import { fmtByUnit, fmtMoney, fmtMonths, fmtPct } from './format';
 import { ArchetypeAdapter } from './schema';
 import type { ArchetypeAdapterT, ArchetypeId, ThresholdT } from './schema';
 
@@ -258,10 +258,41 @@ export function withThresholdLimit(thr: ThresholdT, nextLimit: number): Threshol
   const formattedLimit =
     thr.unit === '%' || thr.unit === 'ratio'
       ? cleanPct(nextLimit)
-      : fmtByUnit(nextLimit, thr.unit);
+      : thr.unit === 'tháng' || thr.unit === 'month' || thr.unit === 'months'
+        ? fmtMonths(nextLimit, Number.isInteger(nextLimit) ? 0 : 1)
+        : fmtByUnit(nextLimit, thr.unit);
+
+  const unitPattern =
+    thr.unit === '%' || thr.unit === 'ratio'
+      ? /\d+(?:[.,]\d+)?\s*%/g
+      : thr.unit === 'tháng' || thr.unit === 'month' || thr.unit === 'months'
+        ? /\d+(?:[.,]\d+)?\s*tháng/gi
+        : thr.unit === 'ngày' || thr.unit === 'day'
+          ? /\d+(?:[.,]\d+)?\s*ngày/gi
+          : thr.unit === 'x'
+            ? /\d+(?:[.,]\d+)?\s*x\b/gi
+            : null;
+
+  let nextLabel = thr.label;
+  if (unitPattern) {
+    const labelMatches = thr.label.match(unitPattern);
+    if (labelMatches && labelMatches.length === 1) {
+      nextLabel = thr.label.replace(unitPattern, formattedLimit);
+    }
+  }
+
+  let nextReason = `Ngưỡng điều hành của doanh nghiệp đặt tại ${thr.op} ${formattedLimit} cho chỉ tiêu ${nextLabel.toLowerCase()}`;
+  if (unitPattern && thr.reason) {
+    const reasonMatches = thr.reason.match(unitPattern);
+    if (reasonMatches && reasonMatches.length === 1) {
+      nextReason = thr.reason.replace(unitPattern, formattedLimit);
+    }
+  }
+
   return {
     ...thr,
     limit: nextLimit,
-    reason: `Ngưỡng điều hành của doanh nghiệp đặt tại ${thr.op} ${formattedLimit} cho chỉ tiêu ${thr.label.toLowerCase()}`,
+    label: nextLabel,
+    reason: nextReason,
   };
 }

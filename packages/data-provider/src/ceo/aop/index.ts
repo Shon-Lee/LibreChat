@@ -12,3 +12,4 @@ export * from './risk';
 export * from './explain';
 export * from './tabular';
 export * from './preset';
+export * from './intake';

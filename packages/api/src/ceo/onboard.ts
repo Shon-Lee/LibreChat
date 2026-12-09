@@ -1,5 +1,5 @@
-import { CEO_INDUSTRIES, foldVietnamese } from 'librechat-data-provider';
-import type { aop, CeoIndustry } from 'librechat-data-provider';
+import { aop, CEO_INDUSTRIES, foldVietnamese } from 'librechat-data-provider';
+import type { CeoIndustry } from 'librechat-data-provider';
 import { resolveHostnameSSRF } from '../auth/domain';
 import { parseCompanyNumbers } from './advisor/numbers';
 import type { CeoCompanyNumbers } from './advisor/types';
@@ -64,11 +64,16 @@ export async function findBlockedUrlHost(text: string): Promise<string | null> {
 
 /** Offline, deterministic reading of a one-box intro; never fetches the website it mentions. */
 export function readOnboardInput(input: string): OnboardProfile {
-  const text = input.replace(URL_RE, ' ').replace(/\s+/g, ' ').trim();
+  const sanitized = aop.stripPersonalInfo(input).cleaned;
+  const text = sanitized
+    .replace(URL_RE, ' ')
+    .replace(/\[đã lược[^\]]*\]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
   const named = /(?:cong ty|cty|thuong hieu|ten)\s+([^,.;:\n]{2,60})/i.exec(text);
   const first = text.split(/[,.;:\n]/)[0]?.trim() ?? '';
   const name = (named?.[1] ?? first ?? '').trim().slice(0, 120) || 'Công ty của tôi';
-  const industry = inferOnboardIndustry(input);
+  const industry = inferOnboardIndustry(sanitized);
   const domain = resolveDomainProfile({ name, industry }, [text]);
   const customIndustry = CUSTOM_LABEL[domain.key];
   return {
@@ -78,4 +83,110 @@ export function readOnboardInput(input: string): OnboardProfile {
     description: text.slice(0, 2000),
     numbers: parseCompanyNumbers(text),
   };
+}
+
+export type PublicWebsiteIntakeResult =
+  | {
+      ok: true;
+      profile: aop.IntakeCompanyProfile;
+      facts: Record<aop.FactKey, aop.FactEntry>;
+      strippedCategories: string[];
+    }
+  | {
+      ok: false;
+      code: 'CEO_BLOCKED_URL' | 'CEO_INVALID_URL';
+      message: string;
+    };
+
+/**
+ * Đọc trang thông tin doanh nghiệp công khai có kiểm soát SSRF và lược bỏ đủ 4 nhóm dữ liệu cá nhân
+ * trước khi trả kết quả hoặc gửi tới dịch vụ trí tuệ nhân tạo.
+ */
+export async function inspectPublicWebsiteForIntake(
+  rawInput: string,
+  fetchImpl: typeof fetch | undefined = globalThis.fetch,
+): Promise<PublicWebsiteIntakeResult> {
+  const { cleaned, strippedCategories: inputStripped } = aop.stripPersonalInfo(rawInput);
+  const trimmed = cleaned.trim();
+  if (!trimmed || !aop.looksLikeUrl(trimmed)) {
+    return {
+      ok: false,
+      code: 'CEO_INVALID_URL',
+      message: 'Địa chỉ website chưa đúng định dạng hợp lệ.',
+    };
+  }
+  const withProto = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  const host = aop.extractUrlHostname(withProto);
+  if (!host) {
+    return {
+      ok: false,
+      code: 'CEO_INVALID_URL',
+      message: 'Địa chỉ website chưa đúng định dạng hợp lệ.',
+    };
+  }
+
+  // Known deterministic demo domains work offline without outbound network dependency
+  const demo = aop.DEMO_WEBSITE_PROFILES[host];
+  if (demo) {
+    const facts = aop.makeEmptyFacts(demo.profile.wcLabel, demo.profile.unitName);
+    for (const [k, v] of Object.entries(demo.initialFacts)) {
+      if (v) {
+        const fk = k as aop.FactKey;
+        facts[fk] = { ...facts[fk], value: v.value, source: v.source };
+      }
+    }
+    return {
+      ok: true,
+      profile: { ...demo.profile, sourceInput: trimmed },
+      facts,
+      strippedCategories: inputStripped,
+    };
+  }
+
+  const blocked = await findBlockedUrlHost(withProto);
+  if (blocked) {
+    return {
+      ok: false,
+      code: 'CEO_BLOCKED_URL',
+      message: 'Địa chỉ mạng nội bộ hoặc máy chủ riêng tư không được phép đọc.',
+    };
+  }
+
+  if (typeof fetchImpl !== 'function') {
+    const fallback = aop.buildUnreachableUrlIntake(trimmed);
+    return { ok: true, ...fallback, strippedCategories: inputStripped };
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4500);
+  try {
+    const response = await fetchImpl(withProto, {
+      method: 'GET',
+      redirect: 'error',
+      signal: controller.signal,
+      headers: {
+        Accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.1',
+        'User-Agent': 'SoDieuHanh-PublicCompanyReader/1.0',
+      },
+    });
+    const contentType = (response.headers.get('content-type') ?? '').toLowerCase();
+    if (!response.ok || (!contentType.includes('text/html') && !contentType.includes('xhtml'))) {
+      const fallback = aop.buildUnreachableUrlIntake(trimmed);
+      return { ok: true, ...fallback, strippedCategories: inputStripped };
+    }
+    const rawHtml = (await response.text()).slice(0, 250_000);
+    const extracted = aop.inferIntakeFromWebsiteHtml(trimmed, rawHtml);
+    const mergedCats = [...new Set([...inputStripped, ...extracted.strippedCategories])];
+    return {
+      ok: true,
+      profile: extracted.profile,
+      facts: extracted.facts,
+      strippedCategories: mergedCats,
+    };
+  } catch {
+    const fallback = aop.buildUnreachableUrlIntake(trimmed);
+    return { ok: true, ...fallback, strippedCategories: inputStripped };
+  } finally {
+    clearTimeout(timer);
+  }
 }

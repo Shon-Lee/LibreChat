@@ -1,0 +1,2488 @@
+import { z } from 'zod';
+import { withThresholdLimit } from './adapters';
+import { MONTHS, itemKey, monthCum, monthId, quarterId } from './core';
+import { capFirst, fmtByUnit, fmtDateVN, fmtMoney, fmtMonths, fmtNumber } from './format';
+import { goalForward, goalSeek } from './goalseek';
+import { evaluateCompany } from './graph';
+import type { EvalOpts } from './graph';
+import { buildPreset } from './preset';
+import { Archetype, Company, SCENARIO_IDS } from './schema';
+import type { ArchetypeId, CompanyT, ScenarioId } from './schema';
+import {
+  applyTabularItemsToCompany,
+  parseDelimitedAopText,
+  parseTabularAopMatrix,
+} from './tabular';
+import type { TabularAopRow } from './tabular';
+
+export type FactKey =
+  | 'name'
+  | 'revenue'
+  | 'grossMargin'
+  | 'fixedCost'
+  | 'cash'
+  | 'wc'
+  | 'staff'
+  | 'volume';
+
+export const QUESTION_ORDER: readonly FactKey[] = [
+  'name',
+  'revenue',
+  'grossMargin',
+  'fixedCost',
+  'cash',
+  'wc',
+  'staff',
+  'volume',
+];
+
+export const SHORT_FACT_NAMES: Record<FactKey, string> = {
+  name: 'tên công ty',
+  revenue: 'doanh thu',
+  grossMargin: 'tỷ lệ lãi',
+  fixedCost: 'chi cố định',
+  cash: 'tiền mặt',
+  wc: 'công nợ/tồn kho',
+  staff: 'nhân sự',
+  volume: 'sản lượng',
+};
+
+export const ARTIFACT_IDS = [
+  'today',
+  'growth',
+  'leaks',
+  'data-chat',
+  'sheet-1',
+  'sheet-2',
+  'sheet-3',
+  'sheet-4',
+  'sheet-5',
+  'sheet-6',
+  'sheet-7',
+] as const;
+
+export type ArtifactId = (typeof ARTIFACT_IDS)[number];
+export type ArtifactStatus = 'pending' | 'questioning' | 'reviewing' | 'confirmed';
+export type IntakeStage = 'start' | 'intake' | 'studio' | 'returning';
+
+export interface ArtifactMeta {
+  id: ArtifactId;
+  group: 'decision' | 'sheets';
+  shortTitle: string;
+  fullTitle: string;
+  sheetIndex?: 1 | 2 | 3 | 4 | 5 | 6 | 7;
+}
+
+export const ARTIFACT_CATALOG: readonly ArtifactMeta[] = [
+  {
+    id: 'today',
+    group: 'decision',
+    shortTitle: 'Hôm nay',
+    fullTitle: 'Hôm nay (Tổng quan và 5 ngưỡng an toàn)',
+  },
+  {
+    id: 'growth',
+    group: 'decision',
+    shortTitle: 'Thị trường và tăng trưởng',
+    fullTitle: 'Thị trường và tăng trưởng',
+  },
+  {
+    id: 'leaks',
+    group: 'decision',
+    shortTitle: 'Rò rỉ lợi nhuận',
+    fullTitle: 'Rò rỉ lợi nhuận và công nợ',
+  },
+  {
+    id: 'data-chat',
+    group: 'decision',
+    shortTitle: 'Trò chuyện và dữ liệu',
+    fullTitle: 'Trò chuyện và dữ liệu (Tóm tắt, sổ sách và dò mục tiêu)',
+  },
+  {
+    id: 'sheet-1',
+    group: 'sheets',
+    shortTitle: '1. Danh mục hàng bán',
+    fullTitle: 'Bảng 1: Danh mục hàng bán, dịch vụ và lãi từng đơn vị',
+    sheetIndex: 1,
+  },
+  {
+    id: 'sheet-2',
+    group: 'sheets',
+    shortTitle: '2. Vì sao doanh thu đổi',
+    fullTitle: 'Bảng 2: Vì sao doanh thu tăng hay giảm so với năm trước',
+    sheetIndex: 2,
+  },
+  {
+    id: 'sheet-3',
+    group: 'sheets',
+    shortTitle: '3. Công suất 3 kịch bản',
+    fullTitle: 'Bảng 3: So sánh 3 kịch bản và giới hạn công suất thực tế',
+    sheetIndex: 3,
+  },
+  {
+    id: 'sheet-4',
+    group: 'sheets',
+    shortTitle: '4. Lịch phối hợp 12 tháng',
+    fullTitle: 'Bảng 4: Rút kinh nghiệm năm cũ và lịch phối hợp 12 tháng',
+    sheetIndex: 4,
+  },
+  {
+    id: 'sheet-5',
+    group: 'sheets',
+    shortTitle: '5. Chi phí và nhân sự',
+    fullTitle: 'Bảng 5: Chi vận hành hằng năm, mua sắm tài sản và nhân sự',
+    sheetIndex: 5,
+  },
+  {
+    id: 'sheet-6',
+    group: 'sheets',
+    shortTitle: '6. Tiền mặt và lãi lỗ',
+    fullTitle: 'Bảng 6: Đối chiếu bản chốt đầu năm với lãi lỗ và tiền mặt 12 tháng',
+    sheetIndex: 6,
+  },
+  {
+    id: 'sheet-7',
+    group: 'sheets',
+    shortTitle: '7. Rủi ro và 5 ngưỡng',
+    fullTitle: 'Bảng 7: Các rủi ro, cơ hội và 5 ngưỡng an toàn',
+    sheetIndex: 7,
+  },
+];
+
+export const TOTAL_ARTIFACTS = ARTIFACT_CATALOG.length;
+
+export function getArtifactMeta(id: ArtifactId): ArtifactMeta {
+  return ARTIFACT_CATALOG.find((m) => m.id === id) ?? ARTIFACT_CATALOG[0];
+}
+
+export interface ArtifactState {
+  status: ArtifactStatus;
+  confirmedAt?: string;
+  answeredQuestion?: string;
+}
+
+export interface FactEntry {
+  label: string;
+  value: number | string | null;
+  unit: string;
+  source: string;
+}
+
+export interface IntakeCompanyProfile {
+  archetype: ArchetypeId;
+  sourceInput: string;
+  isSimulatedWebsite: boolean;
+  unreachableUrl: boolean;
+  name: string;
+  industry: string;
+  products: string;
+  channels: string;
+  customers: string;
+  location: string;
+  unitName: string;
+  wcLabel: string;
+}
+
+export interface AnswerLogItem {
+  key: FactKey;
+  questionShort: string;
+  answer: string;
+}
+
+export interface StudioChatTurn {
+  role: 'advisor' | 'user';
+  text: string;
+  artifactId?: ArtifactId;
+}
+
+export interface IntakeV2SessionState {
+  stage: IntakeStage;
+  isUserSaved: boolean;
+  savedAt: string;
+  summaryConfirmed: boolean;
+  strippedCategories: string[];
+  profile: IntakeCompanyProfile;
+  facts: Record<FactKey, FactEntry>;
+  answersLog: AnswerLogItem[];
+  studioTurns: StudioChatTurn[];
+  artifacts: Record<ArtifactId, ArtifactState>;
+  activeArtifactId: ArtifactId;
+  scenarioId: ScenarioId;
+  showGoalSeekCard: boolean;
+}
+
+const FactEntrySchema = z.object({
+  label: z.string(),
+  value: z.union([z.number(), z.string(), z.null()]),
+  unit: z.string(),
+  source: z.string(),
+});
+
+const ArtifactStateSchema = z.object({
+  status: z.enum(['pending', 'questioning', 'reviewing', 'confirmed']),
+  confirmedAt: z.string().optional(),
+  answeredQuestion: z.string().optional(),
+});
+
+export const IntakeV2SessionSchema: z.ZodType<IntakeV2SessionState> = z.object({
+  stage: z.enum(['start', 'intake', 'studio', 'returning']),
+  isUserSaved: z.boolean(),
+  savedAt: z.string(),
+  summaryConfirmed: z.boolean(),
+  strippedCategories: z.array(z.string()),
+  profile: z.object({
+    archetype: Archetype,
+    sourceInput: z.string(),
+    isSimulatedWebsite: z.boolean(),
+    unreachableUrl: z.boolean(),
+    name: z.string(),
+    industry: z.string(),
+    products: z.string(),
+    channels: z.string(),
+    customers: z.string(),
+    location: z.string(),
+    unitName: z.string(),
+    wcLabel: z.string(),
+  }),
+  facts: z.object({
+    name: FactEntrySchema,
+    revenue: FactEntrySchema,
+    grossMargin: FactEntrySchema,
+    fixedCost: FactEntrySchema,
+    cash: FactEntrySchema,
+    wc: FactEntrySchema,
+    staff: FactEntrySchema,
+    volume: FactEntrySchema,
+  }),
+  answersLog: z.array(
+    z.object({
+      key: z.enum(['name', 'revenue', 'grossMargin', 'fixedCost', 'cash', 'wc', 'staff', 'volume']),
+      questionShort: z.string(),
+      answer: z.string(),
+    }),
+  ),
+  studioTurns: z.array(
+    z.object({
+      role: z.enum(['advisor', 'user']),
+      text: z.string(),
+      artifactId: z.enum(ARTIFACT_IDS).optional(),
+    }),
+  ),
+  artifacts: z.object({
+    today: ArtifactStateSchema,
+    growth: ArtifactStateSchema,
+    leaks: ArtifactStateSchema,
+    'data-chat': ArtifactStateSchema,
+    'sheet-1': ArtifactStateSchema,
+    'sheet-2': ArtifactStateSchema,
+    'sheet-3': ArtifactStateSchema,
+    'sheet-4': ArtifactStateSchema,
+    'sheet-5': ArtifactStateSchema,
+    'sheet-6': ArtifactStateSchema,
+    'sheet-7': ArtifactStateSchema,
+  }),
+  activeArtifactId: z.enum(ARTIFACT_IDS),
+  scenarioId: z.enum(SCENARIO_IDS),
+  showGoalSeekCard: z.boolean(),
+});
+
+export function makeDefaultArtifactsMap(): Record<ArtifactId, ArtifactState> {
+  return {
+    today: { status: 'pending' },
+    growth: { status: 'pending' },
+    leaks: { status: 'pending' },
+    'data-chat': { status: 'pending' },
+    'sheet-1': { status: 'pending' },
+    'sheet-2': { status: 'pending' },
+    'sheet-3': { status: 'pending' },
+    'sheet-4': { status: 'pending' },
+    'sheet-5': { status: 'pending' },
+    'sheet-6': { status: 'pending' },
+    'sheet-7': { status: 'pending' },
+  };
+}
+
+export function makeEmptyFacts(
+  wcLabel = 'Công nợ khách chưa thu',
+  unitName = 'triệu đơn vị',
+): Record<FactKey, FactEntry> {
+  return {
+    name: { label: 'Tên doanh nghiệp', value: null, unit: '', source: '' },
+    revenue: { label: 'Doanh thu năm trước', value: null, unit: 'tỷ', source: '' },
+    grossMargin: { label: 'Tỷ lệ lãi sau trừ giá vốn', value: null, unit: '%', source: '' },
+    fixedCost: { label: 'Chi phí cố định mỗi tháng', value: null, unit: 'tỷ/tháng', source: '' },
+    cash: { label: 'Tiền mặt hiện có trong két', value: null, unit: 'tỷ', source: '' },
+    wc: { label: wcLabel, value: null, unit: 'tỷ', source: '' },
+    staff: { label: 'Tổng nhân sự hiện tại', value: null, unit: 'người', source: '' },
+    volume: { label: 'Sản lượng năm trước', value: null, unit: unitName, source: '' },
+  };
+}
+
+export function getMissingFactKeys(facts: Record<FactKey, FactEntry>): FactKey[] {
+  return QUESTION_ORDER.filter((k) => facts[k].value === null || facts[k].value === '');
+}
+
+export function countUnderstoodFacts(facts: Record<FactKey, FactEntry>): number {
+  return QUESTION_ORDER.length - getMissingFactKeys(facts).length;
+}
+
+export function countConfirmedArtifacts(artifacts: Record<ArtifactId, ArtifactState>): number {
+  return ARTIFACT_CATALOG.filter((m) => artifacts[m.id].status === 'confirmed').length;
+}
+
+export function getNextPendingArtifactId(
+  artifacts: Record<ArtifactId, ArtifactState>,
+  afterId?: ArtifactId,
+): ArtifactId | null {
+  const startIdx = afterId ? ARTIFACT_CATALOG.findIndex((m) => m.id === afterId) + 1 : 0;
+  for (let i = startIdx; i < ARTIFACT_CATALOG.length; i++) {
+    const cand = ARTIFACT_CATALOG[i];
+    if (artifacts[cand.id].status !== 'confirmed') {
+      return cand.id;
+    }
+  }
+  for (let i = 0; i < startIdx; i++) {
+    const cand = ARTIFACT_CATALOG[i];
+    if (artifacts[cand.id].status !== 'confirmed') {
+      return cand.id;
+    }
+  }
+  return null;
+}
+
+/**
+ * Lược bỏ đủ 4 nhóm dữ liệu cá nhân (hình ảnh cá nhân, email cá nhân, số điện thoại, tên cá nhân)
+ * trước khi gửi văn bản sang dịch vụ phân tích hoặc lưu hồ sơ.
+ */
+export function stripPersonalInfo(raw: string): { cleaned: string; strippedCategories: string[] } {
+  let text = String(raw || '');
+  const cats: string[] = [];
+
+  const imgTagRe =
+    /<img\b[^>]*>|!\[[^\]]*\]\([^)]+\)|\bhttps?:\/\/\S+\.(?:jpg|jpeg|png|webp|gif|heic)(?:\?\S*)?|\b[\w-]+\.(?:jpg|jpeg|png|webp|heic)\b/gi;
+  if (imgTagRe.test(text)) {
+    cats.push('hình ảnh cá nhân');
+    text = text.replace(imgTagRe, '[đã lược ảnh cá nhân]');
+  }
+
+  const emailRe = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
+  if (emailRe.test(text)) {
+    cats.push('email cá nhân');
+    text = text.replace(emailRe, '[đã lược email]');
+  }
+
+  const phoneRe =
+    /(?:\b(?:sđt|điện thoại|hotline|di động|zalo)\s*:\s*[\d\s.+()-]{7,})|(?<![\d.,])(?:\+84|84|0)(?:[\s.-]*\d){8,10}(?!\d)/gi;
+  if (phoneRe.test(text)) {
+    cats.push('số điện thoại');
+    text = text.replace(phoneRe, '[đã lược số điện thoại]');
+  }
+
+  const labeledNameRe =
+    /\b(?:chủ sở hữu|người đại diện|đại diện pháp luật|giám đốc|quản lý|người liên hệ|liên hệ|họ và tên|họ tên|chủ quán|chủ xưởng)\s*:\s*(?:\[[^\]]+\]|"[^"]+"|'[^']+'|[^,;\n.]+)/gi;
+  const honorificNameRe =
+    /\b(?:liên hệ\s+)?(?:anh|chị|ông|bà)\s+[A-ZÀ-Ỹ][a-zà-ỹ]+(?:\s+[A-ZÀ-Ỹ][a-zà-ỹ]+){0,3}/g;
+
+  let hadName = false;
+  if (labeledNameRe.test(text)) {
+    hadName = true;
+    text = text.replace(labeledNameRe, '[đã lược tên cá nhân]');
+  }
+  if (honorificNameRe.test(text)) {
+    hadName = true;
+    text = text.replace(honorificNameRe, '[đã lược tên cá nhân]');
+  }
+  if (hadName) {
+    cats.push('tên cá nhân');
+  }
+
+  return { cleaned: text.replace(/\s{2,}/g, ' ').trim(), strippedCategories: cats };
+}
+
+export function parseVietnameseNumber(raw: string): number | null {
+  const s = String(raw ?? '').trim().toLowerCase();
+  if (!s) {
+    return null;
+  }
+  if (/(chưa tổng kết|chưa rõ|không rõ|không biết|chưa biết|chưa có|không nhớ)/i.test(s)) {
+    return null;
+  }
+  if (!/\d/.test(s)) {
+    return null;
+  }
+  const numMatch = /(-?\d+(?:[.,]\d+)*)/.exec(s.replace(/\s+/g, ''));
+  if (!numMatch) {
+    return null;
+  }
+  let token = numMatch[1];
+  const dotCount = (token.match(/\./g) || []).length;
+  if (dotCount > 1) {
+    token = token.replace(/\./g, '').replace(',', '.');
+  } else if (dotCount === 1 && !token.includes(',') && /^[1-9]\d{0,2}\.\d{3}$/.test(token)) {
+    token = token.replace('.', '');
+  } else if (token.includes(',')) {
+    token = token.replace(/\./g, '').replace(',', '.');
+  }
+  const val = Number(token);
+  if (!Number.isFinite(val) || val < 0) {
+    return null;
+  }
+  return val;
+}
+
+export function looksLikeUrl(text: string): boolean {
+  const t = text.trim();
+  if (/^https?:\/\//i.test(t)) {
+    return true;
+  }
+  if (
+    !/\s/.test(t) &&
+    /^[a-z0-9-]+(\.[a-z0-9-]+)+(\/.*)?$/i.test(t) &&
+    !/\.(xlsx|xls|csv|tsv|txt|pdf)$/i.test(t)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export function extractUrlHostname(text: string): string | null {
+  const t = text.trim();
+  try {
+    const withProto = /^https?:\/\//i.test(t) ? t : `https://${t}`;
+    const parsed = new URL(withProto);
+    return parsed.hostname.toLowerCase().replace(/^www\./, '');
+  } catch {
+    return null;
+  }
+}
+
+export function detectCsvSeparator(headerLine: string): string {
+  let inQuotes = false;
+  const counts: Record<string, number> = { '\t': 0, ';': 0, ',': 0 };
+  for (let i = 0; i < headerLine.length; i++) {
+    const ch = headerLine[i];
+    if (ch === '"') {
+      if (inQuotes && headerLine[i + 1] === '"') {
+        i++;
+        continue;
+      }
+      inQuotes = !inQuotes;
+    } else if (!inQuotes && (ch === '\t' || ch === ';' || ch === ',')) {
+      counts[ch]++;
+    }
+  }
+  if (counts['\t'] > 0) {
+    return '\t';
+  }
+  if (counts[';'] > counts[',']) {
+    return ';';
+  }
+  return ',';
+}
+
+export function splitCsvRow(line: string, sep: string): string[] {
+  const cells: string[] = [];
+  let cur = '';
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        cur += '"';
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === sep && !inQuotes) {
+      cells.push(cur.trim());
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  cells.push(cur.trim());
+  return cells;
+}
+
+export const DEMO_WEBSITE_PROFILES: Record<
+  string,
+  {
+    profile: IntakeCompanyProfile;
+    initialFacts: Partial<Record<FactKey, { value: number | string; source: string }>>;
+  }
+> = {
+  'baobiphuan.vn': {
+    profile: {
+      archetype: 'manufacturing_b2b',
+      sourceInput: 'baobiphuan.vn',
+      isSimulatedWebsite: true,
+      unreachableUrl: false,
+      name: 'Bao bì Phú An',
+      industry: 'Sản xuất thùng carton và bao bì giấy cho nhà máy',
+      products: 'Thùng giấy 3 lớp, 5 lớp, hộp in màu và thùng chống ẩm kho lạnh',
+      channels: 'Bán trực tiếp theo hợp đồng cho nhà máy và qua 25 đại lý khu vực',
+      customers: 'Nhà máy thực phẩm, thủy sản đông lạnh, dược phẩm và xưởng xuất khẩu',
+      location: 'Bình Dương và khu vực lân cận TP.HCM',
+      unitName: 'triệu thùng',
+      wcLabel: 'Công nợ khách chưa thu',
+    },
+    initialFacts: {
+      name: { value: 'Bao bì Phú An', source: 'Mô phỏng từ website' },
+      staff: { value: 218, source: 'Mô phỏng từ website' },
+      volume: { value: 18.4, source: 'Mô phỏng từ website' },
+    },
+  },
+  'anhngusaomai.edu.vn': {
+    profile: {
+      archetype: 'service_education',
+      sourceInput: 'anhngusaomai.edu.vn',
+      isSimulatedWebsite: true,
+      unreachableUrl: false,
+      name: 'Anh ngữ Sao Mai',
+      industry: 'Trung tâm đào tạo tiếng Anh thiếu nhi và luyện thi',
+      products: 'Khóa học theo kỳ 3 tháng, 6 tháng và lớp luyện thi đầu ra',
+      channels: 'Tư vấn tuyển sinh trực tiếp tại 4 cơ sở và qua trang thông tin học vụ',
+      customers: 'Phụ huynh học sinh phổ thông và người đi làm cần chứng chỉ',
+      location: 'Quận Cầu Giấy và Đống Đa, Hà Nội',
+      unitName: 'nghìn suất học',
+      wcLabel: 'Học phí thu trước chưa học hết',
+    },
+    initialFacts: {
+      name: { value: 'Anh ngữ Sao Mai', source: 'Mô phỏng từ website' },
+      staff: { value: 64, source: 'Mô phỏng từ website' },
+      volume: { value: 4.2, source: 'Mô phỏng từ website' },
+    },
+  },
+  'minhtamretail.vn': {
+    profile: {
+      archetype: 'trade_retail',
+      sourceInput: 'minhtamretail.vn',
+      isSimulatedWebsite: true,
+      unreachableUrl: false,
+      name: 'Chuỗi cửa hàng Minh Tâm',
+      industry: 'Bán lẻ hàng tiêu dùng và đồ gia dụng thiết yếu',
+      products: 'Đồ dùng gia đình, thực phẩm khô và nhóm hàng nhãn riêng',
+      channels: 'Bán tại 12 cửa hàng mặt phố kết hợp gian hàng trực tuyến',
+      customers: 'Hộ gia đình mua sắm hằng tuần quanh khu dân cư',
+      location: 'TP.HCM và Đồng Nai',
+      unitName: 'nghìn đơn hàng',
+      wcLabel: 'Giá trị hàng tồn kho hiện tại',
+    },
+    initialFacts: {
+      name: { value: 'Chuỗi cửa hàng Minh Tâm', source: 'Mô phỏng từ website' },
+      staff: { value: 95, source: 'Mô phỏng từ website' },
+      volume: { value: 310, source: 'Mô phỏng từ website' },
+    },
+  },
+};
+
+export function inferIntakeFromFreeText(cleanedRaw: string): {
+  profile: IntakeCompanyProfile;
+  facts: Record<FactKey, FactEntry>;
+} {
+  const cleaned = cleanedRaw.replace(/\[đã lược[^\]]*\]/g, '').replace(/\s{2,}/g, ' ').trim();
+  const lower = cleaned.toLowerCase();
+  let archetype: ArchetypeId = 'manufacturing_b2b';
+  let unitName = 'triệu đơn vị';
+  let wcLabel = 'Công nợ khách chưa thu';
+
+  if (
+    /(cửa hàng|quán|cà phê|cafe|bán lẻ|shop|siêu thị|thời trang|tạp hóa|nhà hàng|ăn uống)/i.test(
+      lower,
+    )
+  ) {
+    archetype = 'trade_retail';
+    unitName = 'nghìn đơn hàng';
+    wcLabel = 'Giá trị hàng tồn kho hiện tại';
+  } else if (/(trung tâm|đào tạo|anh ngữ|dạy|học viên|phòng khám|nha khoa|spa)/i.test(lower)) {
+    archetype = 'service_education';
+    unitName = 'nghìn suất dịch vụ';
+    wcLabel = 'Tiền khách đóng trước chưa dùng hết';
+  } else if (/(phần mềm|thuê bao|nền tảng số)/i.test(lower)) {
+    archetype = 'saas';
+    unitName = 'gói thuê bao';
+    wcLabel = 'Tiền gói thuê bao khách đóng trước';
+  } else if (/(dự án|tư vấn|thiết kế|xây dựng|hợp đồng dịch vụ)/i.test(lower)) {
+    archetype = 'project_agency';
+    unitName = 'hợp đồng';
+    wcLabel = 'Phần việc chờ khách nghiệm thu';
+  } else {
+    archetype = 'manufacturing_b2b';
+    unitName = 'triệu thùng';
+    wcLabel = 'Công nợ khách chưa thu';
+  }
+
+  const facts = makeEmptyFacts(wcLabel, unitName);
+
+  let location = 'Chưa rõ khu vực (bấm Sửa lại để bổ sung)';
+  const locMatch =
+    /\b(?:ở|tại|khu vực)\s+([A-ZÀ-Ỹa-zà-ỹ0-9\s]{2,28}?)(?=[,.;]|(?:\s+(?:có|với|gồm|khoảng|doanh thu|nhân viên|nhân sự|bán|chuyên))|$)/i.exec(
+      cleaned,
+    );
+  if (locMatch && locMatch[1].trim()) {
+    location = capFirst(locMatch[1].trim());
+  }
+
+  let industry = 'Hoạt động kinh doanh theo mô tả của anh/chị';
+  let products = 'Theo mô tả ban đầu của anh/chị';
+  let compName = '';
+
+  const namedMatch =
+    /\b(?:công ty|xưởng|cửa hàng|quán|trung tâm|chuỗi)\s+(?:riêng\s+)?([^\n,.;]{2,42})/i.exec(
+      cleaned,
+    );
+  if (namedMatch) {
+    const phrase = capFirst(namedMatch[0].replace(/\s+(?:ở|tại)\s+.*$/i, '').trim());
+    compName = phrase;
+    industry = phrase;
+  }
+  const prodMatch = /\b(?:bán|sản xuất|gia công|kinh doanh|dạy|cung cấp)\s+([^\n,.;]{2,45})/i.exec(
+    cleaned,
+  );
+  if (prodMatch) {
+    products = capFirst(prodMatch[1].replace(/\s+(?:ở|tại)\s+.*$/i, '').trim());
+    if (!compName) {
+      compName = capFirst(prodMatch[0].replace(/\s+(?:ở|tại)\s+.*$/i, '').trim());
+    }
+  }
+
+  if (compName) {
+    facts.name = { label: 'Tên doanh nghiệp', value: compName, unit: '', source: 'Từ lời kể' };
+  }
+
+  const staffMatch = /(\d+(?:[.,]\d+)?)\s*(?:nhân viên|nhân sự|người|công nhân)\b/i.exec(cleaned);
+  if (staffMatch) {
+    const n = parseVietnameseNumber(staffMatch[1]);
+    if (n !== null) {
+      facts.staff = {
+        label: 'Tổng nhân sự hiện tại',
+        value: Math.round(n),
+        unit: 'người',
+        source: 'Từ lời kể',
+      };
+    }
+  }
+
+  const revTyMatch = /doanh thu[^,;\n]*?(\d+(?:[.,]\d+)?)\s*tỷ/i.exec(cleaned);
+  const revTrieuMatch = /doanh thu[^,;\n]*?(\d+(?:[.,]\d+)?)\s*triệu/i.exec(cleaned);
+  if (revTyMatch) {
+    const r = parseVietnameseNumber(revTyMatch[1]);
+    if (r !== null) {
+      facts.revenue = { label: 'Doanh thu năm trước', value: r, unit: 'tỷ', source: 'Từ lời kể' };
+    }
+  } else if (revTrieuMatch) {
+    const r = parseVietnameseNumber(revTrieuMatch[1]);
+    if (r !== null) {
+      facts.revenue = {
+        label: 'Doanh thu năm trước',
+        value: Math.round((r / 1000) * 100) / 100,
+        unit: 'tỷ',
+        source: 'Từ lời kể',
+      };
+    }
+  }
+
+  const cashTyMatch = /tiền mặt[^,;\n]*?(\d+(?:[.,]\d+)?)\s*tỷ/i.exec(cleaned);
+  const cashTrieuMatch = /tiền mặt[^,;\n]*?(\d+(?:[.,]\d+)?)\s*triệu/i.exec(cleaned);
+  if (cashTyMatch) {
+    const c = parseVietnameseNumber(cashTyMatch[1]);
+    if (c !== null) {
+      facts.cash = {
+        label: 'Tiền mặt hiện có trong két',
+        value: c,
+        unit: 'tỷ',
+        source: 'Từ lời kể',
+      };
+    }
+  } else if (cashTrieuMatch) {
+    const c = parseVietnameseNumber(cashTrieuMatch[1]);
+    if (c !== null) {
+      facts.cash = {
+        label: 'Tiền mặt hiện có trong két',
+        value: Math.round((c / 1000) * 100) / 100,
+        unit: 'tỷ',
+        source: 'Từ lời kể',
+      };
+    }
+  }
+
+  const channels =
+    archetype === 'trade_retail'
+      ? 'Bán trực tiếp tại điểm bán của anh/chị'
+      : archetype === 'service_education'
+        ? 'Tuyển sinh và phục vụ trực tiếp tại cơ sở'
+        : 'Bán trực tiếp theo đơn hàng cho khách';
+
+  const customers =
+    archetype === 'trade_retail'
+      ? 'Khách mua lẻ trực tiếp tại khu vực'
+      : archetype === 'service_education'
+        ? 'Học viên và khách hàng cá nhân tại địa phương'
+        : 'Khách hàng đặt đơn thường xuyên';
+
+  return {
+    profile: {
+      archetype,
+      sourceInput: cleanedRaw,
+      isSimulatedWebsite: false,
+      unreachableUrl: false,
+      name: compName || 'Doanh nghiệp của anh/chị',
+      industry,
+      products,
+      channels,
+      customers,
+      location,
+      unitName,
+      wcLabel,
+    },
+    facts,
+  };
+}
+
+/**
+ * Rút trích thông tin doanh nghiệp công khai từ HTML trang web sau khi đã lọc đủ 4 nhóm dữ liệu cá nhân.
+ * Tuyệt đối không tự gán số liệu tài chính không có nguồn công khai.
+ */
+export function inferIntakeFromWebsiteHtml(
+  rawUrl: string,
+  rawHtml: string,
+): {
+  profile: IntakeCompanyProfile;
+  facts: Record<FactKey, FactEntry>;
+  strippedCategories: string[];
+} {
+  const withoutScripts = String(rawHtml || '')
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ' ');
+
+  const { cleaned: piiCleanedHtml, strippedCategories } = stripPersonalInfo(withoutScripts);
+  const titleMatch = /<title[^>]*>([^<]{1,160})<\/title>/i.exec(piiCleanedHtml);
+  const metaDescMatch =
+    /<meta[^>]+name=["']description["'][^>]+content=["']([^"']{1,320})["']/i.exec(piiCleanedHtml) ??
+    /<meta[^>]+content=["']([^"']{1,320})["'][^>]+name=["']description["']/i.exec(piiCleanedHtml);
+  const h1Match = /<h1[^>]*>([\s\S]{1,160}?)<\/h1>/i.exec(piiCleanedHtml);
+
+  const plainBody = piiCleanedHtml
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 1500);
+
+  const rawTitle = (titleMatch?.[1] ?? h1Match?.[1]?.replace(/<[^>]+>/g, '') ?? '')
+    .replace(/\[đã lược[^\]]*\]/g, '')
+    .split(/[|\-–•]/)[0]
+    ?.trim();
+  const rawDesc = (metaDescMatch?.[1] ?? plainBody.slice(0, 220))
+    .replace(/\[đã lược[^\]]*\]/g, '')
+    .trim();
+
+  const host = extractUrlHostname(rawUrl) ?? rawUrl.replace(/^https?:\/\//i, '').split(/[/?#]/)[0];
+  const combinedText = `${rawTitle} ${rawDesc} ${plainBody.slice(0, 600)}`.trim();
+  const inferred = inferIntakeFromFreeText(combinedText || host);
+
+  const finalName = rawTitle && rawTitle.length >= 2 ? rawTitle.slice(0, 80) : host;
+  const facts = makeEmptyFacts(inferred.profile.wcLabel, inferred.profile.unitName);
+  facts.name = {
+    label: 'Tên doanh nghiệp',
+    value: finalName,
+    unit: '',
+    source: 'Từ website công khai',
+  };
+
+  return {
+    profile: {
+      ...inferred.profile,
+      sourceInput: rawUrl.trim(),
+      isSimulatedWebsite: false,
+      unreachableUrl: false,
+      name: finalName,
+      industry: rawDesc ? rawDesc.slice(0, 140) : inferred.profile.industry,
+    },
+    facts,
+    strippedCategories,
+  };
+}
+
+export function buildUnreachableUrlIntake(rawUrl: string): {
+  profile: IntakeCompanyProfile;
+  facts: Record<FactKey, FactEntry>;
+} {
+  const hostLabel = rawUrl.trim().replace(/^https?:\/\//i, '').split(/[/?#]/)[0] || rawUrl.trim();
+  const facts = makeEmptyFacts('Công nợ khách chưa thu', 'đơn vị');
+  facts.name = {
+    label: 'Tên doanh nghiệp',
+    value: hostLabel,
+    unit: '',
+    source: 'Từ địa chỉ web',
+  };
+  return {
+    profile: {
+      archetype: 'manufacturing_b2b',
+      sourceInput: rawUrl.trim(),
+      isSimulatedWebsite: false,
+      unreachableUrl: true,
+      name: hostLabel,
+      industry: '',
+      products: '',
+      channels: '',
+      customers: '',
+      location: '',
+      unitName: 'đơn vị',
+      wcLabel: 'Công nợ khách chưa thu',
+    },
+    facts,
+  };
+}
+
+export function applySummaryTextCorrectionToProfile(
+  profile: IntakeCompanyProfile,
+  facts: Record<FactKey, FactEntry>,
+  rawText: string,
+): {
+  profile: IntakeCompanyProfile;
+  facts: Record<FactKey, FactEntry>;
+  strippedCategories: string[];
+  notice: string;
+} {
+  const { cleaned, strippedCategories } = stripPersonalInfo(rawText);
+  const nextProfile: IntakeCompanyProfile = { ...profile, unreachableUrl: false };
+  const nextFacts: Record<FactKey, FactEntry> = { ...facts };
+  const updatedFields: string[] = [];
+
+  const locM = /(?:khu vực(?:\s+hoạt động)?|địa điểm|địa chỉ|ở|tại)\s*(?:là|:)\s*([^,.;\n]+)/i.exec(
+    cleaned,
+  );
+  if (locM && locM[1].trim()) {
+    nextProfile.location = locM[1].trim();
+    updatedFields.push(`Khu vực: ${nextProfile.location}`);
+  }
+  const indM = /(?:ngành(?:\s+nghề)?|lĩnh vực)\s*(?:là|:)\s*([^,.;\n]+)/i.exec(cleaned);
+  if (indM && indM[1].trim()) {
+    nextProfile.industry = indM[1].trim();
+    updatedFields.push(`Ngành nghề: ${nextProfile.industry}`);
+  }
+  const prodM = /(?:sản phẩm(?:\s+chính)?|mặt hàng)\s*(?:là|:)\s*([^,.;\n]+)/i.exec(cleaned);
+  if (prodM && prodM[1].trim()) {
+    nextProfile.products = prodM[1].trim();
+    updatedFields.push(`Sản phẩm: ${nextProfile.products}`);
+  }
+  const chanM = /(?:kênh(?:\s+bán)?)\s*(?:là|:)\s*([^,.;\n]+)/i.exec(cleaned);
+  if (chanM && chanM[1].trim()) {
+    nextProfile.channels = chanM[1].trim();
+    updatedFields.push(`Kênh bán: ${nextProfile.channels}`);
+  }
+  const custM = /(?:nhóm khách|khách hàng)\s*(?:là|:)\s*([^,.;\n]+)/i.exec(cleaned);
+  if (custM && custM[1].trim()) {
+    nextProfile.customers = custM[1].trim();
+    updatedFields.push(`Nhóm khách: ${nextProfile.customers}`);
+  }
+  const nameM = /(?:tên(?:\s+công ty|\s+doanh nghiệp|\s+cửa hàng)?)\s*(?:là|:)\s*([^,.;\n]+)/i.exec(
+    cleaned,
+  );
+  if (nameM && nameM[1].trim()) {
+    nextProfile.name = nameM[1].trim();
+    nextFacts.name = { ...nextFacts.name, value: nextProfile.name, source: 'Anh/chị sửa' };
+    updatedFields.push(`Tên gọi: ${nextProfile.name}`);
+  }
+
+  if (updatedFields.length === 0 && cleaned) {
+    nextProfile.industry = cleaned;
+    updatedFields.push(`Mô tả hoạt động: ${cleaned}`);
+  }
+
+  return {
+    profile: nextProfile,
+    facts: nextFacts,
+    strippedCategories,
+    notice: `Đã cập nhật trên bản tóm tắt (${updatedFields.join('; ')}). Anh/chị kiểm tra lại rồi bấm "Đúng" để sang phần hỏi số liệu còn thiếu.`,
+  };
+}
+
+export type ParsedIntakeSpreadsheetResult =
+  | {
+      ok: true;
+      extractedFacts: Partial<Record<FactKey, FactEntry>>;
+      tabularRows: TabularAopRow[] | null;
+      summaryNote: string;
+    }
+  | { ok: false; error: string };
+
+function extractFactsFromPairs(
+  fileName: string,
+  pairs: Array<[string, string]>,
+  currentWcLabel: string,
+  currentUnitName: string,
+): ParsedIntakeSpreadsheetResult {
+  const extracted: Partial<Record<FactKey, FactEntry>> = {};
+  const toTy = (keyText: string, valText: string): number | null => {
+    const rawNum = parseVietnameseNumber(valText);
+    if (rawNum === null) {
+      return null;
+    }
+    const combined = `${keyText} ${valText}`.toLowerCase();
+    if (combined.includes('triệu')) {
+      return Math.round((rawNum / 1000) * 1000) / 1000;
+    }
+    if (combined.includes('tỷ')) {
+      return rawNum;
+    }
+    if (rawNum >= 1_000_000) {
+      return Math.round((rawNum / 1e9) * 1000) / 1000;
+    }
+    return rawNum;
+  };
+
+  for (const [kRaw, vRaw] of pairs) {
+    const k = kRaw.toLowerCase();
+    if (!vRaw && vRaw !== '0') {
+      continue;
+    }
+    if (/\b(?:tên công ty|tên doanh nghiệp|tên cửa hàng|company name)\b|^company$/i.test(k)) {
+      extracted.name = {
+        label: 'Tên doanh nghiệp',
+        value: vRaw,
+        unit: '',
+        source: 'Từ tệp đính kèm',
+      };
+    } else if (/(doanh thu|revenue)/i.test(k)) {
+      const n = toTy(kRaw, vRaw);
+      if (n !== null) {
+        extracted.revenue = {
+          label: 'Doanh thu năm trước',
+          value: n,
+          unit: 'tỷ',
+          source: 'Từ tệp đính kèm',
+        };
+      }
+    } else if (/(tỷ lệ lãi|biên lãi|lãi gộp|gross margin)/i.test(k)) {
+      const n = parseVietnameseNumber(vRaw);
+      if (n !== null) {
+        const pct = n <= 1 && !vRaw.includes('%') && n > 0 ? Math.round(n * 1000) / 10 : n;
+        extracted.grossMargin = {
+          label: 'Tỷ lệ lãi sau trừ giá vốn',
+          value: pct,
+          unit: '%',
+          source: 'Từ tệp đính kèm',
+        };
+      }
+    } else if (/(chi phí cố định|chi cố định|fixed cost)/i.test(k)) {
+      const n = toTy(kRaw, vRaw);
+      if (n !== null) {
+        extracted.fixedCost = {
+          label: 'Chi phí cố định mỗi tháng',
+          value: n,
+          unit: 'tỷ/tháng',
+          source: 'Từ tệp đính kèm',
+        };
+      }
+    } else if (/(tiền mặt|cash)/i.test(k)) {
+      const n = toTy(kRaw, vRaw);
+      if (n !== null) {
+        extracted.cash = {
+          label: 'Tiền mặt hiện có trong két',
+          value: n,
+          unit: 'tỷ',
+          source: 'Từ tệp đính kèm',
+        };
+      }
+    } else if (/(công nợ|phải thu|tồn kho|thu trước)/i.test(k)) {
+      const n = toTy(kRaw, vRaw);
+      if (n !== null) {
+        extracted.wc = {
+          label: currentWcLabel,
+          value: n,
+          unit: 'tỷ',
+          source: 'Từ tệp đính kèm',
+        };
+      }
+    } else if (/(nhân sự|nhân viên|headcount|staff)/i.test(k)) {
+      const n = parseVietnameseNumber(vRaw);
+      if (n !== null) {
+        extracted.staff = {
+          label: 'Tổng nhân sự hiện tại',
+          value: Math.round(n),
+          unit: 'người',
+          source: 'Từ tệp đính kèm',
+        };
+      }
+    } else if (/(sản lượng|số lượng|volume)/i.test(k)) {
+      const n = parseVietnameseNumber(vRaw);
+      if (n !== null) {
+        extracted.volume = {
+          label: 'Sản lượng năm trước',
+          value: n,
+          unit: currentUnitName,
+          source: 'Từ tệp đính kèm',
+        };
+      }
+    }
+  }
+
+  if (Object.keys(extracted).length === 0) {
+    return {
+      ok: false,
+      error: `Không tìm thấy cột doanh thu, mặt hàng hay chỉ tiêu tài chính hợp lệ trong tệp "${fileName}". Anh/chị hãy kiểm tra lại tiêu đề cột.`,
+    };
+  }
+
+  return {
+    ok: true,
+    extractedFacts: extracted,
+    tabularRows: null,
+    summaryNote: `Đã trích xuất ${Object.keys(extracted).length} thông tin thực tế từ tệp ${fileName}.`,
+  };
+}
+
+function summarizeTabularRowsForIntake(
+  fileName: string,
+  rows: TabularAopRow[],
+  currentUnitName: string,
+): ParsedIntakeSpreadsheetResult {
+  let totalBaseRevDong = 0;
+  let totalPlanRevDong = 0;
+  let totalPlanCostDong = 0;
+  let totalBaseVol = 0;
+  for (const r of rows) {
+    totalBaseRevDong += r.baseVolume * r.netPrice;
+    totalPlanRevDong += r.planVolume * r.netPrice;
+    totalPlanCostDong += r.planVolume * r.unitCost;
+    totalBaseVol += r.baseVolume;
+  }
+  const chosenRevDong = totalBaseRevDong > 0 ? totalBaseRevDong : totalPlanRevDong;
+  const revTy = Math.round((chosenRevDong / 1e9) * 100) / 100;
+  const gmPct =
+    totalPlanRevDong > 0
+      ? Math.round(((totalPlanRevDong - totalPlanCostDong) / totalPlanRevDong) * 1000) / 10
+      : 22.0;
+
+  return {
+    ok: true,
+    extractedFacts: {
+      revenue: {
+        label: 'Doanh thu năm trước',
+        value: revTy,
+        unit: 'tỷ',
+        source: 'Từ tệp đính kèm',
+      },
+      grossMargin: {
+        label: 'Tỷ lệ lãi sau trừ giá vốn',
+        value: Math.max(0, gmPct),
+        unit: '%',
+        source: 'Từ tệp đính kèm',
+      },
+      volume: {
+        label: 'Sản lượng năm trước',
+        value: Math.round((totalBaseVol / (totalBaseVol >= 100_000 ? 1e6 : 1e3)) * 100) / 100,
+        unit: totalBaseVol >= 100_000 ? 'triệu đơn vị' : currentUnitName,
+        source: 'Từ tệp đính kèm',
+      },
+    },
+    tabularRows: rows,
+    summaryNote: `Đã đọc ${rows.length} dòng mặt hàng từ tệp ${fileName} (tổng doanh thu ${fmtNumber(revTy, 2)} tỷ).`,
+  };
+}
+
+export function parseIntakeSpreadsheetText(
+  fileName: string,
+  rawText: string,
+  currentWcLabel = 'Công nợ khách chưa thu',
+  currentUnitName = 'đơn vị',
+): ParsedIntakeSpreadsheetResult {
+  const trimmed = String(rawText ?? '').trim();
+  if (!trimmed) {
+    return {
+      ok: false,
+      error: `Tệp "${fileName}" đang trống. Anh/chị hãy chọn tệp có dữ liệu.`,
+    };
+  }
+
+  const itemParsed = parseDelimitedAopText(trimmed);
+  if (itemParsed.ok && itemParsed.rows.length > 0) {
+    return summarizeTabularRowsForIntake(fileName, itemParsed.rows, currentUnitName);
+  }
+
+  const lines = trimmed
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length < 2) {
+    return {
+      ok: false,
+      error: `Tệp "${fileName}" chưa đủ dòng tiêu đề và số liệu. Hãy dùng bảng Excel hoặc CSV có cột Doanh thu hoặc Danh mục mặt hàng.`,
+    };
+  }
+
+  const sep = detectCsvSeparator(lines[0]);
+  const pairs: Array<[string, string]> = [];
+  const row0 = splitCsvRow(lines[0], sep);
+  const row1 = splitCsvRow(lines[1], sep);
+
+  const metricHeaderRe =
+    /(tên công ty|tên doanh nghiệp|company|doanh thu|revenue|tỷ lệ lãi|biên lãi|lãi gộp|gross margin|chi phí cố định|chi cố định|fixed cost|tiền mặt|cash|công nợ|phải thu|tồn kho|thu trước|nhân sự|nhân viên|headcount|staff|sản lượng|số lượng|volume)/i;
+
+  const isHorizontalHeaderTable =
+    row0.length >= 2 &&
+    row0.some((h) => metricHeaderRe.test(h)) &&
+    parseVietnameseNumber(row0[1]) === null &&
+    !/^(giá trị|value|số tiền|con số)$/i.test(row0[1].trim());
+
+  if (isHorizontalHeaderTable) {
+    for (let i = 0; i < row0.length; i++) {
+      if (i < row1.length) {
+        pairs.push([row0[i], row1[i]]);
+      }
+    }
+  } else {
+    for (const ln of lines) {
+      const cols = splitCsvRow(ln, sep);
+      if (cols.length >= 2) {
+        pairs.push([cols[0], cols[1]]);
+      }
+    }
+  }
+
+  return extractFactsFromPairs(fileName, pairs, currentWcLabel, currentUnitName);
+}
+
+export function parseIntakeSpreadsheetMatrix(
+  fileName: string,
+  matrix: Array<Array<unknown>>,
+  currentWcLabel = 'Công nợ khách chưa thu',
+  currentUnitName = 'đơn vị',
+): ParsedIntakeSpreadsheetResult {
+  const nonEmptyRows = matrix
+    .map((row) => row.map((cell) => String(cell ?? '').trim()))
+    .filter((row) => row.some((c) => c.length > 0));
+  if (nonEmptyRows.length === 0) {
+    return {
+      ok: false,
+      error: `Tệp "${fileName}" đang trống. Anh/chị hãy chọn tệp có dữ liệu.`,
+    };
+  }
+
+  const itemParsed = parseTabularAopMatrix(nonEmptyRows);
+  if (itemParsed.ok && itemParsed.rows.length > 0) {
+    return summarizeTabularRowsForIntake(fileName, itemParsed.rows, currentUnitName);
+  }
+
+  if (nonEmptyRows.length < 2) {
+    return {
+      ok: false,
+      error: `Tệp "${fileName}" chưa đủ dòng tiêu đề và số liệu. Hãy dùng bảng Excel hoặc CSV có cột Doanh thu hoặc Danh mục mặt hàng.`,
+    };
+  }
+
+  const row0 = nonEmptyRows[0];
+  const row1 = nonEmptyRows[1];
+  const metricHeaderRe =
+    /(tên công ty|tên doanh nghiệp|company|doanh thu|revenue|tỷ lệ lãi|biên lãi|lãi gộp|gross margin|chi phí cố định|chi cố định|fixed cost|tiền mặt|cash|công nợ|phải thu|tồn kho|thu trước|nhân sự|nhân viên|headcount|staff|sản lượng|số lượng|volume)/i;
+
+  const isHorizontalHeaderTable =
+    row0.length >= 2 &&
+    row0.some((h) => metricHeaderRe.test(h)) &&
+    parseVietnameseNumber(row0[1]) === null &&
+    !/^(giá trị|value|số tiền|con số)$/i.test(row0[1].trim());
+
+  const pairs: Array<[string, string]> = [];
+  if (isHorizontalHeaderTable) {
+    for (let i = 0; i < row0.length; i++) {
+      if (i < row1.length) {
+        pairs.push([row0[i], row1[i]]);
+      }
+    }
+  } else {
+    for (const r of nonEmptyRows) {
+      if (r.length >= 2) {
+        pairs.push([r[0], r[1]]);
+      }
+    }
+  }
+  return extractFactsFromPairs(fileName, pairs, currentWcLabel, currentUnitName);
+}
+
+export interface IntakeQuestionChip {
+  label: string;
+  value: number | string;
+  isEstimate?: boolean;
+}
+
+export interface IntakeQuestionSpec {
+  key: FactKey;
+  title: string;
+  hint: string;
+  placeholder: string;
+  chips: IntakeQuestionChip[];
+}
+
+export function getIntakeQuestionSpec(
+  key: FactKey,
+  profile: IntakeCompanyProfile,
+): IntakeQuestionSpec {
+  const companyName = profile.name || 'Doanh nghiệp của anh/chị';
+  switch (key) {
+    case 'name':
+      return {
+        key: 'name',
+        title: 'Anh/chị muốn ghi tên công ty hoặc cửa hàng trên bản kế hoạch là gì?',
+        hint: 'Gõ tên thường gọi hằng ngày để hiển thị trên các tài liệu lưu.',
+        placeholder: 'Ví dụ: Cửa hàng cà phê Hương Giang...',
+        chips: [{ label: companyName, value: companyName }],
+      };
+    case 'revenue':
+      return {
+        key: 'revenue',
+        title: `Năm vừa rồi tổng doanh thu của ${companyName} khoảng bao nhiêu?`,
+        hint: 'Chọn khoảng gần nhất bên dưới hoặc gõ con số thực tế (ví dụ: 186,4 hoặc 3,5) vào ô chat theo đơn vị tỷ đồng.',
+        placeholder: 'Gõ doanh thu năm trước theo tỷ đồng (ví dụ: 186,4 hoặc 3)...',
+        chips:
+          profile.archetype === 'manufacturing_b2b'
+            ? [
+                { label: 'Dưới 50 tỷ', value: 35 },
+                { label: '50 đến 100 tỷ', value: 75 },
+                { label: '100 đến 250 tỷ', value: 186.4 },
+                { label: 'Trên 250 tỷ', value: 310 },
+                { label: 'Không rõ, ước theo ngành giúp', value: 186.4, isEstimate: true },
+              ]
+            : [
+                { label: 'Dưới 5 tỷ', value: 3 },
+                { label: '5 đến 30 tỷ', value: 18 },
+                { label: '30 đến 100 tỷ', value: 65 },
+                { label: 'Trên 100 tỷ', value: 145 },
+                { label: 'Không rõ, ước theo ngành giúp', value: 25, isEstimate: true },
+              ],
+      };
+    case 'grossMargin':
+      return {
+        key: 'grossMargin',
+        title:
+          'Sau khi trừ giá vốn hàng bán trực tiếp, tỷ lệ lãi còn lại khoảng bao nhiêu phần trăm doanh thu?',
+        hint: 'Ví dụ: thu 100 đồng tiền hàng, trừ nguyên vật liệu hoặc giá nhập hàng hết 78 đồng thì còn 22%.',
+        placeholder: 'Gõ tỷ lệ phần trăm từ 0 trở lên (ví dụ: 22,4)...',
+        chips: [
+          { label: 'Dưới 15%', value: 13.5 },
+          { label: '15% đến 20%', value: 18.0 },
+          { label: '20% đến 28%', value: 22.4 },
+          { label: 'Trên 28%', value: 35.0 },
+          { label: 'Không rõ, ước theo ngành giúp', value: 22.4, isEstimate: true },
+        ],
+      };
+    case 'fixedCost':
+      return {
+        key: 'fixedCost',
+        title:
+          'Chi phí vận hành cố định mỗi tháng (mặt bằng, lương bộ phận gián tiếp, điện nước quản lý) khoảng bao nhiêu?',
+        hint: 'Chọn mức gần nhất hoặc gõ số tỷ đồng mỗi tháng (ví dụ: 0,08 cho 80 triệu/tháng hoặc 1,65 cho 1,65 tỷ/tháng).',
+        placeholder: 'Gõ chi phí cố định mỗi tháng theo tỷ đồng (ví dụ: 1,65 hoặc 0,08)...',
+        chips:
+          profile.archetype === 'manufacturing_b2b'
+            ? [
+                { label: 'Dưới 0,5 tỷ / tháng', value: 0.35 },
+                { label: '0,5 đến 1,2 tỷ / tháng', value: 0.85 },
+                { label: '1,2 đến 2,5 tỷ / tháng', value: 1.65 },
+                { label: 'Trên 2,5 tỷ / tháng', value: 3.2 },
+                { label: 'Không rõ, ước theo ngành giúp', value: 1.65, isEstimate: true },
+              ]
+            : [
+                { label: 'Dưới 100 triệu / tháng (0,06 tỷ)', value: 0.06 },
+                { label: '100 đến 500 triệu / tháng (0,25 tỷ)', value: 0.25 },
+                { label: '0,5 đến 1,5 tỷ / tháng', value: 0.9 },
+                { label: 'Trên 1,5 tỷ / tháng', value: 2.0 },
+                { label: 'Không rõ, ước theo ngành giúp', value: 0.3, isEstimate: true },
+              ],
+      };
+    case 'cash':
+      return {
+        key: 'cash',
+        title:
+          'Hiện trong két và tài khoản ngân hàng của công ty có sẵn khoảng bao nhiêu tiền mặt?',
+        hint: 'Chỉ hỏi riêng số dư tiền mặt hiện có (có thể nhập 0 nếu đang dùng hết tiền mặt).',
+        placeholder: 'Gõ số tiền mặt hiện có theo tỷ đồng (từ 0 trở lên, ví dụ: 29 hoặc 0)...',
+        chips:
+          profile.archetype === 'manufacturing_b2b'
+            ? [
+                { label: 'Dưới 10 tỷ', value: 6 },
+                { label: '10 đến 20 tỷ', value: 15 },
+                { label: '20 đến 35 tỷ', value: 29 },
+                { label: 'Trên 35 tỷ', value: 45 },
+                { label: 'Không rõ, ước theo ngành giúp', value: 29, isEstimate: true },
+              ]
+            : [
+                { label: 'Dưới 500 triệu (0,3 tỷ)', value: 0.3 },
+                { label: '0,5 đến 3 tỷ', value: 1.5 },
+                { label: '3 đến 15 tỷ', value: 8 },
+                { label: 'Trên 15 tỷ', value: 22 },
+                { label: 'Không rõ, ước theo ngành giúp', value: 2.0, isEstimate: true },
+              ],
+      };
+    case 'wc':
+      return {
+        key: 'wc',
+        title: `Hiện mức "${profile.wcLabel.toLowerCase()}" của công ty khoảng bao nhiêu?`,
+        hint: 'Con số này giúp tính lượng vốn đang nằm ngoài két và số tiền có thể thu hồi thêm.',
+        placeholder: 'Gõ giá trị theo tỷ đồng (từ 0 trở lên, ví dụ: 27,6 hoặc 0)...',
+        chips:
+          profile.archetype === 'manufacturing_b2b'
+            ? [
+                { label: 'Dưới 10 tỷ', value: 7 },
+                { label: '10 đến 20 tỷ', value: 15 },
+                { label: '20 đến 35 tỷ', value: 27.6 },
+                { label: 'Trên 35 tỷ', value: 42 },
+                { label: 'Không rõ, ước theo ngành giúp', value: 27.6, isEstimate: true },
+              ]
+            : [
+                { label: 'Dưới 300 triệu (0,2 tỷ)', value: 0.2 },
+                { label: '0,3 đến 2 tỷ', value: 1.0 },
+                { label: '2 đến 10 tỷ', value: 5.0 },
+                { label: 'Trên 10 tỷ', value: 15.0 },
+                { label: 'Không rõ, ước theo ngành giúp', value: 1.5, isEstimate: true },
+              ],
+      };
+    case 'staff':
+      return {
+        key: 'staff',
+        title: `Hiện ${companyName} có tổng cộng khoảng bao nhiêu nhân sự?`,
+        hint: 'Tính cả nhân sự trực tiếp và gián tiếp (có thể nhập 0 nếu tự vận hành).',
+        placeholder: 'Gõ tổng số người (ví dụ: 12 hoặc 0)...',
+        chips: [
+          { label: 'Dưới 10 người', value: 6 },
+          { label: '10 đến 50 người', value: 28 },
+          { label: '50 đến 250 người', value: 140 },
+          { label: 'Trên 250 người', value: 320 },
+          { label: 'Không rõ, ước theo ngành giúp', value: 25, isEstimate: true },
+        ],
+      };
+    case 'volume':
+      return {
+        key: 'volume',
+        title: `Năm vừa rồi tổng sản lượng bán ra (${profile.unitName}) khoảng bao nhiêu?`,
+        hint: `Đơn vị tính: ${profile.unitName}.`,
+        placeholder: `Gõ sản lượng theo ${profile.unitName} (ví dụ: 18,4)...`,
+        chips: [
+          { label: `Dưới 5 ${profile.unitName}`, value: 3 },
+          { label: `5 đến 25 ${profile.unitName}`, value: 18.4 },
+          { label: `Trên 25 ${profile.unitName}`, value: 40 },
+          { label: 'Không rõ, ước theo ngành giúp', value: 18.4, isEstimate: true },
+        ],
+      };
+  }
+}
+
+export interface ArtifactBuildPrompt {
+  question: string;
+  chips: Array<{ label: string; code: string; isEstimate?: boolean }>;
+}
+
+export function getArtifactBuildPrompt(id: ArtifactId, company: CompanyT): ArtifactBuildPrompt {
+  const hasDso = company.assumptions.some((a) => a.id === 'dso_days');
+  switch (id) {
+    case 'today':
+      return {
+        question:
+          'Để dựng màn "Hôm nay" và 5 ngưỡng kiểm soát, anh/chị muốn giữ mức đệm tiền mặt đủ chi tối thiểu là mấy tháng chi phí?',
+        chips: [
+          { label: 'Giữ tối thiểu 2,0 tháng', code: 'thr_cash:2.0' },
+          { label: 'Thận trọng 2,5 tháng', code: 'thr_cash:2.5' },
+          { label: 'Linh hoạt 1,5 tháng', code: 'thr_cash:1.5' },
+          { label: 'Không rõ, ước theo ngành giúp', code: 'thr_cash:2.0', isEstimate: true },
+        ],
+      };
+    case 'growth':
+      return {
+        question:
+          'Để dựng tài liệu "Thị trường và tăng trưởng", anh/chị dự kiến sản lượng từ tệp khách hàng cũ năm tới thay đổi thế nào?',
+        chips: [
+          { label: 'Giữ ổn định như hiện tại (0%)', code: 'growth_old:0' },
+          { label: 'Tăng thêm khoảng 8%', code: 'growth_old:0.08' },
+          { label: 'Thận trọng giảm 5%', code: 'growth_old:-0.05' },
+          { label: 'Không rõ, ước theo ngành giúp', code: 'growth_old:0', isEstimate: true },
+        ],
+      };
+    case 'leaks':
+      return hasDso
+        ? {
+            question:
+              'Để dựng tài liệu "Rò rỉ lợi nhuận", anh/chị đặt mục tiêu khách trả tiền sau bao nhiêu ngày kể từ lúc giao hàng?',
+            chips: [
+              { label: 'Rút về 37 ngày sau giao hàng', code: 'dso:37' },
+              { label: 'Rút vừa phải về 45 ngày', code: 'dso:45' },
+              { label: 'Giữ mức cũ 54 ngày', code: 'dso:54' },
+              { label: 'Không rõ, ước theo ngành giúp', code: 'dso:37', isEstimate: true },
+            ],
+          }
+        : {
+            question:
+              'Để dựng tài liệu "Rò rỉ lợi nhuận", anh/chị muốn đặt mục tiêu kiểm soát chi phí biến đổi ở mức nào?',
+            chips: [
+              { label: 'Theo định mức chuẩn hiện tại', code: 'price:0' },
+              { label: 'Tiết giảm thêm 3% hao hụt', code: 'price:0.02' },
+              { label: 'Không rõ, ước theo ngành giúp', code: 'price:0', isEstimate: true },
+            ],
+          };
+    case 'data-chat':
+      return {
+        question:
+          'Để dựng tài liệu "Trò chuyện và dữ liệu", anh/chị có muốn bật luôn bài kiểm tra dò ngược số ngày thu tiền khi giá giấy tăng 12% trong quý 2 không?',
+        chips: [
+          { label: 'Mở kèm bài dò ngược khi giá đầu vào tăng 12%', code: 'datachat:with_goalseek' },
+          { label: 'Mở tóm tắt dữ liệu ở trạng thái hiện tại', code: 'datachat:summary_only' },
+          {
+            label: 'Không rõ, ước theo ngành giúp',
+            code: 'datachat:with_goalseek',
+            isEstimate: true,
+          },
+        ],
+      };
+    case 'sheet-1':
+      return {
+        question:
+          'Để mở "Bảng 1: Danh mục hàng bán", năm tới anh/chị dự kiến giữ nguyên hay điều chỉnh mặt bằng giá bán?',
+        chips: [
+          { label: 'Giữ mặt bằng giá kế hoạch (0%)', code: 'price:0' },
+          { label: 'Tăng nhẹ giá bán +3%', code: 'price:0.03' },
+          { label: 'Giảm -2% để mở rộng đơn hàng', code: 'price:-0.02' },
+          { label: 'Không rõ, ước theo ngành giúp', code: 'price:0', isEstimate: true },
+        ],
+      };
+    case 'sheet-2':
+      return {
+        question:
+          'Để mở "Bảng 2: Vì sao doanh thu thay đổi", anh/chị muốn đối chiếu theo kịch bản tăng trưởng nào?',
+        chips: [
+          { label: 'Kịch bản Chuẩn', code: 'scen:base' },
+          { label: 'Kịch bản Bứt phá', code: 'scen:stretch' },
+          { label: 'Kịch bản Thận trọng', code: 'scen:conservative' },
+          { label: 'Không rõ, ước theo ngành giúp', code: 'scen:base', isEstimate: true },
+        ],
+      };
+    case 'sheet-3':
+      return {
+        question:
+          'Để mở "Bảng 3: Công suất và 3 kịch bản", trong năm tới công ty có dự định giải ngân đầu tư mở thêm công suất không?',
+        chips: [
+          { label: 'Chưa mở thêm công suất năm nay', code: 'expand:0' },
+          { label: 'Dự kiến giải ngân vào tháng 4', code: 'expand:4' },
+          { label: 'Dự kiến giải ngân vào tháng 7', code: 'expand:7' },
+          { label: 'Không rõ, ước theo ngành giúp', code: 'expand:0', isEstimate: true },
+        ],
+      };
+    case 'sheet-4':
+      return {
+        question:
+          'Để mở "Bảng 4: Lịch phối hợp 12 tháng", ưu tiên phối hợp số 1 của các bộ phận ngay trong quý 1 là gì?',
+        chips: [
+          {
+            label: 'Khóa hạn thu nợ và chuẩn hóa đơn hàng',
+            code: 'q1_prio:Khóa hạn thu nợ và chuẩn hóa đơn hàng|Tài chính|dso_days',
+          },
+          {
+            label: 'Đẩy nhanh chốt khách hàng mảng mới',
+            code: 'q1_prio:Đẩy nhanh chốt khách hàng mảng mới|Kinh doanh|cold_customers',
+          },
+          {
+            label: 'Giảm thời gian chờ và hao hụt vận hành',
+            code: 'q1_prio:Giảm thời gian chờ và hao hụt vận hành|Sản xuất|ops.changeoverShare',
+          },
+          {
+            label: 'Không rõ, ước theo ngành giúp',
+            code: 'q1_prio:Khóa hạn thu nợ và chuẩn hóa đơn hàng|Tài chính|dso_days',
+            isEstimate: true,
+          },
+        ],
+      };
+    case 'sheet-5':
+      return {
+        question:
+          'Để mở "Bảng 5: Chi phí và nhân sự", anh/chị muốn dự phòng biến động giá nguyên liệu đầu vào ở mức nào?',
+        chips: [
+          { label: 'Ổn định theo mặt bằng đầu năm (0%)', code: 'input_cost:0' },
+          { label: 'Dự phòng giá đầu vào tăng +6%', code: 'input_cost:0.06' },
+          { label: 'Dự phòng giá đầu vào tăng +12%', code: 'input_cost:0.12' },
+          { label: 'Không rõ, ước theo ngành giúp', code: 'input_cost:0', isEstimate: true },
+        ],
+      };
+    case 'sheet-6':
+      return {
+        question:
+          'Để mở "Bảng 6: Tiền mặt và lãi lỗ 12 tháng", anh/chị muốn xem dự báo trước hay chốt luôn mốc kế hoạch đầu năm để đối chiếu 4 quý?',
+        chips: [
+          { label: 'Mở bảng 6 để rà từng quý trước khi chốt', code: 'sign:no' },
+          { label: 'Chốt luôn mốc kế hoạch đầu năm', code: 'sign:yes' },
+          { label: 'Không rõ, ước theo ngành giúp', code: 'sign:no', isEstimate: true },
+        ],
+      };
+    case 'sheet-7':
+      return {
+        question:
+          'Để mở "Bảng 7: Rủi ro và 5 ngưỡng an toàn", anh/chị có muốn bật thử ngay rủi ro lớn nhất để kiểm sức chịu đựng của dòng tiền không?',
+        chips: [
+          { label: 'Xem danh sách rủi ro ở trạng thái chuẩn trước', code: 'risk0:off' },
+          { label: 'Bật thử rủi ro số 1 để đo sức chịu đựng', code: 'risk0:on' },
+          { label: 'Không rõ, ước theo ngành giúp', code: 'risk0:off', isEstimate: true },
+        ],
+      };
+  }
+}
+
+export function upsertQ1PriorityCalendar(
+  company: CompanyT,
+  rawPriorityText: string,
+  explicitDept?: string,
+  explicitNodeId?: string,
+): { company: CompanyT; summary: string } {
+  const cleanLabel = rawPriorityText
+    .replace(/^(?:đổi|cập nhật|sửa|đặt)?\s*(?:ưu tiên|trọng tâm)(?:\s+phối hợp)?(?:\s+quý\s*1)?\s*(?:sang|thành|là|:)\s*/i, '')
+    .trim();
+  const finalLabel = capFirst(cleanLabel || rawPriorityText.trim() || 'Trọng tâm phối hợp Quý 1');
+  const lower = finalLabel.toLowerCase();
+  const dept =
+    explicitDept ||
+    (/(khách|mảng mới|bán hàng|đơn hàng mới|tiếp thị)/i.test(lower)
+      ? 'Kinh doanh'
+      : /(khuôn|hao hụt|sản xuất|vận hành|kho)/i.test(lower)
+        ? 'Sản xuất'
+        : 'Tài chính');
+  const candidateNode =
+    explicitNodeId ||
+    (/(khách|mảng mới|bán hàng)/i.test(lower)
+      ? 'cold_customers'
+      : /(khuôn|hao hụt|sản xuất)/i.test(lower)
+        ? 'ops.changeoverShare'
+        : 'dso_days');
+  const validNodeIds = company.assumptions.some((a) => a.id === candidateNode)
+    ? [candidateNode]
+    : [];
+
+  const q1Activity = {
+    id: 'c_q1_priority',
+    dept,
+    label: `Trọng tâm Quý 1: ${finalLabel}`,
+    startMonth: 1,
+    endMonth: 3,
+    owner: 'Chủ doanh nghiệp chốt',
+    nodeIds: validNodeIds,
+  };
+  const rest = company.calendar.filter((c) => c.id !== 'c_q1_priority');
+  return {
+    company: Company.parse({
+      ...company,
+      calendar: [q1Activity, ...rest],
+    }),
+    summary: `${finalLabel} (${dept}, Tháng 1 đến Tháng 3)`,
+  };
+}
+
+export interface MonthSpanScope {
+  startM: number;
+  endM: number;
+}
+
+export function parseGoalSeekMonthSpan(rawText: string): MonthSpanScope {
+  const qRange = /(?:từ\s+)?quý\s*([1-4])\s*(?:đến|tới|-)\s*quý\s*([1-4])/i.exec(rawText);
+  if (qRange) {
+    const q1 = Math.min(Number(qRange[1]), Number(qRange[2]));
+    const q2 = Math.max(Number(qRange[1]), Number(qRange[2]));
+    return { startM: (q1 - 1) * 3 + 1, endM: q2 * 3 };
+  }
+  const mRange =
+    /(?:(?:từ\s+)?tháng\s*(\d{1,2})\s*(?:đến|tới|-)\s*tháng\s*(\d{1,2}))|(?:\bT(\d{1,2})\s*-\s*T(\d{1,2})\b)/i.exec(
+      rawText,
+    );
+  if (mRange) {
+    const a = Number(mRange[1] || mRange[3]);
+    const b = Number(mRange[2] || mRange[4]);
+    if (a >= 1 && a <= 12 && b >= 1 && b <= 12) {
+      return { startM: Math.min(a, b), endM: Math.max(a, b) };
+    }
+  }
+  const inQ = /trong\s+quý\s*([1-4])/i.exec(rawText);
+  if (inQ) {
+    const q = Number(inQ[1]);
+    return { startM: (q - 1) * 3 + 1, endM: q * 3 };
+  }
+  const inM = /trong\s+tháng\s*(\d{1,2})/i.exec(rawText);
+  if (inM) {
+    const m = Number(inM[1]);
+    if (m >= 1 && m <= 12) {
+      return { startM: m, endM: m };
+    }
+  }
+  const fromQ = /(?:từ|bắt đầu từ)\s+quý\s*([1-4])/i.exec(rawText);
+  if (fromQ) {
+    const q = Number(fromQ[1]);
+    return { startM: (q - 1) * 3 + 1, endM: 12 };
+  }
+  const fromM = /(?:từ|bắt đầu từ)\s+tháng\s*(\d{1,2})/i.exec(rawText);
+  if (fromM) {
+    const m = Number(fromM[1]);
+    if (m >= 1 && m <= 12) {
+      return { startM: m, endM: 12 };
+    }
+  }
+  return { startM: 1, endM: 12 };
+}
+
+export function describeMonthSpan(scope: MonthSpanScope, pctDisp: string): string {
+  const { startM, endM } = scope;
+  if (startM === 1 && endM === 12) {
+    return `Khi giá nguyên liệu đầu vào tăng +${pctDisp}% trong cả năm (T1-T12)`;
+  }
+  if ((startM - 1) % 3 === 0 && endM === startM + 2) {
+    const q = (startM - 1) / 3 + 1;
+    return `Khi giá nguyên liệu đầu vào tăng +${pctDisp}% riêng trong Quý ${q} (T${startM}-T${endM})`;
+  }
+  if ((startM - 1) % 3 === 0 && endM === 12) {
+    const q = (startM - 1) / 3 + 1;
+    return `Khi giá nguyên liệu đầu vào tăng +${pctDisp}% từ Quý ${q} đến hết năm (T${startM}-T12)`;
+  }
+  if (startM === endM) {
+    return `Khi giá nguyên liệu đầu vào tăng +${pctDisp}% riêng trong Tháng ${startM}`;
+  }
+  return `Khi giá nguyên liệu đầu vào tăng +${pctDisp}% từ Tháng ${startM} đến Tháng ${endM} (T${startM}-T${endM})`;
+}
+
+/**
+ * Tách đại số danh mục mặt hàng theo khoảng tháng [startM, endM]:
+ * giữ nguyên doanh thu, giá vốn, lãi gộp, thuế, công nợ phải thu, tồn kho, phải trả nhà cung cấp
+ * và hội tụ trùng khít 100% với ghi đè chuẩn khi khoảng tháng là [1, 12].
+ */
+export function buildMonthSpanShockCompany(
+  company: CompanyT,
+  shockRatio: number,
+  scope: MonthSpanScope,
+  scenarioId: ScenarioId = 'base',
+): { evalCompany: CompanyT; evalOpts: EvalOpts } {
+  const hasInputCost = company.assumptions.some((a) => a.id === 'input_cost_delta');
+  if (!hasInputCost || shockRatio === 0) {
+    return {
+      evalCompany: company,
+      evalOpts: { scenarioId },
+    };
+  }
+  const startM = Math.min(12, Math.max(1, Math.round(scope.startM)));
+  const endM = Math.min(12, Math.max(startM, Math.round(scope.endM)));
+  if (startM === 1 && endM === 12) {
+    return {
+      evalCompany: company,
+      evalOpts: { scenarioId, overrides: { input_cost_delta: shockRatio } },
+    };
+  }
+
+  const baseRes = evaluateCompany(company, { scenarioId });
+  const fullShockRes = evaluateCompany(company, {
+    scenarioId,
+    overrides: { input_cost_delta: shockRatio },
+  });
+  const newItems: CompanyT['items'] = [];
+  const newUsage: Record<string, number> = { ...company.capacity.usagePerUnit };
+
+  for (const it of company.items) {
+    const k = itemKey(it.id);
+    const cum = monthCum(it.seasonShare);
+    const mShares = MONTHS.map((m) => cum[m] - cum[m - 1]);
+    const shockMonths = MONTHS.map((m) => (m >= startM && m <= endM ? mShares[m - 1] : 0));
+    const normMonths = MONTHS.map((m) => (m < startM || m > endM ? mShares[m - 1] : 0));
+    const shockSum = shockMonths.reduce((a, b) => a + b, 0);
+    const normSum = normMonths.reduce((a, b) => a + b, 0);
+    const totDem = baseRes.get(`item.${k}.demand`);
+    const shockVol = Math.round(totDem * shockSum);
+    const normVol = Math.max(0, totDem - shockVol);
+    const sPrice = fullShockRes.get(`item.${k}.price`);
+    const sCost = fullShockRes.get(`item.${k}.unitCost`);
+    const nPrice = baseRes.get(`item.${k}.price`);
+    const nCost = baseRes.get(`item.${k}.unitCost`);
+    const baseNormVol = Math.round(it.base.volume * normSum);
+    const baseShockVol = Math.max(0, it.base.volume - baseNormVol);
+
+    if (normSum > 1e-9) {
+      const nid = `${it.id}_N`;
+      newUsage[nid] = company.capacity.usagePerUnit[it.id] ?? 0;
+      newItems.push({
+        ...it,
+        id: nid,
+        seasonShare: normMonths.map((x) => x / normSum),
+        volumeDriver: undefined,
+        base: { ...it.base, volume: baseNormVol },
+        plan: {
+          ...it.plan,
+          volume: normVol,
+          listPrice: nPrice,
+          discountRate: 0,
+          channelFeeRate: 0,
+          netPrice: nPrice,
+          unitCost: nCost,
+        },
+      });
+    }
+    if (shockSum > 1e-9) {
+      const sid = `${it.id}_S`;
+      newUsage[sid] = company.capacity.usagePerUnit[it.id] ?? 0;
+      newItems.push({
+        ...it,
+        id: sid,
+        seasonShare: shockMonths.map((x) => x / shockSum),
+        volumeDriver: undefined,
+        base: { ...it.base, volume: baseShockVol },
+        plan: {
+          ...it.plan,
+          volume: shockVol,
+          listPrice: sPrice,
+          discountRate: 0,
+          channelFeeRate: 0,
+          netPrice: sPrice,
+          unitCost: sCost,
+        },
+      });
+    }
+  }
+
+  return {
+    evalCompany: {
+      ...company,
+      items: newItems,
+      capacity: { ...company.capacity, usagePerUnit: newUsage },
+    },
+    evalOpts: {
+      scenarioId,
+      overrides: { existing_growth_delta: 0, price_delta: 0, input_cost_delta: 0 },
+    },
+  };
+}
+
+export function solveDsoGoalSeekText(
+  company: CompanyT,
+  scenarioId: ScenarioId,
+  shockRatio: number,
+  askedMonths: number | null,
+  rawScope: MonthSpanScope,
+): string {
+  const cashThr = company.thresholds.find(
+    (t) => t.id === 't1' || t.nodeId === 'cash.minRunwayMonths',
+  );
+  const liveThrMonths = cashThr ? cashThr.limit : 2.0;
+  const primaryTarget = askedMonths !== null ? askedMonths : liveThrMonths;
+  const hasDso = company.assumptions.some((a) => a.id === 'dso_days');
+  const hasInputCost = company.assumptions.some((a) => a.id === 'input_cost_delta');
+
+  if (!hasDso) {
+    const r = evaluateCompany(company, { scenarioId });
+    return `Mô hình ${company.name} thu tiền theo kỳ dịch vụ thay vì công nợ ngày giao hàng; mức tiền mặt đủ chi thấp nhất hiện đạt ${fmtMonths(r.get('cash.minRunwayMonths'))}.`;
+  }
+
+  const startM = Math.min(12, Math.max(1, Math.round(rawScope.startM)));
+  const endM = Math.min(12, Math.max(startM, Math.round(rawScope.endM)));
+  const scope: MonthSpanScope = { startM, endM };
+  const isFullYear = startM === 1 && endM === 12;
+
+  const pctDisp = fmtNumber(shockRatio * 100, Number.isInteger(shockRatio * 100) ? 0 : 1);
+  const shockNote =
+    hasInputCost && shockRatio !== 0
+      ? describeMonthSpan(scope, pctDisp)
+      : 'Với mặt bằng giá đầu vào hiện tại';
+
+  const solveForScope = (
+    targetM: number,
+    sc: MonthSpanScope,
+  ):
+    | { ok: true; intDays: number; rawDays: number; achieved: number }
+    | { ok: false; floorAchieved: number } => {
+    const { evalCompany, evalOpts } = buildMonthSpanShockCompany(
+      company,
+      shockRatio,
+      sc,
+      scenarioId,
+    );
+    const gs = goalSeek(evalCompany, {
+      nodeId: 'cash.minRunwayMonths',
+      target: targetM,
+      variable: 'dso_days',
+      tolerance: 0.0005,
+      opts: evalOpts,
+    });
+    if (gs.ok) {
+      const intDays = Math.floor(gs.value.value);
+      const achieved = goalForward(
+        evalCompany,
+        'dso_days',
+        intDays,
+        'cash.minRunwayMonths',
+        evalOpts,
+      );
+      return { ok: true, intDays, rawDays: gs.value.value, achieved };
+    }
+    const floorRes = evaluateCompany(evalCompany, {
+      ...evalOpts,
+      overrides: { ...(evalOpts.overrides ?? {}), dso_days: 15 },
+    });
+    return { ok: false, floorAchieved: floorRes.get('cash.minRunwayMonths') };
+  };
+
+  const describeOutcome = (targetM: number, sc: MonthSpanScope): string => {
+    const out = solveForScope(targetM, sc);
+    if (out.ok) {
+      return `khách cần trả tiền trong tối đa ${fmtNumber(out.intDays, 0)} ngày sau giao hàng (ngưỡng tới hạn ${fmtNumber(out.rawDays, 1)} ngày) để tiền mặt đủ chi luôn giữ từ ${fmtNumber(targetM, 1)} tháng trở lên (đạt ${fmtMonths(out.achieved)})`;
+    }
+    return `ngay cả khi rút hạn thu tiền về sàn 15 ngày thì mức tiền mặt đủ chi thấp nhất đạt ${fmtMonths(out.floorAchieved)} (thấp hơn mốc ${fmtNumber(targetM, 1)} tháng, cần kết hợp giảm thêm tồn kho hoặc điều chỉnh giá bán)`;
+  };
+
+  let msg = `${shockNote}, ${describeOutcome(primaryTarget, scope)}.`;
+  if (hasInputCost && shockRatio !== 0 && !isFullYear) {
+    const fullOut = solveForScope(primaryTarget, { startM: 1, endM: 12 });
+    if (fullOut.ok) {
+      msg += ` (Để đối chiếu: nếu mức tăng +${pctDisp}% kéo dài trọn cả 4 quý T1-T12 thì hạn thu tiền tối đa là ${fmtNumber(fullOut.intDays, 0)} ngày.)`;
+    }
+  }
+  if (askedMonths !== null && Math.abs(liveThrMonths - askedMonths) >= 0.05) {
+    msg += ` Riêng với ngưỡng tiền mặt >= ${fmtNumber(liveThrMonths, 1)} tháng anh/chị đang đặt trên hệ thống thì ${describeOutcome(liveThrMonths, scope)}.`;
+  }
+  return msg;
+}
+
+export function buildCompanyFromIntakeFacts(
+  profile: IntakeCompanyProfile,
+  facts: Record<FactKey, FactEntry>,
+  tabularRows: TabularAopRow[] | null,
+  starterFactory: (archetype: ArchetypeId, name: string) => CompanyT,
+  prevCompany?: CompanyT | null,
+  batchId?: string,
+): CompanyT {
+  const companyName =
+    typeof facts.name.value === 'string' && facts.name.value.trim()
+      ? facts.name.value.trim()
+      : profile.name;
+  let starter = starterFactory(profile.archetype, companyName);
+
+  const isExactDefaultPhuAn =
+    profile.archetype === 'manufacturing_b2b' &&
+    !tabularRows &&
+    (facts.revenue.value === null || Number(facts.revenue.value) === 186.4) &&
+    (facts.grossMargin.value === null || Number(facts.grossMargin.value) === 22.4) &&
+    (facts.fixedCost.value === null || Number(facts.fixedCost.value) === 1.65) &&
+    (facts.cash.value === null || Number(facts.cash.value) === 29) &&
+    (facts.wc.value === null || Number(facts.wc.value) === 27.6) &&
+    (facts.staff.value === null || Number(facts.staff.value) === 218);
+
+  if (!isExactDefaultPhuAn) {
+    if (tabularRows && tabularRows.length > 0) {
+      starter = Company.parse(applyTabularItemsToCompany(starter, tabularRows, batchId ?? 'chat-intake-file'));
+    } else {
+      const revTy = typeof facts.revenue.value === 'number' ? facts.revenue.value : 186.4;
+      const revDong = Math.round(revTy * 1e9);
+      const baseRevStarter = starter.items.reduce(
+        (s, it) => s + it.base.volume * it.base.netPrice,
+        0,
+      );
+      const scale = baseRevStarter > 0 && revDong >= 0 ? revDong / baseRevStarter : 1;
+
+      const gmRatio =
+        typeof facts.grossMargin.value === 'number'
+          ? Math.min(0.88, Math.max(0.01, facts.grossMargin.value / 100))
+          : 0.224;
+
+      starter.items = starter.items.map((it) => {
+        const bVol =
+          it.base.volume === 0 ? 0 : Math.max(1, Math.round(it.base.volume * Math.max(0.001, scale)));
+        const pVol =
+          it.plan.volume === 0 ? 0 : Math.max(1, Math.round(it.plan.volume * Math.max(0.001, scale)));
+        const bCost = Math.max(1, Math.round(it.base.netPrice * (1 - gmRatio)));
+        const pCost = Math.max(1, Math.round(it.plan.netPrice * (1 - gmRatio)));
+        return {
+          ...it,
+          base: { ...it.base, volume: bVol, unitCost: bCost },
+          plan: { ...it.plan, volume: pVol, unitCost: pCost },
+          ...(it.volumeDriver
+            ? {
+                volumeDriver: {
+                  ...it.volumeDriver,
+                  perUnit: it.volumeDriver.perUnit * Math.max(0.001, scale),
+                },
+              }
+            : {}),
+        };
+      });
+
+      starter.capacity = {
+        ...starter.capacity,
+        ceilingPerPeriod: Math.max(
+          10,
+          Math.round(starter.capacity.ceilingPerPeriod * Math.max(0.01, scale)),
+        ),
+      };
+
+      const fixedTy =
+        typeof facts.fixedCost.value === 'number' ? facts.fixedCost.value : revTy * 0.00885;
+      const targetAnnualOpex = Math.max(0, Math.round(fixedTy * 12 * 1e9));
+      const curBudgetOpex = starter.budget
+        .filter((b) => !b.isCapex)
+        .reduce((s, b) => s + b.amount, 0);
+      const opexScale = curBudgetOpex > 0 ? (targetAnnualOpex * 0.45) / curBudgetOpex : 1;
+      starter.budget = starter.budget.map((b) =>
+        b.isCapex
+          ? { ...b, amount: Math.max(0, Math.round(b.amount * Math.max(0.01, scale))) }
+          : { ...b, amount: Math.max(1, Math.round(b.amount * Math.max(0.001, opexScale))) },
+      );
+
+      const staffCount =
+        typeof facts.staff.value === 'number' ? Math.max(0, Math.round(facts.staff.value)) : 10;
+      if (staffCount === 0) {
+        starter.staff = starter.staff.map((d) => ({
+          ...d,
+          headcountBase: 0,
+          headcountPlan: 0,
+        }));
+      } else {
+        const curHeads = starter.staff.reduce((s, d) => s + d.headcountPlan, 0);
+        let remaining = staffCount;
+        starter.staff = starter.staff.map((d, idx) => {
+          const isLast = idx === starter.staff.length - 1;
+          const share = isLast
+            ? Math.max(0, remaining)
+            : Math.min(
+                remaining,
+                Math.max(0, Math.round((d.headcountPlan / Math.max(1, curHeads)) * staffCount)),
+              );
+          remaining -= share;
+          return {
+            ...d,
+            headcountBase: share,
+            headcountPlan: share,
+          };
+        });
+      }
+    }
+  }
+
+  const cashVal =
+    typeof facts.cash.value === 'number' ? Math.max(0, Math.round(facts.cash.value * 1e9)) : null;
+  starter.assumptions = starter.assumptions.map((a) => {
+    const prevA = prevCompany?.assumptions.find((pa) => pa.id === a.id);
+    if (a.id === 'opening_cash' && cashVal !== null) {
+      return { ...a, value: cashVal, min: 0, max: Math.max(a.max, cashVal * 4 + 1e9) };
+    }
+    if (a.id === 'top_client_revenue' && typeof facts.revenue.value === 'number') {
+      const topVal = Math.round(facts.revenue.value * 1e9 * 0.157);
+      return { ...a, value: topVal, max: Math.max(a.max, topVal * 5 + 1e9) };
+    }
+    if (
+      prevA &&
+      prevCompany?.archetype === starter.archetype &&
+      a.id !== 'opening_cash' &&
+      a.id !== 'top_client_revenue'
+    ) {
+      return { ...a, value: Math.min(a.max, Math.max(a.min, prevA.value)) };
+    }
+    return a;
+  });
+
+  if (prevCompany && prevCompany.archetype === starter.archetype) {
+    const validKeys = new Set(starter.items.map((it) => itemKey(it.id)));
+    const firstKey = starter.items.length > 0 ? itemKey(starter.items[0].id) : null;
+    const remap = (nodeId: string): string => {
+      const m = /^item\.([a-z0-9_]+)\.(.+)$/.exec(nodeId);
+      if (!m || validKeys.has(m[1]) || firstKey === null) {
+        return nodeId;
+      }
+      return `item.${firstKey}.${m[2]}`;
+    };
+    const keepsNode = (nodeId: string): boolean => {
+      const m = /^item\.([a-z0-9_]+)\./.exec(nodeId);
+      return !m || validKeys.has(m[1]);
+    };
+    starter.memory = {
+      ...prevCompany.memory,
+      overrides: prevCompany.memory.overrides.filter((o) => keepsNode(o.nodeId)),
+      notes: prevCompany.memory.notes.map((n) =>
+        n.nodeId ? { ...n, nodeId: remap(n.nodeId) } : n,
+      ),
+      tasks: prevCompany.memory.tasks.map((t) =>
+        t.fromNode ? { ...t, fromNode: remap(t.fromNode) } : t,
+      ),
+    };
+    starter.thresholds = prevCompany.thresholds.map((t) => ({ ...t, nodeId: remap(t.nodeId) }));
+    starter.riskOpps = prevCompany.riskOpps.map((r) => ({
+      ...r,
+      effect: { ...r.effect, nodeId: remap(r.effect.nodeId) },
+    }));
+    starter.calendar = prevCompany.calendar.map((a) => ({
+      ...a,
+      nodeIds: Array.from(new Set(a.nodeIds.map(remap))),
+    }));
+    starter.signedAopSnapshot = prevCompany.signedAopSnapshot;
+  }
+
+  return Company.parse({
+    ...starter,
+    id: prevCompany?.id ?? starter.id,
+    name: companyName,
+  });
+}
+
+export function createInitialIntakeV2State(company?: CompanyT): IntakeV2SessionState {
+  const baseCompany = company ?? buildPreset('phu-an');
+  const demo = DEMO_WEBSITE_PROFILES['baobiphuan.vn'];
+  const wcLabel =
+    baseCompany.archetype === 'service_education'
+      ? 'Học phí thu trước chưa học hết'
+      : baseCompany.archetype === 'trade_retail'
+        ? 'Giá trị hàng tồn kho hiện tại'
+        : baseCompany.archetype === 'project_agency'
+          ? 'Phần việc chờ khách nghiệm thu'
+          : baseCompany.archetype === 'saas'
+            ? 'Tiền gói thuê bao khách đóng trước'
+            : 'Công nợ khách chưa thu';
+  const unitName =
+    baseCompany.archetype === 'service_education'
+      ? 'nghìn suất học'
+      : baseCompany.archetype === 'trade_retail'
+        ? 'nghìn đơn hàng'
+        : baseCompany.archetype === 'project_agency'
+          ? 'hợp đồng'
+          : baseCompany.archetype === 'saas'
+            ? 'gói thuê bao'
+            : 'triệu thùng';
+
+  const facts = makeEmptyFacts(wcLabel, unitName);
+  facts.name = {
+    label: 'Tên doanh nghiệp',
+    value: baseCompany.name,
+    unit: '',
+    source: 'Dữ liệu mẫu khởi tạo',
+  };
+
+  return {
+    stage: 'start',
+    isUserSaved: false,
+    savedAt: fmtDateVN(baseCompany.asOf) !== 'Chưa có hạn hợp lệ' ? fmtDateVN(baseCompany.asOf) : '09/12/2026',
+    summaryConfirmed: false,
+    strippedCategories: [],
+    profile: {
+      ...demo.profile,
+      archetype: baseCompany.archetype,
+      name: baseCompany.name,
+      wcLabel,
+      unitName,
+    },
+    facts,
+    answersLog: [],
+    studioTurns: [],
+    artifacts: makeDefaultArtifactsMap(),
+    activeArtifactId: 'today',
+    scenarioId: 'base',
+    showGoalSeekCard: true,
+  };
+}
+
+export interface StudioTurnMutationInput {
+  company: CompanyT;
+  scenarioId: ScenarioId;
+  activeArtifactId: ArtifactId;
+  artifacts: Record<ArtifactId, ArtifactState>;
+  studioTurns: StudioChatTurn[];
+  showGoalSeekCard: boolean;
+  nowIso?: string;
+}
+
+export interface StudioTurnMutationResult {
+  company: CompanyT;
+  scenarioId: ScenarioId;
+  artifacts: Record<ArtifactId, ArtifactState>;
+  studioTurns: StudioChatTurn[];
+  showGoalSeekCard: boolean;
+}
+
+function clampCompanyAssumption(company: CompanyT, assumptionId: string, nextVal: number): CompanyT {
+  return Company.parse({
+    ...company,
+    assumptions: company.assumptions.map((a) => {
+      if (a.id !== assumptionId) {
+        return a;
+      }
+      const clamped = Math.min(a.max, Math.max(a.min, nextVal));
+      return { ...a, value: clamped };
+    }),
+  });
+}
+
+function signCompanyBaseline(company: CompanyT, scenarioId: ScenarioId, nowIso: string): CompanyT {
+  const r = evaluateCompany(company, { scenarioId });
+  return Company.parse({
+    ...company,
+    signedAopSnapshot: {
+      signedAt: nowIso,
+      signedBy: 'Chủ doanh nghiệp',
+      scenarioId,
+      revenue: r.get('pl.revenue'),
+      gross: r.get('pl.gross'),
+      net: r.get('pl.net'),
+      netAnnual: r.get('cash.netAnnual'),
+      revenueByQuarter: [1, 2, 3, 4].map((q) => r.get(quarterId('pl.revenue', q as 1 | 2 | 3 | 4))),
+      cashByMonth: MONTHS.map((m) => r.get(monthId('cash.balance', m))),
+    },
+  });
+}
+
+export function applyArtifactPromptCodeToState(
+  input: StudioTurnMutationInput,
+  targetId: ArtifactId,
+  code: string,
+  humanAnswer: string,
+): StudioTurnMutationResult {
+  const meta = getArtifactMeta(targetId);
+  let nextCompany = input.company;
+  let nextScenario = input.scenarioId;
+  let nextShowGoalSeek = input.showGoalSeekCard;
+  const nowIso = input.nowIso ?? new Date().toISOString();
+
+  if (code.startsWith('thr_cash:')) {
+    const lim = Number(code.split(':')[1]);
+    if (Number.isFinite(lim)) {
+      nextCompany = Company.parse({
+        ...nextCompany,
+        thresholds: nextCompany.thresholds.map((t) =>
+          t.id === 't1' ? withThresholdLimit(t, lim) : t,
+        ),
+      });
+    }
+  } else if (code.startsWith('growth_old:')) {
+    nextCompany = clampCompanyAssumption(
+      nextCompany,
+      'existing_growth_delta',
+      Number(code.split(':')[1]),
+    );
+  } else if (code.startsWith('dso:')) {
+    nextCompany = clampCompanyAssumption(nextCompany, 'dso_days', Number(code.split(':')[1]));
+  } else if (code.startsWith('price:')) {
+    nextCompany = clampCompanyAssumption(nextCompany, 'price_delta', Number(code.split(':')[1]));
+  } else if (code.startsWith('scen:')) {
+    nextScenario = code.split(':')[1] as ScenarioId;
+  } else if (code.startsWith('expand:')) {
+    const m = Number(code.split(':')[1]);
+    const opt = nextCompany.capacity.expandOptions[0];
+    if (opt) {
+      nextCompany = clampCompanyAssumption(nextCompany, `expand.${opt.id}`, m);
+    }
+  } else if (code.startsWith('q1_prio:')) {
+    const payload = code.slice('q1_prio:'.length);
+    const [lbl, dept, nid] = payload.split('|');
+    nextCompany = upsertQ1PriorityCalendar(nextCompany, lbl || humanAnswer, dept, nid).company;
+  } else if (code.startsWith('datachat:')) {
+    nextShowGoalSeek = code !== 'datachat:summary_only';
+  } else if (code.startsWith('input_cost:')) {
+    nextCompany = clampCompanyAssumption(
+      nextCompany,
+      'input_cost_delta',
+      Number(code.split(':')[1]),
+    );
+  } else if (code === 'sign:yes') {
+    nextCompany = signCompanyBaseline(nextCompany, nextScenario, nowIso);
+  } else if (code.startsWith('risk0:')) {
+    const turnOn = code.endsWith(':on');
+    if (nextCompany.riskOpps[0]) {
+      nextCompany = Company.parse({
+        ...nextCompany,
+        riskOpps: nextCompany.riskOpps.map((r, i) => (i === 0 ? { ...r, on: turnOn } : r)),
+      });
+    }
+  }
+
+  const nextArtifacts: Record<ArtifactId, ArtifactState> = {
+    ...input.artifacts,
+    [targetId]: {
+      status: 'reviewing',
+      answeredQuestion: humanAnswer,
+    },
+  };
+  const ev = evaluateCompany(nextCompany, { scenarioId: nextScenario });
+  const nextTurns: StudioChatTurn[] = [
+    ...input.studioTurns,
+    { role: 'user', artifactId: targetId, text: humanAnswer },
+    {
+      role: 'advisor',
+      artifactId: targetId,
+      text: `Tôi đã mở "${meta.fullTitle}" ngay bên phải (doanh thu ${fmtMoney(ev.get('pl.revenue'))}, lãi ròng ${fmtMoney(ev.get('pl.net'))}, tiền đủ chi thấp nhất ${fmtMonths(ev.get('cash.minRunwayMonths'))}). Anh/chị rà chi tiết bên phải, nhắn nếu muốn chỉnh bất kỳ số nào, rồi bấm "Xác nhận và lưu vào danh sách".`,
+    },
+  ];
+
+  return {
+    company: nextCompany,
+    scenarioId: nextScenario,
+    artifacts: nextArtifacts,
+    studioTurns: nextTurns,
+    showGoalSeekCard: nextShowGoalSeek,
+  };
+}
+
+export function interpretStudioChatMessage(
+  input: StudioTurnMutationInput,
+  userText: string,
+): StudioTurnMutationResult {
+  const activeId = input.activeArtifactId;
+  const meta = getArtifactMeta(activeId);
+  const curStatus = input.artifacts[activeId].status;
+  const lower = userText.toLowerCase();
+
+  // 1. Always answer Goal-Seek questions FIRST (even if active artifact is still in 'questioning'!)
+  if (
+    /(bao nhiêu ngày|mấy ngày|trả tiền trong bao nhiêu|thu tiền trong bao nhiêu|tối đa mấy ngày)/i.test(
+      lower,
+    )
+  ) {
+    let openedPrefix = '';
+    let nextArtifacts = input.artifacts;
+    let nextShowGoalSeek = input.showGoalSeekCard;
+    if (curStatus === 'questioning') {
+      if (activeId === 'data-chat') {
+        nextShowGoalSeek = true;
+      }
+      nextArtifacts = {
+        ...input.artifacts,
+        [activeId]: {
+          status: 'reviewing',
+          answeredQuestion: userText,
+        },
+      };
+      openedPrefix = `Tôi đã mở "${meta.fullTitle}" bên phải và tính trực tiếp câu hỏi của anh/chị: `;
+    }
+    const pctMatch = /(?:tăng|vượt)\s*(\d+(?:[.,]\d+)?)\s*%/i.exec(userText);
+    const shockPct = pctMatch
+      ? (parseVietnameseNumber(pctMatch[1]) ?? 12)
+      : /(giá giấy|nguyên liệu|đầu vào)/i.test(lower)
+        ? 12
+        : 0;
+    const monthMatch =
+      /(?:hơn|tối thiểu|ít nhất|trên|đủ tiền chi(?:\s+hơn|\s+tối thiểu)?|>=)\s*(\d+(?:[.,]\d+)?)\s*tháng/i.exec(
+        userText,
+      );
+    const askedMonths = monthMatch ? parseVietnameseNumber(monthMatch[1]) : null;
+    const qScope = parseGoalSeekMonthSpan(userText);
+
+    const gsAnswer = solveDsoGoalSeekText(
+      input.company,
+      input.scenarioId,
+      shockPct / 100,
+      askedMonths,
+      qScope,
+    );
+    return {
+      company: input.company,
+      scenarioId: input.scenarioId,
+      artifacts: nextArtifacts,
+      studioTurns: [
+        ...input.studioTurns,
+        { role: 'user', artifactId: activeId, text: userText },
+        { role: 'advisor', artifactId: activeId, text: openedPrefix + gsAnswer },
+      ],
+      showGoalSeekCard: nextShowGoalSeek,
+    };
+  }
+
+  // 2. If current artifact is waiting on its 1 build question, interpret free-text answers across all 11 artifacts!
+  if (curStatus === 'questioning') {
+    const parsedNum = parseVietnameseNumber(userText);
+    const isNegativeIntent = /(giảm|hạ|lùi|trừ|-)/i.test(lower);
+
+    if (activeId === 'today' && parsedNum !== null) {
+      return applyArtifactPromptCodeToState(input, 'today', `thr_cash:${parsedNum}`, userText);
+    }
+    if (activeId === 'growth' && parsedNum !== null) {
+      const signed = isNegativeIntent ? -Math.abs(parsedNum) : parsedNum;
+      return applyArtifactPromptCodeToState(
+        input,
+        'growth',
+        `growth_old:${signed / 100}`,
+        userText,
+      );
+    }
+    if (activeId === 'leaks' && parsedNum !== null) {
+      const code = input.company.assumptions.some((a) => a.id === 'dso_days')
+        ? `dso:${parsedNum}`
+        : `price:${parsedNum / 100}`;
+      return applyArtifactPromptCodeToState(input, 'leaks', code, userText);
+    }
+    if (activeId === 'data-chat') {
+      const code =
+        /(tóm tắt|trạng thái hiện tại|không bật|ẩn|tắt)/i.test(lower) &&
+        !/(kèm|dò ngược|12%)/i.test(lower)
+          ? 'datachat:summary_only'
+          : 'datachat:with_goalseek';
+      return applyArtifactPromptCodeToState(input, 'data-chat', code, userText);
+    }
+    if (activeId === 'sheet-1' && parsedNum !== null) {
+      const signed = isNegativeIntent ? -Math.abs(parsedNum) : parsedNum;
+      return applyArtifactPromptCodeToState(input, 'sheet-1', `price:${signed / 100}`, userText);
+    }
+    if (activeId === 'sheet-2') {
+      const code = lower.includes('bứt phá')
+        ? 'scen:stretch'
+        : lower.includes('thận trọng')
+          ? 'scen:conservative'
+          : 'scen:base';
+      return applyArtifactPromptCodeToState(input, 'sheet-2', code, userText);
+    }
+    if (activeId === 'sheet-3') {
+      const code = /(chưa|không)/i.test(lower)
+        ? 'expand:0'
+        : parsedNum !== null
+          ? `expand:${Math.min(12, Math.max(0, Math.round(parsedNum)))}`
+          : 'expand:0';
+      return applyArtifactPromptCodeToState(input, 'sheet-3', code, userText);
+    }
+    if (activeId === 'sheet-4') {
+      const code = /(khách|mảng mới|kinh doanh)/i.test(lower)
+        ? `q1_prio:${userText}|Kinh doanh|cold_customers`
+        : /(hao hụt|thời gian chờ|đổi khuôn|vận hành|sản xuất)/i.test(lower)
+          ? `q1_prio:${userText}|Sản xuất|ops.changeoverShare`
+          : `q1_prio:${userText}|Tài chính|dso_days`;
+      return applyArtifactPromptCodeToState(input, 'sheet-4', code, userText);
+    }
+    if (activeId === 'sheet-5' && parsedNum !== null) {
+      const signed = isNegativeIntent ? -Math.abs(parsedNum) : parsedNum;
+      return applyArtifactPromptCodeToState(
+        input,
+        'sheet-5',
+        `input_cost:${signed / 100}`,
+        userText,
+      );
+    }
+    if (activeId === 'sheet-6') {
+      const code =
+        /(chốt luôn|chốt ngay|chốt mốc|chốt bản)/i.test(lower) &&
+        !/(trước khi chốt|chưa)/i.test(lower)
+          ? 'sign:yes'
+          : 'sign:no';
+      return applyArtifactPromptCodeToState(input, 'sheet-6', code, userText);
+    }
+    if (activeId === 'sheet-7') {
+      const code =
+        /(bật|thử ngay|đo sức)/i.test(lower) && !/(chuẩn trước|tắt|chưa)/i.test(lower)
+          ? 'risk0:on'
+          : 'risk0:off';
+      return applyArtifactPromptCodeToState(input, 'sheet-7', code, userText);
+    }
+
+    if (parsedNum !== null && /(giá bán|chênh giá)/i.test(lower)) {
+      const signed = isNegativeIntent ? -Math.abs(parsedNum) : parsedNum;
+      return applyArtifactPromptCodeToState(input, activeId, `price:${signed / 100}`, userText);
+    }
+    if (lower.includes('bứt phá')) {
+      return applyArtifactPromptCodeToState(input, activeId, 'scen:stretch', userText);
+    }
+    if (lower.includes('thận trọng')) {
+      return applyArtifactPromptCodeToState(input, activeId, 'scen:conservative', userText);
+    }
+    const defPrompt = getArtifactBuildPrompt(activeId, input.company);
+    const defChip = defPrompt.chips.find((c) => c.isEstimate) ?? defPrompt.chips[0];
+    return applyArtifactPromptCodeToState(input, activeId, defChip.code, userText);
+  }
+
+  // 3. Live change commands while reviewing or reopening any confirmed artifact!
+  let nextCompany = input.company;
+  let nextScenario = input.scenarioId;
+  const num = parseVietnameseNumber(userText);
+  const changesApplied: string[] = [];
+  const isNegative = /(giảm|hạ|lùi|trừ|-)/i.test(lower);
+
+  const isExplicitQ1PrioCommand =
+    /(ưu tiên|trọng tâm(?:\s+phối hợp)?(?:\s+quý\s*1)?)/i.test(lower) &&
+    !/(thu tiền|thu nợ|tồn kho|ngưỡng tiền|giá bán)\s+\d/i.test(lower);
+  const isImplicitSheet4Edit =
+    activeId === 'sheet-4' &&
+    !/\?$/.test(userText.trim()) &&
+    !/(thu tiền|thu nợ|tồn kho|ngưỡng tiền|giá bán|bứt phá|thận trọng|kịch bản chuẩn)/i.test(lower);
+
+  if (isExplicitQ1PrioCommand || isImplicitSheet4Edit) {
+    const upserted = upsertQ1PriorityCalendar(nextCompany, userText);
+    nextCompany = upserted.company;
+    changesApplied.push(`cập nhật trọng tâm phối hợp Quý 1 trên Bảng 4 thành "${upserted.summary}"`);
+  } else if (num !== null && /(thu tiền|thu nợ|khách trả|ngày giao|hạn nợ)/i.test(lower)) {
+    nextCompany = clampCompanyAssumption(nextCompany, 'dso_days', num);
+    changesApplied.push(`đặt số ngày khách trả tiền sau giao hàng thành ${fmtNumber(num, 0)} ngày`);
+  } else if (num !== null && /(tồn kho|dự trữ)/i.test(lower)) {
+    nextCompany = clampCompanyAssumption(nextCompany, 'dio_days', num);
+    changesApplied.push(`đặt số ngày dự trữ tồn kho thành ${fmtNumber(num, 0)} ngày`);
+  } else if (num !== null && /(ngưỡng tiền|đủ chi tối thiểu)/i.test(lower)) {
+    nextCompany = Company.parse({
+      ...nextCompany,
+      thresholds: nextCompany.thresholds.map((t) =>
+        t.id === 't1' ? withThresholdLimit(t, num) : t,
+      ),
+    });
+    changesApplied.push(`cập nhật ngưỡng tiền mặt đủ chi tối thiểu thành ${fmtNumber(num, 1)} tháng`);
+  } else if (num !== null && /(giá bán|chênh giá)/i.test(lower)) {
+    const signedNum = isNegative ? -Math.abs(num) : num;
+    nextCompany = clampCompanyAssumption(nextCompany, 'price_delta', signedNum / 100);
+    changesApplied.push(
+      `điều chỉnh chênh giá bán sang ${signedNum >= 0 ? '+' : ''}${fmtNumber(signedNum, 1)}%`,
+    );
+  } else if (num !== null && /(khách cũ|khách hiện hữu)/i.test(lower)) {
+    const signedNum = isNegative ? -Math.abs(num) : num;
+    nextCompany = clampCompanyAssumption(nextCompany, 'existing_growth_delta', signedNum / 100);
+    changesApplied.push(
+      `điều chỉnh tăng trưởng sản lượng khách hiện hữu sang ${signedNum >= 0 ? '+' : ''}${fmtNumber(signedNum, 1)}%`,
+    );
+  } else if (num !== null && /(giá giấy|giá đầu vào|nguyên liệu)/i.test(lower)) {
+    const signedNum = isNegative ? -Math.abs(num) : num;
+    nextCompany = clampCompanyAssumption(nextCompany, 'input_cost_delta', signedNum / 100);
+    changesApplied.push(
+      `điều chỉnh biến động giá nguyên liệu đầu vào sang ${signedNum >= 0 ? '+' : ''}${fmtNumber(signedNum, 1)}%`,
+    );
+  } else if (/(mở thêm công suất|mở công suất|giải ngân tháng|chưa mở công suất)/i.test(lower)) {
+    const opt = nextCompany.capacity.expandOptions[0];
+    if (opt) {
+      const m = /(chưa|không)/i.test(lower)
+        ? 0
+        : num !== null
+          ? Math.min(12, Math.max(0, Math.round(num)))
+          : 0;
+      nextCompany = clampCompanyAssumption(nextCompany, `expand.${opt.id}`, m);
+      changesApplied.push(
+        m === 0
+          ? 'đặt phương án công suất về chưa mở rộng năm nay'
+          : `đặt tháng giải ngân mở thêm công suất sang tháng ${m}`,
+      );
+    }
+  }
+
+  if (lower.includes('bứt phá')) {
+    nextScenario = 'stretch';
+    changesApplied.push('chuyển sang kịch bản Bứt phá');
+  } else if (lower.includes('thận trọng')) {
+    nextScenario = 'conservative';
+    changesApplied.push('chuyển sang kịch bản Thận trọng');
+  } else if (lower.includes('kịch bản chuẩn')) {
+    nextScenario = 'base';
+    changesApplied.push('chuyển về kịch bản Chuẩn');
+  }
+
+  const result = evaluateCompany(nextCompany, { scenarioId: nextScenario });
+  const minRunway = result.get('cash.minRunwayMonths');
+  const endCash = result.get('cash.end');
+  const rev = result.get('pl.revenue');
+  const net = result.get('pl.net');
+  const breached = nextCompany.thresholds.filter((t) => result.get(`thr.${t.id}.ok`) !== 1);
+
+  const prefix =
+    changesApplied.length > 0
+      ? `Đã ${changesApplied.join(', ')} và tính lại đồng bộ trên "${meta.shortTitle}" cùng toàn bộ các bảng liên quan: `
+      : `Theo đúng bộ số đang mở trên "${meta.shortTitle}" của ${nextCompany.name}: `;
+
+  const verdict =
+    breached.length > 0
+      ? `doanh thu đạt ${fmtMoney(rev)}, lãi ròng ${fmtMoney(net)}, tiền mặt đủ chi thấp nhất hiện còn ${fmtMonths(minRunway)} (cuối năm ${fmtMoney(endCash)}), đang vi phạm ${breached.length} ngưỡng an toàn (${breached.map((b) => b.label).join(', ')}).`
+      : `doanh thu đạt ${fmtMoney(rev)}, lãi ròng ${fmtMoney(net)}, tiền mặt đủ chi thấp nhất là ${fmtMonths(minRunway)} (cuối năm còn ${fmtMoney(endCash)}) và đạt đủ ${nextCompany.thresholds.length}/${nextCompany.thresholds.length} ngưỡng an toàn.`;
+
+  return {
+    company: nextCompany,
+    scenarioId: nextScenario,
+    artifacts: input.artifacts,
+    studioTurns: [
+      ...input.studioTurns,
+      { role: 'user', artifactId: activeId, text: userText },
+      { role: 'advisor', artifactId: activeId, text: prefix + verdict },
+    ],
+    showGoalSeekCard: input.showGoalSeekCard,
+  };
+}
+
+export { fmtByUnit };

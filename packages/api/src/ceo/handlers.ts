@@ -46,7 +46,11 @@ import { executeConsultingPlaybook, routeConsultingSkill } from './skills';
 import { ensurePlanDossier, withStrategyDossier, buildStrategyDossier } from './advisor/dossier';
 import { ensurePlanEaSystem } from './advisor/eaSystem';
 import { buildPlanDraft, buildWeeklyDraft, buildStrategyBlocksForPlan } from './advisor/templates';
-import { findBlockedUrlHost, readOnboardInput } from './onboard';
+import {
+  findBlockedUrlHost,
+  inspectPublicWebsiteForIntake,
+  readOnboardInput,
+} from './onboard';
 import { mergeStrategyBlockLocks } from './advisor/blocks';
 import { formatMoney } from './advisor/numbers';
 import { applyStrategyBlocksPatch } from './strategy';
@@ -59,6 +63,7 @@ import {
   ingestEightNumbers,
   ingestTabularDelimited,
   ingestWorkbookBuffer,
+  parseIntakeWorkbookBuffer,
 } from './aop';
 import type { AopDataBatch } from './aop';
 
@@ -1377,40 +1382,74 @@ export function createCeoHandlers(
     });
   }
 
-  const aopFallbackStore = new Map<string, { company: aop.CompanyT; batches: AopDataBatch[] }>();
+  const aopFallbackStore = new Map<
+    string,
+    { company: aop.CompanyT; batches: AopDataBatch[]; intakeV2?: aop.IntakeV2SessionState }
+  >();
+  const intakeV2Store = new Map<string, aop.IntakeV2SessionState>();
   const aopKey = (scope: CeoScope): string => `${scope.userId}:${scope.companyId}`;
 
   async function readAopBundle(
     scope: CeoScope,
     hostCompany: CeoCompany,
-  ): Promise<{ company: aop.CompanyT; batches: AopDataBatch[] }> {
+  ): Promise<{
+    company: aop.CompanyT;
+    batches: AopDataBatch[];
+    intakeV2?: aop.IntakeV2SessionState;
+  }> {
+    const storedIntake = intakeV2Store.get(aopKey(scope));
     if (typeof db.getCeoAopModel === 'function') {
       const existing = await db.getCeoAopModel(scope);
       if (existing) {
-        return existing;
+        const dbIntake = (existing as { intakeV2?: aop.IntakeV2SessionState }).intakeV2;
+        return {
+          ...existing,
+          ...(dbIntake ?? storedIntake ? { intakeV2: dbIntake ?? storedIntake } : {}),
+        };
       }
     } else {
       const mem = aopFallbackStore.get(aopKey(scope));
       if (mem) {
-        return mem;
+        return {
+          ...mem,
+          ...(mem.intakeV2 ?? storedIntake ? { intakeV2: mem.intakeV2 ?? storedIntake } : {}),
+        };
       }
     }
     return {
       company: hydrateAopFromHostCompany(hostCompany),
       batches: [],
+      ...(storedIntake ? { intakeV2: storedIntake } : {}),
     };
   }
 
   async function writeAopBundle(
     scope: CeoScope,
-    bundle: { company: aop.CompanyT; batches: AopDataBatch[] },
-  ): Promise<{ company: aop.CompanyT; batches: AopDataBatch[] }> {
+    bundle: {
+      company: aop.CompanyT;
+      batches: AopDataBatch[];
+      intakeV2?: aop.IntakeV2SessionState;
+    },
+  ): Promise<{
+    company: aop.CompanyT;
+    batches: AopDataBatch[];
+    intakeV2?: aop.IntakeV2SessionState;
+  }> {
+    const nextIntake = bundle.intakeV2 ?? intakeV2Store.get(aopKey(scope));
+    if (bundle.intakeV2) {
+      intakeV2Store.set(aopKey(scope), bundle.intakeV2);
+    }
     const validated = {
       company: aop.Company.parse(bundle.company),
       batches: bundle.batches,
+      ...(nextIntake ? { intakeV2: nextIntake } : {}),
     };
     if (typeof db.saveCeoAopModel === 'function') {
-      return db.saveCeoAopModel(scope, validated);
+      const saved = await db.saveCeoAopModel(scope, validated);
+      return {
+        ...saved,
+        ...(nextIntake ? { intakeV2: nextIntake } : {}),
+      };
     }
     aopFallbackStore.set(aopKey(scope), validated);
     return validated;
@@ -1582,6 +1621,7 @@ export function createCeoHandlers(
         res.json({
           company: stored.company,
           batches: stored.batches,
+          ...(stored.intakeV2 ? { intakeV2: stored.intakeV2 } : {}),
           summary: aop.summarize(evaluated),
           explanations: aop.explain(evaluated),
         });
@@ -1589,19 +1629,41 @@ export function createCeoHandlers(
       }
       case 'aopSave': {
         await requireCompany(scope);
-        const body = (req.body ?? {}) as { company?: unknown; batches?: AopDataBatch[] };
+        const body = (req.body ?? {}) as {
+          company?: unknown;
+          batches?: AopDataBatch[];
+          intakeV2?: unknown;
+        };
         const checked = aop.Company.safeParse(body.company);
         if (!checked.success) {
-          throw new CeoHttpError(400, 'CEO_INVALID_AOP', 'Dữ liệu kế hoạch năm chưa đúng định dạng.');
+          throw new CeoHttpError(
+            400,
+            'CEO_INVALID_AOP',
+            'Dữ liệu kế hoạch năm chưa đúng định dạng.',
+          );
+        }
+        let parsedIntake: aop.IntakeV2SessionState | undefined;
+        if (body.intakeV2 !== undefined) {
+          const intakeCheck = aop.IntakeV2SessionSchema.safeParse(body.intakeV2);
+          if (!intakeCheck.success) {
+            throw new CeoHttpError(
+              400,
+              'CEO_INVALID_INTAKE',
+              'Trạng thái cửa vào trò chuyện chưa đúng định dạng.',
+            );
+          }
+          parsedIntake = intakeCheck.data;
         }
         const saved = await writeAopBundle(scope, {
           company: checked.data,
           batches: Array.isArray(body.batches) ? body.batches : [],
+          ...(parsedIntake ? { intakeV2: parsedIntake } : {}),
         });
         const evaluated = aop.evaluateCompany(saved.company);
         res.json({
           company: saved.company,
           batches: saved.batches,
+          ...(saved.intakeV2 ? { intakeV2: saved.intakeV2 } : {}),
           summary: aop.summarize(evaluated),
           explanations: aop.explain(evaluated),
         });
@@ -1611,6 +1673,30 @@ export function createCeoHandlers(
         const hostCompany = await requireCompany(scope);
         const current = await readAopBundle(scope, hostCompany);
         const body = (req.body ?? {}) as Record<string, unknown>;
+        if (body.kind === 'website') {
+          const rawUrl = typeof body.url === 'string' ? body.url : '';
+          const inspected = await inspectPublicWebsiteForIntake(rawUrl);
+          if (!inspected.ok) {
+            throw new CeoHttpError(400, inspected.code, inspected.message);
+          }
+          res.status(200).json(inspected);
+          return;
+        }
+        if (body.kind === 'intake_xlsx') {
+          const rawB64 = typeof body.base64 === 'string' ? body.base64 : '';
+          const buf = Buffer.from(rawB64, 'base64');
+          const parsed = parseIntakeWorkbookBuffer(
+            typeof body.sourceName === 'string' ? body.sourceName : 'Tệp Excel',
+            buf,
+            typeof body.wcLabel === 'string' ? body.wcLabel : undefined,
+            typeof body.unitName === 'string' ? body.unitName : undefined,
+          );
+          if (!parsed.ok) {
+            throw new CeoHttpError(400, 'CEO_INVALID_TABLE', parsed.error);
+          }
+          res.status(200).json(parsed);
+          return;
+        }
         if (body.kind === 'xlsx') {
           const rawB64 = typeof body.base64 === 'string' ? body.base64 : '';
           const buf = Buffer.from(rawB64, 'base64');

@@ -667,3 +667,27 @@ export function applyTabularItemsToCompany(
     },
   };
 }
+
+/** Tên tệp sổ bán hàng mẫu (khuôn xuất MISA) dùng cho nút "Dùng thử tệp mẫu". */
+export const SAMPLE_MISA_FILE_NAME = 'so-ban-hang-misa-2026.xlsx';
+
+/**
+ * Dựng sổ bán hàng mẫu theo khuôn xuất MISA (Mã hàng, Tên VTHH, Nhóm VTHH, Số lượng,
+ * Đơn giá bán, Đơn giá vốn) từ danh mục hàng thật của một công ty có sẵn.
+ * Kết quả là văn bản tách cột bằng tab, đọc lại được bằng `parseDelimitedAopText`.
+ */
+export function buildMisaSampleText(company: CompanyT): string {
+  const header = ['Mã hàng', 'Tên VTHH', 'Nhóm VTHH', 'Số lượng', 'SL kế hoạch', 'Đơn giá bán', 'Đơn giá vốn'];
+  const lines = company.items.map((item, idx) =>
+    [
+      `VT${String(idx + 1).padStart(3, '0')}`,
+      item.name,
+      item.group,
+      item.base.volume,
+      item.plan.volume,
+      Math.round(item.base.netPrice),
+      Math.round(item.base.unitCost),
+    ].join('\t'),
+  );
+  return [header.join('\t'), ...lines].join('\n');
+}

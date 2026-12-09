@@ -33,7 +33,7 @@ const eightNumbersInputSchema: z.ZodType<EightNumbersInput, z.ZodTypeDef, unknow
   monthlyFixedCost: z.number().min(0).max(1e15),
   cashOnHand: z.number().min(0).max(1e16),
   workingCapitalBalance: z.number().min(0).max(1e16).default(0),
-  headcount: z.number().int().min(1).max(100000),
+  headcount: z.number().int().min(0).max(100000),
   annualVolume: z.number().int().min(1).max(1e12).default(10000),
 });
 
@@ -338,13 +338,32 @@ export function applyEightNumbersToCompany(
       : { ...b, amount: Math.max(1, Math.round(b.amount * opexScale)) },
   );
 
-  const curHeads = starter.staff.reduce((s, d) => s + d.headcountPlan, 0);
-  const headScale = curHeads > 0 ? input.headcount / curHeads : 1;
-  const staff = starter.staff.map((d) => ({
-    ...d,
-    headcountBase: Math.max(1, Math.round(d.headcountBase * headScale)),
-    headcountPlan: Math.max(1, Math.round(d.headcountPlan * headScale)),
-  }));
+  let staff: aop.CompanyT['staff'];
+  if (input.headcount <= 0) {
+    staff = starter.staff.map((d) => ({
+      ...d,
+      headcountBase: 0,
+      headcountPlan: 0,
+    }));
+  } else {
+    const curHeads = starter.staff.reduce((s, d) => s + d.headcountPlan, 0);
+    let remaining = Math.round(input.headcount);
+    staff = starter.staff.map((d, idx) => {
+      const isLast = idx === starter.staff.length - 1;
+      const share = isLast
+        ? Math.max(0, remaining)
+        : Math.min(
+            remaining,
+            Math.max(0, Math.round((d.headcountPlan / Math.max(1, curHeads)) * input.headcount)),
+          );
+      remaining -= share;
+      return {
+        ...d,
+        headcountBase: share,
+        headcountPlan: share,
+      };
+    });
+  }
 
   const assumptions = starter.assumptions.map((a) => {
     if (a.id === 'opening_cash') {
@@ -529,6 +548,43 @@ export function ingestTabularDelimited(
     ok: true,
     value: commitTabularRows(baseCompany, sourceName, parsed.rows, now),
   };
+}
+
+/** Đọc tệp Excel (.xlsx / .xls) ở cửa vào trò chuyện: hỗ trợ cả bảng danh mục mặt hàng/MISA lẫn bảng 8 thông tin tổng hợp. */
+export function parseIntakeWorkbookBuffer(
+  sourceName: string,
+  buffer: Buffer,
+  wcLabel = 'Công nợ khách chưa thu',
+  unitName = 'đơn vị',
+): aop.ParsedIntakeSpreadsheetResult {
+  if (!buffer || buffer.length < 16) {
+    return {
+      ok: false,
+      error: `Tệp "${sourceName}" đang trống hoặc bị hỏng. Anh/chị hãy chọn tệp Excel hợp lệ.`,
+    };
+  }
+  try {
+    assertSafeZipSize(buffer);
+    const wb = XLSX.read(buffer, { type: 'buffer' });
+    const firstSheetName = wb.SheetNames[0];
+    if (!firstSheetName) {
+      return {
+        ok: false,
+        error: `Tệp "${sourceName}" không có trang tính dữ liệu nào.`,
+      };
+    }
+    const ws = wb.Sheets[firstSheetName];
+    const matrix = XLSX.utils.sheet_to_json<Array<string | number>>(ws, {
+      header: 1,
+      defval: '',
+    });
+    return aop.parseIntakeSpreadsheetMatrix(sourceName, matrix, wcLabel, unitName);
+  } catch {
+    return {
+      ok: false,
+      error: `Không đọc được cấu trúc tệp Excel "${sourceName}". Vui lòng kiểm tra định dạng .xlsx hoặc .xls.`,
+    };
+  }
 }
 
 /** Nạp trực tiếp tệp Excel (.xlsx / .xls) hoặc bảng xuất MISA nhị phân. */

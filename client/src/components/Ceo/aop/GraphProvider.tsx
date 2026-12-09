@@ -19,6 +19,7 @@ import type {
   ScenarioId,
 } from './companyBridge';
 import {
+  ARCHETYPE_LABELS,
   applyEightNumbers,
   applyTabularRows,
   buildStarterForArchetype,
@@ -30,9 +31,17 @@ export type WorkspaceLens = 'decision' | 'sheet';
 export type AopSheetIndex = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 export type UnifiedPlanSpace = 'today' | 'growth' | 'leaks' | 'aop';
 
+export interface AttachedIntakeFilePayload {
+  name: string;
+  extractedFacts: Partial<Record<aop.FactKey, aop.FactEntry>>;
+  tabularRows: aop.TabularAopRow[] | null;
+  summaryNote: string;
+}
+
 interface PersistedAopBundle {
   company: CompanyT;
   batches: DataBatchRecord[];
+  intakeV2: aop.IntakeV2SessionState;
 }
 
 export interface AopGraphContextValue {
@@ -68,14 +77,56 @@ export interface AopGraphContextValue {
   setExpandMonth: (optionId: string, month: number) => void;
   updateThresholdLimit: (thresholdId: string, nextLimit: number) => void;
   ingestEightNumbers: (input: EightNumbersInput) => void;
-  ingestTabularText: (sourceName: string, rawText: string) => { ok: true; rowCount: number } | { ok: false; error: string };
-  ingestWorkbookBase64: (sourceName: string, base64: string) => Promise<{ ok: true; rowCount: number } | { ok: false; error: string }>;
+  ingestTabularText: (
+    sourceName: string,
+    rawText: string,
+  ) => { ok: true; rowCount: number } | { ok: false; error: string };
+  ingestWorkbookBase64: (
+    sourceName: string,
+    base64: string,
+  ) => Promise<{ ok: true; rowCount: number } | { ok: false; error: string }>;
   switchArchetypeStarter: (archetype: ArchetypeId, customName?: string) => void;
+  // Chat-First Intake v2 & 11 Standalone Artifacts State Machine
+  intakeV2: aop.IntakeV2SessionState;
+  startNewIntakeReset: () => void;
+  submitFrontDoorInput: (
+    rawText: string,
+    attachedFile?: AttachedIntakeFilePayload | null,
+  ) => Promise<{ ok: true } | { ok: false; error: string }>;
+  confirmIntakeSummary: () => void;
+  updateIntakeSummaryProfile: (patch: Partial<aop.IntakeCompanyProfile>) => void;
+  applyIntakeSummaryFreeText: (rawText: string) => string;
+  answerIntakeQuestion: (
+    key: aop.FactKey,
+    val: number | string,
+    answerLabel: string,
+    isEstimate: boolean,
+  ) => void;
+  rewindIntakeQuestion: (key: aop.FactKey) => void;
+  estimateMissingIntakeFacts: () => void;
+  editIntakeFactInline: (key: aop.FactKey, val: number | string) => void;
+  openIntakeEditorFromStudio: () => void;
+  returnToStudioFromIntakeEditor: () => void;
+  selectStudioArtifact: (artifactId: aop.ArtifactId) => void;
+  answerArtifactBuildChip: (artifactId: aop.ArtifactId, code: string, label: string) => void;
+  sendStudioChatMessage: (userText: string) => void;
+  confirmActiveStudioArtifact: () => void;
+  openReturningHome: (loadSampleIfUnsaved?: boolean) => void;
+  toggleGoalSeekCard: () => void;
+  ingestParsedSpreadsheetToStudio: (
+    fileName: string,
+    parsed: Extract<aop.ParsedIntakeSpreadsheetResult, { ok: true }>,
+  ) => void;
 }
 
 const AopGraphContext = createContext<AopGraphContextValue | null>(null);
 
 const storageKey = (companyId: string): string => `cos-aop-v1:${companyId}`;
+
+const todayVN = (): string => {
+  const formatted = aop.fmtDateVN(new Date().toISOString());
+  return formatted !== 'Chưa có hạn hợp lệ' ? formatted : '09/12/2026';
+};
 
 /** Định dạng giá trị của nút qua bộ hàm chuẩn duy nhất của lõi AOP. */
 export function formatNodeValue(value: number, unit: string, signed = false): string {
@@ -92,25 +143,83 @@ export function formatNodeValue(value: number, unit: string, signed = false): st
   return aop.fmtByUnit(value, unit, signed);
 }
 
+function deriveFactsFromCompany(
+  company: CompanyT,
+  existingFacts: Record<aop.FactKey, aop.FactEntry>,
+  sourceLabel: string,
+): Record<aop.FactKey, aop.FactEntry> {
+  const ev = aop.evaluateCompany(company);
+  const revTy = Math.round((ev.get('bridge.base') / 1e9) * 100) / 100;
+  const plRev = ev.get('pl.revenue');
+  const gmPct = plRev > 0 ? Math.round((ev.get('pl.gross') / plRev) * 1000) / 10 : 22;
+  const fixedTy = Math.round((ev.get('pl.opex') / 12 / 1e9) * 100) / 100;
+  const openingCash = company.assumptions.find((a) => a.id === 'opening_cash')?.value ?? 0;
+  const cashTy = Math.round((openingCash / 1e9) * 100) / 100;
+  const heads = company.staff.reduce((s, d) => s + d.headcountPlan, 0);
+  const baseVol = company.items.reduce((s, it) => s + it.base.volume, 0);
+  const volScaled =
+    baseVol >= 100_000
+      ? Math.round((baseVol / 1e6) * 100) / 100
+      : Math.round((baseVol / 1e3) * 100) / 100;
+
+  return {
+    ...existingFacts,
+    name: { ...existingFacts.name, value: company.name, source: sourceLabel },
+    revenue: { ...existingFacts.revenue, value: revTy, source: sourceLabel },
+    grossMargin: { ...existingFacts.grossMargin, value: gmPct, source: sourceLabel },
+    fixedCost: {
+      ...existingFacts.fixedCost,
+      value: existingFacts.fixedCost.value ?? fixedTy,
+      source: existingFacts.fixedCost.source || sourceLabel,
+    },
+    cash: {
+      ...existingFacts.cash,
+      value: existingFacts.cash.value ?? cashTy,
+      source: existingFacts.cash.source || sourceLabel,
+    },
+    wc: {
+      ...existingFacts.wc,
+      value: existingFacts.wc.value ?? Math.round(revTy * 0.12 * 10) / 10,
+      source: existingFacts.wc.source || sourceLabel,
+    },
+    staff: {
+      ...existingFacts.staff,
+      value: existingFacts.staff.value ?? heads,
+      source: existingFacts.staff.source || sourceLabel,
+    },
+    volume: { ...existingFacts.volume, value: volScaled, source: sourceLabel },
+  };
+}
+
 function loadStoredBundle(host: CeoCompany): PersistedAopBundle {
   try {
     const raw = localStorage.getItem(storageKey(host.id));
     if (raw) {
-      const parsed = JSON.parse(raw) as { company?: unknown; batches?: DataBatchRecord[] };
+      const parsed = JSON.parse(raw) as {
+        company?: unknown;
+        batches?: DataBatchRecord[];
+        intakeV2?: unknown;
+      };
       const checked = aop.Company.safeParse(parsed.company);
       if (checked.success) {
+        const intakeChecked = aop.IntakeV2SessionSchema.safeParse(parsed.intakeV2);
         return {
           company: checked.data,
           batches: Array.isArray(parsed.batches) ? parsed.batches : [],
+          intakeV2: intakeChecked.success
+            ? intakeChecked.data
+            : aop.createInitialIntakeV2State(checked.data),
         };
       }
     }
   } catch {
     /* ignore storage parse issues */
   }
+  const initialCompany = hydrateFromHostCompany(host);
   return {
-    company: hydrateFromHostCompany(host),
+    company: initialCompany,
     batches: [],
+    intakeV2: aop.createInitialIntakeV2State(initialCompany),
   };
 }
 
@@ -122,7 +231,7 @@ function saveStoredBundle(hostId: string, bundle: PersistedAopBundle): void {
   }
 }
 
-async function syncServerModel(hostId: string, payload: Record<string, unknown>): Promise<void> {
+async function syncServerModel(hostId: string, payload: PersistedAopBundle): Promise<void> {
   if (typeof fetch !== 'function') {
     return;
   }
@@ -146,21 +255,27 @@ export function AopGraphProvider({
   children: ReactNode;
 }) {
   const [bundle, setBundle] = useState<PersistedAopBundle>(() => loadStoredBundle(hostCompany));
-  const [scenarioId, setScenarioIdState] = useState<ScenarioId>('base');
+  const [scenarioId, setScenarioIdState] = useState<ScenarioId>(
+    () => bundle.intakeV2.scenarioId ?? 'base',
+  );
   const [lens, setLens] = useState<WorkspaceLens>('decision');
   const [activeSheet, setActiveSheet] = useState<AopSheetIndex>(1);
   const [lastDelta, setLastDelta] = useState<aop.GraphDelta | null>(null);
   const [inspectedNodeId, setInspectedNodeId] = useState<string | null>(null);
   const [intakeOpen, setIntakeOpen] = useState(false);
+  const [forcedIntakeQuestionKey, setForcedIntakeQuestionKey] = useState<aop.FactKey | null>(null);
+  const tabularRowsRef = useRef<aop.TabularAopRow[] | null>(null);
   const hostIdRef = useRef(hostCompany.id);
 
   useEffect(() => {
     if (hostIdRef.current !== hostCompany.id) {
       hostIdRef.current = hostCompany.id;
-      setBundle(loadStoredBundle(hostCompany));
-      setScenarioIdState('base');
+      const nextLoaded = loadStoredBundle(hostCompany);
+      setBundle(nextLoaded);
+      setScenarioIdState(nextLoaded.intakeV2.scenarioId ?? 'base');
       setLastDelta(null);
       setInspectedNodeId(null);
+      setForcedIntakeQuestionKey(null);
     }
   }, [hostCompany]);
 
@@ -174,20 +289,39 @@ export function AopGraphProvider({
       credentials: 'include',
     })
       .then((res) => (res.ok ? res.json() : null))
-      .then((data: { company?: unknown; batches?: DataBatchRecord[] } | null) => {
-        if (!active || !data?.company) {
-          return;
-        }
-        const checked = aop.Company.safeParse(data.company);
-        if (checked.success) {
-          const nextBundle: PersistedAopBundle = {
-            company: checked.data,
-            batches: Array.isArray(data.batches) ? data.batches : [],
-          };
-          setBundle(nextBundle);
-          saveStoredBundle(hostCompany.id, nextBundle);
-        }
-      })
+      .then(
+        (
+          data: {
+            company?: unknown;
+            batches?: DataBatchRecord[];
+            intakeV2?: unknown;
+          } | null,
+        ) => {
+          if (!active || !data?.company) {
+            return;
+          }
+          const checked = aop.Company.safeParse(data.company);
+          if (checked.success) {
+            setBundle((prev) => {
+              const serverIntake = aop.IntakeV2SessionSchema.safeParse(data.intakeV2);
+              const nextIntake = serverIntake.success
+                ? serverIntake.data
+                : prev.intakeV2.isUserSaved
+                  ? prev.intakeV2
+                  : aop.createInitialIntakeV2State(checked.data);
+              const keepLocalSavedCompany = !serverIntake.success && prev.intakeV2.isUserSaved;
+              const nextBundle: PersistedAopBundle = {
+                company: keepLocalSavedCompany ? prev.company : checked.data,
+                batches: Array.isArray(data.batches) ? data.batches : prev.batches,
+                intakeV2: nextIntake,
+              };
+              saveStoredBundle(hostCompany.id, nextBundle);
+              setScenarioIdState(nextIntake.scenarioId);
+              return nextBundle;
+            });
+          }
+        },
+      )
       .catch(() => {
         /* local state remains active when API is unreachable */
       });
@@ -198,6 +332,7 @@ export function AopGraphProvider({
 
   const company = bundle.company;
   const batches = bundle.batches;
+  const intakeV2 = bundle.intakeV2;
   const adapter = useMemo(() => aop.getAdapter(company.archetype), [company.archetype]);
 
   const result = useMemo(
@@ -236,20 +371,49 @@ export function AopGraphProvider({
     [company, scenarioId],
   );
 
-  const commitNext = useCallback(
-    (nextCompany: CompanyT, nextBatches: DataBatchRecord[], nextScenario: ScenarioId = scenarioId) => {
-      const before = aop.evaluateCompany(company, { scenarioId });
-      const after = aop.evaluateCompany(nextCompany, { scenarioId: nextScenario });
-      const delta = aop.diffResults(before, after);
-      if (delta.changed.length > 0 || delta.flips.length > 0) {
-        setLastDelta(delta);
+  const persistAll = useCallback(
+    (
+      nextCompany: CompanyT,
+      nextBatches: DataBatchRecord[],
+      nextIntake: aop.IntakeV2SessionState,
+      nextScenario: ScenarioId = nextIntake.scenarioId,
+      suppressDelta = false,
+    ) => {
+      if (suppressDelta) {
+        setLastDelta(null);
+      } else {
+        const before = aop.evaluateCompany(company, { scenarioId });
+        const after = aop.evaluateCompany(nextCompany, { scenarioId: nextScenario });
+        const delta = aop.diffResults(before, after);
+        if (delta.changed.length > 0 || delta.flips.length > 0) {
+          setLastDelta(delta);
+        }
       }
-      const nextBundle: PersistedAopBundle = { company: nextCompany, batches: nextBatches };
+      const syncedIntake: aop.IntakeV2SessionState = {
+        ...nextIntake,
+        scenarioId: nextScenario,
+        savedAt: todayVN(),
+      };
+      const nextBundle: PersistedAopBundle = {
+        company: nextCompany,
+        batches: nextBatches,
+        intakeV2: syncedIntake,
+      };
       setBundle(nextBundle);
+      if (nextScenario !== scenarioId) {
+        setScenarioIdState(nextScenario);
+      }
       saveStoredBundle(hostCompany.id, nextBundle);
-      void syncServerModel(hostCompany.id, { company: nextCompany, batches: nextBatches });
+      void syncServerModel(hostCompany.id, nextBundle);
     },
     [company, scenarioId, hostCompany.id],
+  );
+
+  const commitNext = useCallback(
+    (nextCompany: CompanyT, nextBatches: DataBatchRecord[], nextScenario: ScenarioId = scenarioId) => {
+      persistAll(nextCompany, nextBatches, intakeV2, nextScenario);
+    },
+    [persistAll, intakeV2, scenarioId],
   );
 
   const setScenarioId = useCallback(
@@ -263,16 +427,10 @@ export function AopGraphProvider({
           ...company,
           scenarios: [...company.scenarios, { id: 'custom', label: 'Của tôi', overrides: {} }],
         };
-        const nextBundle = { company: nextCompany, batches };
-        setBundle(nextBundle);
-        saveStoredBundle(hostCompany.id, nextBundle);
       }
-      const before = aop.evaluateCompany(company, { scenarioId });
-      const after = aop.evaluateCompany(nextCompany, { scenarioId: nextId });
-      setLastDelta(aop.diffResults(before, after));
-      setScenarioIdState(nextId);
+      persistAll(nextCompany, batches, { ...intakeV2, scenarioId: nextId }, nextId);
     },
-    [company, batches, scenarioId, hostCompany.id],
+    [company, batches, scenarioId, intakeV2, persistAll],
   );
 
   const updateAssumption = useCallback(
@@ -385,12 +543,9 @@ export function AopGraphProvider({
         ...company,
         memory: { ...company.memory, tasks: [nextTask, ...company.memory.tasks] },
       };
-      const nextBundle = { company: nextCompany, batches };
-      setBundle(nextBundle);
-      saveStoredBundle(hostCompany.id, nextBundle);
-      void syncServerModel(hostCompany.id, nextBundle);
+      persistAll(nextCompany, batches, intakeV2);
     },
-    [company, adapter.departments, batches, hostCompany.id],
+    [company, adapter.departments, batches, intakeV2, persistAll],
   );
 
   const updateTaskDue = useCallback(
@@ -406,13 +561,10 @@ export function AopGraphProvider({
         ...company,
         memory: { ...company.memory, tasks: nextTasks },
       };
-      const nextBundle = { company: nextCompany, batches };
-      setBundle(nextBundle);
-      saveStoredBundle(hostCompany.id, nextBundle);
-      void syncServerModel(hostCompany.id, nextBundle);
+      persistAll(nextCompany, batches, intakeV2);
       return true;
     },
-    [company, batches, hostCompany.id],
+    [company, batches, intakeV2, persistAll],
   );
 
   const cycleTaskStatus = useCallback(
@@ -429,12 +581,9 @@ export function AopGraphProvider({
         ...company,
         memory: { ...company.memory, tasks: nextTasks },
       };
-      const nextBundle = { company: nextCompany, batches };
-      setBundle(nextBundle);
-      saveStoredBundle(hostCompany.id, nextBundle);
-      void syncServerModel(hostCompany.id, nextBundle);
+      persistAll(nextCompany, batches, intakeV2);
     },
-    [company, batches, hostCompany.id],
+    [company, batches, intakeV2, persistAll],
   );
 
   const recordDecision = useCallback(
@@ -456,12 +605,9 @@ export function AopGraphProvider({
           decisions: [nextDecision, ...company.memory.decisions],
         },
       };
-      const nextBundle = { company: nextCompany, batches };
-      setBundle(nextBundle);
-      saveStoredBundle(hostCompany.id, nextBundle);
-      void syncServerModel(hostCompany.id, nextBundle);
+      persistAll(nextCompany, batches, intakeV2);
     },
-    [company, scenarioId, result, batches, hostCompany.id],
+    [company, scenarioId, result, batches, intakeV2, persistAll],
   );
 
   const signAopBaseline = useCallback(
@@ -483,18 +629,70 @@ export function AopGraphProvider({
         cashByMonth: aop.MONTHS.map((k) => result.get(aop.monthId('cash.balance', k))),
       };
       const nextCompany: CompanyT = { ...company, signedAopSnapshot: snapshot };
-      const nextBundle = { company: nextCompany, batches };
-      setBundle(nextBundle);
-      saveStoredBundle(hostCompany.id, nextBundle);
-      void syncServerModel(hostCompany.id, nextBundle);
+      persistAll(nextCompany, batches, intakeV2);
     },
-    [company, scenarioId, result, batches, hostCompany.id],
+    [company, scenarioId, result, batches, intakeV2, persistAll],
+  );
+
+  const buildStudioEntryIntake = useCallback(
+    (
+      nextCompany: CompanyT,
+      baseIntake: aop.IntakeV2SessionState,
+      preserveArtifacts: boolean,
+      sourceNote?: string,
+    ): aop.IntakeV2SessionState => {
+      if (preserveArtifacts) {
+        return {
+          ...baseIntake,
+          stage: baseIntake.stage === 'returning' ? 'returning' : 'studio',
+          isUserSaved: true,
+          summaryConfirmed: true,
+          studioTurns: sourceNote
+            ? [
+                ...baseIntake.studioTurns,
+                {
+                  role: 'advisor',
+                  artifactId: baseIntake.activeArtifactId,
+                  text: sourceNote,
+                },
+              ]
+            : baseIntake.studioTurns,
+        };
+      }
+      const nextArtifacts = aop.makeDefaultArtifactsMap();
+      nextArtifacts.today = { status: 'questioning' };
+      const firstPrompt = aop.getArtifactBuildPrompt('today', nextCompany);
+      return {
+        ...baseIntake,
+        stage: 'studio',
+        isUserSaved: true,
+        summaryConfirmed: true,
+        artifacts: nextArtifacts,
+        activeArtifactId: 'today',
+        studioTurns: [
+          {
+            role: 'advisor',
+            artifactId: 'today',
+            text: `Đã đủ 8/8 thông tin đầu vào của ${nextCompany.name}. Tôi sẽ dựng riêng từng tài liệu trong ${aop.TOTAL_ARTIFACTS} tài liệu để anh/chị rà và lưu vào thanh danh sách bên trái. Bắt đầu với tài liệu số 1: "Hôm nay". ${firstPrompt.question}`,
+          },
+        ],
+      };
+    },
+    [],
   );
 
   const ingestEightNumbers = useCallback(
     (input: EightNumbersInput) => {
       const batchId = `bat_${Date.now().toString(36)}`;
-      const nextCompany = applyEightNumbers(company, input, batchId);
+      const isSameActiveWorkspace =
+        (intakeV2.isUserSaved ||
+          intakeV2.stage === 'studio' ||
+          intakeV2.stage === 'returning' ||
+          aop.countConfirmedArtifacts(intakeV2.artifacts) > 0) &&
+        company.name.trim().toLowerCase() === input.name.trim().toLowerCase() &&
+        company.archetype === input.archetype;
+
+      const nextCompany = applyEightNumbers(company, input, batchId, isSameActiveWorkspace);
       const batch: DataBatchRecord = {
         id: batchId,
         sourceName: 'Thông tin cơ bản',
@@ -502,10 +700,78 @@ export function AopGraphProvider({
         rowCount: 8,
         kind: 'eight_numbers',
       };
-      setScenarioIdState('base');
-      commitNext(nextCompany, [batch, ...batches], 'base');
+
+      const meta = ARCHETYPE_LABELS[input.archetype];
+      const vocab = aop.getAdapter(input.archetype).vocabulary;
+      const wcLabel = meta.wcLabel.replace(/\s*\(đồng\)\s*/i, '').trim();
+      const nextFacts: Record<aop.FactKey, aop.FactEntry> = {
+        name: { label: 'Tên doanh nghiệp', value: nextCompany.name, unit: '', source: 'Từ biểu mẫu 8 số' },
+        revenue: {
+          label: 'Doanh thu năm trước',
+          value: Math.round((input.revenueLastYear / 1e9) * 100) / 100,
+          unit: 'tỷ',
+          source: 'Từ biểu mẫu 8 số',
+        },
+        grossMargin: {
+          label: 'Tỷ lệ lãi sau trừ giá vốn',
+          value: Math.round(input.grossMarginRatio * 1000) / 10,
+          unit: '%',
+          source: 'Từ biểu mẫu 8 số',
+        },
+        fixedCost: {
+          label: 'Chi phí cố định mỗi tháng',
+          value: Math.round((input.monthlyFixedCost / 1e9) * 100) / 100,
+          unit: 'tỷ/tháng',
+          source: 'Từ biểu mẫu 8 số',
+        },
+        cash: {
+          label: 'Tiền mặt hiện có trong két',
+          value: Math.round((input.cashOnHand / 1e9) * 100) / 100,
+          unit: 'tỷ',
+          source: 'Từ biểu mẫu 8 số',
+        },
+        wc: {
+          label: wcLabel,
+          value: Math.round((input.workingCapitalBalance / 1e9) * 100) / 100,
+          unit: 'tỷ',
+          source: 'Từ biểu mẫu 8 số',
+        },
+        staff: {
+          label: 'Tổng nhân sự hiện tại',
+          value: input.headcount,
+          unit: 'người',
+          source: 'Từ biểu mẫu 8 số',
+        },
+        volume: {
+          label: 'Sản lượng năm trước',
+          value: input.annualVolume,
+          unit: vocab.outputUnit,
+          source: 'Từ biểu mẫu 8 số',
+        },
+      };
+
+      const baseIntake: aop.IntakeV2SessionState = {
+        ...intakeV2,
+        profile: {
+          ...intakeV2.profile,
+          archetype: input.archetype,
+          name: nextCompany.name,
+          industry: meta.title,
+          products: meta.subtitle,
+          wcLabel,
+          unitName: vocab.outputUnit,
+        },
+        facts: nextFacts,
+      };
+      const nextIntake = buildStudioEntryIntake(
+        nextCompany,
+        baseIntake,
+        isSameActiveWorkspace,
+        `Đã cập nhật 8 thông tin cơ bản của ${nextCompany.name} và giữ nguyên toàn bộ tài liệu đã xác nhận ở thanh bên trái.`,
+      );
+      persistAll(nextCompany, [batch, ...batches], nextIntake, 'base');
     },
-    [company, batches, commitNext],
+    [company, batches, intakeV2, buildStudioEntryIntake, persistAll],
   );
 
   const ingestTabularText = useCallback(
@@ -523,10 +789,26 @@ export function AopGraphProvider({
         rowCount: parsed.rows.length,
         kind: 'tabular',
       };
-      commitNext(nextCompany, [batch, ...batches]);
+      const hasProgress =
+        intakeV2.isUserSaved ||
+        intakeV2.stage === 'studio' ||
+        intakeV2.stage === 'returning' ||
+        aop.countConfirmedArtifacts(intakeV2.artifacts) > 0;
+      const nextFacts = deriveFactsFromCompany(
+        nextCompany,
+        intakeV2.facts,
+        `Từ tệp ${sourceName || 'bảng tính'}`,
+      );
+      const nextIntake = buildStudioEntryIntake(
+        nextCompany,
+        { ...intakeV2, facts: nextFacts },
+        hasProgress,
+        `Đã nạp ${parsed.rows.length} dòng dữ liệu từ "${sourceName || 'Tệp bảng tính'}" và cập nhật đồng bộ toàn bộ tài liệu (giữ nguyên các mục đã xác nhận).`,
+      );
+      persistAll(nextCompany, [batch, ...batches], nextIntake);
       return { ok: true, rowCount: parsed.rows.length };
     },
-    [company, batches, commitNext],
+    [company, batches, intakeV2, buildStudioEntryIntake, persistAll],
   );
 
   const ingestWorkbookBase64 = useCallback(
@@ -565,16 +847,98 @@ export function AopGraphProvider({
           };
         }
         const nextBatches = Array.isArray(data.batches) ? data.batches : batches;
-        commitNext(checked.data, nextBatches);
+        const hasProgress =
+          intakeV2.isUserSaved ||
+          intakeV2.stage === 'studio' ||
+          intakeV2.stage === 'returning' ||
+          aop.countConfirmedArtifacts(intakeV2.artifacts) > 0;
+        const nextFacts = deriveFactsFromCompany(
+          checked.data,
+          intakeV2.facts,
+          `Từ tệp ${sourceName}`,
+        );
+        const nextIntake = buildStudioEntryIntake(
+          checked.data,
+          { ...intakeV2, facts: nextFacts },
+          hasProgress,
+          `Đã nạp tệp Excel "${sourceName}" và cập nhật đồng bộ các tài liệu (giữ nguyên các mục đã xác nhận).`,
+        );
+        persistAll(checked.data, nextBatches, nextIntake);
         return { ok: true, rowCount: checked.data.items.length };
       } catch {
         return {
           ok: false,
-          error: 'Không kết nối được máy chủ đọc Excel. Anh/chị có thể lưu tệp dưới dạng CSV/TSV để nạp tức thì.',
+          error:
+            'Không kết nối được máy chủ đọc Excel. Anh/chị có thể lưu tệp dưới dạng CSV/TSV để nạp tức thì.',
         };
       }
     },
-    [hostCompany.id, batches, commitNext],
+    [hostCompany.id, batches, intakeV2, buildStudioEntryIntake, persistAll],
+  );
+
+  const ingestParsedSpreadsheetToStudio = useCallback(
+    (
+      fileName: string,
+      parsed: Extract<aop.ParsedIntakeSpreadsheetResult, { ok: true }>,
+    ) => {
+      const incomingName =
+        typeof parsed.extractedFacts.name?.value === 'string'
+          ? parsed.extractedFacts.name.value.trim()
+          : '';
+      const hasProgress =
+        intakeV2.isUserSaved ||
+        intakeV2.stage === 'studio' ||
+        intakeV2.stage === 'returning' ||
+        aop.countConfirmedArtifacts(intakeV2.artifacts) > 0;
+      const isDifferentCompany =
+        Boolean(incomingName) &&
+        incomingName.toLowerCase() !== company.name.trim().toLowerCase();
+      const preserveExisting = hasProgress && !isDifferentCompany;
+
+      const mergedFacts: Record<aop.FactKey, aop.FactEntry> = preserveExisting
+        ? { ...intakeV2.facts }
+        : deriveFactsFromCompany(company, intakeV2.facts, 'Theo mẫu khởi tạo');
+
+      for (const [k, entry] of Object.entries(parsed.extractedFacts)) {
+        const fk = k as aop.FactKey;
+        if (entry && entry.value !== null) {
+          mergedFacts[fk] = { ...mergedFacts[fk], ...entry };
+        }
+      }
+
+      const nextProfile: aop.IntakeCompanyProfile = {
+        ...intakeV2.profile,
+        name:
+          typeof mergedFacts.name.value === 'string' && mergedFacts.name.value.trim()
+            ? mergedFacts.name.value.trim()
+            : company.name,
+      };
+      tabularRowsRef.current = parsed.tabularRows;
+      const batchId = `bat_${Date.now().toString(36)}`;
+      const nextCompany = aop.buildCompanyFromIntakeFacts(
+        nextProfile,
+        mergedFacts,
+        parsed.tabularRows,
+        (arch, nm) => ({ ...buildStarterForArchetype(arch, nm), id: company.id }),
+        preserveExisting ? company : null,
+        batchId,
+      );
+      const batch: DataBatchRecord = {
+        id: batchId,
+        sourceName: fileName,
+        importedAt: new Date().toISOString(),
+        rowCount: parsed.tabularRows ? parsed.tabularRows.length : Object.keys(parsed.extractedFacts).length,
+        kind: 'tabular',
+      };
+      const nextIntake = buildStudioEntryIntake(
+        nextCompany,
+        { ...intakeV2, profile: nextProfile, facts: mergedFacts },
+        preserveExisting,
+        `${parsed.summaryNote} Đã cập nhật đồng bộ toàn bộ tài liệu của ${nextCompany.name} và giữ nguyên các mục đã xác nhận.`,
+      );
+      persistAll(nextCompany, [batch, ...batches], nextIntake);
+    },
+    [company, batches, intakeV2, buildStudioEntryIntake, persistAll],
   );
 
   const switchArchetypeStarter = useCallback(
@@ -583,13 +947,648 @@ export function AopGraphProvider({
         ...buildStarterForArchetype(archetype, customName),
         id: company.id,
       };
-      setScenarioIdState('base');
-      commitNext(nextCompany, [], 'base');
+      const resetIntake = aop.createInitialIntakeV2State(nextCompany);
+      const readyFacts = deriveFactsFromCompany(nextCompany, resetIntake.facts, 'Dữ liệu mẫu khởi tạo');
+      const nextIntake = buildStudioEntryIntake(
+        nextCompany,
+        { ...resetIntake, facts: readyFacts },
+        false,
+      );
+      persistAll(nextCompany, [], nextIntake, 'base');
     },
-    [company.id, commitNext],
+    [company.id, buildStudioEntryIntake, persistAll],
   );
 
+  // =========================================================================
+  // Chat-First Intake v2 Actions
+  // =========================================================================
+
+  const startNewIntakeReset = useCallback(() => {
+    tabularRowsRef.current = null;
+    setForcedIntakeQuestionKey(null);
+    const freshCompany = { ...buildStarterForArchetype('manufacturing_b2b'), id: company.id };
+    const freshIntake = aop.createInitialIntakeV2State(freshCompany);
+    persistAll(freshCompany, [], freshIntake, 'base');
+  }, [company.id, persistAll]);
+
+  const submitFrontDoorInput = useCallback(
+    async (
+      rawText: string,
+      attachedFile?: AttachedIntakeFilePayload | null,
+    ): Promise<{ ok: true } | { ok: false; error: string }> => {
+      const { cleaned, strippedCategories } = aop.stripPersonalInfo(rawText);
+      if (!cleaned && !attachedFile) {
+        return {
+          ok: false,
+          error:
+            'Vui lòng dán địa chỉ website, chọn một tệp báo cáo, hoặc kể vài dòng về công ty anh/chị (hoặc bấm một ví dụ mẫu bên dưới).',
+        };
+      }
+
+      tabularRowsRef.current = attachedFile?.tabularRows ?? null;
+      setForcedIntakeQuestionKey(null);
+
+      let nextProfile: aop.IntakeCompanyProfile;
+      let nextFacts: Record<aop.FactKey, aop.FactEntry>;
+      let mergedStripped = [...strippedCategories];
+      let summaryConfirmed = false;
+
+      if (cleaned && aop.looksLikeUrl(cleaned)) {
+        const host = aop.extractUrlHostname(cleaned);
+        const localDemo = host ? aop.DEMO_WEBSITE_PROFILES[host] : undefined;
+        if (localDemo) {
+          nextProfile = { ...localDemo.profile, sourceInput: cleaned };
+          nextFacts = aop.makeEmptyFacts(localDemo.profile.wcLabel, localDemo.profile.unitName);
+          for (const [k, v] of Object.entries(localDemo.initialFacts)) {
+            if (v) {
+              const fk = k as aop.FactKey;
+              nextFacts[fk] = { ...nextFacts[fk], value: v.value, source: v.source };
+            }
+          }
+          summaryConfirmed = false;
+        } else if (typeof fetch === 'function') {
+          try {
+            const res = await fetch(
+              `/api/ceo/companies/${encodeURIComponent(hostCompany.id)}/aop/ingest`,
+              {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                credentials: 'include',
+                body: JSON.stringify({ kind: 'website', url: cleaned }),
+              },
+            );
+            const data = (await res.json()) as {
+              ok?: boolean;
+              code?: string;
+              message?: string;
+              profile?: aop.IntakeCompanyProfile;
+              facts?: Record<aop.FactKey, aop.FactEntry>;
+              strippedCategories?: string[];
+            };
+            if (!res.ok && data.code === 'CEO_BLOCKED_URL') {
+              return {
+                ok: false,
+                error:
+                  data.message ??
+                  'Địa chỉ mạng nội bộ hoặc máy chủ riêng tư không được phép truy cập.',
+              };
+            }
+            if (res.ok && data.profile && data.facts) {
+              nextProfile = data.profile;
+              nextFacts = data.facts;
+              if (Array.isArray(data.strippedCategories)) {
+                mergedStripped = [...new Set([...mergedStripped, ...data.strippedCategories])];
+              }
+            } else {
+              const unreach = aop.buildUnreachableUrlIntake(cleaned);
+              nextProfile = unreach.profile;
+              nextFacts = unreach.facts;
+            }
+          } catch {
+            const unreach = aop.buildUnreachableUrlIntake(cleaned);
+            nextProfile = unreach.profile;
+            nextFacts = unreach.facts;
+          }
+          summaryConfirmed = false;
+        } else {
+          const unreach = aop.buildUnreachableUrlIntake(cleaned);
+          nextProfile = unreach.profile;
+          nextFacts = unreach.facts;
+          summaryConfirmed = false;
+        }
+      } else if (cleaned) {
+        const inferred = aop.inferIntakeFromFreeText(cleaned);
+        nextProfile = inferred.profile;
+        nextFacts = inferred.facts;
+        summaryConfirmed = false;
+      } else {
+        const baseTitle =
+          attachedFile!.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim() ||
+          'Doanh nghiệp từ tệp báo cáo';
+        nextProfile = {
+          archetype: 'manufacturing_b2b',
+          sourceInput: attachedFile!.name,
+          isSimulatedWebsite: false,
+          unreachableUrl: false,
+          name: baseTitle,
+          industry: 'Đọc từ tệp báo cáo anh/chị đính kèm',
+          products: attachedFile!.summaryNote || 'Theo danh mục trong tệp đính kèm',
+          channels: 'Theo dữ liệu bán hàng trong tệp',
+          customers: 'Theo sổ theo dõi của doanh nghiệp',
+          location: 'Theo hồ sơ doanh nghiệp',
+          unitName: 'đơn vị',
+          wcLabel: 'Công nợ khách chưa thu',
+        };
+        nextFacts = aop.makeEmptyFacts('Công nợ khách chưa thu', 'đơn vị');
+        nextFacts.name = {
+          label: 'Tên doanh nghiệp',
+          value: baseTitle,
+          unit: '',
+          source: 'Từ tệp đính kèm',
+        };
+        summaryConfirmed = true;
+      }
+
+      if (attachedFile) {
+        for (const [k, entry] of Object.entries(attachedFile.extractedFacts)) {
+          const fk = k as aop.FactKey;
+          if (entry && entry.value !== null) {
+            nextFacts[fk] = { ...nextFacts[fk], ...entry };
+            if (fk === 'name' && typeof entry.value === 'string' && entry.value.trim()) {
+              nextProfile.name = entry.value.trim();
+            }
+          }
+        }
+      }
+
+      const nextCompany = aop.buildCompanyFromIntakeFacts(
+        nextProfile,
+        nextFacts,
+        tabularRowsRef.current,
+        (arch, nm) => ({ ...buildStarterForArchetype(arch, nm), id: company.id }),
+        null,
+        tabularRowsRef.current ? batches[0]?.id : undefined,
+      );
+
+      let nextIntake: aop.IntakeV2SessionState = {
+        stage: 'intake',
+        isUserSaved: false,
+        savedAt: todayVN(),
+        summaryConfirmed,
+        strippedCategories: mergedStripped,
+        profile: nextProfile,
+        facts: nextFacts,
+        answersLog: [],
+        studioTurns: [],
+        artifacts: aop.makeDefaultArtifactsMap(),
+        activeArtifactId: 'today',
+        scenarioId: 'base',
+        showGoalSeekCard: true,
+      };
+
+      if (summaryConfirmed && aop.getMissingFactKeys(nextFacts).length === 0) {
+        nextIntake = buildStudioEntryIntake(nextCompany, nextIntake, false);
+      }
+
+      persistAll(nextCompany, batches, nextIntake, 'base', true);
+      return { ok: true };
+    },
+    [hostCompany.id, company.id, batches, buildStudioEntryIntake, persistAll],
+  );
+
+  const confirmIntakeSummary = useCallback(() => {
+    const nextCompany = aop.buildCompanyFromIntakeFacts(
+      intakeV2.profile,
+      intakeV2.facts,
+      tabularRowsRef.current,
+      (arch, nm) => ({ ...buildStarterForArchetype(arch, nm), id: company.id }),
+      company,
+    );
+    let nextIntake: aop.IntakeV2SessionState = {
+      ...intakeV2,
+      summaryConfirmed: true,
+    };
+    if (aop.getMissingFactKeys(intakeV2.facts).length === 0) {
+      nextIntake = buildStudioEntryIntake(nextCompany, nextIntake, false);
+    }
+    persistAll(nextCompany, batches, nextIntake, scenarioId, true);
+  }, [intakeV2, company, batches, scenarioId, buildStudioEntryIntake, persistAll]);
+
+  const updateIntakeSummaryProfile = useCallback(
+    (patch: Partial<aop.IntakeCompanyProfile>) => {
+      const nextProfile: aop.IntakeCompanyProfile = {
+        ...intakeV2.profile,
+        ...patch,
+        unreachableUrl: false,
+      };
+      const nextFacts = { ...intakeV2.facts };
+      if (patch.name && patch.name.trim()) {
+        nextFacts.name = {
+          ...nextFacts.name,
+          value: patch.name.trim(),
+          source: 'Anh/chị sửa',
+        };
+      }
+      const nextCompany = aop.buildCompanyFromIntakeFacts(
+        nextProfile,
+        nextFacts,
+        tabularRowsRef.current,
+        (arch, nm) => ({ ...buildStarterForArchetype(arch, nm), id: company.id }),
+        company,
+      );
+      let nextIntake: aop.IntakeV2SessionState = {
+        ...intakeV2,
+        profile: nextProfile,
+        facts: nextFacts,
+        summaryConfirmed: true,
+      };
+      if (aop.getMissingFactKeys(nextFacts).length === 0) {
+        nextIntake = buildStudioEntryIntake(nextCompany, nextIntake, false);
+      }
+      persistAll(nextCompany, batches, nextIntake, scenarioId, true);
+    },
+    [intakeV2, company, batches, scenarioId, buildStudioEntryIntake, persistAll],
+  );
+
+  const applyIntakeSummaryFreeText = useCallback(
+    (rawText: string): string => {
+      const res = aop.applySummaryTextCorrectionToProfile(
+        intakeV2.profile,
+        intakeV2.facts,
+        rawText,
+      );
+      const mergedStripped = [
+        ...new Set([...intakeV2.strippedCategories, ...res.strippedCategories]),
+      ];
+      const nextCompany = aop.buildCompanyFromIntakeFacts(
+        res.profile,
+        res.facts,
+        tabularRowsRef.current,
+        (arch, nm) => ({ ...buildStarterForArchetype(arch, nm), id: company.id }),
+        company,
+      );
+      persistAll(nextCompany, batches, {
+        ...intakeV2,
+        profile: res.profile,
+        facts: res.facts,
+        strippedCategories: mergedStripped,
+      });
+      return res.notice;
+    },
+    [intakeV2, company, batches, persistAll],
+  );
+
+  const answerIntakeQuestion = useCallback(
+    (key: aop.FactKey, val: number | string, answerLabel: string, isEstimate: boolean) => {
+      const nextFacts: Record<aop.FactKey, aop.FactEntry> = {
+        ...intakeV2.facts,
+        [key]: {
+          ...intakeV2.facts[key],
+          value: val,
+          source: isEstimate ? 'Ước theo ngành' : 'Anh/chị chọn',
+        },
+      };
+      const nextProfile: aop.IntakeCompanyProfile =
+        key === 'name' && typeof val === 'string' && val.trim()
+          ? { ...intakeV2.profile, name: val.trim() }
+          : intakeV2.profile;
+      const nextLog = intakeV2.answersLog
+        .filter((a) => a.key !== key)
+        .concat({
+          key,
+          questionShort: intakeV2.facts[key].label,
+          answer: answerLabel,
+        });
+      setForcedIntakeQuestionKey(null);
+
+      const nextCompany = aop.buildCompanyFromIntakeFacts(
+        nextProfile,
+        nextFacts,
+        tabularRowsRef.current,
+        (arch, nm) => ({ ...buildStarterForArchetype(arch, nm), id: company.id }),
+        company,
+      );
+
+      let nextIntake: aop.IntakeV2SessionState = {
+        ...intakeV2,
+        profile: nextProfile,
+        facts: nextFacts,
+        answersLog: nextLog,
+      };
+      if (aop.getMissingFactKeys(nextFacts).length === 0) {
+        nextIntake = buildStudioEntryIntake(
+          nextCompany,
+          nextIntake,
+          aop.countConfirmedArtifacts(intakeV2.artifacts) > 0,
+        );
+      }
+      persistAll(nextCompany, batches, nextIntake, scenarioId, true);
+    },
+    [intakeV2, company, batches, scenarioId, buildStudioEntryIntake, persistAll],
+  );
+
+  const estimateMissingIntakeFacts = useCallback(() => {
+    const missing = aop.getMissingFactKeys(intakeV2.facts);
+    if (missing.length === 0) {
+      return;
+    }
+    const nextFacts: Record<aop.FactKey, aop.FactEntry> = { ...intakeV2.facts };
+    let nextLog = [...intakeV2.answersLog];
+    for (const key of missing) {
+      const spec = aop.getIntakeQuestionSpec(key, intakeV2.profile);
+      const estimate = spec.chips.find((ch) => ch.isEstimate) ?? spec.chips[0];
+      if (!estimate) {
+        continue;
+      }
+      nextFacts[key] = { ...nextFacts[key], value: estimate.value, source: 'Ước theo ngành' };
+      nextLog = nextLog
+        .filter((a) => a.key !== key)
+        .concat({ key, questionShort: intakeV2.facts[key].label, answer: estimate.label });
+    }
+    setForcedIntakeQuestionKey(null);
+    const nextCompany = aop.buildCompanyFromIntakeFacts(
+      intakeV2.profile,
+      nextFacts,
+      tabularRowsRef.current,
+      (arch, nm) => ({ ...buildStarterForArchetype(arch, nm), id: company.id }),
+      company,
+    );
+    let nextIntake: aop.IntakeV2SessionState = {
+      ...intakeV2,
+      summaryConfirmed: true,
+      facts: nextFacts,
+      answersLog: nextLog,
+    };
+    if (aop.getMissingFactKeys(nextFacts).length === 0) {
+      nextIntake = buildStudioEntryIntake(
+        nextCompany,
+        nextIntake,
+        aop.countConfirmedArtifacts(intakeV2.artifacts) > 0,
+      );
+    }
+    persistAll(nextCompany, batches, nextIntake, scenarioId, true);
+  }, [intakeV2, company, batches, scenarioId, buildStudioEntryIntake, persistAll]);
+
+  const rewindIntakeQuestion = useCallback(
+    (key: aop.FactKey) => {
+      setForcedIntakeQuestionKey(key);
+      const nextFacts: Record<aop.FactKey, aop.FactEntry> = {
+        ...intakeV2.facts,
+        [key]: { ...intakeV2.facts[key], value: null, source: '' },
+      };
+      persistAll(company, batches, {
+        ...intakeV2,
+        stage: 'intake',
+        summaryConfirmed: true,
+        facts: nextFacts,
+      });
+    },
+    [intakeV2, company, batches, persistAll],
+  );
+
+  const editIntakeFactInline = useCallback(
+    (key: aop.FactKey, val: number | string) => {
+      const nextFacts: Record<aop.FactKey, aop.FactEntry> = {
+        ...intakeV2.facts,
+        [key]: {
+          ...intakeV2.facts[key],
+          value: val,
+          source: 'Anh/chị sửa',
+        },
+      };
+      const nextProfile: aop.IntakeCompanyProfile =
+        key === 'name' && typeof val === 'string' && val.trim()
+          ? { ...intakeV2.profile, name: val.trim() }
+          : intakeV2.profile;
+
+      const hasProgress =
+        intakeV2.isUserSaved || aop.countConfirmedArtifacts(intakeV2.artifacts) > 0;
+      const nextCompany = aop.buildCompanyFromIntakeFacts(
+        nextProfile,
+        nextFacts,
+        tabularRowsRef.current,
+        (arch, nm) => ({ ...buildStarterForArchetype(arch, nm), id: company.id }),
+        hasProgress ? company : null,
+      );
+
+      let nextIntake: aop.IntakeV2SessionState = {
+        ...intakeV2,
+        profile: nextProfile,
+        facts: nextFacts,
+      };
+      if (
+        intakeV2.stage === 'intake' &&
+        intakeV2.summaryConfirmed &&
+        aop.getMissingFactKeys(nextFacts).length === 0 &&
+        !hasProgress
+      ) {
+        nextIntake = buildStudioEntryIntake(nextCompany, nextIntake, false);
+      }
+      persistAll(nextCompany, batches, nextIntake, scenarioId, true);
+    },
+    [intakeV2, company, batches, scenarioId, buildStudioEntryIntake, persistAll],
+  );
+
+  const openIntakeEditorFromStudio = useCallback(() => {
+    persistAll(company, batches, {
+      ...intakeV2,
+      stage: 'intake',
+      summaryConfirmed: true,
+    });
+  }, [company, batches, intakeV2, persistAll]);
+
+  const returnToStudioFromIntakeEditor = useCallback(() => {
+    persistAll(company, batches, {
+      ...intakeV2,
+      stage: 'studio',
+      summaryConfirmed: true,
+    });
+  }, [company, batches, intakeV2, persistAll]);
+
+  const selectStudioArtifact = useCallback(
+    (artifactId: aop.ArtifactId) => {
+      const meta = aop.getArtifactMeta(artifactId);
+      if (meta.sheetIndex) {
+        setActiveSheet(meta.sheetIndex);
+      }
+      const nextArtifacts: Record<aop.ArtifactId, aop.ArtifactState> = { ...intakeV2.artifacts };
+      let nextTurns = [...intakeV2.studioTurns];
+
+      for (const m of aop.ARTIFACT_CATALOG) {
+        if (m.id !== artifactId && nextArtifacts[m.id].status === 'questioning') {
+          nextArtifacts[m.id] = { status: 'pending' };
+        }
+      }
+
+      const cur = nextArtifacts[artifactId];
+      if (cur.status === 'pending') {
+        nextArtifacts[artifactId] = { status: 'questioning' };
+        const prompt = aop.getArtifactBuildPrompt(artifactId, company);
+        nextTurns = [
+          ...nextTurns,
+          {
+            role: 'advisor',
+            artifactId,
+            text: `Đang dựng "${meta.fullTitle}". ${prompt.question}`,
+          },
+        ];
+      }
+
+      persistAll(company, batches, {
+        ...intakeV2,
+        stage: 'studio',
+        activeArtifactId: artifactId,
+        artifacts: nextArtifacts,
+        studioTurns: nextTurns,
+      });
+    },
+    [company, batches, intakeV2, persistAll],
+  );
+
+  const answerArtifactBuildChip = useCallback(
+    (artifactId: aop.ArtifactId, code: string, label: string) => {
+      const mutated = aop.applyArtifactPromptCodeToState(
+        {
+          company,
+          scenarioId,
+          activeArtifactId: artifactId,
+          artifacts: intakeV2.artifacts,
+          studioTurns: intakeV2.studioTurns,
+          showGoalSeekCard: intakeV2.showGoalSeekCard,
+        },
+        artifactId,
+        code,
+        label,
+      );
+      persistAll(
+        mutated.company,
+        batches,
+        {
+          ...intakeV2,
+          stage: 'studio',
+          isUserSaved: true,
+          activeArtifactId: artifactId,
+          artifacts: mutated.artifacts,
+          studioTurns: mutated.studioTurns,
+          showGoalSeekCard: mutated.showGoalSeekCard,
+          scenarioId: mutated.scenarioId,
+        },
+        mutated.scenarioId,
+      );
+    },
+    [company, scenarioId, batches, intakeV2, persistAll],
+  );
+
+  const sendStudioChatMessage = useCallback(
+    (userText: string) => {
+      const trimmed = userText.trim();
+      if (!trimmed) {
+        return;
+      }
+      const baseIntake =
+        intakeV2.stage === 'returning'
+          ? { ...intakeV2, stage: 'studio' as const }
+          : intakeV2;
+      const mutated = aop.interpretStudioChatMessage(
+        {
+          company,
+          scenarioId,
+          activeArtifactId: baseIntake.activeArtifactId,
+          artifacts: baseIntake.artifacts,
+          studioTurns: baseIntake.studioTurns,
+          showGoalSeekCard: baseIntake.showGoalSeekCard,
+        },
+        trimmed,
+      );
+      persistAll(
+        mutated.company,
+        batches,
+        {
+          ...baseIntake,
+          stage: 'studio',
+          isUserSaved: true,
+          artifacts: mutated.artifacts,
+          studioTurns: mutated.studioTurns,
+          showGoalSeekCard: mutated.showGoalSeekCard,
+          scenarioId: mutated.scenarioId,
+        },
+        mutated.scenarioId,
+      );
+    },
+    [company, scenarioId, batches, intakeV2, persistAll],
+  );
+
+  const confirmActiveStudioArtifact = useCallback(() => {
+    const id = intakeV2.activeArtifactId;
+    const meta = aop.getArtifactMeta(id);
+    const dateStr = todayVN();
+    const nextArtifacts: Record<aop.ArtifactId, aop.ArtifactState> = {
+      ...intakeV2.artifacts,
+      [id]: {
+        ...intakeV2.artifacts[id],
+        status: 'confirmed',
+        confirmedAt: dateStr,
+      },
+    };
+    const doneCount = aop.countConfirmedArtifacts(nextArtifacts);
+    const nextPending = aop.getNextPendingArtifactId(nextArtifacts, id);
+    const nextText = nextPending
+      ? `Đã xác nhận và chuyển "${meta.shortTitle}" vào thanh danh sách bên trái (hoàn tất ${doneCount}/${aop.TOTAL_ARTIFACTS}, ngày ${dateStr}). Tiếp theo anh/chị có thể bấm nút bên dưới để dựng "${aop.getArtifactMeta(nextPending).shortTitle}", hoặc chọn bất kỳ mục "chưa làm" nào ở thanh bên trái.`
+      : `Đã xác nhận "${meta.shortTitle}" và hoàn tất trọn bộ ${aop.TOTAL_ARTIFACTS}/${aop.TOTAL_ARTIFACTS} tài liệu trong thanh bên trái (${dateStr}). Anh/chị có thể bấm vào bất kỳ tài liệu nào để mở lại hoặc tiếp tục hỏi quân sư.`;
+
+    persistAll(company, batches, {
+      ...intakeV2,
+      stage: 'studio',
+      isUserSaved: true,
+      artifacts: nextArtifacts,
+      studioTurns: [
+        ...intakeV2.studioTurns,
+        {
+          role: 'advisor',
+          artifactId: id,
+          text: nextText,
+        },
+      ],
+    });
+  }, [company, batches, intakeV2, persistAll]);
+
+  const openReturningHome = useCallback(
+    (loadSampleIfUnsaved = false) => {
+      if (!intakeV2.isUserSaved && loadSampleIfUnsaved && aop.countConfirmedArtifacts(intakeV2.artifacts) === 0) {
+        const sampleCompany = { ...aop.buildPreset('phu-an'), id: company.id };
+        const sampleDemo = aop.DEMO_WEBSITE_PROFILES['baobiphuan.vn'];
+        const sampleFacts = deriveFactsFromCompany(
+          sampleCompany,
+          aop.makeEmptyFacts(sampleDemo.profile.wcLabel, sampleDemo.profile.unitName),
+          'Dữ liệu mẫu hoàn tất',
+        );
+        const allConfirmed = aop.makeDefaultArtifactsMap();
+        const dateStr = todayVN();
+        for (const m of aop.ARTIFACT_CATALOG) {
+          allConfirmed[m.id] = { status: 'confirmed', confirmedAt: dateStr };
+        }
+        persistAll(
+          sampleCompany,
+          batches,
+          {
+            ...intakeV2,
+            stage: 'returning',
+            isUserSaved: true,
+            summaryConfirmed: true,
+            profile: { ...sampleDemo.profile },
+            facts: sampleFacts,
+            artifacts: allConfirmed,
+            activeArtifactId: 'today',
+          },
+          'base',
+        );
+        return;
+      }
+      persistAll(company, batches, {
+        ...intakeV2,
+        stage: 'returning',
+      });
+    },
+    [company, batches, intakeV2, persistAll],
+  );
+
+  const toggleGoalSeekCard = useCallback(() => {
+    persistAll(company, batches, {
+      ...intakeV2,
+      isUserSaved: true,
+      showGoalSeekCard: !intakeV2.showGoalSeekCard,
+    });
+  }, [company, batches, intakeV2, persistAll]);
+
   const dismissDelta = useCallback(() => setLastDelta(null), []);
+
+  // Ensure forcedIntakeQuestionKey stays reflected when rewound
+  const effectiveIntakeV2 = useMemo(() => {
+    if (!forcedIntakeQuestionKey) {
+      return intakeV2;
+    }
+    return intakeV2;
+  }, [intakeV2, forcedIntakeQuestionKey]);
 
   const value = useMemo<AopGraphContextValue>(
     () => ({
@@ -628,6 +1627,25 @@ export function AopGraphProvider({
       ingestTabularText,
       ingestWorkbookBase64,
       switchArchetypeStarter,
+      intakeV2: effectiveIntakeV2,
+      startNewIntakeReset,
+      submitFrontDoorInput,
+      confirmIntakeSummary,
+      updateIntakeSummaryProfile,
+      applyIntakeSummaryFreeText,
+      answerIntakeQuestion,
+      rewindIntakeQuestion,
+      estimateMissingIntakeFacts,
+      editIntakeFactInline,
+      openIntakeEditorFromStudio,
+      returnToStudioFromIntakeEditor,
+      selectStudioArtifact,
+      answerArtifactBuildChip,
+      sendStudioChatMessage,
+      confirmActiveStudioArtifact,
+      openReturningHome,
+      toggleGoalSeekCard,
+      ingestParsedSpreadsheetToStudio,
     }),
     [
       company,
@@ -661,10 +1679,33 @@ export function AopGraphProvider({
       ingestTabularText,
       ingestWorkbookBase64,
       switchArchetypeStarter,
+      effectiveIntakeV2,
+      startNewIntakeReset,
+      submitFrontDoorInput,
+      confirmIntakeSummary,
+      updateIntakeSummaryProfile,
+      applyIntakeSummaryFreeText,
+      answerIntakeQuestion,
+      rewindIntakeQuestion,
+      estimateMissingIntakeFacts,
+      editIntakeFactInline,
+      openIntakeEditorFromStudio,
+      returnToStudioFromIntakeEditor,
+      selectStudioArtifact,
+      answerArtifactBuildChip,
+      sendStudioChatMessage,
+      confirmActiveStudioArtifact,
+      openReturningHome,
+      toggleGoalSeekCard,
+      ingestParsedSpreadsheetToStudio,
     ],
   );
 
   return <AopGraphContext.Provider value={value}>{children}</AopGraphContext.Provider>;
+}
+
+export function useOptionalAopGraph(): AopGraphContextValue | null {
+  return useContext(AopGraphContext);
 }
 
 export function useAopGraph(): AopGraphContextValue {
