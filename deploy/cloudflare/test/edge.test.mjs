@@ -192,7 +192,8 @@ test('overview hydrates 7-stage eaSystem and PATCH flows persists decision + tim
   assert.equal(closeExc.res.status, 200);
 });
 
-test('annual plan: chat intake progress is saved and read back from /aop', async () => {
+// Writes the demo company's saved plan (there is no delete route). Set EDGE_SKIP_AOP_WRITE=1 against a shared/live worker.
+test('annual plan: chat intake progress is saved and read back from /aop', { skip: process.env.EDGE_SKIP_AOP_WRITE === '1' }, async () => {
   const ingest = await call('POST', `/api/ceo/companies/${companyId}/aop/ingest`, {
     name: 'Công ty Giải pháp Minh Tâm',
     archetype: 'project_agency',
