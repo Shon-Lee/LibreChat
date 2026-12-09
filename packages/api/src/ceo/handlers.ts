@@ -37,7 +37,7 @@ import type {
   CeoWeeklyItemCreate,
 } from 'librechat-data-provider';
 import type { Request, Response, RequestHandler, ErrorRequestHandler } from 'express';
-import type { CeoScope, CeoMethods } from '@librechat/data-schemas';
+import type { CeoScope, CeoMethods, CeoAopBundle } from '@librechat/data-schemas';
 import type { AdvisorTurn, CeoAdvisor } from './advisor/types';
 import type { PdfTextExtractor } from './files';
 import { assignPlanIds, assignWeeklyIds, planTitle, weeklyTitle } from './content';
@@ -65,7 +65,6 @@ import {
   ingestWorkbookBuffer,
   parseIntakeWorkbookBuffer,
 } from './aop';
-import type { AopDataBatch } from './aop';
 
 export type CeoOperation =
   | 'status'
@@ -160,6 +159,52 @@ const docsQuery = z.object({
 });
 
 const filesQuery = z.object({ q: z.string().trim().max(200).optional() });
+
+const AOP_FALLBACK_CAP = 100;
+const AOP_BATCH_CAP = 50;
+/** A sheet longer than this keeps no lines at all: a cut-short catalog would give wrong totals. */
+const AOP_TABULAR_ROWS_CAP = 5000;
+
+const aopRowShape = z.object({
+  code: z.string().max(80).optional(),
+  name: z.string().max(200),
+  group: z.string().max(200),
+  channel: z.string().max(80).optional(),
+  baseVolume: z.number().finite(),
+  planVolume: z.number().finite(),
+  netPrice: z.number().finite(),
+  unitCost: z.number().finite(),
+});
+const aopRowsShape = z.array(aopRowShape).max(AOP_TABULAR_ROWS_CAP);
+const aopBatchShape = z.object({
+  id: z.string().min(1).max(64),
+  sourceName: z.string().max(255),
+  importedAt: z.string().max(40),
+  rowCount: z.number().finite(),
+  kind: z.enum(['eight_numbers', 'tabular']),
+});
+
+/** Keeps well-formed import records; a bad entry is dropped and bad sheet lines are left out. */
+function cleanAopBatches(raw: unknown): CeoAopBundle['batches'] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  const out: CeoAopBundle['batches'] = [];
+  for (const entry of raw.slice(0, AOP_BATCH_CAP)) {
+    const head = aopBatchShape.safeParse(entry);
+    if (!head.success) {
+      continue;
+    }
+    const rows = aopRowsShape.safeParse((entry as { tabularRows?: unknown }).tabularRows);
+    out.push({
+      ...head.data,
+      ...(head.data.kind === 'tabular' && rows.success && rows.data.length > 0
+        ? { tabularRows: rows.data }
+        : {}),
+    });
+  }
+  return out;
+}
 
 function parse<T extends z.ZodTypeAny>(schema: T, value: unknown): z.output<T> {
   const result = schema.safeParse(value ?? {});
@@ -1382,77 +1427,50 @@ export function createCeoHandlers(
     });
   }
 
-  const aopFallbackStore = new Map<
-    string,
-    { company: aop.CompanyT; batches: AopDataBatch[]; intakeV2?: aop.IntakeV2SessionState }
-  >();
-  const intakeV2Store = new Map<string, aop.IntakeV2SessionState>();
+  /** Only used when the database layer has no AOP store (unit tests); bounded so it cannot grow. */
+  const aopFallbackStore = new Map<string, CeoAopBundle>();
   const aopKey = (scope: CeoScope): string => `${scope.userId}:${scope.companyId}`;
 
-  async function readAopBundle(
-    scope: CeoScope,
-    hostCompany: CeoCompany,
-  ): Promise<{
-    company: aop.CompanyT;
-    batches: AopDataBatch[];
-    intakeV2?: aop.IntakeV2SessionState;
-  }> {
-    const storedIntake = intakeV2Store.get(aopKey(scope));
-    if (typeof db.getCeoAopModel === 'function') {
-      const existing = await db.getCeoAopModel(scope);
-      if (existing) {
-        const dbIntake = (existing as { intakeV2?: aop.IntakeV2SessionState }).intakeV2;
-        return {
-          ...existing,
-          ...(dbIntake ?? storedIntake ? { intakeV2: dbIntake ?? storedIntake } : {}),
-        };
+  async function readAopBundle(scope: CeoScope, hostCompany: CeoCompany): Promise<CeoAopBundle> {
+    const existing =
+      typeof db.getCeoAopModel === 'function'
+        ? await db.getCeoAopModel(scope)
+        : (aopFallbackStore.get(aopKey(scope)) ?? null);
+    return (
+      existing ?? {
+        company: hydrateAopFromHostCompany(hostCompany),
+        batches: [],
       }
-    } else {
-      const mem = aopFallbackStore.get(aopKey(scope));
-      if (mem) {
-        return {
-          ...mem,
-          ...(mem.intakeV2 ?? storedIntake ? { intakeV2: mem.intakeV2 ?? storedIntake } : {}),
-        };
-      }
-    }
-    return {
-      company: hydrateAopFromHostCompany(hostCompany),
-      batches: [],
-      ...(storedIntake ? { intakeV2: storedIntake } : {}),
-    };
+    );
   }
 
-  async function writeAopBundle(
-    scope: CeoScope,
-    bundle: {
-      company: aop.CompanyT;
-      batches: AopDataBatch[];
-      intakeV2?: aop.IntakeV2SessionState;
-    },
-  ): Promise<{
-    company: aop.CompanyT;
-    batches: AopDataBatch[];
-    intakeV2?: aop.IntakeV2SessionState;
-  }> {
-    const nextIntake = bundle.intakeV2 ?? intakeV2Store.get(aopKey(scope));
-    if (bundle.intakeV2) {
-      intakeV2Store.set(aopKey(scope), bundle.intakeV2);
-    }
-    const validated = {
+  /** `intakeV2` left out keeps the stored chat session; the store returns what it now holds. */
+  async function writeAopBundle(scope: CeoScope, bundle: CeoAopBundle): Promise<CeoAopBundle> {
+    const validated: CeoAopBundle = {
       company: aop.Company.parse(bundle.company),
       batches: bundle.batches,
-      ...(nextIntake ? { intakeV2: nextIntake } : {}),
+      ...(bundle.intakeV2 ? { intakeV2: bundle.intakeV2 } : {}),
     };
     if (typeof db.saveCeoAopModel === 'function') {
-      const saved = await db.saveCeoAopModel(scope, validated);
-      return {
-        ...saved,
-        ...(nextIntake ? { intakeV2: nextIntake } : {}),
-      };
+      return db.saveCeoAopModel(scope, validated);
     }
-    aopFallbackStore.set(aopKey(scope), validated);
-    return validated;
+    const key = aopKey(scope);
+    const previous = aopFallbackStore.get(key);
+    const intakeV2 = validated.intakeV2 ?? previous?.intakeV2;
+    const stored: CeoAopBundle = {
+      ...validated,
+      ...(intakeV2 ? { intakeV2 } : {}),
+      updatedAt: now().toISOString(),
+    };
+    aopFallbackStore.delete(key);
+    aopFallbackStore.set(key, stored);
+    if (aopFallbackStore.size > AOP_FALLBACK_CAP) {
+      const oldest = aopFallbackStore.keys().next().value;
+      if (oldest !== undefined) {
+        aopFallbackStore.delete(oldest);
+      }
+    }
+    return stored;
   }
 
   async function run(
@@ -1622,6 +1640,7 @@ export function createCeoHandlers(
           company: stored.company,
           batches: stored.batches,
           ...(stored.intakeV2 ? { intakeV2: stored.intakeV2 } : {}),
+          ...(stored.updatedAt ? { updatedAt: stored.updatedAt } : {}),
           summary: aop.summarize(evaluated),
           explanations: aop.explain(evaluated),
         });
@@ -1631,7 +1650,7 @@ export function createCeoHandlers(
         await requireCompany(scope);
         const body = (req.body ?? {}) as {
           company?: unknown;
-          batches?: AopDataBatch[];
+          batches?: unknown;
           intakeV2?: unknown;
         };
         const checked = aop.Company.safeParse(body.company);
@@ -1656,7 +1675,7 @@ export function createCeoHandlers(
         }
         const saved = await writeAopBundle(scope, {
           company: checked.data,
-          batches: Array.isArray(body.batches) ? body.batches : [],
+          batches: cleanAopBatches(body.batches),
           ...(parsedIntake ? { intakeV2: parsedIntake } : {}),
         });
         const evaluated = aop.evaluateCompany(saved.company);
@@ -1664,6 +1683,7 @@ export function createCeoHandlers(
           company: saved.company,
           batches: saved.batches,
           ...(saved.intakeV2 ? { intakeV2: saved.intakeV2 } : {}),
+          ...(saved.updatedAt ? { updatedAt: saved.updatedAt } : {}),
           summary: aop.summarize(evaluated),
           explanations: aop.explain(evaluated),
         });
