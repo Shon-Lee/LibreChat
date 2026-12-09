@@ -98,7 +98,7 @@ describe('CEO OS Chat-First Intake v2 & 11 Standalone Artifacts Studio (Client)'
     window.localStorage.clear();
   });
 
-  it('walks through website intake -> 5 missing questions -> builds & confirms Hôm nay into grouped left sidebar -> syncs customized 2,5-month threshold to Trò chuyện và dữ liệu -> preserves confirmed status on books upload', async () => {
+  it('goes from a website straight to Hôm nay, answers Tiền tháng này, then builds & confirms Hôm nay -> syncs customized 2,5-month threshold to Trò chuyện và dữ liệu -> preserves confirmed status on books upload', async () => {
     renderIntakeApp();
 
     // Screen 01: minimal front door, no artifact sidebar competing
@@ -110,25 +110,29 @@ describe('CEO OS Chat-First Intake v2 & 11 Standalone Artifacts Studio (Client)'
     // Enter the sample website
     fireEvent.click(screen.getByRole('button', { name: /^baobiphuan\.vn$/i }));
 
-    // Screen 02: summary shown with 3/8 pre-filled facts and [Đúng] / [Sửa lại]
-    await waitFor(() => {
-      expect(screen.getByText(/Đã hiểu 3\/8/i)).toBeInTheDocument();
-    });
-    expect(
-      screen.getByText(/Sản xuất thùng carton và bao bì giấy cho nhà máy/i),
-    ).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Đúng' }));
-
-    // Screen 03..04: asks only the 5 missing questions one at a time (revenue, grossMargin, fixedCost, cash, wc)
-    fireEvent.click(screen.getByRole('button', { name: '100 đến 250 tỷ' }));
-    fireEvent.click(screen.getByRole('button', { name: '20% đến 28%' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Không rõ, ước theo ngành giúp' }));
-    fireEvent.click(screen.getByRole('button', { name: '20 đến 35 tỷ' }));
-    fireEvent.click(screen.getByRole('button', { name: '20 đến 35 tỷ' }));
-
-    // Screen 05: Studio opens with grouped 11-artifact left sidebar and Hôm nay asking its 1 build question
+    // No summary to confirm and no eight questions: Studio opens on Hôm nay
     const sidebar = await screen.findByLabelText(SIDEBAR);
+    expect(screen.queryByRole('button', { name: 'Đúng' })).not.toBeInTheDocument();
+    const understood = screen.getByRole('region', { name: /^App đang hiểu về / });
+    expect(understood).toHaveTextContent('đoán từ website');
+    expect(understood).toHaveTextContent('ước theo ngành');
+
+    // Tiền tháng này asks one number at a time, each with why and a way out
+    const month = screen.getByRole('region', { name: 'Tiền tháng này' });
+    expect(within(month).getByRole('status')).toHaveTextContent('Chưa đủ số để kết luận');
+    fireEvent.change(within(month).getByLabelText(/trong tài khoản và két/), {
+      target: { value: '3 tỷ' },
+    });
+    fireEvent.click(within(month).getByRole('button', { name: 'Lưu' }));
+    fireEvent.change(within(month).getByLabelText(/lương, tiền thuê/), {
+      target: { value: '1,5 tỷ' },
+    });
+    fireEvent.click(within(month).getByRole('button', { name: 'Lưu' }));
+    fireEvent.click(within(month).getByRole('button', { name: 'Chưa biết' }));
+    fireEvent.click(within(month).getByRole('button', { name: 'Chưa biết' }));
+    expect(within(month).getByRole('status')).toHaveTextContent(
+      'Đủ để trả lương và chi cố định tháng này, còn dư 1,5 tỷ.',
+    );
     expect(within(sidebar).getByText('Góc nhìn điều hành')).toBeInTheDocument();
     expect(within(sidebar).getByText('Kế hoạch năm (7 bảng)')).toBeInTheDocument();
     expect(within(sidebar).queryByText(/chưa làm|đang làm/)).not.toBeInTheDocument();
@@ -204,10 +208,19 @@ describe('CEO OS Chat-First Intake v2 & 11 Standalone Artifacts Studio (Client)'
     });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Tạo ngay bộ tài liệu điều hành' }));
 
-    // Starts Hôm nay in 'questioning' with its answer chips visible
+    // Starts Hôm nay in 'questioning': cash and monthly spend from the form already answer
+    // Tiền tháng này, so it asks receivables next, and its own chips follow
     const sidebar = await screen.findByLabelText(SIDEBAR);
     const todayBtn = sidebar.querySelector('[data-select-artifact="today"]');
     expect(todayBtn?.getAttribute('data-status')).toBe('questioning');
+    const month = screen.getByRole('region', { name: 'Tiền tháng này' });
+    expect(within(month).getByRole('status')).toHaveTextContent(
+      'Thiếu 200 triệu để trả lương và chi cố định tháng này.',
+    );
+    expect(within(month).getByLabelText(/Khách đang nợ/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Giữ mức ngành hiện tại / })).toBeNull();
+    fireEvent.click(within(month).getByRole('button', { name: 'Chưa biết' }));
+    fireEvent.click(within(month).getByRole('button', { name: 'Chưa biết' }));
     expect(screen.getByRole('button', { name: /^Giữ mức ngành hiện tại / })).toBeInTheDocument();
 
     // Open Sheet 5, answer its build question, and confirm 0 nhân sự was preserved (never coerced to 1)
@@ -224,29 +237,15 @@ describe('CEO OS Chat-First Intake v2 & 11 Standalone Artifacts Studio (Client)'
     renderIntakeApp(<ArchetypeProbe />);
 
     fireEvent.click(screen.getByRole('button', { name: link }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Đúng' }));
-
-    for (let i = 0; i < aop.QUESTION_ORDER.length; i++) {
-      if (screen.queryByLabelText(SIDEBAR)) {
-        break;
-      }
-      fireEvent.click(await screen.findByRole('button', { name: 'Không rõ, ước theo ngành giúp' }));
-    }
 
     await screen.findByLabelText(SIDEBAR);
+    expect(screen.getByRole('region', { name: 'Tiền tháng này' })).toBeInTheDocument();
     expect(screen.getByTestId('aop-archetype')).toHaveTextContent(archetype);
   });
 
   it('opens any document out of order with its purpose and one question, then advises from the company numbers with 2-3 options', async () => {
     renderIntakeApp();
     fireEvent.click(screen.getByRole('button', { name: /^baobiphuan\.vn$/i }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Đúng' }));
-    for (let i = 0; i < aop.QUESTION_ORDER.length; i++) {
-      if (screen.queryByLabelText(SIDEBAR)) {
-        break;
-      }
-      fireEvent.click(await screen.findByRole('button', { name: 'Không rõ, ước theo ngành giúp' }));
-    }
     const sidebar = await screen.findByLabelText(SIDEBAR);
 
     // Jump straight to Sheet 6 without touching the earlier documents
@@ -254,7 +253,11 @@ describe('CEO OS Chat-First Intake v2 & 11 Standalone Artifacts Studio (Client)'
     expect(screen.getByText(/tháng nào có thể thiếu tiền/)).toBeInTheDocument();
     expect(screen.getByRole('group', { name: /Lựa chọn cho 6\. Tiền mặt/ })).toBeInTheDocument();
     expect(screen.queryByText('Nhận xét từ số của công ty')).not.toBeInTheDocument();
-    expect(screen.getByRole('note')).toHaveTextContent(/ước theo ngành/);
+    expect(screen.getByRole('note', { name: 'Số đang ước' })).toHaveTextContent(
+      /^Đang ước: doanh thu năm trước/,
+    );
+    // The sheet asks for the base fact it needs, with a way to keep the estimate for now
+    expect(screen.getByRole('button', { name: 'Để sau, tạm dùng số ước' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Không rõ, ước theo ngành giúp' }));
     expect(screen.getByText('Nhận xét từ số của công ty')).toBeInTheDocument();
@@ -280,11 +283,11 @@ describe('CEO OS Chat-First Intake v2 & 11 Standalone Artifacts Studio (Client)'
 
     fireEvent.keyDown(composer, { key: 'Enter', isComposing: true });
     fireEvent.keyDown(composer, { key: 'Enter', keyCode: 229 });
-    expect(screen.queryByRole('button', { name: 'Đúng' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(SIDEBAR)).not.toBeInTheDocument();
     expect(composer).toHaveValue('baobiphuan.vn');
 
     fireEvent.keyDown(composer, { key: 'Enter' });
-    expect(await screen.findByRole('button', { name: 'Đúng' })).toBeInTheDocument();
+    expect(await screen.findByLabelText(SIDEBAR)).toBeInTheDocument();
   });
 
   describe('front door: link and story in one box', () => {
@@ -297,64 +300,68 @@ describe('CEO OS Chat-First Intake v2 & 11 Standalone Artifacts Studio (Client)'
       fireEvent.keyDown(composer, { key: 'Enter' });
     }
 
-    it('reads the address apart from the story, keeps 12 people and never says the system will not guess', async () => {
+    it('reads the address apart from the story, keeps 12 people as said and marks the rest as estimates', async () => {
       renderIntakeApp();
       sendFrontDoor(STORY);
 
-      const alert = await screen.findByRole('alert');
-      expect(alert).toHaveTextContent(/Chưa đọc được nội dung công khai từ địa chỉ gaithanh\.com/);
-      expect(alert).not.toHaveTextContent(/không tự đoán/i);
-      expect(alert).toHaveTextContent(/ước theo ngành/i);
-      // The whole message stays visible as the owner's own words
-      expect(screen.getAllByText(STORY).length).toBeGreaterThan(0);
-      // The head count they said is a company fact, not something to ask again
-      const staffRow = document.querySelector('[data-fact-key="staff"]') as HTMLElement;
-      expect(within(staffRow).getByText('12 người')).toBeInTheDocument();
-      expect(within(staffRow).getByRole('button', { name: /^Sửa /i })).toBeInTheDocument();
-      // They can move on without filling anything
-      expect(screen.getByRole('button', { name: 'Ước phần còn thiếu' })).toBeInTheDocument();
+      await screen.findByLabelText(/^Danh sách 11 tài liệu/);
+      expect(document.body).not.toHaveTextContent(/không tự đoán/i);
+      // The head count they said is the owner's, not a guess and not asked again
+      const understood = screen.getByRole('region', { name: /^App đang hiểu về / });
+      const staff = understood.querySelector('[data-item="staff"]') as HTMLElement;
+      expect(staff).toHaveTextContent('12 người');
+      expect(staff).toHaveTextContent('anh/chị nói');
+      const revenue = understood.querySelector('[data-item="revenue"]') as HTMLElement;
+      expect(revenue).toHaveTextContent('ước theo ngành');
+      expect(
+        within(revenue).getByRole('button', { name: 'Sửa doanh thu năm trước' }),
+      ).toBeInTheDocument();
+      // Nothing to fill before the first answer
+      expect(screen.getByRole('region', { name: 'Tiền tháng này' })).toBeInTheDocument();
     });
 
-    it('asks revenue in ranges around 12 people with small tiers, and a missing fact reads as an industry guess with a way to fix it', async () => {
+    it('asks revenue in ranges around 12 people with small tiers, and a picked range stays a range', async () => {
       renderIntakeApp();
       sendFrontDoor(STORY);
-      fireEvent.click(await screen.findByRole('button', { name: 'Lưu mô tả và hỏi tiếp phần số liệu' }));
+      await screen.findByLabelText(/^Danh sách 11 tài liệu/);
+      const note = screen.getByRole('note', { name: 'Số đang ước' });
+      expect(note).toHaveTextContent(/^Đang ước: doanh thu năm trước/);
+      fireEvent.click(within(note).getByRole('button', { name: 'Sửa doanh thu năm trước' }));
 
-      expect(await screen.findByRole('button', { name: 'Dưới 5 tỷ' })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: '10 đến 25 tỷ' })).toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: '100 đến 250 tỷ' })).not.toBeInTheDocument();
+      expect(within(note).getByRole('button', { name: 'Dưới 5 tỷ' })).toBeInTheDocument();
+      expect(within(note).getByRole('button', { name: '10 đến 25 tỷ' })).toBeInTheDocument();
+      expect(within(note).queryByRole('button', { name: '100 đến 250 tỷ' })).toBeNull();
 
-      fireEvent.click(screen.getByRole('button', { name: 'Không rõ, ước theo ngành giúp' }));
-      const revenueRow = document.querySelector('[data-fact-key="revenue"]') as HTMLElement;
-      await waitFor(() => {
-        expect(revenueRow).toHaveTextContent(/Chưa biết, tạm ước khoảng/);
-      });
-      expect(revenueRow).toHaveTextContent(/theo ngành/);
-      expect(
-        within(revenueRow).getByRole('button', { name: /^Nhập số thật /i }),
-      ).toBeInTheDocument();
+      fireEvent.click(within(note).getByRole('button', { name: 'Dưới 5 tỷ' }));
+      const revenue = document.querySelector('[data-item="revenue"]') as HTMLElement;
+      expect(revenue).toHaveTextContent('anh/chị chọn khoảng');
+      expect(screen.getByRole('note', { name: 'Số đang ước' })).not.toHaveTextContent(
+        'doanh thu năm trước',
+      );
     });
 
-    it('takes a monthly amount typed in millions', async () => {
+    it('takes a monthly amount typed in millions and counts it as a given number everywhere', async () => {
       renderIntakeApp();
       sendFrontDoor(STORY);
-      fireEvent.click(await screen.findByRole('button', { name: 'Lưu mô tả và hỏi tiếp phần số liệu' }));
-      fireEvent.click(await screen.findByRole('button', { name: '5 đến 10 tỷ' }));
-      fireEvent.click(await screen.findByRole('button', { name: '20% đến 28%' }));
-
-      expect(
-        await screen.findByText(/Chọn mức gần nhất hoặc gõ số tiền mỗi tháng, ví dụ: 80 triệu, 80tr hoặc 1,2 tỷ/),
-      ).toBeInTheDocument();
-      const dock = screen.getByPlaceholderText(/80 triệu, 80tr, 1,2 tỷ/);
-      fireEvent.change(dock, { target: { value: '80 triệu' } });
-      fireEvent.submit(dock.closest('form') as HTMLFormElement);
-
-      await waitFor(() => {
-        const fixedRow = document.querySelector('[data-fact-key="fixedCost"]') as HTMLElement;
-        expect(fixedRow).toHaveTextContent(/0,08 tỷ/);
+      const month = await screen.findByRole('region', { name: 'Tiền tháng này' });
+      fireEvent.change(within(month).getByLabelText(/trong tài khoản và két/), {
+        target: { value: '800 triệu' },
       });
-      const fixedRow = document.querySelector('[data-fact-key="fixedCost"]') as HTMLElement;
-      expect(fixedRow).not.toHaveTextContent(/Chưa biết, tạm ước/);
+      fireEvent.click(within(month).getByRole('button', { name: 'Lưu' }));
+      fireEvent.change(within(month).getByLabelText(/lương, tiền thuê/), {
+        target: { value: '80' },
+      });
+      fireEvent.click(within(month).getByRole('button', { name: 'Lưu' }));
+
+      const spend = month.querySelector('[data-status="known"]:nth-child(2)') as HTMLElement;
+      expect(spend).toHaveTextContent('80 triệu');
+      expect(within(month).getByRole('status')).toHaveTextContent(/^Đủ để trả lương/);
+      expect(screen.getByRole('note', { name: 'Số đang ước' })).not.toHaveTextContent(
+        'chi cố định mỗi tháng',
+      );
+      expect(screen.getByRole('note', { name: 'Số đang ước' })).not.toHaveTextContent(
+        'tiền mặt đang có',
+      );
     });
   });
 });

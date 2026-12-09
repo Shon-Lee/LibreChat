@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { aop } from 'librechat-data-provider';
-import { Download, FileCheck2, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { Download, FileCheck2 } from 'lucide-react';
 import type { KeyboardEvent } from 'react';
 import type { AopSheetIndex } from './GraphProvider';
 import type { CompanyT } from './companyBridge';
@@ -9,6 +9,7 @@ import { apportion, formatPctSteps, formatSteps, pickScale, stepOf, toSteps } fr
 import { buildSheetDelimited, CASH_ROW_LABELS, capexRows, sixPLabel } from './companyBridge';
 import { formatNodeValue, useAopGraph } from './GraphProvider';
 import { triggerTextDownload } from './ChallengeBox';
+import ThresholdState from './ThresholdState';
 import NodeNumber from './NodeNumber';
 
 type CalendarItem = CompanyT['calendar'][number];
@@ -1473,17 +1474,7 @@ export default function SheetView({ standaloneSheet }: { standaloneSheet?: AopSh
                     <NodeNumber nodeId={`thr.${thr.id}.value`} />
                   </td>
                   <td className="al-l">
-                    {ok ? (
-                      <span className="aop-badge" data-tone="good">
-                        <CheckCircle2 size={12} aria-hidden="true" />
-                        Đạt ngưỡng
-                      </span>
-                    ) : (
-                      <span className="aop-badge" data-tone="bad">
-                        <AlertTriangle size={12} aria-hidden="true" />
-                        Vi phạm ngưỡng
-                      </span>
-                    )}
+                    <ThresholdState id={thr.id} passes={ok} />
                   </td>
                 </tr>
               );
