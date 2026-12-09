@@ -325,6 +325,8 @@ export const Company = z.object({
   id: z.string(),
   name: z.string(),
   archetype: Archetype,
+  /** Nhóm ngành của công ty thật (`SectorId`), để lời giải thích và nhãn nói đúng ngành. Bản mẫu không có. */
+  sector: z.string().optional(),
   asOf: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   isDemo: z.boolean(),
   fiscalYear: z.number().int(),

@@ -46,7 +46,10 @@ describe('bridge closes in the graph', () => {
 
   it('uses pvm for the three presets and exposes the deferral component for prepaid tuition', () => {
     for (const id of PRESET_LIST) {
-      expect(BRIDGE_COMPONENTS.pvm.every((c) => run(id).has(`bridge.${c}`))).toBe(true);
+      const r = run(id);
+      expect(BRIDGE_COMPONENTS.pvm.filter((c) => c !== 'newItem').every((c) => r.has(`bridge.${c}`))).toBe(true);
+      // Phần "do mặt hàng mới" chỉ có khi công ty có mặt hàng mới, không hiện dòng 0.
+      expect(r.has('bridge.newItem')).toBe(PRESETS[id].items.some((it) => it.isNew));
     }
     expect(run('english-center').get('bridge.deferral')).not.toBe(0);
     expect(run('phu-an').get('bridge.deferral')).toBe(0);

@@ -1,6 +1,7 @@
 import { capFirst, fmtMoney, fmtMonths, fmtNumber, fmtPct } from './format';
 import { BRIDGE_COMPONENTS, bridgeLabel } from './bridge';
-import { getAdapter } from './adapters';
+import { companyVocabulary, getAdapter } from './adapters';
+import { getSector } from './sector';
 import type { CompanyResult } from './graph';
 
 const SCENARIO_NAMES: Record<string, string> = {
@@ -63,6 +64,7 @@ export function summarize(r: CompanyResult): Record<string, number> {
 export function explain(r: CompanyResult, versus?: CompanyResult): string[] {
   const lines: string[] = [];
   const adapter = getAdapter(r.company.archetype);
+  const vocab = companyVocabulary(r.company);
   const revenue = r.get('pl.revenue');
   const net = r.get('pl.net');
   lines.push(`Doanh thu ${money(revenue)}, lãi ròng ${money(net)}.`);
@@ -75,7 +77,7 @@ export function explain(r: CompanyResult, versus?: CompanyResult): string[] {
     const total = r.get('bridge.total');
     const head = parts[0];
     lines.push(
-      `Doanh thu ${move(total, 'tăng', 'giảm', 'không đổi')} ${money(Math.abs(total))} so với năm gốc, lớn nhất là ${bridgeLabel(head.c, r.company.archetype).toLowerCase()} ${money(head.v, true)}.`,
+      `Doanh thu ${move(total, 'tăng', 'giảm', 'không đổi')} ${money(Math.abs(total))} so với năm gốc, lớn nhất là ${bridgeLabel(head.c, r.company.archetype, r.company.sector).toLowerCase()} ${money(head.v, true)}.`,
     );
   }
 
@@ -83,11 +85,14 @@ export function explain(r: CompanyResult, versus?: CompanyResult): string[] {
   const capName = capFirst(cap.resourceName);
   if (r.get('capacity.breach') === 1) {
     lines.push(
-      `${capName} vượt mức tối đa trong ${fmtNumber(r.get('capacity.breachMonths'))} tháng, bắt đầu từ tháng ${fmtNumber(r.get('capacity.firstBreachMonth'))}; lỡ mất ${fmtNumber(r.get('capacity.blockedUnits'))} ${adapter.vocabulary.outputUnit}, cần thêm ${money(r.get('capacity.capexNeeded'))} để mở thêm công suất.`,
+      `${capName} vượt mức tối đa trong ${fmtNumber(r.get('capacity.breachMonths'))} tháng, bắt đầu từ tháng ${fmtNumber(r.get('capacity.firstBreachMonth'))}; lỡ mất ${fmtNumber(r.get('capacity.blockedUnits'))} ${vocab.outputUnit}, cần thêm ${money(r.get('capacity.capexNeeded'))} để mở thêm công suất.`,
     );
   } else {
+    const pct = fmtPct(r.get('capacity.peakUtil'), 0);
     lines.push(
-      describePeakCapacity(r.company.archetype, cap.resourceName, fmtPct(r.get('capacity.peakUtil'), 0)),
+      r.company.sector
+        ? getSector(r.company.sector, r.company.archetype).peak.replace('{pct}', pct)
+        : describePeakCapacity(r.company.archetype, cap.resourceName, pct),
     );
   }
 

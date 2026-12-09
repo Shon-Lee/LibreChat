@@ -1,4 +1,5 @@
 import { itemKey } from './core';
+import { sectorBridgeLabel } from './sector';
 import type { BuildCtx, Getter } from './core';
 import type { ArchetypeId } from './schema';
 
@@ -178,7 +179,9 @@ const ARCHETYPE_LABELS: Partial<Record<ArchetypeId, Record<string, string>>> = {
   },
 };
 
-export const bridgeLabel = (component: string, archetype?: ArchetypeId): string =>
+/** Nhãn một phần cầu doanh thu; công ty mang nhóm ngành (`sector`) nhận lời của ngành đó trước. */
+export const bridgeLabel = (component: string, archetype?: ArchetypeId, sector?: string): string =>
+  (archetype ? sectorBridgeLabel(component, sector, archetype) : undefined) ??
   (archetype ? ARCHETYPE_LABELS[archetype]?.[component] : undefined) ??
   LABELS[component] ??
   component;
@@ -187,6 +190,8 @@ export function buildBridge(ctx: BuildCtx): void {
   const { company, add, dep, adapter } = ctx;
   const kind = adapter.bridgeKind;
   const keys = company.items.map((it) => itemKey(it.id));
+  // Không có mặt hàng mới thì không có phần "do mặt hàng mới": bỏ hẳn dòng đó thay vì hiện số 0.
+  const hasNew = company.items.some((it) => it.isNew);
   const itemDeps: string[] = [];
   for (const x of keys) {
     itemDeps.push(`item.${x}.volume`, `item.${x}.price`);
@@ -213,14 +218,16 @@ export function buildBridge(ctx: BuildCtx): void {
   add({ id: 'bridge.base', label: 'Doanh thu năm gốc', unit: 'dong', tier: 2, deps: [], integer: true, compute: () => baseRevenue });
 
   const comp = (id: string, unit: string, pick: (g: Getter) => number, deps: string[]): void => {
-    add({ id: `bridge.${id}`, label: bridgeLabel(id, company.archetype), unit, tier: 3, deps, integer: unit === 'dong', compute: pick });
+    add({ id: `bridge.${id}`, label: bridgeLabel(id, company.archetype, company.sector), unit, tier: 3, deps, integer: unit === 'dong', compute: pick });
   };
 
   if (kind === 'pvm') {
     comp('volume', 'dong', (g) => computePvmBridge(readItems(g)).volume, itemDeps);
     comp('price', 'dong', (g) => computePvmBridge(readItems(g)).price, itemDeps);
     comp('mix', 'dong', (g) => computePvmBridge(readItems(g)).mix, itemDeps);
-    comp('newItem', 'dong', (g) => computePvmBridge(readItems(g)).newItem, itemDeps);
+    if (hasNew) {
+      comp('newItem', 'dong', (g) => computePvmBridge(readItems(g)).newItem, itemDeps);
+    }
     comp('rounding', 'dong', (g) => computePvmBridge(readItems(g)).rounding, itemDeps);
     comp('vol0', 'unit', (g) => computePvmBridge(readItems(g)).vol0, itemDeps);
     comp('vol1', 'unit', (g) => computePvmBridge(readItems(g)).vol1, itemDeps);
@@ -239,7 +246,7 @@ export function buildBridge(ctx: BuildCtx): void {
   }
   comp('deferral', 'dong', (g) => revIds.reduce((s, id) => s + g(id), 0) - bookedIds.reduce((s, id) => s + g(id), 0), [...revIds, ...bookedIds]);
 
-  const parts = BRIDGE_COMPONENTS[kind].map((c) => `bridge.${c}`);
+  const parts = BRIDGE_COMPONENTS[kind].filter((c) => c !== 'newItem' || hasNew).map((c) => `bridge.${c}`);
   add({
     id: 'bridge.total',
     label: 'Tổng chênh lệch doanh thu',

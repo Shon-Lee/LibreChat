@@ -1,6 +1,7 @@
 import { fmtByUnit, fmtMoney, fmtMonths, fmtPct } from './format';
 import { ArchetypeAdapter } from './schema';
-import type { ArchetypeAdapterT, ArchetypeId, ThresholdT } from './schema';
+import { getSector } from './sector';
+import type { ArchetypeAdapterT, ArchetypeId, CompanyT, ThresholdT } from './schema';
 
 const t = (
   id: string,
@@ -211,6 +212,35 @@ export function getAdapter(archetype: ArchetypeId): ArchetypeAdapterT {
   return ADAPTERS[archetype];
 }
 
+/**
+ * Lời gọi tên của chính công ty: công ty thật có nhóm ngành thì nói đơn vị, năng lực và giá vốn
+ * của ngành đó; bản mẫu giữ lời của loại hình.
+ */
+export function companyVocabulary(
+  company: Pick<CompanyT, 'archetype' | 'sector' | 'items' | 'capacity'>,
+): ArchetypeAdapterT['vocabulary'] {
+  const base = ADAPTERS[company.archetype].vocabulary;
+  if (!company.sector) {
+    return base;
+  }
+  const sector = getSector(company.sector, company.archetype);
+  return {
+    ...base,
+    outputUnit: company.items[0]?.unitLabel ?? sector.itemUnit,
+    customer: sector.customer,
+    capacityName: company.capacity.resourceName,
+    costOfSales: sector.costOfSales,
+  };
+}
+
+/** Bộ lời của loại hình, với từ vựng đã thay theo nhóm ngành của chính công ty. */
+export function adapterFor(
+  company: Pick<CompanyT, 'archetype' | 'sector' | 'items' | 'capacity'>,
+): ArchetypeAdapterT {
+  const base = ADAPTERS[company.archetype];
+  return company.sector ? { ...base, vocabulary: companyVocabulary(company) } : base;
+}
+
 const cleanPct = (ratio: number): string => {
   const tenths = Math.round(ratio * 1000);
   return fmtPct(ratio, tenths % 10 === 0 ? 0 : 1);
@@ -228,14 +258,22 @@ export function withThresholdLimit(thr: ThresholdT, nextLimit: number): Threshol
     const capPct = cleanPct(nextLimit);
     const bufferRatio = Math.max(0, 1 - nextLimit);
     const bufferPct = cleanPct(bufferRatio);
+    const cut = thr.label.indexOf(' không vượt');
+    const prefix = cut > 0 ? thr.label.slice(0, cut) : 'Học phí thu trước';
+    const tuition = prefix.startsWith('Học phí');
+    let reason = `Giới hạn ${prefix.toLowerCase()} tối đa ở mức ${capPct} tiền mặt hiện có của doanh nghiệp`;
+    if (bufferRatio > 0) {
+      reason = tuition
+        ? `Đảm bảo tiền mặt trong két luôn phủ 100% nghĩa vụ dạy cho học phí đã thu trước kèm tối thiểu ${bufferPct} đệm vốn tự có`
+        : `Tiền mặt luôn phủ đủ phần dịch vụ khách đã trả trước, kèm tối thiểu ${bufferPct} đệm vốn tự có`;
+    } else if (tuition) {
+      reason = `Giới hạn nghĩa vụ học phí thu trước tối đa ở mức ${capPct} tiền mặt hiện có của doanh nghiệp`;
+    }
     return {
       ...thr,
       limit: nextLimit,
-      label: `Học phí thu trước không vượt ${capPct} tiền mặt đang có`,
-      reason:
-        bufferRatio > 0
-          ? `Đảm bảo tiền mặt trong két luôn phủ 100% nghĩa vụ dạy cho học phí đã thu trước kèm tối thiểu ${bufferPct} đệm vốn tự có`
-          : `Giới hạn nghĩa vụ học phí thu trước tối đa ở mức ${capPct} tiền mặt hiện có của doanh nghiệp`,
+      label: `${prefix} không vượt ${capPct} tiền mặt đang có`,
+      reason,
     };
   }
   if (thr.nodeId === 'cash.netAnnual') {

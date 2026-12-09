@@ -1,6 +1,12 @@
 import { aop } from 'librechat-data-provider';
 import type { CeoCompany } from 'librechat-data-provider';
-import { buildSheetDelimited, hydrateFromHostCompany, isDemoHost } from '../companyBridge';
+import {
+  isDemoHost,
+  applyEightNumbers,
+  buildSheetDelimited,
+  hydrateFromHostCompany,
+  buildStarterForArchetype,
+} from '../companyBridge';
 
 const owner: CeoCompany = {
   id: '65f0000000000000000000a1',
@@ -49,9 +55,68 @@ describe('the studio starts from the host company', () => {
     expect(isDemoHost(owner)).toBe(false);
   });
 
-  it('falls back to the industry sample when the profile has no revenue yet', () => {
+  it('opens a real company with no revenue yet on its sector frame, not on the sample', () => {
     const company = hydrateFromHostCompany({ ...owner, revenueLastYear: 0 });
+    const phuAn = aop.buildPreset('phu-an');
     expect(company.name).toBe('Xưởng Gỗ Minh Phát');
-    expect(baseRevenue(company)).toBe(baseRevenue(aop.buildPreset('phu-an')));
+    expect(company.isDemo).toBe(false);
+    expect(company.sector).toBe('manufacturing');
+    expect(baseHeads(company)).toBe(46);
+    expect(baseRevenue(company)).toBeGreaterThan(0);
+    expect(company.items.map((it) => it.name)).not.toEqual(phuAn.items.map((it) => it.name));
+    expect(company.items.some((it) => it.isNew)).toBe(false);
+    expect(company.riskOpps.map((r) => r.owner)).not.toContain('Anh Minh');
+  });
+
+  it('reads the sector from the owner words and keeps debt and big assets at zero', () => {
+    const company = hydrateFromHostCompany({
+      ...owner,
+      name: 'Vận tải Minh Hạnh',
+      industry: 'services',
+      customIndustry: 'Vận tải container',
+      description: '',
+    });
+    expect(company.archetype).toBe('project_agency');
+    expect(company.sector).toBe('transport');
+    expect(company.assumptions.find((a) => a.id === 'debt_balance')).toMatchObject({
+      value: 0,
+      note: aop.NOT_COUNTED,
+    });
+    expect(company.assumptions.find((a) => a.id === 'opening_cash')?.label).not.toMatch(/ước/);
+    const noCash = hydrateFromHostCompany({ ...owner, cashOnHand: 0 });
+    expect(noCash.assumptions.find((a) => a.id === 'opening_cash')?.label).toMatch(
+      /ước theo ngành/,
+    );
+  });
+});
+
+describe('starter by archetype', () => {
+  it('keeps the sample with no name or a sample name, builds the sector frame for a real name', () => {
+    expect(buildStarterForArchetype('manufacturing_b2b').isDemo).toBe(true);
+    expect(buildStarterForArchetype('service_education', 'Anh ngữ Sao Mai').isDemo).toBe(true);
+    const real = buildStarterForArchetype('trade_retail', 'Gai Thành', 'agri_trade');
+    expect(real.isDemo).toBe(false);
+    expect(real.sector).toBe('agri_trade');
+    expect(real.name).toBe('Gai Thành');
+    expect(real.items.every((it) => it.unitLabel === 'tấn')).toBe(true);
+  });
+
+  it('applies the eight numbers on the sector frame of the open company', () => {
+    const start = buildStarterForArchetype('trade_retail', 'Gai Thành', 'agri_trade');
+    const company = applyEightNumbers(start, {
+      name: 'Gai Thành',
+      archetype: 'trade_retail',
+      revenueLastYear: 20_000_000_000,
+      grossMarginRatio: 0.12,
+      monthlyFixedCost: 150_000_000,
+      cashOnHand: 2_000_000_000,
+      workingCapitalBalance: 3_000_000_000,
+      headcount: 12,
+      annualVolume: 400,
+    });
+    expect(company.sector).toBe('agri_trade');
+    expect(baseHeads(company)).toBe(12);
+    expect(baseRevenue(company) / 1e9).toBeCloseTo(20, 0);
+    expect(aop.adapterFor(company).vocabulary.outputUnit).toBe('tấn');
   });
 });

@@ -15,3 +15,5 @@ export * from './preset';
 export * from './intake';
 export * from './chatName';
 export * from './chatAnswers';
+export * from './sector';
+export * from './generic';

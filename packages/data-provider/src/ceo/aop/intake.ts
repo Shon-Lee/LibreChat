@@ -13,6 +13,8 @@ import { Archetype, Company, SCENARIO_IDS } from './schema';
 import { goalForward, goalSeek } from './goalseek';
 import { DEFAULT_COMPANY_NAME, extractCompanyName } from './chatName';
 import { withThresholdLimit } from './adapters';
+import { genericStarter, withEstimateTag, withoutEstimateTag } from './generic';
+import { detectSector, getSector, parseStoryGrowth, sectorForProfile } from './sector';
 import { evaluateCompany } from './graph';
 import { worstRiskId } from './risk';
 import { buildPreset } from './preset';
@@ -695,63 +697,43 @@ export const DEMO_WEBSITE_PROFILES: Record<
 /** Nhãn nguồn cho mọi con số do hệ thống ước theo ngành: giao diện nhận ra nhãn này để ghi "chưa biết, tạm ước". */
 export const INDUSTRY_ESTIMATE_SOURCE = 'Ước theo ngành';
 
-const AGRI_KEYWORDS =
-  /(?<![\p{L}])(?:nông sản|thu mua|sơ chế|hạt tiêu|tiêu(?!\s*(?:dùng|thụ|chuẩn|chí))|hạt điều|điều|gạo|chanh dây|thanh long|sầu riêng|cao su|cà phê nhân|nhân xanh|thủy sản|tôm|cá tra|trồng trọt|chăn nuôi|rau củ|trái cây)(?![\p{L}])/iu;
+const UNKNOWN_INDUSTRY = 'Hoạt động kinh doanh theo mô tả của anh/chị';
 
+/** Kênh bán và nhóm khách hệ thống tự đoán theo loại hình khi chưa nhận ra ngành. */
+const GUESSED_PROFILE_TEXT = new Set([
+  'Bán trực tiếp tại điểm bán của anh/chị',
+  'Tuyển sinh và phục vụ trực tiếp tại cơ sở',
+  'Bán trực tiếp theo đơn hàng cho khách',
+  'Khách mua lẻ trực tiếp tại khu vực',
+  'Học viên và khách hàng cá nhân tại địa phương',
+  'Khách hàng đặt đơn thường xuyên',
+]);
+
+/**
+ * Nhận ngành từ lời kể hoặc mô tả: loại hình mô hình, đơn vị sản lượng và tên ngành ngắn.
+ * Không thấy từ khóa nào thì về sản xuất với đơn vị chung "đơn vị", không mượn đơn vị của bản mẫu.
+ */
 export function detectIndustryFromText(rawLower: string): {
   archetype: ArchetypeId;
   unitName: string;
   wcLabel: string;
   matched: boolean;
+  /** Tên ngành ngắn cho ô "Ngành nghề"; chỉ có khi nhận ra ngành. */
+  industry?: string;
 } {
-  const lower = rawLower.toLowerCase();
-  if (
-    /(cửa hàng|quán|cà phê|cafe|bán lẻ|shop|siêu thị|thời trang|tạp hóa|nhà hàng|ăn uống)/i.test(
-      lower,
-    )
-  ) {
+  const sector = detectSector(rawLower);
+  if (sector) {
     return {
-      archetype: 'trade_retail',
-      unitName: 'đơn hàng',
-      wcLabel: 'Giá trị hàng tồn kho hiện tại',
+      archetype: sector.archetype,
+      unitName: sector.unitName,
+      wcLabel: sector.wcLabel,
       matched: true,
-    };
-  }
-  if (/(trung tâm|đào tạo|anh ngữ|dạy|học viên|phòng khám|nha khoa|spa)/i.test(lower)) {
-    return {
-      archetype: 'service_education',
-      unitName: 'học viên',
-      wcLabel: 'Tiền khách đóng trước chưa dùng hết',
-      matched: true,
-    };
-  }
-  if (/(phần mềm|thuê bao|nền tảng số)/i.test(lower)) {
-    return {
-      archetype: 'saas',
-      unitName: 'gói thuê bao',
-      wcLabel: 'Tiền gói thuê bao khách đóng trước',
-      matched: true,
-    };
-  }
-  if (/(dự án|tư vấn|thiết kế|xây dựng|hợp đồng dịch vụ)/i.test(lower)) {
-    return {
-      archetype: 'project_agency',
-      unitName: 'hợp đồng',
-      wcLabel: 'Phần việc chờ khách nghiệm thu',
-      matched: true,
-    };
-  }
-  if (AGRI_KEYWORDS.test(lower)) {
-    return {
-      archetype: 'manufacturing_b2b',
-      unitName: 'tấn',
-      wcLabel: 'Công nợ khách chưa thu',
-      matched: true,
+      industry: sector.industry,
     };
   }
   return {
     archetype: 'manufacturing_b2b',
-    unitName: 'triệu thùng',
+    unitName: 'đơn vị',
     wcLabel: 'Công nợ khách chưa thu',
     matched: false,
   };
@@ -763,7 +745,9 @@ export function inferIntakeFromFreeText(cleanedRaw: string): {
 } {
   const cleaned = cleanedRaw.replace(/\[đã lược[^\]]*\]/g, '').replace(/\s{2,}/g, ' ').trim();
   const lower = cleaned.toLowerCase();
-  const { archetype, unitName, wcLabel } = detectIndustryFromText(lower);
+  const detected = detectIndustryFromText(lower);
+  const { archetype, unitName, wcLabel } = detected;
+  const sector = detected.matched ? sectorForProfile({ archetype, industry: detected.industry }) : null;
 
   const facts = makeEmptyFacts(wcLabel, unitName);
 
@@ -776,7 +760,7 @@ export function inferIntakeFromFreeText(cleanedRaw: string): {
     location = capFirst(locMatch[1].trim());
   }
 
-  let industry = 'Hoạt động kinh doanh theo mô tả của anh/chị';
+  const industry = detected.industry ?? UNKNOWN_INDUSTRY;
   let products = 'Theo mô tả ban đầu của anh/chị';
   let compName = '';
 
@@ -789,9 +773,6 @@ export function inferIntakeFromFreeText(cleanedRaw: string): {
   );
   if (prodMatch) {
     products = capFirst(prodMatch[1].replace(/\s+(?:ở|tại)\s+.*$/i, '').trim());
-    if (!compName) {
-      compName = capFirst(prodMatch[0].replace(/\s+(?:ở|tại)\s+.*$/i, '').trim());
-    }
   }
 
   if (compName) {
@@ -868,15 +849,17 @@ export function inferIntakeFromFreeText(cleanedRaw: string): {
     }
   }
 
-  const channels =
-    archetype === 'trade_retail'
+  const channels = sector
+    ? sector.channels
+    : archetype === 'trade_retail'
       ? 'Bán trực tiếp tại điểm bán của anh/chị'
       : archetype === 'service_education'
         ? 'Tuyển sinh và phục vụ trực tiếp tại cơ sở'
         : 'Bán trực tiếp theo đơn hàng cho khách';
 
-  const customers =
-    archetype === 'trade_retail'
+  const customers = sector
+    ? sector.customers
+    : archetype === 'trade_retail'
       ? 'Khách mua lẻ trực tiếp tại khu vực'
       : archetype === 'service_education'
         ? 'Học viên và khách hàng cá nhân tại địa phương'
@@ -960,7 +943,10 @@ export function inferIntakeFromWebsiteHtml(
       isSimulatedWebsite: false,
       unreachableUrl: false,
       name: finalName,
-      industry: rawDesc ? rawDesc.slice(0, 140) : inferred.profile.industry,
+      industry:
+        inferred.profile.industry === UNKNOWN_INDUSTRY && rawDesc
+          ? rawDesc.slice(0, 140)
+          : inferred.profile.industry,
     },
     facts,
     strippedCategories,
@@ -1018,6 +1004,8 @@ export function mergeStoryIntoIntake(
   }
 
   const unreadable = base.profile.unreachableUrl;
+  // Kênh bán, nhóm khách đoán theo loại hình được thay bằng lời của ngành anh/chị vừa kể.
+  const retold = (v: string): boolean => unreadable || !v || (useToldIndustry && GUESSED_PROFILE_TEXT.has(v));
   const profile: IntakeCompanyProfile = {
     ...base.profile,
     story: text,
@@ -1025,10 +1013,10 @@ export function mergeStoryIntoIntake(
     unitName,
     wcLabel,
     name: domainNamed ? told.profile.name : base.profile.name || told.profile.name,
-    industry: base.profile.industry || told.profile.industry,
+    industry: useToldIndustry && industry.industry ? industry.industry : base.profile.industry || told.profile.industry,
     products: base.profile.products || told.profile.products,
-    channels: unreadable || !base.profile.channels ? told.profile.channels : base.profile.channels,
-    customers: unreadable || !base.profile.customers ? told.profile.customers : base.profile.customers,
+    channels: retold(base.profile.channels) ? told.profile.channels : base.profile.channels,
+    customers: retold(base.profile.customers) ? told.profile.customers : base.profile.customers,
     location: base.profile.location || told.profile.location,
   };
   return { profile, facts };
@@ -1190,8 +1178,34 @@ function revenuePerUnit(unitName: string): number | null {
   return null;
 }
 
+/** Giá ước một đơn vị sản lượng của ngành anh/chị (tỷ đồng); bản mẫu và đơn vị lạ thì null. */
+function sectorRevenuePerUnit(profile: IntakeCompanyProfile): number | null {
+  if (profile.isSimulatedWebsite) {
+    return null;
+  }
+  const s = sectorForProfile(profile);
+  return s.unitName === profile.unitName.trim().toLowerCase() ? s.unitPrice / 1e9 : null;
+}
+
+/** Động từ hỏi sản lượng theo đơn vị của ngành. */
+const VOLUME_VERBS: Record<string, string> = {
+  'lượt khách': 'phục vụ',
+  chuyến: 'chạy',
+  'hợp đồng': 'thực hiện',
+  'sản phẩm': 'bán ra',
+  'gói thuê bao': 'bán được',
+};
+
 function volumeCopy(unitName: string): { title: (n: string) => string; example: string; label: string } {
   const u = unitName.trim().toLowerCase();
+  const verb = VOLUME_VERBS[u];
+  if (verb) {
+    return {
+      title: (n) => `Năm vừa rồi ${n} ${verb} khoảng bao nhiêu ${u}?`,
+      example: `ví dụ: 250 ${u}`,
+      label: u,
+    };
+  }
   if (GENERIC_UNITS.has(u)) {
     return {
       title: (n) => `Năm vừa rồi tổng sản lượng bán ra của ${n} khoảng bao nhiêu?`,
@@ -1309,9 +1323,33 @@ export function applySummaryTextCorrectionToProfile(
     updatedFields.push(`Tên gọi: ${nextProfile.name}`);
   }
 
+  // Lời sửa nói rõ ngành thì đổi luôn loại hình, đơn vị sản lượng và câu hỏi theo ngành đó.
+  const toldSector = profile.isSimulatedWebsite ? null : detectSector(indM?.[1] ?? cleaned);
+  if (toldSector) {
+    nextProfile.archetype = toldSector.archetype;
+    nextProfile.wcLabel = toldSector.wcLabel;
+    nextFacts.wc = { ...nextFacts.wc, label: toldSector.wcLabel };
+    if (nextProfile.unitName !== toldSector.unitName && nextFacts.volume.value === null) {
+      nextProfile.unitName = toldSector.unitName;
+      nextFacts.volume = { ...nextFacts.volume, unit: toldSector.unitName };
+    }
+    if (!chanM && GUESSED_PROFILE_TEXT.has(nextProfile.channels)) {
+      nextProfile.channels = toldSector.channels;
+    }
+    if (!custM && GUESSED_PROFILE_TEXT.has(nextProfile.customers)) {
+      nextProfile.customers = toldSector.customers;
+    }
+  }
+
   if (updatedFields.length === 0 && cleaned) {
-    nextProfile.industry = cleaned;
-    updatedFields.push(`Mô tả hoạt động: ${cleaned}`);
+    if (toldSector) {
+      nextProfile.industry = toldSector.industry;
+      nextProfile.story = cleaned;
+      updatedFields.push(`Ngành nghề: ${toldSector.industry}`);
+    } else {
+      nextProfile.industry = cleaned;
+      updatedFields.push(`Mô tả hoạt động: ${cleaned}`);
+    }
   }
 
   return {
@@ -1657,6 +1695,8 @@ export function getIntakeQuestionSpec(
   const isManufacturing = profile.archetype === 'manufacturing_b2b';
   const scale = getKnownScaleBillions(profile, facts);
   const ratios = isManufacturing ? RATIO_MANUFACTURING : RATIO_OTHER;
+  // Thang số cỡ Phú An chỉ dành cho bản mẫu; công ty thật chưa rõ quy mô nhận thang của doanh nghiệp nhỏ.
+  const demoLadder = isManufacturing && profile.isSimulatedWebsite;
   switch (key) {
     case 'name':
       return {
@@ -1667,7 +1707,7 @@ export function getIntakeQuestionSpec(
         chips: [{ label: companyName, value: companyName }],
       };
     case 'revenue': {
-      const legacy: IntakeQuestionChip[] = isManufacturing
+      const legacy: IntakeQuestionChip[] = demoLadder
         ? [
             { label: 'Dưới 50 tỷ', value: 35 },
             { label: '50 đến 100 tỷ', value: 75 },
@@ -1714,11 +1754,11 @@ export function getIntakeQuestionSpec(
           { label: '15% đến 20%', value: 18.0 },
           { label: '20% đến 28%', value: 22.4 },
           { label: 'Trên 28%', value: 35.0 },
-          estimateChip(22.4),
+          estimateChip(profile.isSimulatedWebsite ? 22.4 : sectorForProfile(profile).grossMargin),
         ],
       };
     case 'fixedCost': {
-      const legacy: IntakeQuestionChip[] = isManufacturing
+      const legacy: IntakeQuestionChip[] = demoLadder
         ? [
             { label: 'Dưới 0,5 tỷ / tháng', value: 0.35 },
             { label: '0,5 đến 1,2 tỷ / tháng', value: 0.85 },
@@ -1750,7 +1790,7 @@ export function getIntakeQuestionSpec(
       };
     }
     case 'cash': {
-      const legacy: IntakeQuestionChip[] = isManufacturing
+      const legacy: IntakeQuestionChip[] = demoLadder
         ? [
             { label: 'Dưới 10 tỷ', value: 6 },
             { label: '10 đến 20 tỷ', value: 15 },
@@ -1782,7 +1822,7 @@ export function getIntakeQuestionSpec(
       };
     }
     case 'wc': {
-      const legacy: IntakeQuestionChip[] = isManufacturing
+      const legacy: IntakeQuestionChip[] = demoLadder
         ? [
             { label: 'Dưới 10 tỷ', value: 7 },
             { label: '10 đến 20 tỷ', value: 15 },
@@ -1847,7 +1887,7 @@ export function getIntakeQuestionSpec(
     case 'volume': {
       const copy = volumeCopy(profile.unitName);
       const unitSuffix = copy.label ? ` ${copy.label}` : '';
-      const perUnit = revenuePerUnit(profile.unitName);
+      const perUnit = sectorRevenuePerUnit(profile) ?? revenuePerUnit(profile.unitName);
       const knownVolume =
         scale !== null && perUnit !== null ? scale / perUnit : null;
       const legacyChips: IntakeQuestionChip[] = [
@@ -1925,7 +1965,11 @@ export function getArtifactBuildPrompt(id: ArtifactId, company: CompanyT): Artif
           { label: 'Giữ ổn định như hiện tại (0%)', code: 'growth_old:0' },
           { label: 'Tăng thêm khoảng 8%', code: 'growth_old:0.08' },
           { label: 'Thận trọng giảm 5%', code: 'growth_old:-0.05' },
-          { label: 'Không rõ, ước theo ngành giúp', code: 'growth_old:0', isEstimate: true },
+          {
+            label: 'Không rõ, ước theo ngành giúp',
+            code: company.sector ? `growth_old:${getSector(company.sector, company.archetype).growth}:est` : 'growth_old:0',
+            isEstimate: true,
+          },
         ],
       };
     case 'leaks': {
@@ -2489,6 +2533,65 @@ function applyWorkingCapitalFact(
     : [...assumptions, next];
 }
 
+/** Chia tổng số người cho các bộ phận theo tỷ lệ đang có; bộ phận cuối nhận phần còn lại. */
+function spreadHeadcount(staff: CompanyT['staff'], total: number): CompanyT['staff'] {
+  if (total === 0) {
+    return staff.map((d) => ({ ...d, headcountBase: 0, headcountPlan: 0 }));
+  }
+  const curHeads = staff.reduce((s, d) => s + d.headcountPlan, 0);
+  let remaining = total;
+  return staff.map((d, idx) => {
+    const share =
+      idx === staff.length - 1
+        ? Math.max(0, remaining)
+        : Math.min(remaining, Math.max(0, Math.round((d.headcountPlan / Math.max(1, curHeads)) * total)));
+    remaining -= share;
+    return { ...d, headcountBase: share, headcountPlan: share };
+  });
+}
+
+/** Biên lãi gộp hiện có của các dòng hàng (giữ nguyên khi anh/chị chưa nói lại). */
+function currentGrossMargin(company: CompanyT): number {
+  const revenue = company.items.reduce((sum, it) => sum + it.base.volume * it.base.netPrice, 0);
+  const cost = company.items.reduce((sum, it) => sum + it.base.volume * it.base.unitCost, 0);
+  return revenue > 0 ? Math.min(0.88, Math.max(0.01, 1 - cost / revenue)) : 0.224;
+}
+
+/** Đưa ngân sách chi hoạt động về chi cố định mỗi tháng anh/chị nói; khoản đầu tư co giãn theo quy mô. */
+function fitBudgetToFixedCost(budget: CompanyT['budget'], fixedTy: number, scale: number): CompanyT['budget'] {
+  const targetAnnualOpex = Math.max(0, Math.round(fixedTy * 12 * 1e9));
+  const curBudgetOpex = budget.filter((b) => !b.isCapex).reduce((s, b) => s + b.amount, 0);
+  const opexScale = curBudgetOpex > 0 ? (targetAnnualOpex * OPEX_BUDGET_SHARE) / curBudgetOpex : 1;
+  return budget.map((b) =>
+    b.isCapex
+      ? { ...b, amount: Math.max(0, Math.round(b.amount * Math.max(0.01, scale))) }
+      : { ...b, amount: Math.max(1, Math.round(b.amount * Math.max(0.001, opexScale))) },
+  );
+}
+
+/**
+ * Khung theo ngành cho công ty thật: doanh thu, biên lãi, số người lấy từ lời anh/chị (hoặc ước theo ngành),
+ * tăng trưởng chỉ lấy khi lời kể nói rõ.
+ */
+function genericFromIntake(
+  profile: IntakeCompanyProfile,
+  facts: Record<FactKey, FactEntry>,
+  id: string,
+  name: string,
+): CompanyT {
+  const sector = sectorForProfile(profile);
+  const revenueTy = getKnownScaleBillions(profile, facts);
+  return genericStarter(profile.archetype, {
+    id,
+    name,
+    sector: sector.id,
+    revenueTy,
+    grossMarginPct: typeof facts.grossMargin.value === 'number' ? facts.grossMargin.value : null,
+    growth: parseStoryGrowth(profile.story ?? profile.sourceInput),
+    headcount: typeof facts.staff.value === 'number' ? facts.staff.value : null,
+  });
+}
+
 export function buildCompanyFromIntakeFacts(
   profile: IntakeCompanyProfile,
   facts: Record<FactKey, FactEntry>,
@@ -2502,13 +2605,21 @@ export function buildCompanyFromIntakeFacts(
       ? facts.name.value.trim()
       : profile.name;
   const hasRows = Boolean(tabularRows && tabularRows.length > 0);
-  const usePrevBase = !hasRows && Boolean(prevCompany) && prevCompany?.archetype === profile.archetype;
+  const real = !profile.isSimulatedWebsite;
+  // Công ty thật không mang gì của bản mẫu: bỏ bản mẫu đang mở làm nền và làm nguồn chép giả định.
+  const prev = real && prevCompany?.isDemo ? null : (prevCompany ?? null);
+  const usePrevBase = !hasRows && Boolean(prev) && prev?.archetype === profile.archetype;
+  const freshGeneric = real && !usePrevBase;
   let starter: CompanyT = usePrevBase
-    ? structuredClone(prevCompany as CompanyT)
-    : starterFactory(profile.archetype, companyName);
+    ? structuredClone(prev as CompanyT)
+    : freshGeneric
+      ? genericFromIntake(profile, facts, starterFactory(profile.archetype, companyName).id, companyName)
+      : starterFactory(profile.archetype, companyName);
+  const generic = Boolean(starter.sector);
 
   const isExactDefaultPhuAn =
     !usePrevBase &&
+    !freshGeneric &&
     profile.archetype === 'manufacturing_b2b' &&
     !tabularRows &&
     (facts.revenue.value === null || Number(facts.revenue.value) === 186.4) &&
@@ -2521,6 +2632,12 @@ export function buildCompanyFromIntakeFacts(
   if (!isExactDefaultPhuAn) {
     if (tabularRows && tabularRows.length > 0) {
       starter = Company.parse(applyTabularItemsToCompany(starter, tabularRows, batchId ?? 'chat-intake-file'));
+    } else if (freshGeneric) {
+      // Khung chung đã dựng theo doanh thu, biên lãi, số người và lời kể; chỉ còn nối sản lượng và chi cố định đã nói.
+      starter = applyVolumeFact(starter, facts.volume.value, profile.unitName);
+      if (typeof facts.fixedCost.value === 'number') {
+        starter.budget = fitBudgetToFixedCost(starter.budget, facts.fixedCost.value, 1);
+      }
     } else {
       const baseRevStarter = starter.items.reduce(
         (s, it) => s + it.base.volume * it.base.netPrice,
@@ -2538,7 +2655,9 @@ export function buildCompanyFromIntakeFacts(
       const gmRatio =
         typeof facts.grossMargin.value === 'number'
           ? Math.min(0.88, Math.max(0.01, facts.grossMargin.value / 100))
-          : 0.224;
+          : generic
+            ? currentGrossMargin(starter)
+            : 0.224;
 
       starter.items = starter.items.map((it) => {
         const bVol =
@@ -2572,55 +2691,33 @@ export function buildCompanyFromIntakeFacts(
 
       starter = applyVolumeFact(starter, facts.volume.value, profile.unitName);
 
-      const fixedTy =
-        typeof facts.fixedCost.value === 'number' ? facts.fixedCost.value : revTy * 0.00885;
-      const targetAnnualOpex = Math.max(0, Math.round(fixedTy * 12 * 1e9));
-      const curBudgetOpex = starter.budget
-        .filter((b) => !b.isCapex)
-        .reduce((s, b) => s + b.amount, 0);
-      const opexScale = curBudgetOpex > 0 ? (targetAnnualOpex * OPEX_BUDGET_SHARE) / curBudgetOpex : 1;
-      starter.budget = starter.budget.map((b) =>
-        b.isCapex
-          ? { ...b, amount: Math.max(0, Math.round(b.amount * Math.max(0.01, scale))) }
-          : { ...b, amount: Math.max(1, Math.round(b.amount * Math.max(0.001, opexScale))) },
-      );
+      if (typeof facts.fixedCost.value === 'number' || !generic) {
+        const fixedTy =
+          typeof facts.fixedCost.value === 'number' ? facts.fixedCost.value : revTy * 0.00885;
+        starter.budget = fitBudgetToFixedCost(starter.budget, fixedTy, scale);
+      }
 
+      // Công ty thật chưa nói số người thì giữ số người đang có; bản mẫu về 10 người như trước.
       const staffCount =
-        typeof facts.staff.value === 'number' ? Math.max(0, Math.round(facts.staff.value)) : 10;
-      if (staffCount === 0) {
-        starter.staff = starter.staff.map((d) => ({
-          ...d,
-          headcountBase: 0,
-          headcountPlan: 0,
-        }));
-      } else {
-        const curHeads = starter.staff.reduce((s, d) => s + d.headcountPlan, 0);
-        let remaining = staffCount;
-        starter.staff = starter.staff.map((d, idx) => {
-          const isLast = idx === starter.staff.length - 1;
-          const share = isLast
-            ? Math.max(0, remaining)
-            : Math.min(
-                remaining,
-                Math.max(0, Math.round((d.headcountPlan / Math.max(1, curHeads)) * staffCount)),
-              );
-          remaining -= share;
-          return {
-            ...d,
-            headcountBase: share,
-            headcountPlan: share,
-          };
-        });
+        typeof facts.staff.value === 'number'
+          ? Math.max(0, Math.round(facts.staff.value))
+          : generic
+            ? null
+            : 10;
+      if (staffCount !== null) {
+        starter.staff = spreadHeadcount(starter.staff, staffCount);
       }
     }
   }
 
   const cashVal =
     typeof facts.cash.value === 'number' ? Math.max(0, Math.round(facts.cash.value * 1e9)) : null;
+  const cashTold = facts.cash.source !== INDUSTRY_ESTIMATE_SOURCE;
   starter.assumptions = starter.assumptions.map((a) => {
-    const prevA = prevCompany?.assumptions.find((pa) => pa.id === a.id);
+    const prevA = prev?.assumptions.find((pa) => pa.id === a.id);
     if (a.id === 'opening_cash' && cashVal !== null) {
-      return { ...a, value: cashVal, min: 0, max: Math.max(a.max, cashVal * 4 + 1e9) };
+      const label = cashTold ? withoutEstimateTag(a.label) : a.label;
+      return { ...a, label, value: cashVal, min: 0, max: Math.max(a.max, cashVal * 4 + 1e9) };
     }
     if (a.id === 'top_client_revenue' && typeof facts.revenue.value === 'number') {
       const topVal = Math.round(facts.revenue.value * 1e9 * 0.157);
@@ -2628,7 +2725,7 @@ export function buildCompanyFromIntakeFacts(
     }
     if (
       prevA &&
-      prevCompany?.archetype === starter.archetype &&
+      prev?.archetype === starter.archetype &&
       a.id !== 'opening_cash' &&
       a.id !== 'top_client_revenue'
     ) {
@@ -2644,7 +2741,7 @@ export function buildCompanyFromIntakeFacts(
     batchId,
   );
 
-  if (prevCompany && prevCompany.archetype === starter.archetype) {
+  if (prev && prev.archetype === starter.archetype) {
     const validKeys = new Set(starter.items.map((it) => itemKey(it.id)));
     const firstKey = starter.items.length > 0 ? itemKey(starter.items[0].id) : null;
     const remap = (nodeId: string): string => {
@@ -2659,25 +2756,25 @@ export function buildCompanyFromIntakeFacts(
       return !m || validKeys.has(m[1]);
     };
     starter.memory = {
-      ...prevCompany.memory,
-      overrides: prevCompany.memory.overrides.filter((o) => keepsNode(o.nodeId)),
-      notes: prevCompany.memory.notes.map((n) =>
+      ...prev.memory,
+      overrides: prev.memory.overrides.filter((o) => keepsNode(o.nodeId)),
+      notes: prev.memory.notes.map((n) =>
         n.nodeId ? { ...n, nodeId: remap(n.nodeId) } : n,
       ),
-      tasks: prevCompany.memory.tasks.map((t) =>
+      tasks: prev.memory.tasks.map((t) =>
         t.fromNode ? { ...t, fromNode: remap(t.fromNode) } : t,
       ),
     };
-    starter.thresholds = prevCompany.thresholds.map((t) => ({ ...t, nodeId: remap(t.nodeId) }));
-    starter.riskOpps = prevCompany.riskOpps.map((r) => ({
+    starter.thresholds = prev.thresholds.map((t) => ({ ...t, nodeId: remap(t.nodeId) }));
+    starter.riskOpps = prev.riskOpps.map((r) => ({
       ...r,
       effect: { ...r.effect, nodeId: remap(r.effect.nodeId) },
     }));
-    starter.calendar = prevCompany.calendar.map((a) => ({
+    starter.calendar = prev.calendar.map((a) => ({
       ...a,
       nodeIds: Array.from(new Set(a.nodeIds.map(remap))),
     }));
-    starter.signedAopSnapshot = prevCompany.signedAopSnapshot;
+    starter.signedAopSnapshot = prev.signedAopSnapshot;
   }
 
   return Company.parse({
@@ -2814,11 +2911,22 @@ export function applyArtifactPromptCodeToState(
       });
     }
   } else if (code.startsWith('growth_old:')) {
-    nextCompany = clampCompanyAssumption(
-      nextCompany,
-      'existing_growth_delta',
-      Number(code.split(':')[1]),
-    );
+    const [, rawGrowth, estimated] = code.split(':');
+    nextCompany = clampCompanyAssumption(nextCompany, 'existing_growth_delta', Number(rawGrowth));
+    if (nextCompany.sector) {
+      nextCompany = {
+        ...nextCompany,
+        assumptions: nextCompany.assumptions.map((a) => {
+          if (a.id !== 'existing_growth_delta') {
+            return a;
+          }
+          const { note: _note, ...rest } = a;
+          return estimated === 'est'
+            ? { ...rest, label: withEstimateTag(a.label), note: INDUSTRY_ESTIMATE_SOURCE }
+            : { ...rest, label: withoutEstimateTag(a.label) };
+        }),
+      };
+    }
   } else if (code.startsWith('dso:')) {
     nextCompany = clampCompanyAssumption(nextCompany, 'dso_days', Number(code.split(':')[1]));
   } else if (code.startsWith('dio:')) {

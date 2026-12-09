@@ -268,19 +268,48 @@ function buildSaasStarter(name: string): CompanyT {
   });
 }
 
-export function buildStarterForArchetype(archetype: ArchetypeId, customName?: string): CompanyT {
-  let base: CompanyT;
+function buildSampleForArchetype(archetype: ArchetypeId, customName?: string): CompanyT {
   if (archetype === 'manufacturing_b2b') {
-    base = aop.buildPreset('phu-an');
-  } else if (archetype === 'service_education') {
-    base = aop.buildPreset('english-center');
-  } else if (archetype === 'trade_retail') {
-    base = aop.buildPreset('retail-chain');
-  } else if (archetype === 'project_agency') {
-    base = buildAgencyStarter(customName ?? 'Công ty tư vấn và triển khai');
-  } else {
-    base = buildSaasStarter(customName ?? 'Công ty phần mềm quản lý');
+    return aop.buildPreset('phu-an');
   }
+  if (archetype === 'service_education') {
+    return aop.buildPreset('english-center');
+  }
+  if (archetype === 'trade_retail') {
+    return aop.buildPreset('retail-chain');
+  }
+  if (archetype === 'project_agency') {
+    return buildAgencyStarter(customName ?? 'Công ty tư vấn và triển khai');
+  }
+  return buildSaasStarter(customName ?? 'Công ty phần mềm quản lý');
+}
+
+const sampleKey = (name: string): string => name.trim().toLocaleLowerCase('vi');
+
+/** Tên của ba bản mẫu và ba web mẫu: chỉ những tên này mới được mở bằng dữ liệu bản mẫu. */
+const SAMPLE_NAMES: ReadonlySet<string> = new Set(
+  [
+    ...aop.PRESET_IDS.map((id) => aop.buildPreset(id).name),
+    ...Object.values(aop.DEMO_WEBSITE_PROFILES).map((demo) => demo.profile.name),
+  ].map(sampleKey),
+);
+
+export const isSampleName = (name?: string): boolean =>
+  !name?.trim() || SAMPLE_NAMES.has(sampleKey(name));
+
+/**
+ * Chưa có tên hoặc tên là của bản mẫu thì mở bản mẫu; công ty thật dựng từ khung chung theo nhóm
+ * ngành, không mang người, nơi chốn, mặt hàng mới hay khoản vay của bản mẫu.
+ */
+export function buildStarterForArchetype(
+  archetype: ArchetypeId,
+  customName?: string,
+  sector?: string,
+): CompanyT {
+  if (!isSampleName(customName)) {
+    return aop.genericStarter(archetype, { name: customName, sector });
+  }
+  const base = buildSampleForArchetype(archetype, customName);
   return customName ? { ...base, name: customName } : base;
 }
 
@@ -301,27 +330,66 @@ export function isDemoHost(host: Pick<CeoCompany, 'name'>): boolean {
   return host.name.trim().toLocaleLowerCase('vi') === DEMO_HOST_NAME;
 }
 
-/** A real company opens on its own profile figures; only the sample keeps the preset. */
-export function hydrateFromHostCompany(host: CeoCompany): CompanyT {
+const SERVICE_ARCHETYPES: readonly ArchetypeId[] = ['service_education', 'project_agency', 'saas'];
+
+/** Nhóm ngành của hồ sơ công ty: đọc ngành tự ghi, mô tả rồi tên, trong phạm vi loại ngành đã chọn. */
+export function hostSector(host: CeoCompany): { archetype: ArchetypeId; sector?: aop.SectorId } {
   const archetype = mapHostIndustryToArchetype(host.industry);
-  const starter = buildStarterForArchetype(archetype, host.name);
-  if (host.revenueLastYear <= 0 || isDemoHost(host)) {
-    return { ...starter, id: host.id, name: host.name };
+  const allowed = host.industry === 'services' ? SERVICE_ARCHETYPES : [archetype];
+  for (const text of [host.customIndustry, host.description, host.name]) {
+    const found = text ? aop.detectSector(text) : null;
+    if (found && allowed.includes(found.archetype)) {
+      return { archetype: found.archetype, sector: found.id };
+    }
   }
-  return applyEightNumbers(
-    { ...starter, id: host.id },
-    {
+  return { archetype };
+}
+
+/** A real company opens on its own profile figures and its sector's words; only the sample keeps the preset. */
+export function hydrateFromHostCompany(host: CeoCompany): CompanyT {
+  if (isDemoHost(host)) {
+    const sample = buildSampleForArchetype(mapHostIndustryToArchetype(host.industry), host.name);
+    return { ...sample, id: host.id, name: host.name };
+  }
+  const { archetype, sector } = hostSector(host);
+  const starter = {
+    ...aop.genericStarter(archetype, {
       name: host.name,
-      archetype,
-      revenueLastYear: host.revenueLastYear,
-      grossMarginRatio: 0.24,
-      monthlyFixedCost: host.monthlyFixedCost > 0 ? host.monthlyFixedCost : Math.round(host.revenueLastYear * 0.12 / 12),
-      cashOnHand: host.cashOnHand > 0 ? host.cashOnHand : Math.round(host.revenueLastYear * 0.15),
-      workingCapitalBalance: Math.round(host.revenueLastYear * 0.1),
-      headcount: host.headcount > 0 ? host.headcount : 30,
-      annualVolume: 10000,
-    },
-  );
+      sector,
+      revenueTy: host.revenueLastYear > 0 ? host.revenueLastYear / 1e9 : null,
+      headcount: host.headcount > 0 ? host.headcount : null,
+    }),
+    id: host.id,
+  };
+  if (host.revenueLastYear <= 0) {
+    return starter;
+  }
+  const profile = aop.getSector(starter.sector, archetype);
+  const company = applyEightNumbers(starter, {
+    name: host.name,
+    archetype,
+    revenueLastYear: host.revenueLastYear,
+    grossMarginRatio: profile.grossMargin / 100,
+    monthlyFixedCost:
+      host.monthlyFixedCost > 0
+        ? host.monthlyFixedCost
+        : Math.round((host.revenueLastYear * 0.12) / 12),
+    cashOnHand: host.cashOnHand > 0 ? host.cashOnHand : Math.round(host.revenueLastYear * 0.15),
+    workingCapitalBalance: Math.round(host.revenueLastYear * 0.1),
+    headcount:
+      host.headcount > 0 ? host.headcount : starter.staff.reduce((s, d) => s + d.headcountBase, 0),
+    annualVolume: 10000,
+  });
+  if (host.cashOnHand > 0) {
+    return company;
+  }
+  // Hồ sơ chưa ghi tiền mặt: số đang dùng là số ước, nhãn phải nói rõ.
+  return {
+    ...company,
+    assumptions: company.assumptions.map((a) =>
+      a.id === 'opening_cash' ? { ...a, label: aop.withEstimateTag(a.label) } : a,
+    ),
+  };
 }
 
 /** Biến 8 con số cốt lõi của doanh nghiệp mới thành trọn bộ mô hình 7 Sheet hợp lệ trong dưới 5ms. */
@@ -331,7 +399,15 @@ export function applyEightNumbers(
   batchId?: string,
   preserveExisting = false,
 ): CompanyT {
-  const starter = buildStarterForArchetype(input.archetype, input.name);
+  const starter = isSampleName(input.name)
+    ? buildStarterForArchetype(input.archetype, input.name)
+    : aop.genericStarter(input.archetype, {
+        name: input.name,
+        sector: template.archetype === input.archetype ? template.sector : undefined,
+        revenueTy: input.revenueLastYear / 1e9,
+        grossMarginPct: input.grossMarginRatio * 100,
+        headcount: input.headcount > 0 ? input.headcount : null,
+      });
   const baseRevCurrent = starter.items.reduce((s, it) => s + it.base.volume * it.base.netPrice, 0);
   const scale = baseRevCurrent > 0 && input.revenueLastYear > 0 ? input.revenueLastYear / baseRevCurrent : 1;
   const gm = Math.min(0.85, Math.max(0.05, input.grossMarginRatio));
@@ -394,6 +470,7 @@ export function applyEightNumbers(
       const val = Math.max(0, Math.round(input.cashOnHand));
       return {
         ...a,
+        label: aop.withoutEstimateTag(a.label),
         value: val,
         max: Math.max(a.max, val * 4 + 1e9),
         source: 'import' as const,
@@ -603,7 +680,7 @@ export function buildSheetDelimited(sheetIndex: number, company: CompanyT, resul
   const exportMetricVal = (val: number, u: string) =>
     u === 'ratio' || u === '%' ? pctNum(val) : u === 'months' || u === 'month' || u === 'tháng' ? Math.round(val * 10) / 10 : val;
 
-  const adapter = aop.getAdapter(company.archetype);
+  const adapter = aop.adapterFor(company);
   const lines: string[] = [];
 
   if (sheetIndex === 1) {
@@ -673,7 +750,9 @@ export function buildSheetDelimited(sheetIndex: number, company: CompanyT, resul
           : val < 0
             ? 'Làm giảm doanh thu, cần xem lại giả định'
             : 'Không phát sinh chênh lệch ở kịch bản hiện tại';
-      lines.push(row([aop.bridgeLabel(comp, company.archetype), val, share, meaning]));
+      lines.push(
+        row([aop.bridgeLabel(comp, company.archetype, company.sector), val, share, meaning]),
+      );
     }
     const total = result.get('bridge.total');
     lines.push(

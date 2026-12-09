@@ -1,5 +1,6 @@
 import type { FactEntry, FactKey, IntakeCompanyProfile } from '../intake';
 import {
+  DEMO_WEBSITE_PROFILES,
   INDUSTRY_ESTIMATE_SOURCE,
   buildUnreachableUrlIntake,
   getIntakeQuestionSpec,
@@ -59,7 +60,8 @@ describe('mục 1: link và lời kể trong cùng một ô', () => {
     expect(profile.name).toBe('gaithanh.com');
     expect(facts.staff).toMatchObject({ value: 12, source: 'Từ lời kể' });
     expect(profile.unitName).toBe('tấn');
-    expect(profile.archetype).toBe('manufacturing_b2b');
+    expect(profile.archetype).toBe('trade_retail');
+    expect(profile.industry).toBe('Thương mại nông sản');
     expect(getMissingFactKeys(facts)).not.toContain('staff');
     expect(getMissingFactKeys(facts)).toContain('revenue');
   });
@@ -103,10 +105,10 @@ describe('mục 2: khoảng chọn xoay quanh quy mô đã biết', () => {
   it('doanh thu đã nói thì chip nhân sự, tiền mặt, chi phí tháng xoay quanh doanh thu đó', () => {
     const { profile, facts } = entryFromPepper('gaithanh.com, bán tiêu, doanh thu 20 tỷ');
     expect(labels('staff', profile, facts)).toEqual([
-      'Dưới 10 người',
+      'Dưới 5 người',
+      '5 đến 10 người',
       '10 đến 20 người',
-      '20 đến 50 người',
-      'Trên 50 người',
+      'Trên 20 người',
       'Không rõ, ước theo ngành giúp',
     ]);
     const cash = getIntakeQuestionSpec('cash', profile, facts);
@@ -145,9 +147,11 @@ describe('mục 2: khoảng chọn xoay quanh quy mô đã biết', () => {
     ]);
   });
 
-  it('chưa biết quy mô thì giữ nguyên các khoảng cũ', () => {
+  it('chưa biết quy mô: công ty thật nhận thang doanh nghiệp nhỏ, chỉ bản mẫu giữ thang cỡ Phú An', () => {
     const { profile } = buildUnreachableUrlIntake('chua-biet.vn');
-    expect(labels('revenue', profile)[2]).toBe('100 đến 250 tỷ');
+    expect(labels('revenue', profile)[2]).toBe('30 đến 100 tỷ');
+    const demo = DEMO_WEBSITE_PROFILES['baobiphuan.vn'].profile;
+    expect(labels('revenue', demo)[2]).toBe('100 đến 250 tỷ');
   });
 });
 
