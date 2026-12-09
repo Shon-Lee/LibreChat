@@ -987,6 +987,140 @@
   line-height: 1.5;
 }
 
+.cos .ci-purpose {
+  margin: 0;
+}
+
+.cos .ci-advice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.cos .ci-advice[data-tone='watch'] {
+  border-color: var(--ci-warn-line);
+}
+
+.cos .ci-advice-notes {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cos .ci-advice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cos .ci-advice-applied {
+  align-self: stretch;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ci-good);
+}
+
+.cos .ci-advice-applied > svg {
+  margin-right: 4px;
+  vertical-align: -2px;
+}
+
+.cos .ci-advice-applied .ci-link-btn {
+  margin-left: 6px;
+  vertical-align: baseline;
+}
+
+.cos .ci-advice-applied:empty {
+  display: none;
+}
+
+.cos .ci-link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--ci-ink2);
+  font: inherit;
+  font-size: 12.5px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.cos .ci-link-btn:hover {
+  color: var(--ci-ink);
+}
+
+.cos .ci-link-btn:focus-visible {
+  outline: 2px solid var(--ci-ink);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+.cos .ci-change-answer {
+  align-self: flex-end;
+}
+
+.cos .ci-next {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px dashed var(--ci-line-strong);
+}
+
+.cos .ci-next-reason {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ci-muted);
+}
+
+.cos .ci-chot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cos .ci-chot-hint {
+  font-size: 12px;
+  color: var(--ci-muted);
+}
+
+.cos .ci-chot-note {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ci-good);
+}
+
+.cos .ci-est-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--ci-warn-line);
+  background: var(--ci-warn-soft);
+  color: var(--ci-warn);
+  font-size: 12.8px;
+  line-height: 1.45;
+}
+
 .cos .ci-studio-chat .ci-chat-dock {
   padding: 10px 12px;
 }
@@ -1220,15 +1354,21 @@
 
 .cos .ci-sb-item-main {
   display: inline-flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 9px;
   min-width: 0;
 }
 
 .cos .ci-sb-item-title {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+
+.cos .ci-sb-tags {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 
 .cos .ci-sb-ico {

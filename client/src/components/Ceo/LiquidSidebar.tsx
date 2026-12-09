@@ -4,8 +4,8 @@ import { foldVietnamese, resolveCeoCompanyFinancials, aop } from 'librechat-data
 import {
   ChevronRight,
   Circle,
+  CircleAlert,
   CircleCheck,
-  CircleDot,
   Compass,
   Database,
   Filter,
@@ -24,7 +24,9 @@ import {
 import type { CeoCompany, CeoFunctionKey, CeoOverview } from 'librechat-data-provider';
 import type { MouseEvent, ReactNode } from 'react';
 import type { AopGraphContextValue } from './aop';
+import type { DocTone } from './intake/docGuide';
 import type { CeoRoute } from './paths';
+import { ESTIMATE_CHIP_LABEL, adviseDoc, countEstimatedFacts } from './intake/docGuide';
 import { useCeoDocsQuery, useCeoThreadsQuery } from '~/data-provider';
 import { CEO_PRODUCT_NAME, chatPath, PLAN_PATHS } from './paths';
 import { INDUSTRY_SHORT, formatDate } from './format';
@@ -121,6 +123,10 @@ function ArtifactProgressSidebar({
 }) {
   const {
     company: aopCompany,
+    result,
+    adapter,
+    impacts,
+    scenarioId,
     intakeV2,
     selectStudioArtifact,
     openReturningHome,
@@ -129,6 +135,23 @@ function ArtifactProgressSidebar({
     startNewIntakeReset,
   } = aopCtx;
   const doneCount = aop.countConfirmedArtifacts(intakeV2.artifacts);
+  const estimatedFacts = countEstimatedFacts(intakeV2.facts);
+
+  const tones = useMemo(() => {
+    const ctx = {
+      company: aopCompany,
+      result,
+      adapter,
+      scenarioId,
+      impacts,
+      facts: intakeV2.facts,
+    };
+    const out = {} as Record<aop.ArtifactId, DocTone>;
+    for (const m of aop.ARTIFACT_CATALOG) {
+      out[m.id] = adviseDoc(m.id, ctx).tone;
+    }
+    return out;
+  }, [aopCompany, result, adapter, scenarioId, impacts, intakeV2.facts]);
 
   const renderGroup = (groupKey: 'decision' | 'sheets', groupLabel: string) => {
     const items = aop.ARTIFACT_CATALOG.filter((m) => m.group === groupKey);
@@ -138,15 +161,17 @@ function ArtifactProgressSidebar({
       <div className="ci-sb-group" role="group" aria-label={groupLabel}>
         <div className="ci-sb-group-hd">
           <span>{groupLabel}</span>
-          <span className="ci-num">
-            {groupDone}/{items.length}
-          </span>
+          {groupDone > 0 && <span className="ci-num">{groupDone} đã chốt</span>}
         </div>
         <div className="ci-sb-list">
           {items.map((m) => {
             const st = intakeV2.artifacts[m.id];
-            const isSelected =
-              intakeV2.stage === 'studio' && intakeV2.activeArtifactId === m.id;
+            const isSelected = intakeV2.stage === 'studio' && intakeV2.activeArtifactId === m.id;
+            const confirmed = st.status === 'confirmed';
+            const watch = tones[m.id] === 'watch';
+            const estimate =
+              !confirmed &&
+              (st.answeredQuestion == null || st.answeredQuestion === ESTIMATE_CHIP_LABEL);
             return (
               <button
                 key={m.id}
@@ -155,30 +180,46 @@ function ArtifactProgressSidebar({
                 data-select-artifact={m.id}
                 data-selected={isSelected ? 'true' : 'false'}
                 data-status={st.status}
+                data-attention={watch ? 'true' : undefined}
                 title={m.fullTitle}
                 onClick={() => selectStudioArtifact(m.id)}
               >
                 <span className="ci-sb-item-main">
-                  {st.status === 'confirmed' ? (
-                    <CircleCheck size={15} className="ci-sb-ico ci-sb-ico-done" aria-hidden="true" />
-                  ) : st.status === 'reviewing' || st.status === 'questioning' ? (
-                    <CircleDot size={15} className="ci-sb-ico ci-sb-ico-work" aria-hidden="true" />
+                  {confirmed ? (
+                    <CircleCheck
+                      size={15}
+                      className="ci-sb-ico ci-sb-ico-done"
+                      aria-hidden="true"
+                    />
+                  ) : watch ? (
+                    <CircleAlert
+                      size={15}
+                      className="ci-sb-ico ci-sb-ico-work"
+                      aria-hidden="true"
+                    />
                   ) : (
-                    <Circle size={9} strokeWidth={3} className="ci-sb-ico ci-sb-ico-pending" aria-hidden="true" />
+                    <Circle
+                      size={9}
+                      strokeWidth={3}
+                      className="ci-sb-ico ci-sb-ico-pending"
+                      aria-hidden="true"
+                    />
                   )}
                   <span className="ci-sb-item-title">{m.shortTitle}</span>
                 </span>
-                {st.status === 'confirmed' ? (
-                  <span className="ci-sb-date ci-num">
-                    {st.confirmedAt ?? intakeV2.savedAt}
-                  </span>
-                ) : st.status === 'reviewing' ? (
-                  <span className="ci-sb-tag" data-tone="work">đang rà</span>
-                ) : st.status === 'questioning' ? (
-                  <span className="ci-sb-tag" data-tone="work">đang làm</span>
-                ) : (
-                  <span className="ci-sb-tag">chưa làm</span>
-                )}
+                <span className="ci-sb-tags">
+                  {confirmed && (
+                    <span className="ci-sb-date ci-num">
+                      chốt {st.confirmedAt ?? intakeV2.savedAt}
+                    </span>
+                  )}
+                  {watch && (
+                    <span className="ci-sb-tag" data-tone="work">
+                      cần chú ý
+                    </span>
+                  )}
+                  {estimate && !watch && <span className="ci-sb-tag">số ước</span>}
+                </span>
               </button>
             );
           })}
@@ -190,15 +231,11 @@ function ArtifactProgressSidebar({
   return (
     <aside
       className="ci-art-sidebar"
-      aria-label="Danh sách tài liệu đã làm và chưa làm"
+      aria-label={`Danh sách ${aop.TOTAL_ARTIFACTS} tài liệu, mở tài liệu nào cũng được`}
     >
       <div className="ci-sb-top">
         <div className="ci-sb-brand-row">
-          <button
-            type="button"
-            className="ci-brand-btn"
-            onClick={() => openReturningHome(false)}
-          >
+          <button type="button" className="ci-brand-btn" onClick={() => openReturningHome(false)}>
             <span className="ci-brand-mark">S</span>
             <span>{CEO_PRODUCT_NAME}</span>
           </button>
@@ -216,12 +253,22 @@ function ArtifactProgressSidebar({
         <div className="ci-sb-company-box">
           <div className="ci-sb-company-name">{aopCompany.name}</div>
           <div className="ci-sb-company-sub">
-            Đã hoàn tất{' '}
-            <strong className="ci-num">
-              {doneCount}/{aop.TOTAL_ARTIFACTS}
-            </strong>{' '}
-            tài liệu
+            {doneCount > 0 ? (
+              <>
+                Đã chốt <strong className="ci-num">{doneCount}</strong> tài liệu
+              </>
+            ) : (
+              'Mở tài liệu nào cũng được, không cần theo thứ tự'
+            )}
           </div>
+          {estimatedFacts > 0 && (
+            <div className="ci-sb-company-sub">
+              <strong className="ci-num">
+                {estimatedFacts}/{aop.QUESTION_ORDER.length}
+              </strong>{' '}
+              thông tin gốc đang ước theo ngành
+            </div>
+          )}
         </div>
       </div>
 
@@ -231,25 +278,13 @@ function ArtifactProgressSidebar({
       </div>
 
       <div className="ci-sb-foot">
-        <button
-          type="button"
-          className="ci-sb-foot-btn"
-          onClick={openIntakeEditorFromStudio}
-        >
+        <button type="button" className="ci-sb-foot-btn" onClick={openIntakeEditorFromStudio}>
           8 thông tin gốc
         </button>
-        <button
-          type="button"
-          className="ci-sb-foot-btn"
-          onClick={() => setIntakeOpen(true)}
-        >
+        <button type="button" className="ci-sb-foot-btn" onClick={() => setIntakeOpen(true)}>
           Sổ sách
         </button>
-        <button
-          type="button"
-          className="ci-sb-foot-btn"
-          onClick={startNewIntakeReset}
-        >
+        <button type="button" className="ci-sb-foot-btn" onClick={startNewIntakeReset}>
           + Mới
         </button>
       </div>

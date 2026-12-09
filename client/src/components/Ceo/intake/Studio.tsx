@@ -1,7 +1,17 @@
-import { useState, useEffect, useRef } from 'react';
+import { useMemo, useState, useEffect, useRef } from 'react';
 import { aop } from 'librechat-data-provider';
-import { Check, ArrowRight } from 'lucide-react';
+import { ArrowRight, Check, Undo2 } from 'lucide-react';
+import type { DocAction } from './docGuide';
 import type { AopSheetIndex } from '../aop';
+import {
+  ESTIMATE_CHIP_LABEL,
+  adviseDoc,
+  cleanAdvisorText,
+  countEstimatedFacts,
+  docPurpose,
+  isFlowTurn,
+  plainTitle,
+} from './docGuide';
 import {
   ChallengeBox,
   DecisionView,
@@ -19,83 +29,187 @@ const SCENARIOS: Array<{ id: aop.ScenarioId; label: string }> = [
   { id: 'stretch', label: 'Bứt phá' },
 ];
 
+const TONE_LABEL = { good: 'Ổn', watch: 'Cần chú ý', neutral: 'Để tham khảo' } as const;
+
 type DecisionSpace = 'today' | 'growth' | 'leaks';
 
 const isDecisionSpace = (id: aop.ArtifactId): id is DecisionSpace =>
   id === 'today' || id === 'growth' || id === 'leaks';
 
-/** Screens 05..07: chat builds one document at a time on the left, the document opens on the right. */
+interface AppliedAction {
+  docId: aop.ArtifactId;
+  label: string;
+  undo: (() => void) | null;
+}
+
+/**
+ * Screens 05..07: each document opens with its purpose, asks one question, then advises from the
+ * company's own numbers. Any document opens in any order; "Chốt bản này" only records a date.
+ */
 export default function Studio() {
   const {
     company,
     result,
+    adapter,
+    impacts,
     scenarioId,
     setScenarioId,
     intakeV2,
+    updateAssumption,
+    setExpandMonth,
+    toggleRiskOpp,
     selectStudioArtifact,
     answerArtifactBuildChip,
     sendStudioChatMessage,
     confirmActiveStudioArtifact,
+    openIntakeEditorFromStudio,
   } = useAopGraph();
   const [draft, setDraft] = useState('');
+  const [changingAnswer, setChangingAnswer] = useState(false);
+  const [applied, setApplied] = useState<AppliedAction | null>(null);
 
   const activeId = intakeV2.activeArtifactId;
   const meta = aop.getArtifactMeta(activeId);
   const state = intakeV2.artifacts[activeId];
-  const prompt = state.status === 'questioning' ? aop.getArtifactBuildPrompt(activeId, company) : null;
-  const defaultChip = prompt ? (prompt.chips.find((c) => c.isEstimate) ?? prompt.chips[0]) : null;
-  const nextId = aop.getNextPendingArtifactId(intakeV2.artifacts, activeId);
-  const nextMeta = nextId ? aop.getArtifactMeta(nextId) : null;
+  const confirmed = state.status === 'confirmed';
+  const answer = state.answeredQuestion;
+  const answered = answer != null || confirmed;
+  const prompt = useMemo(() => aop.getArtifactBuildPrompt(activeId, company), [activeId, company]);
+  const showQuestion = !answered || changingAnswer;
+
+  const advice = useMemo(
+    () =>
+      adviseDoc(activeId, {
+        company,
+        result,
+        adapter,
+        scenarioId,
+        impacts,
+        facts: intakeV2.facts,
+      }),
+    [activeId, company, result, adapter, scenarioId, impacts, intakeV2.facts],
+  );
+  const estimatedFacts = countEstimatedFacts(intakeV2.facts);
+  const usesEstimate = estimatedFacts > 0 || !answered || answer === ESTIMATE_CHIP_LABEL;
+
+  const chatTurns = useMemo(
+    () =>
+      intakeV2.studioTurns.flatMap((turn, idx) =>
+        turn.artifactId === activeId && !isFlowTurn(intakeV2.studioTurns, idx)
+          ? [{ ...turn, idx, text: cleanAdvisorText(turn.text) }]
+          : [],
+      ),
+    [intakeV2.studioTurns, activeId],
+  );
 
   const thresholdTotal = company.thresholds.length;
   const violations = result.get('thr.violations');
   const thresholdText =
     violations === 0
-      ? `${thresholdTotal - violations}/${thresholdTotal} ngưỡng an toàn`
+      ? `${thresholdTotal}/${thresholdTotal} ngưỡng an toàn`
       : `${violations} ngưỡng vi phạm`;
 
   const openSheet = (idx: AopSheetIndex) => selectStudioArtifact(`sheet-${idx}` as aop.ArtifactId);
-
   const confirmedOn = state.confirmedAt ?? intakeV2.savedAt;
 
+  useEffect(() => {
+    setChangingAnswer(false);
+  }, [activeId, answer]);
+
   const scrollRef = useRef<HTMLDivElement>(null);
-  const turnCount = intakeV2.studioTurns.length;
+  const shownDoc = useRef<aop.ArtifactId | null>(null);
   useEffect(() => {
     const el = scrollRef.current;
-    if (el) {
-      el.scrollTop = el.scrollHeight;
+    if (!el) {
+      return;
     }
-  }, [turnCount, activeId, state.status]);
+    if (shownDoc.current !== activeId) {
+      shownDoc.current = activeId;
+      el.scrollTop = 0;
+      return;
+    }
+    el.scrollTop = el.scrollHeight;
+  }, [activeId, chatTurns.length, answered]);
+
+  const assumptionValue = (nodeId: string): number | null =>
+    company.assumptions.find((a) => a.id === nodeId)?.value ?? null;
+
+  const runAction = (action: DocAction) => {
+    switch (action.kind) {
+      case 'open':
+        selectStudioArtifact(action.artifactId);
+        return;
+      case 'ask':
+        sendStudioChatMessage(action.text);
+        return;
+      case 'assume': {
+        const prev = assumptionValue(action.nodeId);
+        updateAssumption(action.nodeId, action.value);
+        setApplied({
+          docId: activeId,
+          label: action.label,
+          undo: prev == null ? null : () => updateAssumption(action.nodeId, prev),
+        });
+        return;
+      }
+      case 'expand': {
+        const prev = assumptionValue(aop.expandId(action.optionId)) ?? 0;
+        setExpandMonth(action.optionId, action.month);
+        setApplied({
+          docId: activeId,
+          label: action.label,
+          undo: () => setExpandMonth(action.optionId, prev),
+        });
+        return;
+      }
+      case 'scenario': {
+        const prev = scenarioId;
+        setScenarioId(action.scenarioId);
+        setApplied({ docId: activeId, label: action.label, undo: () => setScenarioId(prev) });
+        return;
+      }
+      case 'risk':
+        toggleRiskOpp(action.riskId);
+        setApplied({
+          docId: activeId,
+          label: action.label,
+          undo: () => toggleRiskOpp(action.riskId),
+        });
+        return;
+    }
+  };
+
+  const appliedHere = applied && applied.docId === activeId ? applied : null;
 
   return (
     <div className="ci-root" data-intake-stage="studio" data-active-artifact={activeId}>
       <div className="ci-studio-workspace">
-        <section className="ci-studio-chat" aria-label="Trò chuyện dựng từng tài liệu cùng quân sư">
+        <section className="ci-studio-chat" aria-label="Quân sư cho tài liệu đang mở">
           <div className="ci-studio-chat-hd">
             <span className="ci-studio-chat-title">
               <span className="ci-advisor-dot" aria-hidden="true" />
               <span>Quân sư</span>
             </span>
-            <span className="ci-pill">Đang mở: {meta.shortTitle}</span>
+            <span className="ci-pill">Đang xem: {meta.shortTitle}</span>
           </div>
 
           <div className="ci-studio-chat-scroll" ref={scrollRef}>
-            {intakeV2.studioTurns.map((turn, idx) =>
-              turn.role === 'user' ? (
-                <div key={idx} className="ci-msg-user">
-                  <span>{turn.text}</span>
-                </div>
-              ) : (
-                <div key={idx} className="ci-msg-advisor">
-                  <AdvisorLabel text="Quân sư kế hoạch" />
-                  <div className="ci-turn-card">{turn.text}</div>
-                </div>
-              ),
+            <div className="ci-msg-advisor">
+              <AdvisorLabel text="Tài liệu này để làm gì" />
+              <p className="ci-turn-card ci-purpose">{docPurpose(activeId, adapter)}</p>
+            </div>
+
+            {answered && answer != null && !changingAnswer && (
+              <div className="ci-msg-user">
+                <span>{answer}</span>
+              </div>
             )}
 
-            {prompt && (
+            {showQuestion ? (
               <div className="ci-question-box">
-                <span className="ci-question-step">Câu hỏi cho: {meta.shortTitle}</span>
+                <span className="ci-question-step">
+                  {answered ? 'Đổi câu trả lời' : 'Một câu hỏi'}
+                </span>
                 <div className="ci-question-title">{prompt.question}</div>
                 <div
                   className="ci-chip-group"
@@ -114,36 +228,129 @@ export default function Studio() {
                     </button>
                   ))}
                 </div>
+                {changingAnswer && (
+                  <button
+                    type="button"
+                    className="ci-link-btn"
+                    onClick={() => setChangingAnswer(false)}
+                  >
+                    Giữ câu trả lời cũ
+                  </button>
+                )}
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="ci-link-btn ci-change-answer"
+                onClick={() => setChangingAnswer(true)}
+              >
+                Đổi câu trả lời
+              </button>
+            )}
+
+            {answered && (
+              <div className="ci-msg-advisor">
+                <AdvisorLabel text="Nhận xét từ số của công ty" />
+                <div className="ci-turn-card ci-advice" data-tone={advice.tone}>
+                  <span
+                    className="ci-pill"
+                    data-tone={
+                      advice.tone === 'watch' ? 'warn' : advice.tone === 'good' ? 'good' : undefined
+                    }
+                  >
+                    {TONE_LABEL[advice.tone]}
+                  </span>
+                  <ul className="ci-advice-notes">
+                    {advice.notes.map((note) => (
+                      <li key={note}>{note}</li>
+                    ))}
+                  </ul>
+                  <div className="ci-advice-actions" role="group" aria-label="Lựa chọn tiếp theo">
+                    {advice.actions.map((action) => (
+                      <button
+                        key={`${action.kind}:${action.label}`}
+                        type="button"
+                        className="ci-chip-btn"
+                        data-kind={action.kind === 'open' ? 'open' : undefined}
+                        onClick={() => runAction(action)}
+                      >
+                        {action.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div role="status" className="ci-advice-applied">
+                    {appliedHere && (
+                      <>
+                        <Check size={13} aria-hidden="true" />
+                        <span>Đã áp: {appliedHere.label}. Số bên phải đã tính lại.</span>
+                        {appliedHere.undo && (
+                          <button
+                            type="button"
+                            className="ci-link-btn"
+                            onClick={() => {
+                              appliedHere.undo?.();
+                              setApplied(null);
+                            }}
+                          >
+                            <Undo2 size={12} aria-hidden="true" />
+                            <span>Hoàn tác</span>
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </div>
               </div>
             )}
 
-            {state.status === 'reviewing' && (
-              <div className="ci-review-card">
-                <p>
-                  Đang rà soát &ldquo;{meta.shortTitle}&rdquo;. Anh/chị xem chi tiết bên phải, nhắn
-                  nếu cần chỉnh số, hoặc xác nhận lưu vào danh sách:
-                </p>
+            {chatTurns.map((turn) =>
+              turn.role === 'user' ? (
+                <div key={turn.idx} className="ci-msg-user">
+                  <span>{turn.text}</span>
+                </div>
+              ) : (
+                <div key={turn.idx} className="ci-msg-advisor">
+                  <AdvisorLabel text="Quân sư kế hoạch" />
+                  <div className="ci-turn-card">{turn.text}</div>
+                </div>
+              ),
+            )}
+
+            {answered && advice.next && (
+              <div className="ci-next">
+                <p className="ci-next-reason">{advice.next.reason}</p>
                 <button
                   type="button"
-                  className="ci-btn ci-btn-primary ci-btn-sm ci-btn-block"
-                  onClick={confirmActiveStudioArtifact}
+                  className="ci-btn ci-btn-sm ci-btn-split"
+                  onClick={() => advice.next && selectStudioArtifact(advice.next.id)}
                 >
-                  <Check size={14} aria-hidden="true" />
-                  <span>Xác nhận và lưu vào danh sách</span>
+                  <span>Nên xem tiếp: {plainTitle(advice.next.id)}</span>
+                  <ArrowRight size={13} aria-hidden="true" />
                 </button>
               </div>
             )}
 
-            {state.status === 'confirmed' && nextId && nextMeta && (
-              <button
-                type="button"
-                className="ci-btn ci-btn-primary ci-btn-sm ci-btn-split"
-                onClick={() => selectStudioArtifact(nextId)}
-              >
-                <span>Làm tiếp: {nextMeta.shortTitle}</span>
-                <ArrowRight size={13} aria-hidden="true" />
-              </button>
-            )}
+            {answered &&
+              (confirmed ? (
+                <p className="ci-chot-note">
+                  <Check size={13} aria-hidden="true" />
+                  <span>Đã chốt ngày {confirmedOn}. Vẫn sửa được; sửa xong chốt lại nếu muốn.</span>
+                </p>
+              ) : (
+                <div className="ci-chot">
+                  <button
+                    type="button"
+                    className="ci-btn ci-btn-sm"
+                    onClick={confirmActiveStudioArtifact}
+                  >
+                    <Check size={13} aria-hidden="true" />
+                    <span>Chốt bản này</span>
+                  </button>
+                  <span className="ci-chot-hint">
+                    Không bắt buộc. Chốt để ghi ngày vào danh sách bên trái.
+                  </span>
+                </div>
+              ))}
           </div>
 
           <form
@@ -180,22 +387,22 @@ export default function Studio() {
           <div className="ci-stage-head">
             <div className="ci-stage-title-row">
               <h1 className="ci-stage-title">{meta.fullTitle}</h1>
-              {state.status === 'confirmed' ? (
+              {confirmed ? (
                 <span className="ci-pill" data-tone="good">
                   <Check size={12} aria-hidden="true" />
-                  <span>Đã lưu vào thanh bên · {confirmedOn}</span>
+                  <span>Đã chốt · {confirmedOn}</span>
                 </span>
-              ) : state.status === 'reviewing' ? (
+              ) : usesEstimate ? (
                 <span className="ci-pill" data-tone="warn">
-                  Đang rà soát · Chưa chốt lưu
+                  Đang dùng số ước
                 </span>
               ) : (
-                <span className="ci-pill">Đang hỏi thông tin</span>
+                <span className="ci-pill">Chưa chốt</span>
               )}
             </div>
             <p className="ci-stage-sub">
-              Số liệu đến {aop.fmtDateVN(company.asOf)} · {thresholdText} · Mọi thay đổi tự động đồng
-              bộ qua cả {aop.TOTAL_ARTIFACTS} tài liệu
+              Số liệu đến {aop.fmtDateVN(company.asOf)} · {thresholdText} · Mọi thay đổi tự động
+              đồng bộ qua cả {aop.TOTAL_ARTIFACTS} tài liệu
             </p>
 
             <div className="ci-stage-actions">
@@ -212,70 +419,43 @@ export default function Studio() {
                   </button>
                 ))}
               </div>
-              {state.status === 'reviewing' && (
-                <button
-                  type="button"
-                  className="ci-btn ci-btn-primary ci-btn-sm"
-                  onClick={confirmActiveStudioArtifact}
-                >
-                  <Check size={13} aria-hidden="true" />
-                  <span>Xác nhận và lưu vào danh sách</span>
-                </button>
-              )}
-              {state.status === 'confirmed' && nextId && nextMeta && (
-                <button
-                  type="button"
-                  className="ci-btn ci-btn-sm"
-                  onClick={() => selectStudioArtifact(nextId)}
-                >
-                  <span>Làm tiếp: {nextMeta.shortTitle}</span>
-                  <ArrowRight size={13} aria-hidden="true" />
-                </button>
-              )}
             </div>
           </div>
 
           <div className="ci-stage-body">
-            {prompt ? (
-              <div className="ci-stage-notice">
-                <span className="ci-pill" data-tone="warn">
-                  Đang hỏi 1 câu trước khi dựng
+            {usesEstimate && (
+              <div className="ci-est-banner" role="note">
+                <span>
+                  {estimatedFacts > 0
+                    ? `${estimatedFacts}/${aop.QUESTION_ORDER.length} thông tin gốc đang ước theo ngành, số đã làm tròn. Sửa để ra số của chính công ty.`
+                    : 'Tài liệu đang dùng mức ước theo ngành cho câu hỏi bên trái, số đã làm tròn.'}
                 </span>
-                <h2>Đang chuẩn bị mở: {meta.fullTitle}</h2>
-                <p>
-                  Anh/chị bấm chọn một câu trả lời ở khung trò chuyện bên trái (hoặc bấm nút bên dưới
-                  để mở ngay với thông số mặc định ngành).
-                </p>
-                {defaultChip && (
+                {estimatedFacts > 0 && (
                   <button
                     type="button"
-                    className="ci-btn ci-btn-primary"
-                    onClick={() =>
-                      answerArtifactBuildChip(activeId, defaultChip.code, 'Mở theo mặc định ngành')
-                    }
+                    className="ci-btn ci-btn-sm"
+                    onClick={openIntakeEditorFromStudio}
                   >
-                    <span>Mở xem ngay với mặc định ngành</span>
-                    <ArrowRight size={14} aria-hidden="true" />
+                    Sửa 8 thông tin gốc
                   </button>
                 )}
               </div>
-            ) : (
-              <div
-                className="cos-aop-shell"
-                style={{ padding: 0, overflow: 'visible', height: 'auto' }}
-              >
-                <WhatChangedBar />
-                {isDecisionSpace(activeId) && (
-                  <>
-                    <DecisionView space={activeId} onSelectSheetArtifact={openSheet} />
-                    <ChallengeBox />
-                  </>
-                )}
-                {activeId === 'data-chat' && <DataChatArtifactView />}
-                {meta.sheetIndex && <SheetView standaloneSheet={meta.sheetIndex} />}
-                <NodeInspectorDrawer />
-              </div>
             )}
+            <div
+              className="cos-aop-shell"
+              style={{ padding: 0, overflow: 'visible', height: 'auto' }}
+            >
+              <WhatChangedBar />
+              {isDecisionSpace(activeId) && (
+                <>
+                  <DecisionView space={activeId} onSelectSheetArtifact={openSheet} />
+                  <ChallengeBox />
+                </>
+              )}
+              {activeId === 'data-chat' && <DataChatArtifactView />}
+              {meta.sheetIndex && <SheetView standaloneSheet={meta.sheetIndex} />}
+              <NodeInspectorDrawer />
+            </div>
           </div>
         </section>
       </div>

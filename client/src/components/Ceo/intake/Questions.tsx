@@ -185,7 +185,7 @@ export default function Questions() {
               className="ci-btn ci-btn-primary ci-btn-sm"
               onClick={returnToStudioFromIntakeEditor}
             >
-              Quay lại tài liệu đang rà ({doneCount}/{aop.TOTAL_ARTIFACTS})
+              Quay lại tài liệu đang xem
             </button>
           )}
           <button type="button" className="ci-ghost-link" onClick={() => setIntakeOpen(true)}>

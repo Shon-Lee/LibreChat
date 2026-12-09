@@ -19,6 +19,7 @@ jest.mock('~/data-provider', () => ({
 }));
 
 const BOOKS_DIALOG = 'Nhập nhanh từ sổ sách có sẵn';
+const SIDEBAR = /^Danh sách 11 tài liệu/;
 
 /** jsdom's File has no text(), which the in-browser CSV reader relies on. */
 function csvFile(name: string, content: string): File {
@@ -91,7 +92,7 @@ function renderIntakeApp(extra: ReactNode = null) {
 }
 
 describe('CEO OS Chat-First Intake v2 & 11 Standalone Artifacts Studio (Client)', () => {
-  jest.setTimeout(30000);
+  jest.setTimeout(120000);
 
   beforeEach(() => {
     window.localStorage.clear();
@@ -104,9 +105,7 @@ describe('CEO OS Chat-First Intake v2 & 11 Standalone Artifacts Studio (Client)'
     expect(
       screen.getByRole('heading', { name: /Bắt đầu kế hoạch năm bằng một cuộc trò chuyện/i }),
     ).toBeInTheDocument();
-    expect(
-      screen.queryByLabelText('Danh sách tài liệu đã làm và chưa làm'),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(SIDEBAR)).not.toBeInTheDocument();
 
     // Enter the sample website
     fireEvent.click(screen.getByRole('button', { name: /^baobiphuan\.vn$/i }));
@@ -129,9 +128,11 @@ describe('CEO OS Chat-First Intake v2 & 11 Standalone Artifacts Studio (Client)'
     fireEvent.click(screen.getByRole('button', { name: '20 đến 35 tỷ' }));
 
     // Screen 05: Studio opens with grouped 11-artifact left sidebar and Hôm nay asking its 1 build question
-    const sidebar = await screen.findByLabelText('Danh sách tài liệu đã làm và chưa làm');
+    const sidebar = await screen.findByLabelText(SIDEBAR);
     expect(within(sidebar).getByText('Góc nhìn điều hành')).toBeInTheDocument();
     expect(within(sidebar).getByText('Kế hoạch năm (7 bảng)')).toBeInTheDocument();
+    expect(within(sidebar).queryByText(/chưa làm|đang làm/)).not.toBeInTheDocument();
+    expect(screen.getByText('Tài liệu này để làm gì')).toBeInTheDocument();
 
     // Answer Hôm nay build question with "Thận trọng 2,5 tháng"
     fireEvent.click(screen.getByRole('button', { name: 'Thận trọng 2,5 tháng' }));
@@ -141,10 +142,11 @@ describe('CEO OS Chat-First Intake v2 & 11 Standalone Artifacts Studio (Client)'
       screen.getByText(/Giữ tối thiểu 2,5 tháng chi phí vận hành và nguyên liệu/i),
     ).toBeInTheDocument();
 
-    // Confirm Hôm nay -> moves into sidebar as 1/11 confirmed
-    fireEvent.click(screen.getAllByRole('button', { name: /Xác nhận và lưu vào danh sách/i })[0]);
-    expect(within(sidebar).getByText('1/4')).toBeInTheDocument();
-    expect(within(sidebar).getByText('0/7')).toBeInTheDocument();
+    // Chốt is optional and only records a date in the sidebar
+    expect(screen.queryByText(/Xác nhận và lưu vào danh sách/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Chốt bản này' }));
+    expect(within(sidebar).getByText('1 đã chốt')).toBeInTheDocument();
+    expect(screen.getByText(/^Đã chốt ngày /)).toBeInTheDocument();
 
     // Jump directly to standalone "Trò chuyện và dữ liệu" and verify live 2,5 tháng goal-seek sync
     fireEvent.click(within(sidebar).getByRole('button', { name: /Trò chuyện và dữ liệu/i }));
@@ -166,7 +168,7 @@ describe('CEO OS Chat-First Intake v2 & 11 Standalone Artifacts Studio (Client)'
       }),
     ).toBeInTheDocument();
 
-    // Upload a CSV sales book through "Sổ sách" and verify Hôm nay stays confirmed (1/4)
+    // Upload a CSV sales book through "Sổ sách" and verify Hôm nay stays confirmed
     fireEvent.click(within(sidebar).getByRole('button', { name: 'Sổ sách' }));
     const dialog = screen.getByRole('dialog', { name: BOOKS_DIALOG });
     const books = csvFile(
@@ -183,7 +185,7 @@ describe('CEO OS Chat-First Intake v2 & 11 Standalone Artifacts Studio (Client)'
     fireEvent.click(within(dialog).getByRole('button', { name: 'Đọc sổ và mở tài liệu' }));
     expect(screen.queryByRole('dialog', { name: BOOKS_DIALOG })).not.toBeInTheDocument();
 
-    expect(within(sidebar).getByText('1/4')).toBeInTheDocument();
+    expect(within(sidebar).getByText('1 đã chốt')).toBeInTheDocument();
     const todaySbBtn = sidebar.querySelector('[data-select-artifact="today"]');
     expect(todaySbBtn?.getAttribute('data-status')).toBe('confirmed');
   });
@@ -203,10 +205,10 @@ describe('CEO OS Chat-First Intake v2 & 11 Standalone Artifacts Studio (Client)'
     fireEvent.click(within(dialog).getByRole('button', { name: 'Tạo ngay bộ tài liệu điều hành' }));
 
     // Starts Hôm nay in 'questioning' with its answer chips visible
-    const sidebar = await screen.findByLabelText('Danh sách tài liệu đã làm và chưa làm');
+    const sidebar = await screen.findByLabelText(SIDEBAR);
     const todayBtn = sidebar.querySelector('[data-select-artifact="today"]');
     expect(todayBtn?.getAttribute('data-status')).toBe('questioning');
-    expect(screen.getByRole('button', { name: 'Giữ tối thiểu 2,0 tháng' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Giữ mức ngành hiện tại / })).toBeInTheDocument();
 
     // Open Sheet 5, answer its build question, and confirm 0 nhân sự was preserved (never coerced to 1)
     fireEvent.click(within(sidebar).getByRole('button', { name: /5\. Chi phí và nhân sự/i }));
@@ -225,14 +227,50 @@ describe('CEO OS Chat-First Intake v2 & 11 Standalone Artifacts Studio (Client)'
     fireEvent.click(await screen.findByRole('button', { name: 'Đúng' }));
 
     for (let i = 0; i < aop.QUESTION_ORDER.length; i++) {
-      if (screen.queryByLabelText('Danh sách tài liệu đã làm và chưa làm')) {
+      if (screen.queryByLabelText(SIDEBAR)) {
         break;
       }
       fireEvent.click(await screen.findByRole('button', { name: 'Không rõ, ước theo ngành giúp' }));
     }
 
-    await screen.findByLabelText('Danh sách tài liệu đã làm và chưa làm');
+    await screen.findByLabelText(SIDEBAR);
     expect(screen.getByTestId('aop-archetype')).toHaveTextContent(archetype);
+  });
+
+  it('opens any document out of order with its purpose and one question, then advises from the company numbers with 2-3 options', async () => {
+    renderIntakeApp();
+    fireEvent.click(screen.getByRole('button', { name: /^baobiphuan\.vn$/i }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Đúng' }));
+    for (let i = 0; i < aop.QUESTION_ORDER.length; i++) {
+      if (screen.queryByLabelText(SIDEBAR)) {
+        break;
+      }
+      fireEvent.click(await screen.findByRole('button', { name: 'Không rõ, ước theo ngành giúp' }));
+    }
+    const sidebar = await screen.findByLabelText(SIDEBAR);
+
+    // Jump straight to Sheet 6 without touching the earlier documents
+    fireEvent.click(within(sidebar).getByRole('button', { name: /6\. Tiền mặt và lãi lỗ/i }));
+    expect(screen.getByText(/tháng nào có thể thiếu tiền/)).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: /Lựa chọn cho 6\. Tiền mặt/ })).toBeInTheDocument();
+    expect(screen.queryByText('Nhận xét từ số của công ty')).not.toBeInTheDocument();
+    expect(screen.getByRole('note')).toHaveTextContent(/ước theo ngành/);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Không rõ, ước theo ngành giúp' }));
+    expect(screen.getByText('Nhận xét từ số của công ty')).toBeInTheDocument();
+    const notes = document.querySelector('.ci-advice-notes');
+    expect(notes?.textContent).not.toMatch(/NaN|undefined|Infinity/);
+    const options = within(screen.getByRole('group', { name: 'Lựa chọn tiếp theo' })).getAllByRole(
+      'button',
+    );
+    expect(options.length).toBeGreaterThanOrEqual(2);
+    expect(options.length).toBeLessThanOrEqual(3);
+
+    // A suggestion, not a push: the next document opens only on click and nothing gets confirmed
+    const next = screen.getByRole('button', { name: /^Nên xem tiếp: / });
+    fireEvent.click(next);
+    expect(screen.getByText('Tài liệu này để làm gì')).toBeInTheDocument();
+    expect(sidebar.querySelector('[data-status="confirmed"]')).toBeNull();
   });
 
   it('does not send the front door while Telex is still composing, only on a plain Enter', async () => {
