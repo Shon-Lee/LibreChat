@@ -6,7 +6,7 @@ import type { AopSheetIndex } from './GraphProvider';
 import type { CompanyT } from './companyBridge';
 import type { MoneyScale } from './rounding';
 import { apportion, formatPctSteps, formatSteps, pickScale, stepOf, toSteps } from './rounding';
-import { buildSheetDelimited, capexRows, sixPLabel } from './companyBridge';
+import { buildSheetDelimited, CASH_ROW_LABELS, capexRows, sixPLabel } from './companyBridge';
 import { formatNodeValue, useAopGraph } from './GraphProvider';
 import { triggerTextDownload } from './ChallengeBox';
 import NodeNumber from './NodeNumber';
@@ -51,18 +51,6 @@ export const SHEET_TABS: Array<{ index: AopSheetIndex; short: string; title: str
 /** Sheet 7's title names however many thresholds the company actually has. */
 const sheetTitle = (index: AopSheetIndex, title: string, thresholdCount: number): string =>
   index === 7 ? `Bảng 7: Các rủi ro, cơ hội và ${thresholdCount} ngưỡng an toàn` : title;
-
-/** Plain labels for every cash stream, so the monthly rows always add up to the net line. */
-const CASH_ROW_LABELS: Record<string, string> = {
-  'operating.recurring': 'Tiền từ vận hành',
-  'operating.oneOff': 'Thu nhập khác một lần',
-  'workingCapital.recurring': 'Vốn lưu động theo tăng trưởng',
-  'workingCapital.oneOff': 'Vốn lưu động một lần do đổi hạn thu tiền, hạn trả và mức hàng dự trữ',
-  'deferredRevenueIn.recurring': 'Tiền khách đóng trước chưa ghi nhận',
-  'financing.recurring': 'Trả lãi vay',
-  'tax.recurring': 'Nộp thuế thu nhập doanh nghiệp',
-  'capex.oneOff': 'Chi mua sắm tài sản lớn (một lần)',
-};
 
 /** Matches the quarter-1 priority whether it came from the chat answer, a file or a template. */
 const Q1_PRIORITY_LABEL = /^(trọng tâm|ưu tiên)( phối hợp)? quý 1\b/i;

@@ -573,6 +573,18 @@ export function capexRows(company: CompanyT, result: CompanyResult): CapexRow[] 
   return rows;
 }
 
+/** Plain labels for every cash stream, so the monthly rows on screen and in the export add up to the net line. */
+export const CASH_ROW_LABELS: Record<string, string> = {
+  'operating.recurring': 'Tiền từ vận hành',
+  'operating.oneOff': 'Thu nhập khác một lần',
+  'workingCapital.recurring': 'Vốn lưu động theo tăng trưởng',
+  'workingCapital.oneOff': 'Vốn lưu động một lần do đổi hạn thu tiền, hạn trả và mức hàng dự trữ',
+  'deferredRevenueIn.recurring': 'Tiền khách đóng trước chưa ghi nhận',
+  'financing.recurring': 'Trả lãi vay',
+  'tax.recurring': 'Nộp thuế thu nhập doanh nghiệp',
+  'capex.oneOff': 'Chi mua sắm tài sản lớn (một lần)',
+};
+
 /** Xuất bảng tính từ dữ liệu có kiểu của đồ thị cho đúng bảng đang xem (1 đến 7), tuyệt đối không đọc innerText của DOM. */
 export function buildSheetDelimited(sheetIndex: number, company: CompanyT, result: CompanyResult, sep: '\t' | ','): string {
   const quote = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
@@ -792,18 +804,23 @@ export function buildSheetDelimited(sheetIndex: number, company: CompanyT, resul
       ...(signed ? ['Chênh so với bản đầu năm (đồng)'] : []),
     ];
     lines.push(row(plHeader));
-    for (const [id, label] of [
+    const hasOtherIncome = [0, 1, 2, 3, 4].some(
+      (q) => result.get(q === 0 ? 'pl.otherIncome' : aop.quarterId('pl.otherIncome', q)) !== 0,
+    );
+    const plRows: Array<[string, string]> = [
       ['pl.revenue', 'Doanh thu ghi nhận'],
       ['pl.cogs', aop.capFirst(adapter.vocabulary.costOfSales)],
       ['pl.gross', 'Lãi gộp'],
       ['pl.opex', 'Chi phí vận hành (gồm lương)'],
       ['pl.depreciation', 'Khấu hao tài sản'],
+      ...(hasOtherIncome ? [['pl.otherIncome', 'Thu nhập khác'] as [string, string]] : []),
       ['pl.ebit', 'Lợi nhuận hoạt động'],
       ['pl.interest', 'Chi phí lãi vay'],
       ['pl.tax', 'Thuế thu nhập doanh nghiệp'],
       ['pl.net', 'Lãi ròng sau thuế'],
       ['cash.netAnnual', 'Dòng tiền ròng cả năm'],
-    ] as const) {
+    ];
+    for (const [id, label] of plRows) {
       const signedRef =
         signed && id === 'pl.revenue'
           ? signed.revenue
@@ -837,7 +854,10 @@ export function buildSheetDelimited(sheetIndex: number, company: CompanyT, resul
     const cashRows: Array<[string, string]> = aop.CASH_STREAMS.filter((stream) =>
       aop.MONTHS.some((m) => result.get(aop.monthId(`cash.${stream.key}`, m)) !== 0),
     ).map((stream) => [`cash.${stream.key}`, CASH_ROW_LABELS[stream.key] ?? stream.label]);
-    cashRows.push(['cash.net', 'Dòng tiền ròng trong tháng'], ['cash.balance', 'Số dư tiền cuối tháng']);
+    cashRows.push(
+      ['cash.net', 'Dòng tiền ròng trong tháng'],
+      ['cash.balance', 'Số dư tiền cuối tháng'],
+    );
     for (const [prefix, label] of cashRows) {
       lines.push(row([label, ...aop.MONTHS.map((m) => result.get(aop.monthId(prefix, m)))]));
     }
