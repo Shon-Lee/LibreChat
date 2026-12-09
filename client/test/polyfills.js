@@ -18,3 +18,9 @@ if (typeof globalThis.Request === 'undefined') {
     }
   };
 }
+
+/** jsdom lacks structuredClone; the CEO OS plan engine deep-copies company models with it (browsers and Workers have it natively) */
+if (typeof globalThis.structuredClone === 'undefined') {
+  const v8 = require('node:v8');
+  globalThis.structuredClone = (value) => v8.deserialize(v8.serialize(value));
+}
