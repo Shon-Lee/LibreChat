@@ -1,20 +1,227 @@
-import { Download, FileCheck2, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { aop } from 'librechat-data-provider';
-import { buildSheetDelimited, capexRows } from './companyBridge';
-import { triggerTextDownload } from './ChallengeBox';
+import { Download, FileCheck2, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import type { KeyboardEvent } from 'react';
 import type { AopSheetIndex } from './GraphProvider';
+import type { CompanyT } from './companyBridge';
+import { buildSheetDelimited, capexRows } from './companyBridge';
 import { formatNodeValue, useAopGraph } from './GraphProvider';
+import { triggerTextDownload } from './ChallengeBox';
 import NodeNumber from './NodeNumber';
 
+type CalendarItem = CompanyT['calendar'][number];
+type ThresholdItem = CompanyT['thresholds'][number];
+
 export const SHEET_TABS: Array<{ index: AopSheetIndex; short: string; title: string }> = [
-  { index: 1, short: '1. Danh mục', title: 'Bảng 1: Danh mục hàng bán, dịch vụ và lãi trên từng đơn vị' },
-  { index: 2, short: '2. Vì sao doanh thu thay đổi', title: 'Bảng 2: Vì sao doanh thu tăng hay giảm so với năm trước' },
-  { index: 3, short: '3. Công suất', title: 'Bảng 3: So sánh 3 kịch bản và giới hạn công suất thực tế' },
-  { index: 4, short: '4. Lịch 12 tháng', title: 'Bảng 4: Rút kinh nghiệm năm cũ và lịch phối hợp 12 tháng' },
-  { index: 5, short: '5. Chi phí và nhân sự', title: 'Bảng 5: Chi vận hành hằng năm, mua sắm tài sản và nhân sự' },
-  { index: 6, short: '6. Lãi lỗ và tiền', title: 'Bảng 6: Đối chiếu bản chốt đầu năm với dự báo lãi lỗ và tiền mặt 12 tháng' },
-  { index: 7, short: '7. Rủi ro và ngưỡng', title: 'Bảng 7: Các rủi ro, cơ hội và 5 ngưỡng an toàn' },
+  {
+    index: 1,
+    short: '1. Danh mục',
+    title: 'Bảng 1: Danh mục hàng bán, dịch vụ và lãi trên từng đơn vị',
+  },
+  {
+    index: 2,
+    short: '2. Vì sao doanh thu thay đổi',
+    title: 'Bảng 2: Vì sao doanh thu tăng hay giảm so với năm trước',
+  },
+  {
+    index: 3,
+    short: '3. Công suất',
+    title: 'Bảng 3: So sánh 3 kịch bản và giới hạn công suất thực tế',
+  },
+  {
+    index: 4,
+    short: '4. Lịch 12 tháng',
+    title: 'Bảng 4: Rút kinh nghiệm năm cũ và lịch phối hợp 12 tháng',
+  },
+  {
+    index: 5,
+    short: '5. Chi phí và nhân sự',
+    title: 'Bảng 5: Chi vận hành hằng năm, mua sắm tài sản và nhân sự',
+  },
+  {
+    index: 6,
+    short: '6. Lãi lỗ và tiền',
+    title: 'Bảng 6: Đối chiếu bản chốt đầu năm với dự báo lãi lỗ và tiền mặt 12 tháng',
+  },
+  { index: 7, short: '7. Rủi ro và ngưỡng', title: 'Bảng 7: Các rủi ro, cơ hội và ngưỡng an toàn' },
 ];
+
+/** Sheet 7's title names however many thresholds the company actually has. */
+const sheetTitle = (index: AopSheetIndex, title: string, thresholdCount: number): string =>
+  index === 7 ? `Bảng 7: Các rủi ro, cơ hội và ${thresholdCount} ngưỡng an toàn` : title;
+
+/** Plain labels for every cash stream, so the monthly rows always add up to the net line. */
+const CASH_ROW_LABELS: Record<string, string> = {
+  'operating.recurring': 'Tiền từ vận hành',
+  'operating.oneOff': 'Thu nhập khác một lần',
+  'workingCapital.recurring': 'Vốn lưu động theo tăng trưởng',
+  'workingCapital.oneOff': 'Vốn lưu động một lần do đổi hạn thu tiền, hạn trả và mức hàng dự trữ',
+  'deferredRevenueIn.recurring': 'Tiền khách đóng trước chưa ghi nhận',
+  'financing.recurring': 'Trả lãi vay',
+  'tax.recurring': 'Nộp thuế thu nhập doanh nghiệp',
+  'capex.oneOff': 'Chi mua sắm tài sản lớn (một lần)',
+};
+
+/** Matches the quarter-1 priority whether it came from the chat answer, a file or a template. */
+const Q1_PRIORITY_LABEL = /^(trọng tâm|ưu tiên)( phối hợp)? quý 1\b/i;
+
+export function findQ1Priority(
+  calendar: CalendarItem[],
+): { activity: CalendarItem; chosen: boolean } | null {
+  const chosen = calendar.find(
+    (c) => c.id === 'c_q1_priority' || Q1_PRIORITY_LABEL.test(c.label.trim()),
+  );
+  if (chosen) {
+    return { activity: chosen, chosen: true };
+  }
+  const earliest = calendar
+    .filter((c) => clampMonth(c.startMonth) <= 3)
+    .sort((a, b) => clampMonth(a.startMonth) - clampMonth(b.startMonth))[0];
+  return earliest ? { activity: earliest, chosen: false } : null;
+}
+
+export const clampMonth = (m: number): number =>
+  Number.isFinite(m) ? Math.min(12, Math.max(1, Math.round(m))) : 1;
+
+/**
+ * Grid segments for a calendar bar. An activity that ends before it starts runs over the
+ * year end (for example month 11 to month 2), so it is drawn as two pieces.
+ */
+export function calendarSegments(startMonth: number, endMonth: number): Array<[number, number]> {
+  const start = clampMonth(startMonth);
+  const end = clampMonth(endMonth);
+  return end >= start
+    ? [[start, end]]
+    : [
+        [start, 12],
+        [1, end],
+      ];
+}
+
+/** "tháng 3 đến tháng 5"; an activity that crosses the year end says so. */
+export function monthSpanText(act: Pick<CalendarItem, 'startMonth' | 'endMonth'>): string {
+  const start = clampMonth(act.startMonth);
+  const end = clampMonth(act.endMonth);
+  if (start === end) {
+    return `tháng ${start}`;
+  }
+  return end > start
+    ? `tháng ${start} đến tháng ${end}`
+    : `tháng ${start} đến tháng ${end} năm sau`;
+}
+
+/** Rounds an industry estimate to two significant digits so it does not look measured. */
+export function roundEstimate(n: number): number {
+  const abs = Math.abs(n);
+  if (abs < 100) {
+    return Math.round(n);
+  }
+  const step = 10 ** (Math.floor(Math.log10(abs)) - 1);
+  return Math.round(n / step) * step;
+}
+
+/** Reads a Vietnamese-typed threshold ("2,5", "12,55", "1.000"); null when empty or invalid. */
+export function parseThresholdInput(raw: string): number | null {
+  if (!raw.trim()) {
+    return null;
+  }
+  return aop.parseVietnameseNumber(raw);
+}
+
+const formatThresholdDraft = (value: number): string =>
+  String(Math.round(value * 100) / 100).replace('.', ',');
+
+const isPercentUnit = (unit: string): boolean => unit === '%' || unit === 'ratio';
+
+/**
+ * Threshold limit typed the Vietnamese way. The draft stays local while typing and is applied
+ * only on blur or Enter (never mid-composition), so clearing the box never writes 0.
+ */
+export function ThresholdInput({
+  thr,
+  onCommit,
+}: {
+  thr: ThresholdItem;
+  onCommit: (thresholdId: string, nextLimit: number) => void;
+}) {
+  const isPct = isPercentUnit(thr.unit);
+  const shown = isPct ? Math.round(thr.limit * 10000) / 100 : thr.limit;
+  const [draft, setDraft] = useState(() => formatThresholdDraft(shown));
+  const [kept, setKept] = useState(false);
+  const editing = useRef(false);
+
+  useEffect(() => {
+    if (!editing.current) {
+      setDraft(formatThresholdDraft(shown));
+    }
+  }, [shown]);
+
+  const revert = (showNote: boolean) => {
+    editing.current = false;
+    setDraft(formatThresholdDraft(shown));
+    setKept(showNote);
+  };
+
+  const commit = () => {
+    if (!editing.current) {
+      return;
+    }
+    const parsed = parseThresholdInput(draft);
+    if (parsed == null) {
+      revert(true);
+      return;
+    }
+    editing.current = false;
+    setKept(false);
+    setDraft(formatThresholdDraft(parsed));
+    if (parsed !== shown) {
+      onCommit(thr.id, isPct ? parsed / 100 : parsed);
+    }
+  };
+
+  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.nativeEvent.isComposing || e.keyCode === 229) {
+      return;
+    }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      commit();
+    } else if (e.key === 'Escape' && editing.current) {
+      e.stopPropagation();
+      revert(false);
+    }
+  };
+
+  const noteId = `thr-note-${thr.id}`;
+  return (
+    <span className="aop-thr-field">
+      <span>{thr.op}</span>
+      <input
+        type="text"
+        inputMode="decimal"
+        autoComplete="off"
+        className="aop-input"
+        style={{ width: 78, textAlign: 'right', padding: '3px 6px' }}
+        aria-label={`Ngưỡng ${thr.label}`}
+        aria-describedby={kept ? noteId : undefined}
+        value={draft}
+        onChange={(e) => {
+          editing.current = true;
+          setKept(false);
+          setDraft(e.target.value);
+        }}
+        onBlur={commit}
+        onKeyDown={onKeyDown}
+      />
+      <small>{isPct ? '%' : thr.unit}</small>
+      {kept && (
+        <small id={noteId} role="status" className="aop-thr-note">
+          Giữ mức cũ vì ô cần một con số, ví dụ 2,5
+        </small>
+      )}
+    </span>
+  );
+}
 
 const SIX_P_LABELS: Record<string, string> = {
   product: 'Sản phẩm',
@@ -37,6 +244,7 @@ export default function SheetView({ standaloneSheet }: { standaloneSheet?: AopSh
     setActiveSheet,
     toggleRiskOpp,
     signAopBaseline,
+    undoAopBaseline,
     setExpandMonth,
     updateThresholdLimit,
     inspectNode,
@@ -44,101 +252,145 @@ export default function SheetView({ standaloneSheet }: { standaloneSheet?: AopSh
 
   const viewSheet = standaloneSheet ?? activeSheet;
   const currentTab = SHEET_TABS.find((t) => t.index === viewSheet) ?? SHEET_TABS[0];
+  const currentTitle = sheetTitle(currentTab.index, currentTab.title, company.thresholds.length);
+  const [confirmResign, setConfirmResign] = useState(false);
+  const keepBaselineRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (confirmResign) {
+      keepBaselineRef.current?.focus();
+    }
+  }, [confirmResign]);
 
   const handleExport = (ext: 'tsv' | 'csv') => {
     const sep = ext === 'tsv' ? '\t' : ',';
     const content = buildSheetDelimited(viewSheet, company, result, sep);
     const mime =
-      ext === 'tsv'
-        ? 'text/tab-separated-values;charset=utf-8'
-        : 'text/csv;charset=utf-8';
-    triggerTextDownload(`ke-hoach-nam-${company.fiscalYear}-bang-${viewSheet}.${ext}`, content, mime);
+      ext === 'tsv' ? 'text/tab-separated-values;charset=utf-8' : 'text/csv;charset=utf-8';
+    triggerTextDownload(
+      `ke-hoach-nam-${company.fiscalYear}-bang-${viewSheet}.${ext}`,
+      content,
+      mime,
+    );
   };
 
-  const renderSheet1 = () => (
-    <div className="aop-table-wrap">
-      <table className="aop-table" aria-label="Bảng 1 danh mục hàng bán">
-        <thead>
-          <tr>
-            <th className="al-l">Mã</th>
-            <th className="al-l">Nhóm</th>
-            <th className="al-l">Mặt hàng hoặc gói</th>
-            <th>Năm trước ({adapter.vocabulary.outputUnit})</th>
-            <th>Nhu cầu dự kiến</th>
-            <th>Thực bán</th>
-            <th>Vượt công suất</th>
-            <th>Giá thực thu</th>
-            <th>{aop.capFirst(adapter.vocabulary.costOfSales)} / đơn vị</th>
-            <th>Lãi gộp / đơn vị</th>
-            <th>Doanh thu ghi nhận</th>
-          </tr>
-        </thead>
-        <tbody>
-          {company.items.map((item) => {
-            const k = aop.itemKey(item.id);
-            const blocked = result.get(`item.${k}.blocked`);
-            return (
-              <tr key={item.id}>
-                <td className="al-l">
-                  <strong>{item.id}</strong>
+  const renderSheet1 = () => {
+    const extraRevenue = aop.MONTHS.reduce(
+      (sum, m) => sum + (result.get(aop.monthId('pl.revenue.extra', m)) || 0),
+      0,
+    );
+    const hasEstimates = company.items.some((i) => i.source !== 'import' && i.source !== 'ceo');
+    return (
+      <div className="aop-table-wrap">
+        <table className="aop-table" aria-label="Bảng 1 danh mục hàng bán">
+          <thead>
+            <tr>
+              <th className="al-l">Mã</th>
+              <th className="al-l">Nhóm</th>
+              <th className="al-l">Mặt hàng hoặc gói</th>
+              <th>Năm trước ({adapter.vocabulary.outputUnit})</th>
+              <th>Nhu cầu dự kiến</th>
+              <th>Thực bán</th>
+              <th>Vượt công suất</th>
+              <th>Giá thực thu</th>
+              <th>{aop.capFirst(adapter.vocabulary.costOfSales)} / đơn vị</th>
+              <th>Lãi gộp / đơn vị</th>
+              <th>Doanh thu ghi nhận</th>
+            </tr>
+          </thead>
+          <tbody>
+            {company.items.map((item) => {
+              const k = aop.itemKey(item.id);
+              const blocked = result.get(`item.${k}.blocked`);
+              const estimated = item.source !== 'import' && item.source !== 'ceo';
+              return (
+                <tr key={item.id}>
+                  <td className="al-l">
+                    <strong>{item.id}</strong>
+                  </td>
+                  <td className="al-l">{item.group}</td>
+                  <td className="al-l">
+                    {item.name}{' '}
+                    {item.isNew && (
+                      <span className="aop-badge" data-tone="brand">
+                        Mới
+                      </span>
+                    )}
+                    {item.billing.mode === 'upfront' && (
+                      <span className="aop-badge" data-tone="warn">
+                        Thu trước {item.billing.serviceMonths}T
+                      </span>
+                    )}
+                  </td>
+                  <td>
+                    {estimated ? (
+                      <span title="Ước theo ngành, chưa phải số từ sổ sách">
+                        khoảng {aop.fmtNumber(roundEstimate(item.base.volume))}{' '}
+                        <span className="aop-badge" data-tone="warn">
+                          ước theo ngành
+                        </span>
+                      </span>
+                    ) : (
+                      aop.fmtNumber(item.base.volume)
+                    )}
+                  </td>
+                  <td>
+                    <NodeNumber nodeId={`item.${k}.demand`} />
+                  </td>
+                  <td>
+                    <NodeNumber nodeId={`item.${k}.volume`} />
+                  </td>
+                  <td className={blocked > 0 ? 'aop-neg' : ''}>
+                    <NodeNumber nodeId={`item.${k}.blocked`} />
+                  </td>
+                  <td>
+                    <NodeNumber nodeId={`item.${k}.price`} />
+                  </td>
+                  <td>
+                    <NodeNumber nodeId={`item.${k}.unitCost`} />
+                  </td>
+                  <td>
+                    <NodeNumber nodeId={`item.${k}.unitMargin`} />
+                  </td>
+                  <td>
+                    <NodeNumber nodeId={`item.${k}.revenue`} />
+                  </td>
+                </tr>
+              );
+            })}
+            {extraRevenue !== 0 && (
+              <tr>
+                <td className="al-l" colSpan={10}>
+                  Doanh thu thêm ngoài danh mục (theo phạm vi kế hoạch)
                 </td>
-                <td className="al-l">{item.group}</td>
-                <td className="al-l">
-                  {item.name}{' '}
-                  {item.isNew && (
-                    <span className="aop-badge" data-tone="brand">
-                      Mới
-                    </span>
-                  )}
-                  {item.billing.mode === 'upfront' && (
-                    <span className="aop-badge" data-tone="warn">
-                      Thu trước {item.billing.serviceMonths}T
-                    </span>
-                  )}
-                </td>
-                <td>{aop.fmtNumber(item.base.volume)}</td>
-                <td>
-                  <NodeNumber nodeId={`item.${k}.demand`} />
-                </td>
-                <td>
-                  <NodeNumber nodeId={`item.${k}.volume`} />
-                </td>
-                <td className={blocked > 0 ? 'aop-neg' : ''}>
-                  <NodeNumber nodeId={`item.${k}.blocked`} />
-                </td>
-                <td>
-                  <NodeNumber nodeId={`item.${k}.price`} />
-                </td>
-                <td>
-                  <NodeNumber nodeId={`item.${k}.unitCost`} />
-                </td>
-                <td>
-                  <NodeNumber nodeId={`item.${k}.unitMargin`} />
-                </td>
-                <td>
-                  <NodeNumber nodeId={`item.${k}.revenue`} />
-                </td>
+                <td>{aop.fmtMoney(extraRevenue)}</td>
               </tr>
-            );
-          })}
-          <tr className="row-tot">
-            <td className="al-l" colSpan={6}>
-              Tổng cộng toàn danh mục (khớp bảng lãi lỗ)
-            </td>
-            <td>
-              <NodeNumber nodeId="capacity.blockedUnits" />
-            </td>
-            <td colSpan={3}>
-              Lãi gộp: <NodeNumber nodeId="pl.gross" />
-            </td>
-            <td>
-              <NodeNumber nodeId="pl.revenue" />
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-  );
+            )}
+            <tr className="row-tot">
+              <td className="al-l" colSpan={6}>
+                Tổng cộng toàn danh mục (khớp bảng lãi lỗ)
+              </td>
+              <td>
+                <NodeNumber nodeId="capacity.blockedUnits" />
+              </td>
+              <td colSpan={3}>
+                Lãi gộp: <NodeNumber nodeId="pl.gross" />
+              </td>
+              <td>
+                <NodeNumber nodeId="pl.revenue" />
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        {hasEstimates && (
+          <p className="aop-note">
+            Mục có nhãn &ldquo;ước theo ngành&rdquo; là số ước theo mức phổ biến của ngành, đã làm
+            tròn. Tải sổ bán hàng lên hoặc gõ vào ô trò chuyện để thay bằng số thật.
+          </p>
+        )}
+      </div>
+    );
+  };
 
   const renderSheet2 = () => {
     const comps = aop.BRIDGE_COMPONENTS[adapter.bridgeKind];
@@ -151,10 +403,19 @@ export default function SheetView({ standaloneSheet }: { standaloneSheet?: AopSh
 
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 8,
+          }}
+        >
           <strong style={{ fontSize: 12.5 }}>{bridgeTitle}</strong>
           <span className="aop-badge" data-tone={result.get('bridge.gap') === 0 ? 'good' : 'bad'}>
-            Chênh lệch kiểm tra cộng khớp: {aop.fmtMoney(result.get('bridge.gap'), { unit: 'dong' })}
+            Chênh lệch kiểm tra cộng khớp:{' '}
+            {aop.fmtMoney(result.get('bridge.gap'), { unit: 'dong' })}
           </span>
         </div>
 
@@ -223,7 +484,9 @@ export default function SheetView({ standaloneSheet }: { standaloneSheet?: AopSh
                 <td className="al-l">Cộng gộp các khoản tăng giảm ở trên</td>
               </tr>
               <tr className="row-tot">
-                <td className="al-l">Doanh thu dự kiến cả năm (khớp bảng danh mục và bảng lãi lỗ)</td>
+                <td className="al-l">
+                  Doanh thu dự kiến cả năm (khớp bảng danh mục và bảng lãi lỗ)
+                </td>
                 <td>
                   <NodeNumber nodeId="pl.revenue" />
                 </td>
@@ -252,7 +515,10 @@ export default function SheetView({ standaloneSheet }: { standaloneSheet?: AopSh
       { label: 'Tiền đủ chi thấp nhất', id: 'cash.minRunwayMonths' },
       { label: aop.peakCapacityLabel(company.capacity.resourceName), id: 'capacity.peakUtil' },
       { label: 'Số tháng vượt công suất', id: 'capacity.breachMonths' },
-      { label: `Sản lượng vượt công suất (${adapter.vocabulary.outputUnit})`, id: 'capacity.blockedUnits' },
+      {
+        label: `Sản lượng vượt công suất (${adapter.vocabulary.outputUnit})`,
+        id: 'capacity.blockedUnits',
+      },
       { label: 'Vốn cần để mở thêm công suất', id: 'capacity.capexNeeded' },
       { label: 'Số ngưỡng vi phạm', id: 'thr.violations' },
     ];
@@ -333,7 +599,9 @@ export default function SheetView({ standaloneSheet }: { standaloneSheet?: AopSh
           <table className="aop-table" aria-label="Tải năng lực 12 tháng">
             <thead>
               <tr>
-                <th className="al-l">Năng lực {company.capacity.resourceName} ({company.capacity.unitLabel})</th>
+                <th className="al-l">
+                  Năng lực {company.capacity.resourceName} ({company.capacity.unitLabel})
+                </th>
                 {aop.MONTHS.map((m) => (
                   <th key={m}>T{m}</th>
                 ))}
@@ -341,7 +609,7 @@ export default function SheetView({ standaloneSheet }: { standaloneSheet?: AopSh
             </thead>
             <tbody>
               <tr>
-                <td className="al-l">Nhu cầu đặt hàng</td>
+                <td className="al-l">Nhu cầu cần đáp ứng</td>
                 {aop.MONTHS.map((m) => (
                   <td key={m}>
                     <NodeNumber nodeId={aop.monthId('capacity.used', m)} />
@@ -376,102 +644,113 @@ export default function SheetView({ standaloneSheet }: { standaloneSheet?: AopSh
   };
 
   const renderSheet4 = () => {
-    const q1Priority = company.calendar.find((c) => c.id === 'c_q1_priority');
+    const q1 = findQ1Priority(company.calendar);
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-        {q1Priority && (
-          <div
-            role="status"
-            style={{
-              padding: '10px 12px',
-              borderRadius: 10,
-              background: 'var(--aop-good-soft)',
-              border: '1px solid var(--aop-good-bd)',
-              color: 'var(--aop-good)',
-              fontSize: 12.5,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 8,
-              flexWrap: 'wrap',
-            }}
-          >
-            <strong>{q1Priority.label}</strong>
+        <div className="aop-q1" role="status" data-chosen={q1?.chosen ? 'true' : 'false'}>
+          {q1 ? (
+            <>
+              <strong>
+                {q1.chosen
+                  ? q1.activity.label
+                  : `Việc bắt đầu sớm nhất Quý 1: ${q1.activity.label}`}
+              </strong>
+              <span>
+                Bộ phận chủ trì: <strong>{q1.activity.dept}</strong> · {monthSpanText(q1.activity)}
+              </span>
+              {!q1.chosen && (
+                <small>
+                  Chưa chốt trọng tâm Quý 1. Gõ vào ô trò chuyện, ví dụ: &ldquo;ưu tiên quý 1 là thu
+                  hồi công nợ&rdquo;.
+                </small>
+              )}
+            </>
+          ) : (
             <span>
-              Bộ phận chủ trì: <strong>{q1Priority.dept}</strong> · Tháng {q1Priority.startMonth} đến
-              Tháng {q1Priority.endMonth}
+              Chưa có việc nào trong Quý 1. Gõ vào ô trò chuyện, ví dụ: &ldquo;ưu tiên quý 1 là thu
+              hồi công nợ&rdquo; để chốt trọng tâm.
             </span>
-          </div>
-        )}
+          )}
+        </div>
         <div className="aop-table-wrap">
           <table className="aop-table" aria-label="Kinh nghiệm rút ra từ năm trước">
-          <thead>
-            <tr>
-              <th className="al-l">Mảng việc</th>
-              <th className="al-l">Kinh nghiệm thực tế từ năm trước</th>
-              <th className="al-l">Việc cụ thể sẽ làm năm nay</th>
-              <th>Chỉ tiêu gắn kèm</th>
-            </tr>
-          </thead>
-          <tbody>
-            {company.sixP.map((row) => (
-              <tr key={row.id}>
-                <td className="al-l">
-                  <strong>{SIX_P_LABELS[row.p] ?? row.p}</strong>
-                </td>
-                <td className="al-l">{row.lesson}</td>
-                <td className="al-l">{row.action}</td>
-                <td>
-                  {row.nodeId && result.has(row.nodeId) ? (
-                    <NodeNumber nodeId={row.nodeId} />
-                  ) : (
-                    <span>Toàn danh mục</span>
-                  )}
-                </td>
+            <thead>
+              <tr>
+                <th className="al-l">Mảng việc</th>
+                <th className="al-l">Kinh nghiệm thực tế từ năm trước</th>
+                <th className="al-l">Việc cụ thể sẽ làm năm nay</th>
+                <th>Chỉ tiêu gắn kèm</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      <div className="aop-card">
-        <div className="aop-card-hd">
-          <span className="aop-card-title">Lịch phối hợp các bộ phận trong 12 tháng</span>
-        </div>
-        <div>
-          <div className="aop-gantt-row" style={{ background: 'var(--aop-subtle)', fontWeight: 700 }}>
-            <div className="aop-gantt-dept">Bộ phận và người phụ trách</div>
-            <div className="aop-gantt-track">
-              {aop.MONTHS.map((m) => (
-                <div key={m} style={{ textAlign: 'center' }}>
-                  T{m}
-                </div>
+            </thead>
+            <tbody>
+              {company.sixP.map((row) => (
+                <tr key={row.id}>
+                  <td className="al-l">
+                    <strong>{SIX_P_LABELS[row.p] ?? row.p}</strong>
+                  </td>
+                  <td className="al-l">{row.lesson}</td>
+                  <td className="al-l">{row.action}</td>
+                  <td>
+                    {row.nodeId && result.has(row.nodeId) ? (
+                      <NodeNumber nodeId={row.nodeId} />
+                    ) : (
+                      <span>Toàn danh mục</span>
+                    )}
+                  </td>
+                </tr>
               ))}
-            </div>
+            </tbody>
+          </table>
+        </div>
+
+        <div className="aop-card">
+          <div className="aop-card-hd">
+            <span className="aop-card-title">Lịch phối hợp các bộ phận trong 12 tháng</span>
           </div>
-          {company.calendar.map((act) => (
-            <div key={act.id} className="aop-gantt-row">
-              <div className="aop-gantt-dept">
-                <span>{act.dept}</span>
-                <small style={{ fontWeight: 500, color: 'var(--aop-muted)' }}>{act.owner}</small>
-              </div>
+          <div>
+            <div
+              className="aop-gantt-row"
+              style={{ background: 'var(--aop-subtle)', fontWeight: 700 }}
+            >
+              <div className="aop-gantt-dept">Bộ phận và người phụ trách</div>
               <div className="aop-gantt-track">
-                <div
-                  className="aop-gantt-bar"
-                  style={{
-                    gridColumn: `${act.startMonth} / ${act.endMonth + 1}`,
-                  }}
-                  title={`${act.label} (Tháng ${act.startMonth} đến Tháng ${act.endMonth})`}
-                >
-                  {act.label}
-                </div>
+                {aop.MONTHS.map((m) => (
+                  <div key={m} style={{ textAlign: 'center' }}>
+                    T{m}
+                  </div>
+                ))}
               </div>
             </div>
-          ))}
+            {company.calendar.map((act) => {
+              const span = monthSpanText(act);
+              return (
+                <div key={act.id} className="aop-gantt-row" data-calendar-id={act.id}>
+                  <div className="aop-gantt-dept">
+                    <span>{act.dept}</span>
+                    <small style={{ fontWeight: 500, color: 'var(--aop-muted)' }}>
+                      {act.owner}
+                    </small>
+                  </div>
+                  <div className="aop-gantt-track">
+                    {calendarSegments(act.startMonth, act.endMonth).map(([from, to], idx) => (
+                      <div
+                        key={`${from}-${to}`}
+                        className="aop-gantt-bar"
+                        style={{ gridColumn: `${from} / ${to + 1}`, gridRow: 1 }}
+                        title={`${act.label} (${span})`}
+                        aria-hidden={idx > 0 ? 'true' : undefined}
+                      >
+                        {idx === 0 ? act.label : 'tiếp'}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </div>
       </div>
-    </div>
-  );
+    );
   };
 
   const renderSheet5 = () => {
@@ -495,11 +774,10 @@ export default function SheetView({ standaloneSheet }: { standaloneSheet?: AopSh
             {aop.fmtPct(plRevenue > 0 ? totalBudgetOpex / plRevenue : 0, 1)} doanh thu)
           </span>
           <span className="aop-badge" data-tone="warn">
-            Mua sắm tài sản lớn (chi một lần, tách khỏi chi vận hành): <NodeNumber nodeId="capex.total" />
+            Mua sắm tài sản lớn (chi một lần, tách khỏi chi vận hành):{' '}
+            <NodeNumber nodeId="capex.total" />
           </span>
-          <span className="aop-badge">
-            Doanh thu bình quân: {aop.fmtMoney(revPerHead)} / người
-          </span>
+          <span className="aop-badge">Doanh thu bình quân: {aop.fmtMoney(revPerHead)} / người</span>
         </div>
 
         <div className="aop-grid-2">
@@ -591,7 +869,8 @@ export default function SheetView({ standaloneSheet }: { standaloneSheet?: AopSh
                 )}
                 <tr className="row-tot">
                   <td className="al-l" colSpan={3}>
-                    Tổng vốn mua sắm tài sản cả năm (gồm mở thêm công suất, không cộng vào chi vận hành)
+                    Tổng vốn mua sắm tài sản cả năm (gồm mở thêm công suất, không cộng vào chi vận
+                    hành)
                   </td>
                   <td>
                     <NodeNumber nodeId="capex.total" />
@@ -648,6 +927,12 @@ export default function SheetView({ standaloneSheet }: { standaloneSheet?: AopSh
 
   const renderSheet6 = () => {
     const signed = company.signedAopSnapshot;
+    const history = company.signedAopHistory ?? [];
+    const previous = history[history.length - 1];
+    const signedDate = signed ? aop.fmtDateVN(signed.signedAt) : '';
+    const cashRows = aop.CASH_STREAMS.filter((stream) =>
+      aop.MONTHS.some((m) => result.get(aop.monthId(`cash.${stream.key}`, m)) !== 0),
+    );
     const actualMonths = new Set(company.actuals.map((a) => a.month));
     const plRows: Array<{ id: string; label: string; highlight?: 'sub' | 'tot' }> = [
       { id: 'pl.revenue', label: 'Doanh thu ghi nhận', highlight: 'sub' },
@@ -655,6 +940,7 @@ export default function SheetView({ standaloneSheet }: { standaloneSheet?: AopSh
       { id: 'pl.gross', label: 'Lãi gộp', highlight: 'sub' },
       { id: 'pl.opex', label: 'Chi phí vận hành (gồm lương)' },
       { id: 'pl.depreciation', label: 'Khấu hao tài sản' },
+      ...(result.get('pl.otherIncome') ? [{ id: 'pl.otherIncome', label: 'Thu nhập khác' }] : []),
       { id: 'pl.ebit', label: 'Lợi nhuận hoạt động' },
       { id: 'pl.interest', label: 'Chi phí lãi vay' },
       { id: 'pl.tax', label: 'Thuế thu nhập doanh nghiệp' },
@@ -681,7 +967,7 @@ export default function SheetView({ standaloneSheet }: { standaloneSheet?: AopSh
             {signed ? (
               <span>
                 <strong>Bản kế hoạch đầu năm đã chốt</strong> (bởi {signed.signedBy}, ngày{' '}
-                {aop.fmtDateVN(signed.signedAt)}): Doanh thu gốc {aop.fmtMoney(signed.revenue)} · Lãi ròng gốc{' '}
+                {signedDate}): Doanh thu gốc {aop.fmtMoney(signed.revenue)} · Lãi ròng gốc{' '}
                 {aop.fmtMoney(signed.net)} · Chênh lệch dự báo hiện tại so với bản đầu năm:{' '}
                 <strong className={result.get('pl.net') - signed.net >= 0 ? 'aop-pos' : 'aop-neg'}>
                   {aop.fmtMoney(result.get('pl.net') - signed.net, { signed: true })}
@@ -689,20 +975,75 @@ export default function SheetView({ standaloneSheet }: { standaloneSheet?: AopSh
               </span>
             ) : (
               <span>
-                <strong>Chưa chốt bản kế hoạch đầu năm.</strong> Bấm &ldquo;Chốt bản kế hoạch đầu năm&rdquo; để lưu mốc gốc, sau đó bảng dự báo bên dưới sẽ tự tính chênh lệch khi số liệu thay đổi.
+                <strong>Chưa chốt bản kế hoạch đầu năm.</strong> Bấm &ldquo;Chốt bản kế hoạch đầu
+                năm&rdquo; để lưu mốc gốc, sau đó bảng dự báo bên dưới sẽ tự tính chênh lệch khi số
+                liệu thay đổi.
               </span>
             )}
           </div>
-          <button
-            type="button"
-            className="aop-btn"
-            data-variant="ceo"
-            onClick={() => signAopBaseline('CEO')}
-          >
-            <FileCheck2 size={13} aria-hidden="true" />
-            <span>{signed ? 'Chốt lại bản kế hoạch đầu năm' : 'Chốt bản kế hoạch đầu năm'}</span>
-          </button>
+          <div className="aop-bar-group">
+            {previous && !confirmResign && (
+              <button type="button" className="aop-btn" onClick={() => undoAopBaseline()}>
+                <span>Quay về mốc ngày {aop.fmtDateVN(previous.signedAt)}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              className="aop-btn"
+              data-variant="ceo"
+              aria-expanded={signed ? confirmResign : undefined}
+              onClick={() => (signed ? setConfirmResign(true) : signAopBaseline('CEO'))}
+            >
+              <FileCheck2 size={13} aria-hidden="true" />
+              <span>{signed ? 'Chốt lại bản kế hoạch đầu năm' : 'Chốt bản kế hoạch đầu năm'}</span>
+            </button>
+          </div>
         </div>
+
+        {signed && confirmResign && (
+          <div
+            className="aop-confirm"
+            role="alertdialog"
+            aria-labelledby="aop-resign-title"
+            aria-describedby="aop-resign-desc"
+            onKeyDown={(e) => {
+              if (e.key === 'Escape' && !e.nativeEvent.isComposing) {
+                e.stopPropagation();
+                setConfirmResign(false);
+              }
+            }}
+          >
+            <strong id="aop-resign-title">Thay mốc đầu năm đã chốt ngày {signedDate}?</strong>
+            <p id="aop-resign-desc">
+              Mốc hiện tại do {signed.signedBy} chốt ngày {signedDate}: doanh thu{' '}
+              {aop.fmtMoney(signed.revenue)}, lãi ròng {aop.fmtMoney(signed.net)}. Chốt lại sẽ lấy
+              số dự báo lúc này làm mốc mới và mọi cột chênh lệch tính lại từ mốc mới. Mốc ngày{' '}
+              {signedDate} vẫn được cất lại để quay về khi cần.
+            </p>
+            <div className="aop-bar-group">
+              <button
+                type="button"
+                className="aop-btn"
+                data-variant="ceo"
+                onClick={() => {
+                  signAopBaseline('CEO');
+                  setConfirmResign(false);
+                }}
+              >
+                Chốt lại mốc mới
+              </button>
+              <button
+                ref={keepBaselineRef}
+                type="button"
+                className="aop-btn"
+                data-variant="primary"
+                onClick={() => setConfirmResign(false)}
+              >
+                Giữ mốc ngày {signedDate}
+              </button>
+            </div>
+          </div>
+        )}
 
         <div className="aop-bar-group">
           <span className="aop-badge" data-tone="good">
@@ -747,7 +1088,11 @@ export default function SheetView({ standaloneSheet }: { standaloneSheet?: AopSh
                   <tr
                     key={row.id}
                     className={
-                      row.highlight === 'tot' ? 'row-tot' : row.highlight === 'sub' ? 'row-sub' : undefined
+                      row.highlight === 'tot'
+                        ? 'row-tot'
+                        : row.highlight === 'sub'
+                          ? 'row-sub'
+                          : undefined
                     }
                   >
                     <td className="al-l">{row.label}</td>
@@ -784,7 +1129,9 @@ export default function SheetView({ standaloneSheet }: { standaloneSheet?: AopSh
           <table className="aop-table" aria-label="Đường tiền mặt cuốn chiếu 12 tháng">
             <thead>
               <tr>
-                <th className="al-l">Dòng tiền 12 tháng (số liệu đến {aop.fmtDateVN(company.asOf)})</th>
+                <th className="al-l">
+                  Dòng tiền 12 tháng (số liệu đến {aop.fmtDateVN(company.asOf)})
+                </th>
                 {aop.MONTHS.map((m) => (
                   <th key={m}>
                     T{m} ({actualMonths.has(m) ? 'Đã chốt' : 'Dự báo'})
@@ -793,46 +1140,16 @@ export default function SheetView({ standaloneSheet }: { standaloneSheet?: AopSh
               </tr>
             </thead>
             <tbody>
-              <tr>
-                <td className="al-l">Tiền từ vận hành</td>
-                {aop.MONTHS.map((m) => (
-                  <td key={m}>
-                    <NodeNumber nodeId={aop.monthId('cash.operating.recurring', m)} signed />
-                  </td>
-                ))}
-              </tr>
-              <tr>
-                <td className="al-l">Vốn lưu động theo tăng trưởng</td>
-                {aop.MONTHS.map((m) => (
-                  <td key={m}>
-                    <NodeNumber nodeId={aop.monthId('cash.workingCapital.recurring', m)} signed />
-                  </td>
-                ))}
-              </tr>
-              <tr>
-                <td className="al-l">Vốn lưu động một lần (đổi hạn nợ và tồn kho)</td>
-                {aop.MONTHS.map((m) => (
-                  <td key={m}>
-                    <NodeNumber nodeId={aop.monthId('cash.workingCapital.oneOff', m)} signed />
-                  </td>
-                ))}
-              </tr>
-              <tr>
-                <td className="al-l">Tiền khách đóng trước chưa ghi nhận</td>
-                {aop.MONTHS.map((m) => (
-                  <td key={m}>
-                    <NodeNumber nodeId={aop.monthId('cash.deferredRevenueIn.recurring', m)} signed />
-                  </td>
-                ))}
-              </tr>
-              <tr>
-                <td className="al-l">Chi mua sắm tài sản lớn (một lần)</td>
-                {aop.MONTHS.map((m) => (
-                  <td key={m}>
-                    <NodeNumber nodeId={aop.monthId('cash.capex.oneOff', m)} signed />
-                  </td>
-                ))}
-              </tr>
+              {cashRows.map((stream) => (
+                <tr key={stream.key}>
+                  <td className="al-l">{CASH_ROW_LABELS[stream.key] ?? stream.label}</td>
+                  {aop.MONTHS.map((m) => (
+                    <td key={m}>
+                      <NodeNumber nodeId={aop.monthId(`cash.${stream.key}`, m)} signed />
+                    </td>
+                  ))}
+                </tr>
+              ))}
               <tr className="row-sub">
                 <td className="al-l">Dòng tiền ròng trong tháng</td>
                 {aop.MONTHS.map((m) => (
@@ -860,10 +1177,12 @@ export default function SheetView({ standaloneSheet }: { standaloneSheet?: AopSh
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       <div className="aop-bar-group">
         <span className="aop-badge" data-tone="brand">
-          Tổng cộng {company.riskOpps.length} tình huống ({company.riskOpps.filter((r) => r.on).length} đang bật thử)
+          Tổng cộng {company.riskOpps.length} tình huống (
+          {company.riskOpps.filter((r) => r.on).length} đang bật thử)
         </span>
         <span className="aop-badge" data-tone={result.get('risk.net') >= 0 ? 'good' : 'bad'}>
-          Tác động ròng lên lãi ròng khi bật: <NodeNumber nodeId="risk.net" signed />
+          Cộng dồn ảnh hưởng lên lãi ròng của các tình huống đang bật:{' '}
+          <NodeNumber nodeId="risk.net" signed />
         </span>
       </div>
 
@@ -924,10 +1243,13 @@ export default function SheetView({ standaloneSheet }: { standaloneSheet?: AopSh
       </div>
 
       <div className="aop-table-wrap">
-        <table className="aop-table" aria-label="Bảng 5 ngưỡng an toàn bắt buộc">
+        <table
+          className="aop-table"
+          aria-label={`Bảng ${company.thresholds.length} ngưỡng an toàn bắt buộc`}
+        >
           <thead>
             <tr>
-              <th className="al-l">5 ngưỡng an toàn của doanh nghiệp</th>
+              <th className="al-l">{company.thresholds.length} ngưỡng an toàn của doanh nghiệp</th>
               <th>Điều kiện</th>
               <th>Giá trị hiện tại</th>
               <th className="al-l">Trạng thái</th>
@@ -936,7 +1258,6 @@ export default function SheetView({ standaloneSheet }: { standaloneSheet?: AopSh
           <tbody>
             {company.thresholds.map((thr) => {
               const ok = result.get(`thr.${thr.id}.ok`) === 1;
-              const isPct = thr.unit === '%' || thr.unit === 'ratio';
               return (
                 <tr key={thr.id} data-threshold-id={thr.id} title={thr.reason}>
                   <td className="al-l">
@@ -950,24 +1271,7 @@ export default function SheetView({ standaloneSheet }: { standaloneSheet?: AopSh
                     )}
                   </td>
                   <td>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                      <span>{thr.op}</span>
-                      <input
-                        type="number"
-                        className="aop-input"
-                        style={{ width: 78, textAlign: 'right', padding: '3px 6px' }}
-                        step={isPct ? 1 : 0.5}
-                        aria-label={`Ngưỡng ${thr.label}`}
-                        value={isPct ? Math.round(thr.limit * 1000) / 10 : thr.limit}
-                        onChange={(e) => {
-                          const raw = Number(e.target.value);
-                          if (Number.isFinite(raw)) {
-                            updateThresholdLimit(thr.id, isPct ? raw / 100 : raw);
-                          }
-                        }}
-                      />
-                      <small>{isPct ? '%' : thr.unit}</small>
-                    </span>
+                    <ThresholdInput thr={thr} onCommit={updateThresholdLimit} />
                   </td>
                   <td>
                     <NodeNumber nodeId={`thr.${thr.id}.value`} />
@@ -997,16 +1301,12 @@ export default function SheetView({ standaloneSheet }: { standaloneSheet?: AopSh
   return (
     <section
       className="aop-card"
-      aria-label={
-        standaloneSheet
-          ? currentTab.title
-          : 'Bảng số liệu kế hoạch năm 7 trang liên kết'
-      }
+      aria-label={standaloneSheet ? currentTitle : 'Bảng số liệu kế hoạch năm 7 trang liên kết'}
     >
       <div className="aop-card-hd">
         {standaloneSheet ? (
           <div>
-            <span className="aop-card-title">{currentTab.title}</span>
+            <span className="aop-card-title">{currentTitle}</span>
             <div style={{ fontSize: 11.8, color: 'var(--aop-muted)', marginTop: 2 }}>
               Bảng số liệu độc lập · Liên kết trực tiếp với toàn bộ các tài liệu còn lại
             </div>
@@ -1042,9 +1342,7 @@ export default function SheetView({ standaloneSheet }: { standaloneSheet?: AopSh
       </div>
 
       <div className="aop-card-body">
-        {!standaloneSheet && (
-          <div style={{ fontSize: 13.5, fontWeight: 800 }}>{currentTab.title}</div>
-        )}
+        {!standaloneSheet && <div style={{ fontSize: 13.5, fontWeight: 800 }}>{currentTitle}</div>}
         {viewSheet === 1 && renderSheet1()}
         {viewSheet === 2 && renderSheet2()}
         {viewSheet === 3 && renderSheet3()}

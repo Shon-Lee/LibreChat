@@ -280,8 +280,10 @@ describe('Unified AOP 5-Workspace & 7-Sheet DAG UI', () => {
 
     const eduT4Row = container.querySelector('tr[data-threshold-id="t4"]') as HTMLElement;
     expect(eduT4Row).toHaveTextContent('Học phí thu trước không vượt 75% tiền mặt đang có');
-    const t4Input = eduT4Row.querySelector('input[type="number"]') as HTMLInputElement;
+    const t4Input = within(eduT4Row).getByRole('textbox');
     fireEvent.change(t4Input, { target: { value: '45' } });
+    expect(eduT4Row).toHaveTextContent('Học phí thu trước không vượt 75% tiền mặt đang có');
+    fireEvent.blur(t4Input);
     expect(eduT4Row).toHaveTextContent('Học phí thu trước không vượt 45% tiền mặt đang có');
     expect(eduT4Row).toHaveTextContent('55%');
 
