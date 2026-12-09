@@ -409,6 +409,18 @@
   flex: none;
   margin-top: 2px;
 }
+.cos-failed {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  max-width: 560px;
+  margin: 64px auto;
+  padding: 0 16px;
+}
+.cos-failed p {
+  margin: 4px 0 0;
+}
 .cos-input,
 .cos-select {
   width: 100%;

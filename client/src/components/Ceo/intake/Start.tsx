@@ -1,0 +1,231 @@
+import { useRef, useState } from 'react';
+import { aop } from 'librechat-data-provider';
+import { Paperclip, ArrowRight, FileSpreadsheet, X } from 'lucide-react';
+import type { AttachedIntakeFilePayload } from '../aop';
+import { readIntakeFile } from './files';
+import { BrandButton, isComposing } from './parts';
+import { useAopGraph } from '../aop';
+
+const SAMPLE_STORY =
+  'Chuỗi cửa hàng gia dụng Minh Tâm ở TP.HCM, 18 nhân viên, doanh thu năm ngoái 14 tỷ';
+
+/** Screen 01: one composer for a website, a file or a few sentences about the company. */
+export default function Start() {
+  const {
+    company,
+    intakeV2,
+    setIntakeOpen,
+    startNewIntakeReset,
+    submitFrontDoorInput,
+    openReturningHome,
+  } = useAopGraph();
+
+  const [draft, setDraft] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [dragActive, setDragActive] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [attached, setAttached] = useState<AttachedIntakeFilePayload | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const doneCount = aop.countConfirmedArtifacts(intakeV2.artifacts);
+  const hasSaved = intakeV2.isUserSaved || doneCount > 0;
+  const savedLabel = hasSaved
+    ? `Tài liệu đã chốt (${doneCount}/${aop.TOTAL_ARTIFACTS})`
+    : `Xem mẫu đã hoàn tất (${aop.TOTAL_ARTIFACTS}/${aop.TOTAL_ARTIFACTS})`;
+
+  const takeFile = async (file: File) => {
+    setError(null);
+    const parsed = await readIntakeFile(file, company.id, intakeV2.profile);
+    if (!parsed.ok) {
+      setAttached(null);
+      setError(parsed.error);
+      return;
+    }
+    setAttached({
+      name: file.name,
+      extractedFacts: parsed.extractedFacts,
+      tabularRows: parsed.tabularRows,
+      summaryNote: parsed.summaryNote,
+    });
+  };
+
+  const submit = async (overrideText?: string) => {
+    const text = overrideText ?? draft;
+    setBusy(true);
+    setError(null);
+    const out = await submitFrontDoorInput(text, overrideText !== undefined ? null : attached);
+    setBusy(false);
+    if (!out.ok) {
+      setError(out.error);
+      return;
+    }
+    setDraft('');
+    setAttached(null);
+  };
+
+  return (
+    <div className="ci-root" data-intake-stage="start">
+      <header className="ci-topbar" data-bordered="false">
+        <BrandButton onClick={startNewIntakeReset} />
+        <div className="ci-topbar-right">
+          <button
+            type="button"
+            className="ci-ghost-link"
+            onClick={() => openReturningHome(!hasSaved)}
+          >
+            {savedLabel}
+          </button>
+        </div>
+      </header>
+
+      <main className="ci-start-stage">
+        <div className="ci-start-center">
+          <div className="ci-start-heading">
+            <h1>Bắt đầu kế hoạch năm bằng một cuộc trò chuyện</h1>
+            <p>
+              Quân sư tự đọc thông tin công khai, hỏi nốt vài con số còn thiếu rồi lần lượt dựng
+              từng bảng điều hành và kế hoạch năm cùng anh/chị.
+            </p>
+          </div>
+
+          <form
+            className="ci-composer-card"
+            data-drag={dragActive ? 'true' : 'false'}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragActive(true);
+            }}
+            onDragLeave={() => setDragActive(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragActive(false);
+              const file = e.dataTransfer.files?.[0];
+              if (file) {
+                void takeFile(file);
+              }
+            }}
+            onSubmit={(e) => {
+              e.preventDefault();
+              void submit();
+            }}
+          >
+            <label htmlFor="ci-frontdoor-input" className="sr-only">
+              Dán website, gửi file, hoặc kể về công ty anh/chị
+            </label>
+            <textarea
+              id="ci-frontdoor-input"
+              className="ci-composer-textarea"
+              spellCheck={false}
+              placeholder="Dán website, gửi file, hoặc kể về công ty anh/chị..."
+              value={draft}
+              onChange={(e) => {
+                setDraft(e.target.value);
+                setError(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey && !isComposing(e)) {
+                  e.preventDefault();
+                  void submit();
+                }
+              }}
+            />
+
+            {attached && (
+              <div className="ci-attached-pill">
+                <FileSpreadsheet size={14} aria-hidden="true" />
+                <span>
+                  <strong>{attached.name}</strong> · {attached.summaryNote}
+                </span>
+                <button
+                  type="button"
+                  className="ci-icon-btn"
+                  aria-label="Gỡ tệp đính kèm"
+                  onClick={() => setAttached(null)}
+                >
+                  <X size={13} aria-hidden="true" />
+                </button>
+              </div>
+            )}
+
+            {error && (
+              <div className="ci-alert" role="alert">
+                {error}
+              </div>
+            )}
+
+            <div className="ci-composer-tools">
+              <input
+                ref={fileInputRef}
+                type="file"
+                className="sr-only"
+                accept=".xlsx,.xls,.csv,.tsv,.txt,.pdf"
+                aria-label="Đính kèm tệp Excel, CSV, TSV hoặc sổ MISA"
+                tabIndex={-1}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) {
+                    void takeFile(file);
+                  }
+                  e.target.value = '';
+                }}
+              />
+              <button
+                type="button"
+                className="ci-btn ci-btn-sm"
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <Paperclip size={13} aria-hidden="true" />
+                <span>Gửi file Excel (.xlsx), CSV hoặc sổ MISA</span>
+              </button>
+              <span className="ci-composer-hint">Thả tệp vào ô (với PDF hãy gõ số chính)</span>
+              <div className="ci-composer-actions">
+                <button type="submit" className="ci-btn ci-btn-primary" disabled={busy}>
+                  <span>{busy ? 'Đang đọc...' : 'Bắt đầu cùng quân sư'}</span>
+                  <ArrowRight size={14} aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          </form>
+
+          <div className="ci-example-row">
+            <span>Thử ví dụ mẫu:</span>
+            <button
+              type="button"
+              className="ci-text-link"
+              onClick={() => void submit('baobiphuan.vn')}
+            >
+              baobiphuan.vn
+            </button>
+            <span className="ci-example-sep" aria-hidden="true">
+              ·
+            </span>
+            <button
+              type="button"
+              className="ci-text-link"
+              onClick={() => void submit('anhngusaomai.edu.vn')}
+            >
+              anhngusaomai.edu.vn
+            </button>
+            <span className="ci-example-sep" aria-hidden="true">
+              ·
+            </span>
+            <button
+              type="button"
+              className="ci-text-link"
+              onClick={() => void submit(SAMPLE_STORY)}
+            >
+              lời kể mẫu
+            </button>
+          </div>
+          <button
+            type="button"
+            className="ci-text-link ci-books-link"
+            onClick={() => setIntakeOpen(true)}
+          >
+            Đã có sẵn sổ sách? Điền 8 thông tin hoặc tải sổ MISA
+          </button>
+        </div>
+      </main>
+    </div>
+  );
+}

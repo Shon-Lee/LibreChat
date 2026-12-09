@@ -11,7 +11,7 @@ const SCENARIO_OPTIONS: Array<{ id: ScenarioId; label: string }> = [
   { id: 'custom', label: 'Của tôi' },
 ];
 
-export default function ScenarioBar() {
+export default function ScenarioBar({ hideLensToggle = false }: { hideLensToggle?: boolean } = {}) {
   const {
     company,
     scenarioId,
@@ -77,28 +77,30 @@ export default function ScenarioBar() {
           ))}
         </div>
 
-        <div className="aop-seg" role="group" aria-label="Chọn góc nhìn">
-          <button
-            type="button"
-            className="aop-seg-btn"
-            data-active={lens === 'decision' ? 'true' : undefined}
-            aria-pressed={lens === 'decision'}
-            onClick={() => setLens('decision')}
-          >
-            <Layers size={13} aria-hidden="true" style={{ marginRight: 4, verticalAlign: -2 }} />
-            Tổng quan
-          </button>
-          <button
-            type="button"
-            className="aop-seg-btn"
-            data-active={lens === 'sheet' ? 'true' : undefined}
-            aria-pressed={lens === 'sheet'}
-            onClick={() => setLens('sheet')}
-          >
-            <Table2 size={13} aria-hidden="true" style={{ marginRight: 4, verticalAlign: -2 }} />
-            Số liệu chi tiết
-          </button>
-        </div>
+        {!hideLensToggle && (
+          <div className="aop-seg" role="group" aria-label="Chọn góc nhìn">
+            <button
+              type="button"
+              className="aop-seg-btn"
+              data-active={lens === 'decision' ? 'true' : undefined}
+              aria-pressed={lens === 'decision'}
+              onClick={() => setLens('decision')}
+            >
+              <Layers size={13} aria-hidden="true" style={{ marginRight: 4, verticalAlign: -2 }} />
+              Tổng quan
+            </button>
+            <button
+              type="button"
+              className="aop-seg-btn"
+              data-active={lens === 'sheet' ? 'true' : undefined}
+              aria-pressed={lens === 'sheet'}
+              onClick={() => setLens('sheet')}
+            >
+              <Table2 size={13} aria-hidden="true" style={{ marginRight: 4, verticalAlign: -2 }} />
+              Số liệu chi tiết
+            </button>
+          </div>
+        )}
 
         <button
           type="button"

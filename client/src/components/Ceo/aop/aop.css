@@ -244,6 +244,8 @@
   font-weight: 800;
   color: var(--aop-ink);
 }
+.aop-kpi-val[data-tone="good"] { color: var(--aop-good); }
+.aop-kpi-val[data-tone="bad"] { color: var(--aop-bad); }
 .aop-kpi-sub {
   font-size: 11.2px;
   color: var(--aop-muted);

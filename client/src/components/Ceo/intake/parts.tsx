@@ -1,0 +1,65 @@
+import { aop } from 'librechat-data-provider';
+import type { KeyboardEvent } from 'react';
+import { CEO_PRODUCT_NAME } from '../paths';
+
+export function BrandButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" className="ci-brand-btn" onClick={onClick}>
+      <span className="ci-brand-mark" aria-hidden="true">
+        S
+      </span>
+      <span>{CEO_PRODUCT_NAME}</span>
+    </button>
+  );
+}
+
+export function AdvisorLabel({ text }: { text: string }) {
+  return (
+    <div className="ci-advisor-name">
+      <span className="ci-advisor-dot" aria-hidden="true" />
+      <span>{text}</span>
+    </div>
+  );
+}
+
+/** Sources that are simulated or estimated read as "check this" (amber); the owner's own input reads as settled (green). */
+export function sourceTone(source: string): 'warn' | 'good' {
+  return /Ước|Mô phỏng|mẫu/i.test(source) ? 'warn' : 'good';
+}
+
+export function formatFactValue(key: aop.FactKey, entry: aop.FactEntry): string {
+  if (entry.value === null || entry.value === '') {
+    return 'Chưa có';
+  }
+  if (key === 'name' || typeof entry.value === 'string') {
+    return String(entry.value);
+  }
+  const num = entry.value;
+  if (key === 'staff') {
+    return `${aop.fmtNumber(num, 0)} ${entry.unit}`;
+  }
+  const digits = num !== 0 && Math.abs(num) < 1 ? 2 : 1;
+  return `${aop.fmtNumber(num, digits)}${entry.unit === '%' ? '%' : ` ${entry.unit}`}`;
+}
+
+export function greetingFor(date: Date): string {
+  const hour = date.getHours();
+  if (hour < 11) {
+    return 'Chào buổi sáng';
+  }
+  if (hour < 14) {
+    return 'Chào buổi trưa';
+  }
+  if (hour < 18) {
+    return 'Chào buổi chiều';
+  }
+  return 'Chào buổi tối';
+}
+
+/**
+ * True while an input method (Telex/VNI or other IME) is still composing a word: the Enter that
+ * commits the word must not also send the form. Safari reports that Enter with keyCode 229.
+ */
+export function isComposing(e: KeyboardEvent<HTMLElement>): boolean {
+  return e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229;
+}

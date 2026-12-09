@@ -9,7 +9,18 @@ export default function WhatChangedBar() {
   }
 
   const movedHeadline = lastDelta.headline.filter((d) => Math.abs(d.delta) > 1e-9);
-  const topThree = (movedHeadline.length > 0 ? movedHeadline : lastDelta.changed).slice(0, 3);
+  const candidates = movedHeadline.length > 0 ? movedHeadline : lastDelta.changed;
+  const seenLabels = new Set<string>();
+  const topThree = candidates
+    .filter((item) => {
+      const sig = `${item.label}|${formatNodeValue(item.before, item.unit)}|${formatNodeValue(item.after, item.unit)}`;
+      if (seenLabels.has(sig)) {
+        return false;
+      }
+      seenLabels.add(sig);
+      return true;
+    })
+    .slice(0, 3);
 
   return (
     <div className="aop-delta-bar" role="status" aria-label="Điều gì vừa đổi">

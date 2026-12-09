@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { foldVietnamese, resolveCeoCompanyFinancials } from 'librechat-data-provider';
+import { foldVietnamese, resolveCeoCompanyFinancials, aop } from 'librechat-data-provider';
 import {
   ChevronRight,
+  Circle,
+  CircleCheck,
+  CircleDot,
   Compass,
   Database,
   Filter,
@@ -20,11 +23,14 @@ import {
 } from 'lucide-react';
 import type { CeoCompany, CeoFunctionKey, CeoOverview } from 'librechat-data-provider';
 import type { MouseEvent, ReactNode } from 'react';
+import type { AopGraphContextValue } from './aop';
 import type { CeoRoute } from './paths';
 import { useCeoDocsQuery, useCeoThreadsQuery } from '~/data-provider';
 import { CEO_PRODUCT_NAME, chatPath, PLAN_PATHS } from './paths';
 import { INDUSTRY_SHORT, formatDate } from './format';
+import { useOptionalAopGraph } from './aop';
 import { useLocalize } from '~/hooks';
+import './intake/intake.css';
 
 const PIN_KEY = 'cos-lg-pinned';
 const LEAVE_GRACE_MS = 280;
@@ -106,6 +112,151 @@ export const FN_ACCENT: Record<CeoFunctionKey, string> = {
   people: '#9A3412',
 };
 
+function ArtifactProgressSidebar({
+  aopCtx,
+  onOpenSettings,
+}: {
+  aopCtx: AopGraphContextValue;
+  onOpenSettings: () => void;
+}) {
+  const {
+    company: aopCompany,
+    intakeV2,
+    selectStudioArtifact,
+    openReturningHome,
+    openIntakeEditorFromStudio,
+    setIntakeOpen,
+    startNewIntakeReset,
+  } = aopCtx;
+  const doneCount = aop.countConfirmedArtifacts(intakeV2.artifacts);
+
+  const renderGroup = (groupKey: 'decision' | 'sheets', groupLabel: string) => {
+    const items = aop.ARTIFACT_CATALOG.filter((m) => m.group === groupKey);
+    const groupDone = items.filter((m) => intakeV2.artifacts[m.id].status === 'confirmed').length;
+
+    return (
+      <div className="ci-sb-group" role="group" aria-label={groupLabel}>
+        <div className="ci-sb-group-hd">
+          <span>{groupLabel}</span>
+          <span className="ci-num">
+            {groupDone}/{items.length}
+          </span>
+        </div>
+        <div className="ci-sb-list">
+          {items.map((m) => {
+            const st = intakeV2.artifacts[m.id];
+            const isSelected =
+              intakeV2.stage === 'studio' && intakeV2.activeArtifactId === m.id;
+            return (
+              <button
+                key={m.id}
+                type="button"
+                className="ci-sb-item"
+                data-select-artifact={m.id}
+                data-selected={isSelected ? 'true' : 'false'}
+                data-status={st.status}
+                title={m.fullTitle}
+                onClick={() => selectStudioArtifact(m.id)}
+              >
+                <span className="ci-sb-item-main">
+                  {st.status === 'confirmed' ? (
+                    <CircleCheck size={15} className="ci-sb-ico ci-sb-ico-done" aria-hidden="true" />
+                  ) : st.status === 'reviewing' || st.status === 'questioning' ? (
+                    <CircleDot size={15} className="ci-sb-ico ci-sb-ico-work" aria-hidden="true" />
+                  ) : (
+                    <Circle size={9} strokeWidth={3} className="ci-sb-ico ci-sb-ico-pending" aria-hidden="true" />
+                  )}
+                  <span className="ci-sb-item-title">{m.shortTitle}</span>
+                </span>
+                {st.status === 'confirmed' ? (
+                  <span className="ci-sb-date ci-num">
+                    {st.confirmedAt ?? intakeV2.savedAt}
+                  </span>
+                ) : st.status === 'reviewing' ? (
+                  <span className="ci-sb-tag" data-tone="work">đang rà</span>
+                ) : st.status === 'questioning' ? (
+                  <span className="ci-sb-tag" data-tone="work">đang làm</span>
+                ) : (
+                  <span className="ci-sb-tag">chưa làm</span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <aside
+      className="ci-art-sidebar"
+      aria-label="Danh sách tài liệu đã làm và chưa làm"
+    >
+      <div className="ci-sb-top">
+        <div className="ci-sb-brand-row">
+          <button
+            type="button"
+            className="ci-brand-btn"
+            onClick={() => openReturningHome(false)}
+          >
+            <span className="ci-brand-mark">S</span>
+            <span>{CEO_PRODUCT_NAME}</span>
+          </button>
+          <button
+            type="button"
+            className="ci-icon-btn"
+            aria-label="Cài đặt doanh nghiệp"
+            title="Cài đặt doanh nghiệp"
+            onClick={onOpenSettings}
+          >
+            <Settings size={15} aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="ci-sb-company-box">
+          <div className="ci-sb-company-name">{aopCompany.name}</div>
+          <div className="ci-sb-company-sub">
+            Đã hoàn tất{' '}
+            <strong className="ci-num">
+              {doneCount}/{aop.TOTAL_ARTIFACTS}
+            </strong>{' '}
+            tài liệu
+          </div>
+        </div>
+      </div>
+
+      <div className="ci-sb-scroll">
+        {renderGroup('decision', 'Góc nhìn điều hành')}
+        {renderGroup('sheets', 'Kế hoạch năm (7 bảng)')}
+      </div>
+
+      <div className="ci-sb-foot">
+        <button
+          type="button"
+          className="ci-sb-foot-btn"
+          onClick={openIntakeEditorFromStudio}
+        >
+          8 thông tin gốc
+        </button>
+        <button
+          type="button"
+          className="ci-sb-foot-btn"
+          onClick={() => setIntakeOpen(true)}
+        >
+          Sổ sách
+        </button>
+        <button
+          type="button"
+          className="ci-sb-foot-btn"
+          onClick={startNewIntakeReset}
+        >
+          + Mới
+        </button>
+      </div>
+    </aside>
+  );
+}
+
 function NavItem({
   href,
   active,
@@ -181,6 +332,7 @@ export default function LiquidSidebar({
   const localize = useLocalize();
   const navigate = useNavigate();
   const { pathname } = useLocation();
+  const aopCtx = useOptionalAopGraph();
   const copy = useMemo(() => ({ ...SIDEBAR_LABELS, ...labels }), [labels]);
   const [pinned, setPinned] = useState(readPinned);
   const [hovered, setHovered] = useState(false);
@@ -386,6 +538,13 @@ export default function LiquidSidebar({
     view === 'org';
 
   const newChatActive = route.screen === 'chat' && !route.threadId && pathname === chatPath();
+
+  if (aopCtx && route.screen === 'chat' && !route.threadId) {
+    if (aopCtx.intakeV2.stage === 'start' || aopCtx.intakeV2.stage === 'intake') {
+      return null;
+    }
+    return <ArtifactProgressSidebar aopCtx={aopCtx} onOpenSettings={onOpenSettings} />;
+  }
 
   return (
     <>

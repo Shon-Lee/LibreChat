@@ -1,12 +1,14 @@
 export {
   AopGraphProvider,
   useAopGraph,
+  useOptionalAopGraph,
   useNode,
   formatNodeValue,
 } from './GraphProvider';
 export type {
   AopGraphContextValue,
   AopSheetIndex,
+  AttachedIntakeFilePayload,
   NodeReading,
   UnifiedPlanSpace,
   WorkspaceLens,
@@ -19,5 +21,6 @@ export { default as SheetView, SHEET_TABS } from './SheetView';
 export { default as ChallengeBox } from './ChallengeBox';
 export { default as NodeInspectorDrawer } from './NodeInspectorDrawer';
 export { default as DataIntakeModal } from './DataIntakeModal';
+export { default as PlanBoundary, PlanCheckpoint } from './Boundary';
 export { default as NodeNumber } from './NodeNumber';
 export * from './companyBridge';

@@ -61,9 +61,12 @@ import {
   AopGraphProvider,
   AopWorkspaceShell,
   DataIntakeModal,
+  PlanBoundary,
+  PlanCheckpoint,
   useAopGraph,
 } from './aop';
 import type { UnifiedPlanSpace } from './aop';
+import { CeoChatIntakeStudio } from './intake';
 import './ceo-v1.css';
 
 const LAST_THREAD_KEY = 'cos-last-thread';
@@ -85,11 +88,7 @@ function isUnifiedAopView(view: PlanViewKey): view is UnifiedPlanSpace {
 function ChatIntakeButton() {
   const { setIntakeOpen } = useAopGraph();
   return (
-    <button
-      type="button"
-      className="cos-btn cos-btn-sm"
-      onClick={() => setIntakeOpen(true)}
-    >
+    <button type="button" className="cos-btn cos-btn-sm" onClick={() => setIntakeOpen(true)}>
       <Upload size={14} aria-hidden="true" />
       <span className="cos-hide-phone">Nạp dữ liệu (5 phút)</span>
     </button>
@@ -746,149 +745,158 @@ function Shell({
       setTheme={setTheme}
       toggleTheme={toggleTheme}
     >
-      <AopGraphProvider hostCompany={company}>
-        <div
-          className="cos"
-          data-cos-theme={theme}
-          data-screen={route.screen}
-          data-canvas={canvasOpen ? 'open' : undefined}
-          data-font={largeFont ? 'large' : undefined}
-        >
-        <a href="#cos-main-workspace" className="cos-skip-link">
-          {localize('com_cos_skip_link')}
-        </a>
-        <LiquidSidebar
-          company={company}
-          route={route}
-          overview={overview.data}
-          lastThreadId={readLastThread()}
-          largeFont={largeFont}
-          onToggleLargeFont={toggleLargeFont}
-          onOpenSettings={() => setSettings(true)}
-          companies={companies}
-          onSelectCompany={onSelectCompany}
-          onOpenNewCompany={() => setNewCompanyOpen(true)}
-          onNewChat={() => navigate(chatPath())}
-          flowsHref={PLAN_PATHS.flows}
-          flowsCount={unresolvedGapCount}
-          flowsActive={route.screen === 'plan' && (route.view === 'flows' || route.view === 'week')}
-        />
-        <div className="cos-main" id="cos-main-workspace">
-          {route.screen === 'plan' ? (
-            <header className="cos-top cos-top-plan">
-              <div className="cos-company">
-                <h1>
-                  {isUnifiedAopView(route.view)
-                    ? UNIFIED_SPACE_TITLES[route.view]
-                    : localize(VIEW_TITLE[route.view])}
-                </h1>
-                <small title={company.name}>{company.name}</small>
-              </div>
-              {!isUnifiedAopView(route.view) && <PlanTabs view={route.view} />}
-              <div className="cos-top-actions">
-                {companyModeSwitch}
-                {themeToggle}
-                <button
-                  type="button"
-                  className="cos-btn cos-btn-sm cos-btn-pri"
-                  onClick={() => askAdvisor('')}
-                >
-                  <Plus size={15} aria-hidden="true" />
-                  <span className="cos-phone-sr">{localize('com_cos_ask_advisor')}</span>
-                </button>
-                {settingsPhone}
-              </div>
-            </header>
-          ) : (
-            <header className="cos-top">
-              <button
-                type="button"
-                className="cos-icon-btn cos-history-toggle"
-                onClick={() => setHistoryOpen(!historyOpen)}
-                aria-expanded={historyOpen}
-                aria-label={localize('com_cos_history')}
-              >
-                <History size={18} aria-hidden="true" />
-              </button>
-              <div className="cos-company">
-                <h1 title={company.name}>{company.name}</h1>
-                <small>{localize('com_cos_top_chat_sub')}</small>
-              </div>
-              <div className="cos-top-actions">
-                <ChatIntakeButton />
-                {companyModeSwitch}
-                {themeToggle}
-                <button
-                  type="button"
-                  className="cos-btn cos-btn-sm"
-                  onClick={() => navigate(chatPath())}
-                  aria-label={localize('com_cos_new_chat_sr')}
-                >
-                  <Plus size={15} aria-hidden="true" />
-                  <span className="cos-hide-phone">{localize('com_cos_new_chat')}</span>
-                </button>
-                {settingsPhone}
-              </div>
-            </header>
-          )}
-          {overview.isError && (
-            <div className="cos-banner cos-banner-error cos-banner-top" role="alert">
-              <span className="cos-grow">{localize('com_cos_overview_error')}</span>
-              <button
-                type="button"
-                className="cos-btn cos-btn-sm"
-                onClick={() => overview.refetch()}
-              >
-                {localize('com_cos_retry')}
-              </button>
-            </div>
-          )}
-          {route.screen === 'chat' ? (
-            <ChatScreen
-              key={route.threadId ?? 'new'}
-              threadId={route.threadId}
+      <PlanBoundary companyId={company.id} theme={theme}>
+        <AopGraphProvider hostCompany={company}>
+          <PlanCheckpoint companyId={company.id} />
+          <div
+            className="cos"
+            data-cos-theme={theme}
+            data-screen={route.screen}
+            data-canvas={canvasOpen ? 'open' : undefined}
+            data-font={largeFont ? 'large' : undefined}
+          >
+            <a href="#cos-main-workspace" className="cos-skip-link">
+              {localize('com_cos_skip_link')}
+            </a>
+            <LiquidSidebar
+              company={company}
+              route={route}
               overview={overview.data}
-              historyOpen={historyOpen}
-              onHistoryOpen={setHistoryOpen}
-              takePending={takePending}
+              lastThreadId={readLastThread()}
+              largeFont={largeFont}
+              onToggleLargeFont={toggleLargeFont}
+              onOpenSettings={() => setSettings(true)}
+              companies={companies}
+              onSelectCompany={onSelectCompany}
+              onOpenNewCompany={() => setNewCompanyOpen(true)}
+              onNewChat={() => navigate(chatPath())}
+              flowsHref={PLAN_PATHS.flows}
+              flowsCount={unresolvedGapCount}
+              flowsActive={
+                route.screen === 'plan' && (route.view === 'flows' || route.view === 'week')
+              }
             />
-          ) : (
-            <main className="cos-plan">
-              <PlanScreen route={route} overview={overview.data} />
-            </main>
-          )}
-        </div>
-        <nav className="cos-bottombar" aria-label={localize('com_cos_nav_label')}>
-          {phoneNav}
-        </nav>
-        {settings && (
-          <SettingsDialog
-            company={company}
-            companies={companies}
-            onSelectCompany={onSelectCompany}
-            onOpenNewCompany={() => setNewCompanyOpen(true)}
-            onOpenEngine={() => setEngineOpen(true)}
-            onClose={() => setSettings(false)}
-          />
-        )}
-        {newCompanyOpen && (
-          <NewCompanyDialog
-            onCreated={(created) => {
-              setNewCompanyOpen(false);
-              onSelectCompany(created.id);
-              navigate(chatPath());
-            }}
-            onClose={() => setNewCompanyOpen(false)}
-          />
-        )}
-          {route.screen === 'chat' && (
-            <div className="cos-aop-shell" style={{ padding: 0, overflow: 'visible' }}>
-              <DataIntakeModal />
+            <div className="cos-main" id="cos-main-workspace">
+              {route.screen === 'plan' ? (
+                <header className="cos-top cos-top-plan">
+                  <div className="cos-company">
+                    <h1>
+                      {isUnifiedAopView(route.view)
+                        ? UNIFIED_SPACE_TITLES[route.view]
+                        : localize(VIEW_TITLE[route.view])}
+                    </h1>
+                    <small title={company.name}>{company.name}</small>
+                  </div>
+                  {!isUnifiedAopView(route.view) && <PlanTabs view={route.view} />}
+                  <div className="cos-top-actions">
+                    {companyModeSwitch}
+                    {themeToggle}
+                    <button
+                      type="button"
+                      className="cos-btn cos-btn-sm cos-btn-pri"
+                      onClick={() => askAdvisor('')}
+                    >
+                      <Plus size={15} aria-hidden="true" />
+                      <span className="cos-phone-sr">{localize('com_cos_ask_advisor')}</span>
+                    </button>
+                    {settingsPhone}
+                  </div>
+                </header>
+              ) : route.threadId ? (
+                <header className="cos-top">
+                  <button
+                    type="button"
+                    className="cos-icon-btn cos-history-toggle"
+                    onClick={() => setHistoryOpen(!historyOpen)}
+                    aria-expanded={historyOpen}
+                    aria-label={localize('com_cos_history')}
+                  >
+                    <History size={18} aria-hidden="true" />
+                  </button>
+                  <div className="cos-company">
+                    <h1 title={company.name}>{company.name}</h1>
+                    <small>{localize('com_cos_top_chat_sub')}</small>
+                  </div>
+                  <div className="cos-top-actions">
+                    <ChatIntakeButton />
+                    {companyModeSwitch}
+                    {themeToggle}
+                    <button
+                      type="button"
+                      className="cos-btn cos-btn-sm"
+                      onClick={() => navigate(chatPath())}
+                      aria-label={localize('com_cos_new_chat_sr')}
+                    >
+                      <Plus size={15} aria-hidden="true" />
+                      <span className="cos-hide-phone">{localize('com_cos_new_chat')}</span>
+                    </button>
+                    {settingsPhone}
+                  </div>
+                </header>
+              ) : null}
+              {overview.isError && (
+                <div className="cos-banner cos-banner-error cos-banner-top" role="alert">
+                  <span className="cos-grow">{localize('com_cos_overview_error')}</span>
+                  <button
+                    type="button"
+                    className="cos-btn cos-btn-sm"
+                    onClick={() => overview.refetch()}
+                  >
+                    {localize('com_cos_retry')}
+                  </button>
+                </div>
+              )}
+              {route.screen === 'chat' ? (
+                route.threadId ? (
+                  <ChatScreen
+                    key={route.threadId}
+                    threadId={route.threadId}
+                    overview={overview.data}
+                    historyOpen={historyOpen}
+                    onHistoryOpen={setHistoryOpen}
+                    takePending={takePending}
+                  />
+                ) : (
+                  <CeoChatIntakeStudio />
+                )
+              ) : (
+                <main className="cos-plan">
+                  <PlanScreen route={route} overview={overview.data} />
+                </main>
+              )}
             </div>
-          )}
-          <McpInspectorModal open={engineOpen} onClose={() => setEngineOpen(false)} />
-        </div>
-      </AopGraphProvider>
+            <nav className="cos-bottombar" aria-label={localize('com_cos_nav_label')}>
+              {phoneNav}
+            </nav>
+            {settings && (
+              <SettingsDialog
+                company={company}
+                companies={companies}
+                onSelectCompany={onSelectCompany}
+                onOpenNewCompany={() => setNewCompanyOpen(true)}
+                onOpenEngine={() => setEngineOpen(true)}
+                onClose={() => setSettings(false)}
+              />
+            )}
+            {newCompanyOpen && (
+              <NewCompanyDialog
+                onCreated={(created) => {
+                  setNewCompanyOpen(false);
+                  onSelectCompany(created.id);
+                  navigate(chatPath());
+                }}
+                onClose={() => setNewCompanyOpen(false)}
+              />
+            )}
+            {route.screen === 'chat' && (
+              <div className="cos-aop-shell" style={{ padding: 0, overflow: 'visible' }}>
+                <DataIntakeModal />
+              </div>
+            )}
+            <McpInspectorModal open={engineOpen} onClose={() => setEngineOpen(false)} />
+          </div>
+        </AopGraphProvider>
+      </PlanBoundary>
     </CeoProvider>
   );
 }

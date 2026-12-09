@@ -321,6 +321,7 @@ export function applyEightNumbers(
   template: CompanyT,
   input: EightNumbersInput,
   batchId?: string,
+  preserveExisting = false,
 ): CompanyT {
   const starter = buildStarterForArchetype(input.archetype, input.name);
   const baseRevCurrent = starter.items.reduce((s, it) => s + it.base.volume * it.base.netPrice, 0);
@@ -348,16 +349,37 @@ export function applyEightNumbers(
   const curBudgetOpex = starter.budget.filter((b) => !b.isCapex).reduce((s, b) => s + b.amount, 0);
   const opexScale = curBudgetOpex > 0 ? (targetAnnualOpex * 0.55) / curBudgetOpex : 1;
   const budget = starter.budget.map((b) =>
-    b.isCapex ? { ...b, amount: Math.round(b.amount * scale) } : { ...b, amount: Math.max(1, Math.round(b.amount * opexScale)) },
+    b.isCapex
+      ? { ...b, amount: Math.round(b.amount * scale) }
+      : { ...b, amount: Math.max(1, Math.round(b.amount * opexScale)) },
   );
 
-  const curHeads = starter.staff.reduce((s, d) => s + d.headcountPlan, 0);
-  const headScale = curHeads > 0 && input.headcount > 0 ? input.headcount / curHeads : 1;
-  const staff = starter.staff.map((d) => ({
-    ...d,
-    headcountBase: Math.max(1, Math.round(d.headcountBase * headScale)),
-    headcountPlan: Math.max(1, Math.round(d.headcountPlan * headScale)),
-  }));
+  let staff: CompanyT['staff'];
+  if (input.headcount <= 0) {
+    staff = starter.staff.map((d) => ({
+      ...d,
+      headcountBase: 0,
+      headcountPlan: 0,
+    }));
+  } else {
+    const curHeads = starter.staff.reduce((s, d) => s + d.headcountPlan, 0);
+    let remaining = Math.round(input.headcount);
+    staff = starter.staff.map((d, idx) => {
+      const isLast = idx === starter.staff.length - 1;
+      const share = isLast
+        ? Math.max(0, remaining)
+        : Math.min(
+            remaining,
+            Math.max(0, Math.round((d.headcountPlan / Math.max(1, curHeads)) * input.headcount)),
+          );
+      remaining -= share;
+      return {
+        ...d,
+        headcountBase: share,
+        headcountPlan: share,
+      };
+    });
+  }
 
   const assumptions = starter.assumptions.map((a) => {
     if (a.id === 'opening_cash') {
@@ -365,7 +387,7 @@ export function applyEightNumbers(
       return {
         ...a,
         value: val,
-        max: Math.max(a.max, val * 4),
+        max: Math.max(a.max, val * 4 + 1e9),
         source: 'import' as const,
         ...(batchId ? { batchId } : {}),
       };
@@ -375,13 +397,21 @@ export function applyEightNumbers(
       return {
         ...a,
         value: val,
-        max: Math.max(a.max, val * 5),
+        max: Math.max(a.max, val * 5 + 1e9),
         source: 'import' as const,
         ...(batchId ? { batchId } : {}),
       };
     }
+    if (preserveExisting && template.archetype === input.archetype) {
+      const prevA = template.assumptions.find((pa) => pa.id === a.id);
+      if (prevA) {
+        return { ...a, value: Math.min(a.max, Math.max(a.min, prevA.value)) };
+      }
+    }
     return a;
   });
+
+  const keepMeta = preserveExisting && template.archetype === input.archetype;
 
   return aop.Company.parse({
     ...starter,
@@ -397,6 +427,15 @@ export function applyEightNumbers(
     budget,
     staff,
     assumptions,
+    ...(keepMeta
+      ? {
+          memory: template.memory,
+          thresholds: template.thresholds,
+          riskOpps: template.riskOpps,
+          calendar: template.calendar,
+          signedAopSnapshot: template.signedAopSnapshot,
+        }
+      : {}),
   });
 }
 

@@ -25,7 +25,7 @@ const SIX_P_LABELS: Record<string, string> = {
   process: 'Quy trình',
 };
 
-export default function SheetView() {
+export default function SheetView({ standaloneSheet }: { standaloneSheet?: AopSheetIndex } = {}) {
   const {
     company,
     adapter,
@@ -42,16 +42,17 @@ export default function SheetView() {
     inspectNode,
   } = useAopGraph();
 
-  const currentTab = SHEET_TABS.find((t) => t.index === activeSheet) ?? SHEET_TABS[0];
+  const viewSheet = standaloneSheet ?? activeSheet;
+  const currentTab = SHEET_TABS.find((t) => t.index === viewSheet) ?? SHEET_TABS[0];
 
   const handleExport = (ext: 'tsv' | 'csv') => {
     const sep = ext === 'tsv' ? '\t' : ',';
-    const content = buildSheetDelimited(activeSheet, company, result, sep);
+    const content = buildSheetDelimited(viewSheet, company, result, sep);
     const mime =
       ext === 'tsv'
         ? 'text/tab-separated-values;charset=utf-8'
         : 'text/csv;charset=utf-8';
-    triggerTextDownload(`ke-hoach-nam-${company.fiscalYear}-bang-${activeSheet}.${ext}`, content, mime);
+    triggerTextDownload(`ke-hoach-nam-${company.fiscalYear}-bang-${viewSheet}.${ext}`, content, mime);
   };
 
   const renderSheet1 = () => (
@@ -374,10 +375,36 @@ export default function SheetView() {
     );
   };
 
-  const renderSheet4 = () => (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      <div className="aop-table-wrap">
-        <table className="aop-table" aria-label="Kinh nghiệm rút ra từ năm trước">
+  const renderSheet4 = () => {
+    const q1Priority = company.calendar.find((c) => c.id === 'c_q1_priority');
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        {q1Priority && (
+          <div
+            role="status"
+            style={{
+              padding: '10px 12px',
+              borderRadius: 10,
+              background: 'var(--aop-good-soft)',
+              border: '1px solid var(--aop-good-bd)',
+              color: 'var(--aop-good)',
+              fontSize: 12.5,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+              flexWrap: 'wrap',
+            }}
+          >
+            <strong>{q1Priority.label}</strong>
+            <span>
+              Bộ phận chủ trì: <strong>{q1Priority.dept}</strong> · Tháng {q1Priority.startMonth} đến
+              Tháng {q1Priority.endMonth}
+            </span>
+          </div>
+        )}
+        <div className="aop-table-wrap">
+          <table className="aop-table" aria-label="Kinh nghiệm rút ra từ năm trước">
           <thead>
             <tr>
               <th className="al-l">Mảng việc</th>
@@ -445,6 +472,7 @@ export default function SheetView() {
       </div>
     </div>
   );
+  };
 
   const renderSheet5 = () => {
     const opexLines = company.budget.filter((b) => !b.isCapex);
@@ -950,23 +978,39 @@ export default function SheetView() {
   );
 
   return (
-    <section className="aop-card" aria-label="Bảng số liệu kế hoạch năm 7 trang liên kết">
+    <section
+      className="aop-card"
+      aria-label={
+        standaloneSheet
+          ? currentTab.title
+          : 'Bảng số liệu kế hoạch năm 7 trang liên kết'
+      }
+    >
       <div className="aop-card-hd">
-        <div className="aop-seg" role="tablist" aria-label="Chọn bảng số liệu">
-          {SHEET_TABS.map((t) => (
-            <button
-              key={t.index}
-              type="button"
-              role="tab"
-              aria-selected={activeSheet === t.index}
-              className="aop-seg-btn"
-              data-active={activeSheet === t.index ? 'true' : undefined}
-              onClick={() => setActiveSheet(t.index)}
-            >
-              {t.short}
-            </button>
-          ))}
-        </div>
+        {standaloneSheet ? (
+          <div>
+            <span className="aop-card-title">{currentTab.title}</span>
+            <div style={{ fontSize: 11.8, color: 'var(--aop-muted)', marginTop: 2 }}>
+              Bảng số liệu độc lập · Liên kết trực tiếp với toàn bộ các tài liệu còn lại
+            </div>
+          </div>
+        ) : (
+          <div className="aop-seg" role="tablist" aria-label="Chọn bảng số liệu">
+            {SHEET_TABS.map((t) => (
+              <button
+                key={t.index}
+                type="button"
+                role="tab"
+                aria-selected={viewSheet === t.index}
+                className="aop-seg-btn"
+                data-active={viewSheet === t.index ? 'true' : undefined}
+                onClick={() => setActiveSheet(t.index)}
+              >
+                {t.short}
+              </button>
+            ))}
+          </div>
+        )}
 
         <div className="aop-bar-group">
           <button type="button" className="aop-btn" onClick={() => handleExport('tsv')}>
@@ -981,14 +1025,16 @@ export default function SheetView() {
       </div>
 
       <div className="aop-card-body">
-        <div style={{ fontSize: 13.5, fontWeight: 800 }}>{currentTab.title}</div>
-        {activeSheet === 1 && renderSheet1()}
-        {activeSheet === 2 && renderSheet2()}
-        {activeSheet === 3 && renderSheet3()}
-        {activeSheet === 4 && renderSheet4()}
-        {activeSheet === 5 && renderSheet5()}
-        {activeSheet === 6 && renderSheet6()}
-        {activeSheet === 7 && renderSheet7()}
+        {!standaloneSheet && (
+          <div style={{ fontSize: 13.5, fontWeight: 800 }}>{currentTab.title}</div>
+        )}
+        {viewSheet === 1 && renderSheet1()}
+        {viewSheet === 2 && renderSheet2()}
+        {viewSheet === 3 && renderSheet3()}
+        {viewSheet === 4 && renderSheet4()}
+        {viewSheet === 5 && renderSheet5()}
+        {viewSheet === 6 && renderSheet6()}
+        {viewSheet === 7 && renderSheet7()}
       </div>
     </section>
   );

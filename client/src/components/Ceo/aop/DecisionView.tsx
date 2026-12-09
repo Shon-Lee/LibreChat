@@ -7,7 +7,13 @@ import NodeNumber from './NodeNumber';
 import SheetView from './SheetView';
 
 function stepForRange(unit: string, min: number, max: number): number {
-  if (unit === 'day' || unit === 'ngày' || unit === 'tháng' || unit === 'month' || unit === 'count') {
+  if (
+    unit === 'day' ||
+    unit === 'ngày' ||
+    unit === 'tháng' ||
+    unit === 'month' ||
+    unit === 'count'
+  ) {
     return 1;
   }
   if (unit === 'ratio' || unit === '%') {
@@ -40,7 +46,9 @@ function AssumptionLever({ nodeId }: { nodeId: string }) {
         gap: 6,
       }}
     >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+      <div
+        style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}
+      >
         <button
           type="button"
           className="aop-num-link"
@@ -61,7 +69,14 @@ function AssumptionLever({ nodeId }: { nodeId: string }) {
         aria-label={assumption.label}
         onChange={(e) => updateAssumption(nodeId, Number(e.target.value))}
       />
-      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.8, color: 'var(--aop-muted)' }}>
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          fontSize: 10.8,
+          color: 'var(--aop-muted)',
+        }}
+      >
         <span>{formatNodeValue(assumption.min, assumption.unit)}</span>
         <span>{formatNodeValue(assumption.max, assumption.unit)}</span>
       </div>
@@ -80,7 +95,9 @@ function KpiTile({
   subtitle: string;
   signed?: boolean;
 }) {
-  const { inspectNode } = useAopGraph();
+  const { result, inspectNode } = useAopGraph();
+  const value = signed && result.has(nodeId) ? result.get(nodeId) : 0;
+  const tone = value > 0 ? 'good' : value < 0 ? 'bad' : undefined;
   return (
     <div
       className="aop-kpi"
@@ -97,7 +114,7 @@ function KpiTile({
       <div className="aop-kpi-lbl">
         <span>{label}</span>
       </div>
-      <div className="aop-kpi-val">
+      <div className="aop-kpi-val" data-tone={tone}>
         <NodeNumber nodeId={nodeId} signed={signed} />
       </div>
       <div className="aop-kpi-sub">{subtitle}</div>
@@ -105,7 +122,13 @@ function KpiTile({
   );
 }
 
-export default function DecisionView({ space }: { space: UnifiedPlanSpace }) {
+export default function DecisionView({
+  space,
+  onSelectSheetArtifact,
+}: {
+  space: UnifiedPlanSpace;
+  onSelectSheetArtifact?: (sheet: AopSheetIndex) => void;
+}) {
   const { askAdvisor } = useCeo();
   const {
     company,
@@ -119,6 +142,10 @@ export default function DecisionView({ space }: { space: UnifiedPlanSpace }) {
   } = useAopGraph();
 
   const openSheet = (sheet: AopSheetIndex) => {
+    if (onSelectSheetArtifact) {
+      onSelectSheetArtifact(sheet);
+      return;
+    }
     setActiveSheet(sheet);
     setLens('sheet');
   };
@@ -162,12 +189,20 @@ export default function DecisionView({ space }: { space: UnifiedPlanSpace }) {
     return (
       <>
         <section
-          className="aop-card"
+          className="aop-card aop-hero"
           aria-label="Điểm tựa quyết định trong 5 phút đầu"
           style={{ borderColor: 'var(--aop-brand-bd)' }}
         >
           <div className="aop-card-body">
-            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                gap: 12,
+                flexWrap: 'wrap',
+                alignItems: 'center',
+              }}
+            >
               <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                 <strong style={{ fontSize: 13.5 }}>
                   Với bộ số hiện tại, tiền mặt đủ chi thấp nhất là {runwayText}
@@ -179,24 +214,33 @@ export default function DecisionView({ space }: { space: UnifiedPlanSpace }) {
                   Câu hỏi tiếp theo: {nextQuestion}
                 </span>
               </div>
-              <div className="aop-bar-group">
-                <button
-                  type="button"
-                  className="aop-btn"
-                  onClick={() => askAdvisor(nextQuestion)}
-                >
-                  <MessageSquare size={13} aria-hidden="true" />
-                  <span>Hỏi quân sư</span>
-                </button>
-                <button
-                  type="button"
-                  className="aop-btn"
-                  onClick={() => openSheet(6)}
-                >
-                  <span>Xem bảng lãi lỗ và tiền mặt</span>
-                  <ArrowRight size={13} aria-hidden="true" />
-                </button>
-              </div>
+              {onSelectSheetArtifact ? (
+                <div className="aop-bar-group">
+                  <button type="button" className="aop-btn" onClick={() => openSheet(6)}>
+                    <span>Xem bảng 6: Tiền mặt và lãi lỗ</span>
+                    <ArrowRight size={13} aria-hidden="true" />
+                  </button>
+                  <button type="button" className="aop-btn" onClick={() => openSheet(7)}>
+                    <span>Xem bảng 7: Rủi ro và 5 ngưỡng</span>
+                    <ArrowRight size={13} aria-hidden="true" />
+                  </button>
+                </div>
+              ) : (
+                <div className="aop-bar-group">
+                  <button
+                    type="button"
+                    className="aop-btn"
+                    onClick={() => askAdvisor(nextQuestion)}
+                  >
+                    <MessageSquare size={13} aria-hidden="true" />
+                    <span>Hỏi quân sư</span>
+                  </button>
+                  <button type="button" className="aop-btn" onClick={() => openSheet(6)}>
+                    <span>Xem bảng lãi lỗ và tiền mặt</span>
+                    <ArrowRight size={13} aria-hidden="true" />
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </section>
@@ -231,7 +275,16 @@ export default function DecisionView({ space }: { space: UnifiedPlanSpace }) {
               <span className="aop-card-title">Vì sao ra con số này</span>
             </div>
             <div className="aop-card-body">
-              <ul style={{ margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12.3 }}>
+              <ul
+                style={{
+                  margin: 0,
+                  paddingLeft: 18,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 6,
+                  fontSize: 12.3,
+                }}
+              >
                 {explanations.map((sentence, idx) => (
                   <li key={idx}>{sentence}</li>
                 ))}
@@ -320,14 +373,22 @@ export default function DecisionView({ space }: { space: UnifiedPlanSpace }) {
     return (
       <>
         <div className="aop-kpi-grid">
-          <KpiTile label="Doanh thu năm trước" nodeId="bridge.base" subtitle="Mức thực thu kỳ trước làm mốc so sánh" />
+          <KpiTile
+            label="Doanh thu năm trước"
+            nodeId="bridge.base"
+            subtitle="Mức thực thu kỳ trước làm mốc so sánh"
+          />
           <KpiTile
             label="Mức tăng so với năm trước"
             nodeId="bridge.total"
             signed
             subtitle="Cộng khớp từng khoản tăng giảm"
           />
-          <KpiTile label="Doanh thu dự kiến năm nay" nodeId="pl.revenue" subtitle="Tổng doanh thu theo kịch bản đang chọn" />
+          <KpiTile
+            label="Doanh thu dự kiến năm nay"
+            nodeId="pl.revenue"
+            subtitle="Tổng doanh thu theo kịch bản đang chọn"
+          />
           <KpiTile
             label={aop.peakCapacityLabel(company.capacity.resourceName)}
             nodeId="capacity.peakUtil"
@@ -371,7 +432,8 @@ export default function DecisionView({ space }: { space: UnifiedPlanSpace }) {
                   <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
                     {company.market.icp.map((icp) => (
                       <li key={icp.id}>
-                        {icp.name} (khoảng {aop.fmtNumber(icp.size)} khách, mức phù hợp {aop.fmtPct(icp.fit, 0)})
+                        {icp.name} (khoảng {aop.fmtNumber(icp.size)} khách, mức phù hợp{' '}
+                        {aop.fmtPct(icp.fit, 0)})
                       </li>
                     ))}
                   </ul>
@@ -399,7 +461,11 @@ export default function DecisionView({ space }: { space: UnifiedPlanSpace }) {
                 <AssumptionLever key={id} nodeId={id} />
               ))}
               <div style={{ fontSize: 12 }}>
-                <strong>Từ tiếp cận đến chốt đơn (tỷ lệ quay lại {aop.fmtPct(company.market.retention.rate, 0)} sau {company.market.retention.periodMonths} tháng):</strong>
+                <strong>
+                  Từ tiếp cận đến chốt đơn (tỷ lệ quay lại{' '}
+                  {aop.fmtPct(company.market.retention.rate, 0)} sau{' '}
+                  {company.market.retention.periodMonths} tháng):
+                </strong>
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
                   {company.market.funnel.map((stage) => (
                     <span key={stage.stage} className="aop-badge">
@@ -530,7 +596,9 @@ export default function DecisionView({ space }: { space: UnifiedPlanSpace }) {
                         <tr key={it.id}>
                           <td className="al-l">
                             <strong>{it.name}</strong>{' '}
-                            <small style={{ color: 'var(--aop-muted)' }}>({aop.fmtPct(marginPct, 1)})</small>
+                            <small style={{ color: 'var(--aop-muted)' }}>
+                              ({aop.fmtPct(marginPct, 1)})
+                            </small>
                           </td>
                           <td>
                             <NodeNumber nodeId={`item.${k}.price`} />
@@ -558,11 +626,12 @@ export default function DecisionView({ space }: { space: UnifiedPlanSpace }) {
               <span className="aop-card-title">Thử đổi công nợ, tồn kho và giá đầu vào</span>
             </div>
             <div className="aop-card-body">
-              {(leakLevers.length > 0 ? leakLevers : company.assumptions.slice(0, 4).map((a) => a.id)).map(
-                (id) => (
-                  <AssumptionLever key={id} nodeId={id} />
-                ),
-              )}
+              {(leakLevers.length > 0
+                ? leakLevers
+                : company.assumptions.slice(0, 4).map((a) => a.id)
+              ).map((id) => (
+                <AssumptionLever key={id} nodeId={id} />
+              ))}
             </div>
           </section>
         </div>

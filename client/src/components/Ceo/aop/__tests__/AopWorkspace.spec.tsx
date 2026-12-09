@@ -2,8 +2,9 @@ import { MemoryRouter } from 'react-router-dom';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { aop } from 'librechat-data-provider';
 import type { CeoCompany } from 'librechat-data-provider';
+import type { ReactNode } from 'react';
 import { CeoProvider } from '../../context';
-import { AopGraphProvider } from '../GraphProvider';
+import { AopGraphProvider, useAopGraph } from '../GraphProvider';
 import type { UnifiedPlanSpace } from '../GraphProvider';
 import { buildSheetDelimited, buildTasksMarkdown } from '../companyBridge';
 import AopWorkspaceShell from '../AopWorkspaceShell';
@@ -23,7 +24,47 @@ const hostCompany: CeoCompany = {
   updatedAt: '2026-12-09T00:00:00.000Z',
 };
 
-function renderWorkspace(space: UnifiedPlanSpace = 'today', askAdvisor = jest.fn()) {
+const BOOKS_DIALOG = 'Nhập nhanh từ sổ sách có sẵn';
+const BOOKS_FILE_INPUT = 'Chọn tệp Excel, CSV, TSV hoặc sổ xuất MISA';
+
+const EIGHT_VALUES: Record<aop.FactKey, string> = {
+  name: 'Học viện Ngôn ngữ Sao Mai',
+  revenue: '12',
+  grossMargin: '60',
+  fixedCost: '0,5',
+  cash: '3',
+  wc: '30',
+  staff: '40',
+  volume: '2',
+};
+
+/** jsdom's File has no text(), which the in-browser CSV reader relies on. */
+function csvFile(name: string, content: string): File {
+  const file = new File([content], name, { type: 'text/csv' });
+  Object.defineProperty(file, 'text', { value: () => Promise.resolve(content) });
+  return file;
+}
+
+/** Test-only trigger for the provider's starter switch, which no longer has a dialog entry point. */
+function StarterSwitch() {
+  const { switchArchetypeStarter } = useAopGraph();
+  return (
+    <>
+      <button type="button" onClick={() => switchArchetypeStarter('service_education')}>
+        starter:service_education
+      </button>
+      <button type="button" onClick={() => switchArchetypeStarter('trade_retail')}>
+        starter:trade_retail
+      </button>
+    </>
+  );
+}
+
+function renderWorkspace(
+  space: UnifiedPlanSpace = 'today',
+  askAdvisor = jest.fn(),
+  extra: ReactNode = null,
+) {
   return render(
     <MemoryRouter initialEntries={[`/plan/${space}`]}>
       <CeoProvider
@@ -36,6 +77,7 @@ function renderWorkspace(space: UnifiedPlanSpace = 'today', askAdvisor = jest.fn
         toggleTheme={jest.fn()}
       >
         <AopGraphProvider hostCompany={hostCompany}>
+          {extra}
           <AopWorkspaceShell space={space} />
         </AopGraphProvider>
       </CeoProvider>
@@ -72,7 +114,9 @@ describe('Unified AOP 5-Workspace & 7-Sheet DAG UI', () => {
     expect(container.querySelector('[data-node-id="pl.revenue"]')).toHaveTextContent(expectedRev);
 
     fireEvent.click(screen.getByRole('tab', { name: /2\. Vì sao doanh thu thay đổi/ }));
-    expect(screen.getByRole('table', { name: 'Bảng 2 vì sao doanh thu thay đổi' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('table', { name: 'Bảng 2 vì sao doanh thu thay đổi' }),
+    ).toBeInTheDocument();
     expect(container.querySelector('[data-node-id="pl.revenue"]')).toHaveTextContent(expectedRev);
     expect(screen.getByText(/Chênh lệch kiểm tra cộng khớp: 0 đồng/)).toBeInTheDocument();
 
@@ -80,11 +124,15 @@ describe('Unified AOP 5-Workspace & 7-Sheet DAG UI', () => {
     expect(screen.getByRole('table', { name: 'So sánh 3 kịch bản' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('tab', { name: /4\. Lịch 12 tháng/ }));
-    expect(screen.getByRole('table', { name: 'Kinh nghiệm rút ra từ năm trước' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('table', { name: 'Kinh nghiệm rút ra từ năm trước' }),
+    ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('tab', { name: /5\. Chi phí và nhân sự/ }));
     expect(screen.getByRole('table', { name: 'Chi phí vận hành hằng năm' })).toBeInTheDocument();
-    expect(screen.getByRole('table', { name: 'Chi mua sắm tài sản lớn một lần' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('table', { name: 'Chi mua sắm tài sản lớn một lần' }),
+    ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('tab', { name: /6\. Lãi lỗ và tiền/ }));
     expect(container.querySelector('[data-node-id="pl.revenue"]')).toHaveTextContent(expectedRev);
@@ -99,13 +147,17 @@ describe('Unified AOP 5-Workspace & 7-Sheet DAG UI', () => {
   it('propagates dso_days lever change on Today directly into WhatChangedBar and Sheet 6 cells, and updates all sheets on Scenario switch', () => {
     const { container } = renderWorkspace('today');
 
-    const runwayBefore = container.querySelector('[data-node-id="cash.minRunwayMonths"]')?.textContent;
+    const runwayBefore = container.querySelector(
+      '[data-node-id="cash.minRunwayMonths"]',
+    )?.textContent;
     const dsoSlider = screen.getByRole('slider', { name: /Số ngày khách trả tiền sau giao hàng/i });
     fireEvent.change(dsoSlider, { target: { value: '62' } });
 
     // WhatChangedBar opens immediately
     expect(screen.getByRole('status', { name: 'Điều gì vừa đổi' })).toBeInTheDocument();
-    const runwayAfter = container.querySelector('[data-node-id="cash.minRunwayMonths"]')?.textContent;
+    const runwayAfter = container.querySelector(
+      '[data-node-id="cash.minRunwayMonths"]',
+    )?.textContent;
     expect(runwayAfter).not.toBe(runwayBefore);
 
     // Open Sheet 6 and confirm ending cash & runway match the exact recomputed DAG state
@@ -113,13 +165,17 @@ describe('Unified AOP 5-Workspace & 7-Sheet DAG UI', () => {
     expect(container.querySelector('[data-node-id="cash.minRunwayMonths"]')).toHaveTextContent(
       runwayAfter ?? '',
     );
-    const wcOneOffM1 = container.querySelector('[data-node-id="cash.workingCapital.oneOff.month.1"]');
+    const wcOneOffM1 = container.querySelector(
+      '[data-node-id="cash.workingCapital.oneOff.month.1"]',
+    );
     expect(wcOneOffM1).not.toHaveTextContent(/^0 đồng$/);
 
     // Switch Scenario to Bứt phá (stretch) and verify Sheet 1 shows capacity-blocked units > 0
     fireEvent.click(screen.getByRole('button', { name: 'Bứt phá' }));
     fireEvent.click(screen.getByRole('tab', { name: /1\. Danh mục/ }));
-    const blockedTotal = container.querySelector('[data-node-id="capacity.blockedUnits"]')?.textContent;
+    const blockedTotal = container.querySelector(
+      '[data-node-id="capacity.blockedUnits"]',
+    )?.textContent;
     expect(blockedTotal).not.toBe('0');
   });
 
@@ -140,7 +196,9 @@ describe('Unified AOP 5-Workspace & 7-Sheet DAG UI', () => {
 
     // Inspect an editable driver node (item.m01.price) on Sheet 1 and lock a CEO override
     fireEvent.click(screen.getAllByRole('tab', { name: /1\. Danh mục/ })[0]);
-    const priceBtn = firstRender.container.querySelector('[data-node-id="item.m01.price"]') as HTMLElement;
+    const priceBtn = firstRender.container.querySelector(
+      '[data-node-id="item.m01.price"]',
+    ) as HTMLElement;
     fireEvent.click(priceBtn);
 
     const drawer = screen.getByRole('dialog', { name: /Chi tiết chỉ tiêu/ });
@@ -150,7 +208,9 @@ describe('Unified AOP 5-Workspace & 7-Sheet DAG UI', () => {
     fireEvent.click(within(drawer).getByRole('button', { name: /Lưu thành số của anh\/chị/ }));
 
     expect(screen.getByText(/Số của anh\/chị \(1\)/)).toBeInTheDocument();
-    const netAfterOverride = firstRender.container.querySelector('[data-node-id="pl.gross"]')?.textContent;
+    const netAfterOverride = firstRender.container.querySelector(
+      '[data-node-id="pl.gross"]',
+    )?.textContent;
     expect(netAfterOverride).not.toBe(netBefore);
 
     // Unmount and remount to verify persistence in storage (P4a)
@@ -159,57 +219,62 @@ describe('Unified AOP 5-Workspace & 7-Sheet DAG UI', () => {
     expect(screen.getByText(/Số của anh\/chị \(1\)/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Số liệu chi tiết/ }));
     fireEvent.click(screen.getByRole('tab', { name: /1\. Danh mục/ }));
-    expect(secondRender.container.querySelector('[data-node-id="item.m01.price"]')).toHaveTextContent('9.500 đồng');
+    expect(
+      secondRender.container.querySelector('[data-node-id="item.m01.price"]'),
+    ).toHaveTextContent('9.500 đồng');
   });
 
-  it('rejects malformed CSV with a clear error without partial writes, and generates 7 sheets from 8 numbers in under 5s', () => {
+  it('rejects a malformed books file without partial writes, and generates the plan from 8 numbers in under 5s', async () => {
     const { container } = renderWorkspace('today');
     const revBefore = container.querySelector('[data-node-id="pl.revenue"]')?.textContent;
 
-    // Open 5-minute onboarding modal
+    // Open the books dialog and feed a malformed CSV
     fireEvent.click(screen.getByRole('button', { name: /Nạp dữ liệu \(5 phút\)/ }));
-    const modal = screen.getByRole('dialog', { name: /Khởi tạo 5 phút và nạp dữ liệu/ });
-
-    // Switch to file tab and feed malformed CSV
-    fireEvent.click(within(modal).getByRole('button', { name: /Tải file Excel, CSV hoặc sổ MISA/ }));
-    const textarea = within(modal).getByLabelText('Nội dung bảng CSV hoặc TSV');
-    fireEvent.change(textarea, { target: { value: 'Tên,SL gốc\nHàng lỗi,abc' } });
-    expect(within(modal).getByRole('alert')).toHaveTextContent(/thiếu cột|Lỗi định dạng/i);
-    fireEvent.click(within(modal).getByRole('button', { name: /Xác nhận nạp lô dữ liệu/ }));
+    const modal = screen.getByRole('dialog', { name: BOOKS_DIALOG });
+    fireEvent.change(within(modal).getByLabelText(BOOKS_FILE_INPUT), {
+      target: { files: [csvFile('loi.csv', 'Tên,SL gốc\nHàng lỗi,abc')] },
+    });
+    expect(await within(modal).findByRole('alert')).toBeInTheDocument();
+    fireEvent.click(within(modal).getByRole('button', { name: 'Đọc sổ và mở tài liệu' }));
+    expect(within(modal).getByRole('alert')).toHaveTextContent(/Chưa có tệp nào được chọn/);
 
     // Data remains untouched (zero partial write)
-    expect(container.querySelector('[data-node-id="pl.revenue"]')).toHaveTextContent(revBefore ?? '');
+    expect(container.querySelector('[data-node-id="pl.revenue"]')).toHaveTextContent(
+      revBefore ?? '',
+    );
 
-    // Now switch to 8 core numbers tab, pick Trung tâm đào tạo và dịch vụ, and measure 8-number -> 7-sheet generation (P4d)
-    fireEvent.click(within(modal).getByRole('button', { name: 'Nhập thông tin cơ bản' }));
-    fireEvent.click(within(modal).getByRole('button', { name: /Trung tâm đào tạo và dịch vụ/ }));
-    const nameInput = within(modal).getByLabelText(/1\. Tên doanh nghiệp/);
-    fireEvent.change(nameInput, { target: { value: 'Học viện Ngôn ngữ Sao Mai' } });
-    const generateBtn = within(modal).getByRole('button', { name: /Tạo ngay bộ kế hoạch năm/ });
+    // Switch to the 8 core numbers tab and measure 8-number -> 7-sheet generation (P4d)
+    fireEvent.click(within(modal).getByRole('tab', { name: 'Điền 8 thông tin cơ bản' }));
+    aop.QUESTION_ORDER.forEach((key, idx) => {
+      fireEvent.change(within(modal).getByLabelText(new RegExp(`^${idx + 1}\\. `)), {
+        target: { value: EIGHT_VALUES[key] },
+      });
+    });
+    const generateBtn = within(modal).getByRole('button', {
+      name: 'Tạo ngay bộ tài liệu điều hành',
+    });
 
     const startMs = Date.now();
     fireEvent.click(generateBtn);
     const elapsedMs = Date.now() - startMs;
     expect(elapsedMs).toBeLessThan(5000);
 
-    // Modal closed, status shows Đã nạp, first screen has concrete runway number + next question
-    expect(screen.getByText(/Đã nạp \(Thông tin cơ bản\)/)).toBeInTheDocument();
-    expect(screen.getByText(/Với bộ số hiện tại, tiền mặt đủ chi thấp nhất là/)).toBeInTheDocument();
+    // Dialog closed, status shows Đã nạp, first screen has concrete runway number + next question
+    expect(screen.queryByRole('dialog', { name: BOOKS_DIALOG })).not.toBeInTheDocument();
+    expect(screen.getByText(/Đã nạp \(8 thông tin cơ bản\)/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Với bộ số hiện tại, tiền mặt đủ chi thấp nhất là/),
+    ).toBeInTheDocument();
     expect(screen.getByText(/Câu hỏi tiếp theo:/)).toBeInTheDocument();
   });
 
-  it('keeps retail own-store CSV at 0% external channel share and updates threshold wording when limit changes', () => {
-    const { container } = renderWorkspace('aop');
+  it('keeps retail own-store CSV at 0% external channel share and updates threshold wording when limit changes', async () => {
+    const { container } = renderWorkspace('aop', jest.fn(), <StarterSwitch />);
     fireEvent.click(screen.getByRole('button', { name: /Số liệu chi tiết/ }));
     fireEvent.click(screen.getByRole('tab', { name: /7\./ }));
 
-    // Switch to Trung tâm đào tạo và dịch vụ and customize t4 from 75% to 45%
-    fireEvent.click(screen.getByRole('button', { name: /Nạp dữ liệu \(5 phút\)/ }));
-    let modal = screen.getByRole('dialog', { name: /Khởi tạo 5 phút và nạp dữ liệu/ });
-    fireEvent.click(within(modal).getByRole('button', { name: /Trung tâm đào tạo và dịch vụ/ }));
-    fireEvent.click(
-      within(modal).getByRole('button', { name: /Mở ngay dữ liệu mẫu: Trung tâm đào tạo và dịch vụ/ }),
-    );
+    // Switch to the education starter and customize t4 from 75% to 45%
+    fireEvent.click(screen.getByRole('button', { name: 'starter:service_education' }));
 
     const eduT4Row = container.querySelector('tr[data-threshold-id="t4"]') as HTMLElement;
     expect(eduT4Row).toHaveTextContent('Học phí thu trước không vượt 75% tiền mặt đang có');
@@ -218,27 +283,24 @@ describe('Unified AOP 5-Workspace & 7-Sheet DAG UI', () => {
     expect(eduT4Row).toHaveTextContent('Học phí thu trước không vượt 45% tiền mặt đang có');
     expect(eduT4Row).toHaveTextContent('55%');
 
-    // Switch to Cửa hàng và bán lẻ and import own-store-only CSV
-    fireEvent.click(screen.getByRole('button', { name: /Nạp dữ liệu \(5 phút\)/ }));
-    modal = screen.getByRole('dialog', { name: /Khởi tạo 5 phút và nạp dữ liệu/ });
-    fireEvent.click(within(modal).getByRole('button', { name: /Cửa hàng và bán lẻ/ }));
-    fireEvent.click(
-      within(modal).getByRole('button', { name: /Mở ngay dữ liệu mẫu: Cửa hàng và bán lẻ/ }),
-    );
+    // Switch to the retail starter and import an own-store-only CSV through the books dialog
+    fireEvent.click(screen.getByRole('button', { name: 'starter:trade_retail' }));
 
     fireEvent.click(screen.getByRole('button', { name: /Nạp dữ liệu \(5 phút\)/ }));
-    modal = screen.getByRole('dialog', { name: /Khởi tạo 5 phút và nạp dữ liệu/ });
-    fireEvent.click(within(modal).getByRole('button', { name: /Tải file Excel, CSV hoặc sổ MISA/ }));
-    fireEvent.change(within(modal).getByLabelText('Nội dung bảng CSV hoặc TSV'), {
-      target: {
-        value: [
-          'Tên mặt hàng,SL gốc,SL kế hoạch,Giá thực thu,Giá vốn,Nhóm',
-          'Coat,12000,15000,650000,390000,Cửa hàng',
-          'Pants,9000,11500,520000,310000,Cửa hàng',
-        ].join('\n'),
-      },
+    const modal = screen.getByRole('dialog', { name: BOOKS_DIALOG });
+    const storeBook = csvFile(
+      'cua-hang.csv',
+      [
+        'Tên mặt hàng,SL gốc,SL kế hoạch,Giá thực thu,Giá vốn,Nhóm',
+        'Coat,12000,15000,650000,390000,Cửa hàng',
+        'Pants,9000,11500,520000,310000,Cửa hàng',
+      ].join('\n'),
+    );
+    fireEvent.change(within(modal).getByLabelText(BOOKS_FILE_INPUT), {
+      target: { files: [storeBook] },
     });
-    fireEvent.click(within(modal).getByRole('button', { name: /Xác nhận nạp lô dữ liệu/ }));
+    expect(await within(modal).findByRole('status')).toHaveTextContent(/cua-hang\.csv/);
+    fireEvent.click(within(modal).getByRole('button', { name: 'Đọc sổ và mở tài liệu' }));
 
     const retailT4Row = container.querySelector('tr[data-threshold-id="t4"]') as HTMLElement;
     expect(retailT4Row).toHaveTextContent('Phụ thuộc một sàn/kênh ngoài');
@@ -250,12 +312,16 @@ describe('Unified AOP 5-Workspace & 7-Sheet DAG UI', () => {
     const { container } = renderWorkspace('growth');
 
     const peakBtn = container.querySelector('[data-node-id="capacity.peakUtil"]') as HTMLElement;
-    expect(peakBtn.getAttribute('title')).toBe('Mức sử dụng cao nhất của máy - bấm để xem cách tính và nguồn số liệu');
+    expect(peakBtn.getAttribute('title')).toBe(
+      'Mức sử dụng cao nhất của máy - bấm để xem cách tính và nguồn số liệu',
+    );
     expect(peakBtn.getAttribute('title')).not.toContain('capacity.peakUtil');
 
     fireEvent.click(peakBtn);
     const drawer = screen.getByRole('dialog', { name: /Chi tiết chỉ tiêu/ });
-    expect(within(drawer).getByText('Mức mong muốn cho Mức sử dụng cao nhất của máy (%)')).toBeInTheDocument();
+    expect(
+      within(drawer).getByText('Mức mong muốn cho Mức sử dụng cao nhất của máy (%)'),
+    ).toBeInTheDocument();
     expect(drawer.textContent).not.toContain('(ratio)');
     fireEvent.click(within(drawer).getByRole('button', { name: 'Đóng ngăn chi tiết' }));
 
@@ -286,13 +352,18 @@ describe('Unified AOP 5-Workspace & 7-Sheet DAG UI', () => {
       },
     ];
     expect(buildTasksMarkdown(seeded)).toContain('(Chưa có hạn hợp lệ)');
-    localStorage.setItem(`cos-aop-v1:${hostCompany.id}`, JSON.stringify({ company: seeded, batches: [] }));
+    localStorage.setItem(
+      `cos-aop-v1:${hostCompany.id}`,
+      JSON.stringify({ company: seeded, batches: [] }),
+    );
 
     renderWorkspace('leaks');
 
     // Legacy year-less task shows "(Chưa có hạn hợp lệ)" and can be fixed inline
     expect(screen.getByText('(Chưa có hạn hợp lệ)')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Sửa hạn cho Chốt phụ lục thanh toán quý 1' }));
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Sửa hạn cho Chốt phụ lục thanh toán quý 1' }),
+    );
     const editInput = screen.getByLabelText('Hạn mới cho Chốt phụ lục thanh toán quý 1');
     fireEvent.change(editInput, { target: { value: '15/12' } });
     fireEvent.click(screen.getByRole('button', { name: 'Lưu hạn' }));
@@ -353,7 +424,9 @@ describe('Unified AOP 5-Workspace & 7-Sheet DAG UI', () => {
         gross: evalBase.get('pl.gross'),
         net: evalBase.get('pl.net'),
         netAnnual: evalBase.get('cash.netAnnual'),
-        revenueByQuarter: [1, 2, 3, 4].map((q) => evalBase.get(aop.quarterId('pl.revenue', q as 1 | 2 | 3 | 4))),
+        revenueByQuarter: [1, 2, 3, 4].map((q) =>
+          evalBase.get(aop.quarterId('pl.revenue', q as 1 | 2 | 3 | 4)),
+        ),
         cashByMonth: aop.MONTHS.map((m) => evalBase.get(aop.monthId('cash.balance', m))),
       },
     };
