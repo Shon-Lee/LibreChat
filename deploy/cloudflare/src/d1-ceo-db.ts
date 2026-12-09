@@ -1,4 +1,5 @@
 import {
+  aop,
   foldVietnamese,
   ceoFileSearchText,
   ceoPlanContentSchema,
@@ -16,7 +17,13 @@ import type {
   CeoThreadSummary,
   CeoWeeklyContent,
 } from 'librechat-data-provider';
-import type { CeoMethods, CeoScope, CeoDocContent, CeoCompanyFields } from '../vendor/db-types';
+import type {
+  CeoMethods,
+  CeoScope,
+  CeoAopBundle,
+  CeoDocContent,
+  CeoCompanyFields,
+} from '../vendor/db-types';
 import { CeoInvariantError } from '../vendor/db-types';
 import { isId, newId } from './ids';
 
@@ -156,6 +163,22 @@ const COMPANY_COLUMNS: Record<string, string> = {
   roles: 'roles_json',
 };
 
+/** Same shape rules as the Mongo store; sheet lines past the cap are dropped whole, never cut short. */
+const TABULAR_ROWS_CAP = 5000;
+function cleanBatch(b: CeoAopBundle['batches'][number]): CeoAopBundle['batches'][number] {
+  const rows = Array.isArray(b.tabularRows) ? b.tabularRows : [];
+  return {
+    id: String(b.id).slice(0, 64),
+    sourceName: String(b.sourceName).slice(0, 255),
+    importedAt: String(b.importedAt).slice(0, 40),
+    rowCount: Math.max(0, Math.round(Number(b.rowCount) || 0)),
+    kind: b.kind === 'tabular' ? 'tabular' : 'eight_numbers',
+    ...(b.kind === 'tabular' && rows.length > 0 && rows.length <= TABULAR_ROWS_CAP
+      ? { tabularRows: rows }
+      : {}),
+  };
+}
+
 export interface D1CeoDb extends CeoMethods {
   /** Drops every knowledge chunk of a company (used with `clearCeoCompanyContent`). */
   clearKnowledge(scope: CeoScope): Promise<number>;
@@ -262,12 +285,62 @@ export function createD1CeoDb(db: D1Database, now: () => Date = () => new Date()
         db
           .prepare('DELETE FROM files WHERE user_id = ? AND company_id = ?')
           .bind(scope.userId, scope.companyId),
+        db
+          .prepare('DELETE FROM aop_models WHERE user_id = ? AND company_id = ?')
+          .bind(scope.userId, scope.companyId),
       ]);
       return {
         threads: threads.meta.changes,
         docs: docs.meta.changes,
         files: files.meta.changes,
       };
+    },
+
+    async getCeoAopModel(scope) {
+      if (!valid(scope)) return null;
+      const row = await first(
+        'SELECT * FROM aop_models WHERE user_id = ? AND company_id = ?',
+        scope.userId,
+        scope.companyId,
+      );
+      if (!row) return null;
+      const company = aop.Company.safeParse(json<unknown>(row.company_json, null));
+      if (!company.success) return null;
+      const intake = aop.IntakeV2SessionSchema.safeParse(json<unknown>(row.intake_json, null));
+      return {
+        company: company.data,
+        batches: json<CeoAopBundle['batches']>(row.batches_json, []),
+        ...(intake.success ? { intakeV2: intake.data } : {}),
+        updatedAt: str(row.updated_at),
+      };
+    },
+
+    async saveCeoAopModel(scope, data) {
+      if (!valid(scope)) throw new CeoInvariantError();
+      const company = aop.Company.parse(data.company);
+      const intake =
+        data.intakeV2 === undefined ? null : aop.IntakeV2SessionSchema.parse(data.intakeV2);
+      const batches = (data.batches ?? []).map(cleanBatch);
+      const at = stamp();
+      await run(
+        `INSERT INTO aop_models (user_id, company_id, company_json, batches_json, intake_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (user_id, company_id) DO UPDATE SET
+           company_json = excluded.company_json,
+           batches_json = excluded.batches_json,
+           intake_json = COALESCE(excluded.intake_json, aop_models.intake_json),
+           updated_at = excluded.updated_at`,
+        scope.userId,
+        scope.companyId,
+        JSON.stringify(company),
+        JSON.stringify(batches),
+        intake ? JSON.stringify(intake) : null,
+        at,
+        at,
+      );
+      const saved = await methods.getCeoAopModel?.(scope);
+      if (!saved) throw new CeoInvariantError();
+      return saved;
     },
 
     async clearKnowledge(scope) {

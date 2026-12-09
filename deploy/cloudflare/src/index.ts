@@ -18,6 +18,8 @@ import type { CeoOperation } from './handlers';
 import type { CeoFile } from 'librechat-data-provider';
 
 const MAX_JSON_BYTES = 2 * 1024 * 1024;
+/** Workbook ingest sends the file as base64 inside JSON, so it needs room for a full upload. */
+const MAX_INGEST_JSON_BYTES = 20 * 1024 * 1024;
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 
 type Route = [method: string, pattern: string, operation: CeoOperation];
@@ -51,6 +53,13 @@ const ROUTES: Route[] = [
   ['POST', '/companies/:companyId/files', 'fileUpload'],
   ['GET', '/companies/:companyId/files', 'files'],
   ['GET', '/companies/:companyId/files/:fileId', 'file'],
+  ['GET', '/companies/:companyId/aop', 'aopGet'],
+  ['POST', '/companies/:companyId/aop', 'aopSave'],
+  ['POST', '/companies/:companyId/aop/ingest', 'aopIngest'],
+  ['POST', '/companies/:companyId/aop/override', 'aopOverride'],
+  ['GET', '/company/:companyId/graph', 'aopGet'],
+  ['POST', '/company/:companyId/ingest', 'aopIngest'],
+  ['POST', '/company/:companyId/override', 'aopOverride'],
 ];
 
 const DOSSIER_OPS = new Set<CeoOperation>(['message', 'docLock', 'fastOnboard']);
@@ -142,12 +151,15 @@ async function authenticate(request: Request, env: Env): Promise<string | null> 
   return verifyToken(await sessionKey(env), token, 'access');
 }
 
-async function readJson(request: Request): Promise<{ ok: true; value: unknown } | { ok: false }> {
+async function readJson(
+  request: Request,
+  maxBytes = MAX_JSON_BYTES,
+): Promise<{ ok: true; value: unknown } | { ok: false }> {
   if (request.method === 'GET' || request.method === 'HEAD') return { ok: true, value: {} };
   const length = Number(request.headers.get('Content-Length') ?? 0);
-  if (length > MAX_JSON_BYTES) return { ok: false };
+  if (length > maxBytes) return { ok: false };
   const text = await request.text();
-  if (text.length > MAX_JSON_BYTES) return { ok: false };
+  if (text.length > maxBytes) return { ok: false };
   if (!text.trim()) return { ok: true, value: {} };
   try {
     return { ok: true, value: JSON.parse(text) };
@@ -236,7 +248,10 @@ async function handleCeo(
     }
     return res;
   }
-  const body = await readJson(request);
+  const body = await readJson(
+    request,
+    route.operation === 'aopIngest' ? MAX_INGEST_JSON_BYTES : MAX_JSON_BYTES,
+  );
   if (!body.ok) return json({ code: 'CEO_INVALID' }, 400);
   const res = await runHandler(
     handlers(route.operation),

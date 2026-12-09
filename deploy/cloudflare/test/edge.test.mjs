@@ -191,3 +191,71 @@ test('overview hydrates 7-stage eaSystem and PATCH flows persists decision + tim
   });
   assert.equal(closeExc.res.status, 200);
 });
+
+test('annual plan: chat intake progress is saved and read back from /aop', async () => {
+  const ingest = await call('POST', `/api/ceo/companies/${companyId}/aop/ingest`, {
+    name: 'Công ty Giải pháp Minh Tâm',
+    archetype: 'project_agency',
+    revenueLastYear: 42000000000,
+    grossMarginRatio: 0.35,
+    monthlyFixedCost: 650000000,
+    cashOnHand: 8500000000,
+    workingCapitalBalance: 4000000000,
+    headcount: 35,
+    annualVolume: 120,
+  });
+  assert.equal(ingest.res.status, 201, JSON.stringify(ingest.data).slice(0, 300));
+
+  const first = await call('GET', `/api/ceo/companies/${companyId}/aop`);
+  assert.equal(first.res.status, 200, JSON.stringify(first.data).slice(0, 300));
+  const fact = (label, value, unit = '') => ({ label, value, unit, source: 'edge test' });
+  const artifactIds = ['today', 'growth', 'leaks', 'data-chat', 'sheet-1', 'sheet-2', 'sheet-3', 'sheet-4', 'sheet-5', 'sheet-6', 'sheet-7'];
+  const intakeV2 = {
+    stage: 'intake',
+    isUserSaved: false,
+    savedAt: '09/12/2026',
+    summaryConfirmed: false,
+    strippedCategories: [],
+    profile: {
+      archetype: 'project_agency', sourceInput: '', isSimulatedWebsite: false, unreachableUrl: false,
+      name: 'Công ty Giải pháp Minh Tâm', industry: 'Dịch vụ', products: '', channels: '', customers: '',
+      location: '', unitName: 'hợp đồng', wcLabel: 'Phần việc chờ khách nghiệm thu',
+    },
+    facts: {
+      name: fact('Tên doanh nghiệp', 'Công ty Giải pháp Minh Tâm'),
+      revenue: fact('Doanh thu năm ngoái', 42000000000, 'VND'),
+      grossMargin: fact('Biên lãi gộp', null),
+      fixedCost: fact('Chi phí cố định', null),
+      cash: fact('Tiền mặt', null),
+      wc: fact('Vốn lưu động', null),
+      staff: fact('Nhân sự', null),
+      volume: fact('Sản lượng', null),
+    },
+    answersLog: [{ key: 'revenue', questionShort: 'Doanh thu', answer: '42 tỷ' }],
+    studioTurns: [],
+    artifacts: Object.fromEntries(artifactIds.map((id) => [id, { status: 'pending' }])),
+    activeArtifactId: 'today',
+    scenarioId: 'base',
+    showGoalSeekCard: false,
+  };
+  const saved = await call('POST', `/api/ceo/companies/${companyId}/aop`, {
+    company: first.data.company,
+    batches: [{ id: 'bat_edge', sourceName: 'danh-muc.xlsx', importedAt: '2026-12-09', rowCount: 1, kind: 'tabular',
+      tabularRows: [{ code: 'TH-01', name: 'Thùng carton 3 lớp', group: 'Thùng', baseVolume: 1, planVolume: 2, netPrice: 3, unitCost: 1 }] }],
+    intakeV2,
+  });
+  assert.equal(saved.res.status, 200, JSON.stringify(saved.data).slice(0, 300));
+  assert.ok(saved.data.updatedAt);
+
+  const back = await call('GET', `/api/ceo/companies/${companyId}/aop`);
+  assert.equal(back.res.status, 200);
+  assert.deepEqual(back.data.intakeV2, intakeV2);
+  assert.equal(back.data.batches[0].tabularRows.length, 1);
+  assert.equal(back.data.updatedAt, saved.data.updatedAt);
+
+  // A save that leaves the session out keeps what is stored.
+  const again = await call('POST', `/api/ceo/companies/${companyId}/aop`, { company: first.data.company, batches: back.data.batches });
+  assert.equal(again.res.status, 200);
+  const kept = await call('GET', `/api/ceo/companies/${companyId}/aop`);
+  assert.deepEqual(kept.data.intakeV2, intakeV2);
+});
