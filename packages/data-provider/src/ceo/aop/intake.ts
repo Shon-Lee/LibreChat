@@ -1374,20 +1374,39 @@ export interface ArtifactBuildPrompt {
   chips: Array<{ label: string; code: string; isEstimate?: boolean }>;
 }
 
+/** Các biến "hao hụt" thật theo ngành (đổi khuôn, hoàn đơn); tài liệu Rò rỉ lợi nhuận giảm chúng khi ngành không có số ngày thu tiền. */
+const WASTE_ASSUMPTION_IDS = ['ops.changeoverShare', 'ops.returnRate'] as const;
+
 export function getArtifactBuildPrompt(id: ArtifactId, company: CompanyT): ArtifactBuildPrompt {
   const hasDso = company.assumptions.some((a) => a.id === 'dso_days');
   switch (id) {
-    case 'today':
+    case 'today': {
+      const t1 = company.thresholds.find((t) => t.id === 't1');
+      const cur = t1 && Number.isFinite(t1.limit) ? t1.limit : 2;
+      const inMonths = !t1 || t1.unit === 'months' || t1.unit === 'month' || t1.unit === 'tháng';
+      if (!inMonths) {
+        return {
+          question:
+            'Để dựng màn "Hôm nay" và 5 ngưỡng kiểm soát, anh/chị muốn giữ ngưỡng an toàn tiền mặt của ngành như hiện tại hay siết chặt hơn?',
+          chips: [
+            { label: `Giữ ngưỡng ngành hiện tại (${fmtByUnit(cur, t1?.unit ?? 'ratio')})`, code: `thr_cash:${cur}` },
+            { label: 'Không rõ, ước theo ngành giúp', code: `thr_cash:${cur}`, isEstimate: true },
+          ],
+        };
+      }
+      const careful = Math.round((cur + 0.5) * 10) / 10;
+      const loose = Math.max(0.5, Math.round((cur - 0.5) * 10) / 10);
       return {
         question:
           'Để dựng màn "Hôm nay" và 5 ngưỡng kiểm soát, anh/chị muốn giữ mức đệm tiền mặt đủ chi tối thiểu là mấy tháng chi phí?',
         chips: [
-          { label: 'Giữ tối thiểu 2,0 tháng', code: 'thr_cash:2.0' },
-          { label: 'Thận trọng 2,5 tháng', code: 'thr_cash:2.5' },
-          { label: 'Linh hoạt 1,5 tháng', code: 'thr_cash:1.5' },
-          { label: 'Không rõ, ước theo ngành giúp', code: 'thr_cash:2.0', isEstimate: true },
+          { label: `Giữ mức ngành hiện tại ${fmtNumber(cur, 1)} tháng`, code: `thr_cash:${cur}` },
+          { label: `Thận trọng ${fmtNumber(careful, 1)} tháng`, code: `thr_cash:${careful}` },
+          { label: `Linh hoạt ${fmtNumber(loose, 1)} tháng`, code: `thr_cash:${loose}` },
+          { label: 'Không rõ, ước theo ngành giúp', code: `thr_cash:${cur}`, isEstimate: true },
         ],
       };
+    }
     case 'growth':
       return {
         question:
@@ -1399,27 +1418,48 @@ export function getArtifactBuildPrompt(id: ArtifactId, company: CompanyT): Artif
           { label: 'Không rõ, ước theo ngành giúp', code: 'growth_old:0', isEstimate: true },
         ],
       };
-    case 'leaks':
-      return hasDso
-        ? {
-            question:
-              'Để dựng tài liệu "Rò rỉ lợi nhuận", anh/chị đặt mục tiêu khách trả tiền sau bao nhiêu ngày kể từ lúc giao hàng?',
-            chips: [
-              { label: 'Rút về 37 ngày sau giao hàng', code: 'dso:37' },
-              { label: 'Rút vừa phải về 45 ngày', code: 'dso:45' },
-              { label: 'Giữ mức cũ 54 ngày', code: 'dso:54' },
-              { label: 'Không rõ, ước theo ngành giúp', code: 'dso:37', isEstimate: true },
-            ],
-          }
-        : {
-            question:
-              'Để dựng tài liệu "Rò rỉ lợi nhuận", anh/chị muốn đặt mục tiêu kiểm soát chi phí biến đổi ở mức nào?',
-            chips: [
-              { label: 'Theo định mức chuẩn hiện tại', code: 'price:0' },
-              { label: 'Tiết giảm thêm 3% hao hụt', code: 'price:0.02' },
-              { label: 'Không rõ, ước theo ngành giúp', code: 'price:0', isEstimate: true },
-            ],
-          };
+    case 'leaks': {
+      if (hasDso) {
+        const plan = company.assumptions.find((a) => a.id === 'dso_days');
+        const current = company.assumptions.find((a) => a.id === 'dso_days_current') ?? plan;
+        const planDays = Math.round(plan?.value ?? 0);
+        const curDays = Math.round(current?.value ?? planDays);
+        const midDays = Math.round((planDays + curDays) / 2);
+        const days = Array.from(new Set([planDays, midDays, curDays]));
+        const labels: Record<number, string> = {
+          [planDays]: `Rút về ${planDays} ngày sau giao hàng`,
+          [midDays]: `Rút vừa phải về ${midDays} ngày`,
+          [curDays]: `Giữ mức hiện tại ${curDays} ngày`,
+        };
+        return {
+          question:
+            'Để dựng tài liệu "Rò rỉ lợi nhuận", anh/chị đặt mục tiêu khách trả tiền sau bao nhiêu ngày kể từ lúc giao hàng?',
+          chips: [
+            ...days.map((d) => ({ label: labels[d], code: `dso:${d}` })),
+            { label: 'Không rõ, ước theo ngành giúp', code: `dso:${planDays}`, isEstimate: true },
+          ],
+        };
+      }
+      const wasteNode = WASTE_ASSUMPTION_IDS.map((id) => company.assumptions.find((a) => a.id === id)).find(
+        Boolean,
+      );
+      return {
+        question:
+          'Để dựng tài liệu "Rò rỉ lợi nhuận", anh/chị muốn đặt mục tiêu kiểm soát chi phí biến đổi ở mức nào?',
+        chips: [
+          { label: 'Theo định mức chuẩn hiện tại', code: 'waste:0' },
+          ...(wasteNode
+            ? [
+                {
+                  label: `Giảm thêm 3 điểm phần trăm ${wasteNode.label.toLowerCase()}`,
+                  code: 'waste:0.03',
+                },
+              ]
+            : []),
+          { label: 'Không rõ, ước theo ngành giúp', code: 'waste:0', isEstimate: true },
+        ],
+      };
+    }
     case 'data-chat':
       return {
         question:
@@ -1839,6 +1879,106 @@ export function solveDsoGoalSeekText(
   return msg;
 }
 
+/**
+ * Tỷ trọng chi vận hành cố định được đặt vào các dòng ngân sách (phần còn lại là lương và các khoản khác
+ * do bộ máy tính tự cộng). Mọi đường nạp dữ liệu (chat, tệp, onboard) phải dùng chung hằng số này.
+ */
+export const OPEX_BUDGET_SHARE = 0.55;
+
+const UNIT_MULTIPLIERS: Array<[RegExp, number]> = [
+  [/^tỷ/i, 1e9],
+  [/^triệu/i, 1e6],
+  [/^nghìn|^ngàn/i, 1e3],
+];
+
+/** Đổi "Sản lượng năm trước" (theo đơn vị như "triệu thùng") thành số đơn vị thật. */
+function volumeUnitMultiplier(unitName: string): number {
+  const u = unitName.trim();
+  for (const [re, mult] of UNIT_MULTIPLIERS) {
+    if (re.test(u)) {
+      return mult;
+    }
+  }
+  return 1;
+}
+
+/** Nối sản lượng năm trước vào mô hình: co giãn sản lượng từng mặt hàng, giữ nguyên doanh thu bằng cách đổi giá. */
+function applyVolumeFact(company: CompanyT, value: FactEntry['value'], unitName: string): CompanyT {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+    return company;
+  }
+  const target = value * volumeUnitMultiplier(unitName);
+  const totalBase = company.items.reduce((s, it) => s + it.base.volume, 0);
+  if (target <= 0 || totalBase <= 0) {
+    return company;
+  }
+  const vf = target / totalBase;
+  if (Math.abs(vf - 1) < 1e-9) {
+    return company;
+  }
+  const items = company.items.map((it) => {
+    const scaleSide = (side: typeof it.base): typeof it.base => ({
+      ...side,
+      volume: side.volume === 0 ? 0 : Math.max(1, Math.round(side.volume * vf)),
+      listPrice: Math.max(1, Math.round(side.listPrice / vf)),
+      netPrice: Math.max(1, Math.round(side.netPrice / vf)),
+      unitCost: Math.max(1, Math.round(side.unitCost / vf)),
+    });
+    return {
+      ...it,
+      base: scaleSide(it.base),
+      plan: scaleSide(it.plan),
+      ...(it.volumeDriver
+        ? { volumeDriver: { ...it.volumeDriver, perUnit: it.volumeDriver.perUnit * vf } }
+        : {}),
+    };
+  });
+  return {
+    ...company,
+    items,
+    capacity: {
+      ...company.capacity,
+      ceilingPerPeriod: Math.max(10, Math.round(company.capacity.ceilingPerPeriod * vf)),
+    },
+  };
+}
+
+/** Nối "công nợ / tồn kho" vào số dư đầu năm; nhãn tiền khách trả trước (nợ phải trả) không phải phải thu nên bỏ qua. */
+function applyWorkingCapitalFact(
+  assumptions: CompanyT['assumptions'],
+  value: FactEntry['value'],
+  wcLabel: string,
+  batchId?: string,
+): CompanyT['assumptions'] {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+    return assumptions;
+  }
+  const label = wcLabel.toLowerCase();
+  let id: 'opening_inventory' | 'opening_receivable' | null = null;
+  if (/tồn kho|hàng tồn/.test(label)) {
+    id = 'opening_inventory';
+  } else if (/công nợ|phải thu|khách chưa thu|chưa thu/.test(label)) {
+    id = 'opening_receivable';
+  }
+  if (!id) {
+    return assumptions;
+  }
+  const dong = Math.round(value * 1e9);
+  const next = {
+    id,
+    label: id === 'opening_inventory' ? 'Tồn kho đầu năm' : 'Phải thu đầu năm',
+    unit: 'dong',
+    value: dong,
+    min: 0,
+    max: Math.max(dong * 4 + 1e9, 1e9),
+    source: 'import' as const,
+    ...(batchId ? { batchId } : {}),
+  };
+  return assumptions.some((a) => a.id === id)
+    ? assumptions.map((a) => (a.id === id ? { ...a, ...next, label: a.label } : a))
+    : [...assumptions, next];
+}
+
 export function buildCompanyFromIntakeFacts(
   profile: IntakeCompanyProfile,
   facts: Record<FactKey, FactEntry>,
@@ -1851,9 +1991,14 @@ export function buildCompanyFromIntakeFacts(
     typeof facts.name.value === 'string' && facts.name.value.trim()
       ? facts.name.value.trim()
       : profile.name;
-  let starter = starterFactory(profile.archetype, companyName);
+  const hasRows = Boolean(tabularRows && tabularRows.length > 0);
+  const usePrevBase = !hasRows && Boolean(prevCompany) && prevCompany?.archetype === profile.archetype;
+  let starter: CompanyT = usePrevBase
+    ? structuredClone(prevCompany as CompanyT)
+    : starterFactory(profile.archetype, companyName);
 
   const isExactDefaultPhuAn =
+    !usePrevBase &&
     profile.archetype === 'manufacturing_b2b' &&
     !tabularRows &&
     (facts.revenue.value === null || Number(facts.revenue.value) === 186.4) &&
@@ -1867,12 +2012,17 @@ export function buildCompanyFromIntakeFacts(
     if (tabularRows && tabularRows.length > 0) {
       starter = Company.parse(applyTabularItemsToCompany(starter, tabularRows, batchId ?? 'chat-intake-file'));
     } else {
-      const revTy = typeof facts.revenue.value === 'number' ? facts.revenue.value : 186.4;
-      const revDong = Math.round(revTy * 1e9);
       const baseRevStarter = starter.items.reduce(
         (s, it) => s + it.base.volume * it.base.netPrice,
         0,
       );
+      const revTy =
+        typeof facts.revenue.value === 'number'
+          ? facts.revenue.value
+          : usePrevBase && baseRevStarter > 0
+            ? baseRevStarter / 1e9
+            : 186.4;
+      const revDong = Math.round(revTy * 1e9);
       const scale = baseRevStarter > 0 && revDong >= 0 ? revDong / baseRevStarter : 1;
 
       const gmRatio =
@@ -1910,13 +2060,15 @@ export function buildCompanyFromIntakeFacts(
         ),
       };
 
+      starter = applyVolumeFact(starter, facts.volume.value, profile.unitName);
+
       const fixedTy =
         typeof facts.fixedCost.value === 'number' ? facts.fixedCost.value : revTy * 0.00885;
       const targetAnnualOpex = Math.max(0, Math.round(fixedTy * 12 * 1e9));
       const curBudgetOpex = starter.budget
         .filter((b) => !b.isCapex)
         .reduce((s, b) => s + b.amount, 0);
-      const opexScale = curBudgetOpex > 0 ? (targetAnnualOpex * 0.45) / curBudgetOpex : 1;
+      const opexScale = curBudgetOpex > 0 ? (targetAnnualOpex * OPEX_BUDGET_SHARE) / curBudgetOpex : 1;
       starter.budget = starter.budget.map((b) =>
         b.isCapex
           ? { ...b, amount: Math.max(0, Math.round(b.amount * Math.max(0.01, scale))) }
@@ -1974,6 +2126,13 @@ export function buildCompanyFromIntakeFacts(
     }
     return a;
   });
+
+  starter.assumptions = applyWorkingCapitalFact(
+    starter.assumptions,
+    facts.wc.value,
+    profile.wcLabel,
+    batchId,
+  );
 
   if (prevCompany && prevCompany.archetype === starter.archetype) {
     const validKeys = new Set(starter.items.map((it) => itemKey(it.id)));
@@ -2152,6 +2311,16 @@ export function applyArtifactPromptCodeToState(
     );
   } else if (code.startsWith('dso:')) {
     nextCompany = clampCompanyAssumption(nextCompany, 'dso_days', Number(code.split(':')[1]));
+  } else if (code.startsWith('dio:')) {
+    nextCompany = clampCompanyAssumption(nextCompany, 'dio_days', Number(code.split(':')[1]));
+  } else if (code.startsWith('waste:')) {
+    const cut = Number(code.split(':')[1]);
+    const target = WASTE_ASSUMPTION_IDS.map((id) =>
+      nextCompany.assumptions.find((a) => a.id === id),
+    ).find(Boolean);
+    if (target && Number.isFinite(cut) && cut > 0) {
+      nextCompany = clampCompanyAssumption(nextCompany, target.id, target.value - cut);
+    }
   } else if (code.startsWith('price:')) {
     nextCompany = clampCompanyAssumption(nextCompany, 'price_delta', Number(code.split(':')[1]));
   } else if (code.startsWith('scen:')) {
@@ -2210,6 +2379,108 @@ export function applyArtifactPromptCodeToState(
     artifacts: nextArtifacts,
     studioTurns: nextTurns,
     showGoalSeekCard: nextShowGoalSeek,
+  };
+}
+
+type NumericIntent = 'dso' | 'dio' | 'thr' | 'input' | 'price' | 'growth' | 'expand' | 'waste';
+
+const NUMERIC_INTENT_LABEL: Record<NumericIntent, string> = {
+  dso: 'số ngày khách trả tiền',
+  dio: 'số ngày tồn kho',
+  thr: 'ngưỡng tiền mặt',
+  input: 'giá nguyên liệu đầu vào',
+  price: 'giá bán',
+  growth: 'tăng trưởng khách hiện hữu',
+  expand: 'tháng mở thêm công suất',
+  waste: 'hao hụt vận hành',
+};
+
+/** Tài liệu mà câu hỏi dựng chỉ nhận một con số: gõ số trần thì phải hỏi lại, không đoán biến. */
+const NUMERIC_ONLY_ARTIFACTS: ReadonlySet<ArtifactId> = new Set<ArtifactId>([
+  'today',
+  'growth',
+  'leaks',
+  'sheet-1',
+  'sheet-3',
+  'sheet-5',
+]);
+
+/** Nhận từ khóa trước, rồi mới biết con số thuộc biến nào. */
+function detectNumericIntent(lower: string): NumericIntent | null {
+  if (/(hao hụt)/.test(lower)) {
+    return 'waste';
+  }
+  if (/(thu tiền|thu nợ|kỳ thu|khách trả|trả tiền|ngày giao|hạn nợ)/.test(lower)) {
+    return 'dso';
+  }
+  if (/(tồn kho|dự trữ)/.test(lower)) {
+    return 'dio';
+  }
+  if (/(ngưỡng|đủ chi|đệm tiền)/.test(lower)) {
+    return 'thr';
+  }
+  if (/(giá giấy|giá đầu vào|giá nhập|nguyên liệu|đầu vào)/.test(lower)) {
+    return 'input';
+  }
+  if (/(giá bán|chênh giá|\bgiá\b)/.test(lower)) {
+    return 'price';
+  }
+  if (/(khách cũ|khách hiện hữu|tăng trưởng)/.test(lower)) {
+    return 'growth';
+  }
+  if (/(công suất|giải ngân)/.test(lower)) {
+    return 'expand';
+  }
+  return null;
+}
+
+function numericIntentToCode(
+  intent: NumericIntent,
+  num: number,
+  negative: boolean,
+  company: CompanyT,
+): string | null {
+  const has = (id: string): boolean => company.assumptions.some((a) => a.id === id);
+  const signed = negative ? -Math.abs(num) : num;
+  switch (intent) {
+    case 'dso':
+      return has('dso_days') ? `dso:${num}` : null;
+    case 'dio':
+      return has('dio_days') ? `dio:${num}` : null;
+    case 'thr':
+      return company.thresholds.some((t) => t.id === 't1') ? `thr_cash:${num}` : null;
+    case 'input':
+      return has('input_cost_delta') ? `input_cost:${signed / 100}` : null;
+    case 'price':
+      return has('price_delta') ? `price:${signed / 100}` : null;
+    case 'growth':
+      return has('existing_growth_delta') ? `growth_old:${signed / 100}` : null;
+    case 'expand':
+      return company.capacity.expandOptions.length > 0
+        ? `expand:${Math.min(12, Math.max(0, Math.round(num)))}`
+        : null;
+    case 'waste':
+      return WASTE_ASSUMPTION_IDS.some(has) ? `waste:${Math.abs(num) / 100}` : null;
+  }
+}
+
+function askAgain(
+  input: StudioTurnMutationInput,
+  userText: string,
+  lead: string,
+): StudioTurnMutationResult {
+  const activeId = input.activeArtifactId;
+  const prompt = getArtifactBuildPrompt(activeId, input.company);
+  return {
+    company: input.company,
+    scenarioId: input.scenarioId,
+    artifacts: input.artifacts,
+    studioTurns: [
+      ...input.studioTurns,
+      { role: 'user', artifactId: activeId, text: userText },
+      { role: 'advisor', artifactId: activeId, text: `${lead}${prompt.question}` },
+    ],
+    showGoalSeekCard: input.showGoalSeekCard,
   };
 }
 
@@ -2282,23 +2553,27 @@ export function interpretStudioChatMessage(
     const parsedNum = parseVietnameseNumber(userText);
     const isNegativeIntent = /(giảm|hạ|lùi|trừ|-)/i.test(lower);
 
-    if (activeId === 'today' && parsedNum !== null) {
-      return applyArtifactPromptCodeToState(input, 'today', `thr_cash:${parsedNum}`, userText);
-    }
-    if (activeId === 'growth' && parsedNum !== null) {
-      const signed = isNegativeIntent ? -Math.abs(parsedNum) : parsedNum;
-      return applyArtifactPromptCodeToState(
-        input,
-        'growth',
-        `growth_old:${signed / 100}`,
-        userText,
-      );
-    }
-    if (activeId === 'leaks' && parsedNum !== null) {
-      const code = input.company.assumptions.some((a) => a.id === 'dso_days')
-        ? `dso:${parsedNum}`
-        : `price:${parsedNum / 100}`;
-      return applyArtifactPromptCodeToState(input, 'leaks', code, userText);
+    const isPriorityStatement = activeId === 'sheet-4' && /(ưu tiên|trọng tâm)/i.test(lower);
+    if (parsedNum !== null && !isPriorityStatement) {
+      const intent = detectNumericIntent(lower);
+      if (intent) {
+        const code = numericIntentToCode(intent, parsedNum, isNegativeIntent, input.company);
+        if (code) {
+          return applyArtifactPromptCodeToState(input, activeId, code, userText);
+        }
+        return askAgain(
+          input,
+          userText,
+          `Công ty này chưa có biến "${NUMERIC_INTENT_LABEL[intent]}" trong mô hình nên tôi chưa áp con số ${fmtNumber(parsedNum, 1)}. `,
+        );
+      }
+      if (NUMERIC_ONLY_ARTIFACTS.has(activeId)) {
+        return askAgain(
+          input,
+          userText,
+          `Tôi chưa chắc con số ${fmtNumber(parsedNum, 1)} là của biến nào. Anh/chị nói rõ giúp (ví dụ "kỳ thu tiền 45 ngày", "ngưỡng tiền 2,5 tháng", "giá bán tăng 3%", "khách cũ tăng 5%", "công suất tháng 4") hoặc bấm một lựa chọn bên dưới. `,
+        );
+      }
     }
     if (activeId === 'data-chat') {
       const code =
@@ -2307,10 +2582,6 @@ export function interpretStudioChatMessage(
           ? 'datachat:summary_only'
           : 'datachat:with_goalseek';
       return applyArtifactPromptCodeToState(input, 'data-chat', code, userText);
-    }
-    if (activeId === 'sheet-1' && parsedNum !== null) {
-      const signed = isNegativeIntent ? -Math.abs(parsedNum) : parsedNum;
-      return applyArtifactPromptCodeToState(input, 'sheet-1', `price:${signed / 100}`, userText);
     }
     if (activeId === 'sheet-2') {
       const code = lower.includes('bứt phá')
@@ -2336,15 +2607,6 @@ export function interpretStudioChatMessage(
           : `q1_prio:${userText}|Tài chính|dso_days`;
       return applyArtifactPromptCodeToState(input, 'sheet-4', code, userText);
     }
-    if (activeId === 'sheet-5' && parsedNum !== null) {
-      const signed = isNegativeIntent ? -Math.abs(parsedNum) : parsedNum;
-      return applyArtifactPromptCodeToState(
-        input,
-        'sheet-5',
-        `input_cost:${signed / 100}`,
-        userText,
-      );
-    }
     if (activeId === 'sheet-6') {
       const code =
         /(chốt luôn|chốt ngay|chốt mốc|chốt bản)/i.test(lower) &&
@@ -2361,10 +2623,6 @@ export function interpretStudioChatMessage(
       return applyArtifactPromptCodeToState(input, 'sheet-7', code, userText);
     }
 
-    if (parsedNum !== null && /(giá bán|chênh giá)/i.test(lower)) {
-      const signed = isNegativeIntent ? -Math.abs(parsedNum) : parsedNum;
-      return applyArtifactPromptCodeToState(input, activeId, `price:${signed / 100}`, userText);
-    }
     if (lower.includes('bứt phá')) {
       return applyArtifactPromptCodeToState(input, activeId, 'scen:stretch', userText);
     }
@@ -2386,12 +2644,8 @@ export function interpretStudioChatMessage(
   const isExplicitQ1PrioCommand =
     /(ưu tiên|trọng tâm(?:\s+phối hợp)?(?:\s+quý\s*1)?)/i.test(lower) &&
     !/(thu tiền|thu nợ|tồn kho|ngưỡng tiền|giá bán)\s+\d/i.test(lower);
-  const isImplicitSheet4Edit =
-    activeId === 'sheet-4' &&
-    !/\?$/.test(userText.trim()) &&
-    !/(thu tiền|thu nợ|tồn kho|ngưỡng tiền|giá bán|bứt phá|thận trọng|kịch bản chuẩn)/i.test(lower);
 
-  if (isExplicitQ1PrioCommand || isImplicitSheet4Edit) {
+  if (isExplicitQ1PrioCommand) {
     const upserted = upsertQ1PriorityCalendar(nextCompany, userText);
     nextCompany = upserted.company;
     changesApplied.push(`cập nhật trọng tâm phối hợp Quý 1 trên Bảng 4 thành "${upserted.summary}"`);

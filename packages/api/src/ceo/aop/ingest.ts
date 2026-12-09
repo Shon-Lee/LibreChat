@@ -331,7 +331,7 @@ export function applyEightNumbersToCompany(
 
   const targetAnnualOpex = Math.max(1, Math.round(input.monthlyFixedCost * 12));
   const curBudgetOpex = starter.budget.filter((b) => !b.isCapex).reduce((s, b) => s + b.amount, 0);
-  const opexScale = curBudgetOpex > 0 ? (targetAnnualOpex * 0.55) / curBudgetOpex : 1;
+  const opexScale = curBudgetOpex > 0 ? (targetAnnualOpex * aop.OPEX_BUDGET_SHARE) / curBudgetOpex : 1;
   const budget = starter.budget.map((b) =>
     b.isCapex
       ? { ...b, amount: Math.round(b.amount * scale) }
