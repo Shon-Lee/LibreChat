@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { aop } from 'librechat-data-provider';
 import type { RefObject } from 'react';
+import type { PreviousVersionInfo } from './GraphProvider';
 import { readIntakeFile, readSampleMisaBook } from '../intake/files';
 import { useAopGraph } from './GraphProvider';
 import '../intake/intake.css';
@@ -67,12 +68,27 @@ export function describeCompanyReplacement(
 
 const replacementLossText = ({ currentName, confirmedCount }: CompanyReplacement): string =>
   confirmedCount > 0
-    ? `Nếu thay, ${confirmedCount} tài liệu đã chốt của ${currentName} sẽ rời khỏi màn hình và được cất lại trên máy này để lấy lại khi cần.`
-    : `Nếu thay, các con số đang có của ${currentName} sẽ được cất lại trên máy này để lấy lại khi cần. Hiện chưa có tài liệu nào được chốt.`;
+    ? `Nếu thay, ${confirmedCount} tài liệu đã chốt của ${currentName} sẽ rời khỏi màn hình và được cất lại trên máy này. Muốn lấy lại, mở lại hộp này và bấm “Lấy lại ${currentName}”.`
+    : `Nếu thay, các con số đang có của ${currentName} sẽ được cất lại trên máy này. Muốn lấy lại, mở lại hộp này và bấm “Lấy lại ${currentName}”. Hiện chưa có tài liệu nào được chốt.`;
+
+export const previousVersionText = (prev: PreviousVersionInfo): string => {
+  const docs =
+    prev.confirmedDocs > 0
+      ? `, có ${prev.confirmedDocs} tài liệu đã chốt`
+      : ', chưa có tài liệu nào chốt';
+  return `Bản trước của ${prev.companyName} đang được cất trên máy này từ ngày ${aop.fmtDateVN(prev.archivedAt)}${docs}.`;
+};
 
 export default function DataIntakeModal() {
-  const { company, intakeV2, intakeOpen, setIntakeOpen, ingestParsedSpreadsheetToStudio } =
-    useAopGraph();
+  const {
+    company,
+    intakeV2,
+    intakeOpen,
+    setIntakeOpen,
+    previousVersion,
+    restorePreviousVersion,
+    ingestParsedSpreadsheetToStudio,
+  } = useAopGraph();
 
   if (!intakeOpen) {
     return null;
@@ -82,6 +98,12 @@ export default function DataIntakeModal() {
       companyId={company.id}
       companyName={company.name}
       intake={intakeV2}
+      previousVersion={previousVersion}
+      onRestore={() => {
+        if (restorePreviousVersion()) {
+          setIntakeOpen(false);
+        }
+      }}
       onClose={() => setIntakeOpen(false)}
       onCommit={(fileName, parsed, replaceCompany) => {
         ingestParsedSpreadsheetToStudio(fileName, parsed, { replaceCompany });
@@ -102,12 +124,16 @@ function BooksDialog({
   companyId,
   companyName,
   intake,
+  previousVersion,
+  onRestore,
   onClose,
   onCommit,
 }: {
   companyId: string;
   companyName: string;
   intake: aop.IntakeV2SessionState;
+  previousVersion: PreviousVersionInfo | null;
+  onRestore: () => void;
   onClose: () => void;
   onCommit: (fileName: string, parsed: ParsedOk, replaceCompany: boolean) => void;
 }) {
@@ -339,6 +365,14 @@ function BooksDialog({
             </section>
           ) : (
             <>
+              {previousVersion && (
+                <div className="ci-alert" data-tone="good" role="note">
+                  <span>{previousVersionText(previousVersion)}</span>{' '}
+                  <button type="button" className="ci-btn ci-btn-sm" onClick={onRestore}>
+                    Lấy lại {previousVersion.companyName}
+                  </button>
+                </div>
+              )}
               <div className="ci-dialog-tabs-row">
                 <div className="ci-seg" role="tablist" aria-label="Chọn cách nhập từ sổ sách">
                   <button

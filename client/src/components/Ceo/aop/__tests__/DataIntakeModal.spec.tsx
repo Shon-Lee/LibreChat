@@ -123,7 +123,7 @@ describe('DataIntakeModal', () => {
     });
     expect(confirm).toHaveTextContent(`khác với công ty đang làm là ${OWN_NAME}`);
     expect(confirm).toHaveTextContent('Hiện chưa có tài liệu nào được chốt');
-    expect(confirm).toHaveTextContent('được cất lại trên máy này để lấy lại khi cần');
+    expect(confirm).toHaveTextContent(`bấm “Lấy lại ${OWN_NAME}”`);
     expect(within(confirm).getByRole('button', { name: `Giữ ${OWN_NAME}` })).toHaveFocus();
 
     fireEvent.click(within(confirm).getByRole('button', { name: 'Chỉ xem thử, chưa thay' }));
@@ -141,6 +141,12 @@ describe('DataIntakeModal', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: `Thay bằng ${SAMPLE_NAME}` }));
     expect(screen.queryByRole('dialog', { name: BOOKS_DIALOG })).not.toBeInTheDocument();
     expect(screen.getByTestId('company-name')).toHaveTextContent(SAMPLE_NAME);
+
+    const reopened = openDialog();
+    expect(reopened).toHaveTextContent(`Bản trước của ${OWN_NAME} đang được cất trên máy này`);
+    fireEvent.click(within(reopened).getByRole('button', { name: `Lấy lại ${OWN_NAME}` }));
+    expect(screen.queryByRole('dialog', { name: BOOKS_DIALOG })).not.toBeInTheDocument();
+    expect(screen.getByTestId('company-name')).toHaveTextContent(OWN_NAME);
   });
 
   it('asks before the 8-field tab replaces a saved company with a differently named one', () => {
