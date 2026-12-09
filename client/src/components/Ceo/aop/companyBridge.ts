@@ -849,7 +849,7 @@ export function buildSheetDelimited(sheetIndex: number, company: CompanyT, resul
       );
     }
     lines.push(row(['', '', '', '', '', '', '', '', '']));
-    lines.push(row(['5 ngưỡng an toàn của doanh nghiệp', 'Điều kiện', 'Mốc giới hạn', 'Giá trị hiện tại', 'Đơn vị', 'Trạng thái']));
+    lines.push(row([`${company.thresholds.length} ngưỡng an toàn của doanh nghiệp`, 'Điều kiện', 'Mốc giới hạn', 'Giá trị hiện tại', 'Đơn vị', 'Trạng thái']));
     for (const thr of company.thresholds) {
       const isPct = thr.unit === '%' || thr.unit === 'ratio';
       const curVal = result.get(`thr.${thr.id}.value`);

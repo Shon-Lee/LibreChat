@@ -51,7 +51,7 @@ export default function ScenarioBar({ hideLensToggle = false }: { hideLensToggle
         {violations.value === 0 ? (
           <span className="aop-badge" data-tone="good">
             <ShieldCheck size={13} aria-hidden="true" />
-            5/5 ngưỡng an toàn
+            {company.thresholds.length}/{company.thresholds.length} ngưỡng an toàn
           </span>
         ) : (
           <span className="aop-badge" data-tone="bad">
