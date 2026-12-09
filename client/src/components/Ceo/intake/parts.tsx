@@ -2,6 +2,7 @@ import { aop } from 'librechat-data-provider';
 import type { KeyboardEvent } from 'react';
 import { isEstimateSource } from './docGuide';
 import { CEO_PRODUCT_NAME } from '../paths';
+import { rangeOf } from '../aop/evidence';
 
 export function BrandButton({ onClick }: { onClick: () => void }) {
   return (
@@ -21,6 +22,11 @@ export function AdvisorLabel({ text }: { text: string }) {
       <span>{text}</span>
     </div>
   );
+}
+
+/** The source pill: a picked range reads as a range, never as an exact figure the owner gave. */
+export function sourceLabel(source: string): string {
+  return rangeOf({ label: '', value: 0, unit: '', source }) ? 'Anh/chị chọn khoảng' : source;
 }
 
 /** Sources that are simulated or estimated read as "check this" (amber); the owner's own input reads as settled (green). */
@@ -54,21 +60,31 @@ export function isIndustryEstimate(entry: aop.FactEntry): boolean {
  * A figure estimated from the industry says outright that it is not known yet.
  */
 export function formatFactDisplay(key: aop.FactKey, entry: aop.FactEntry): string {
+  const range = rangeOf(entry);
+  if (range && typeof entry.value === 'number') {
+    return `${range}, đang tính tạm ${approxValue(entry.value, entry.unit)}`;
+  }
   const industry = isIndustryEstimate(entry);
   if (typeof entry.value !== 'number' || !isEstimateSource(entry.source)) {
     return formatFactValue(key, entry);
   }
   if (entry.value === 0) {
-    return industry ? `Chưa biết, tạm ước ${formatFactValue(key, entry)} theo ngành` : formatFactValue(key, entry);
+    return industry
+      ? `Chưa biết, tạm ước ${formatFactValue(key, entry)} theo ngành`
+      : formatFactValue(key, entry);
   }
-  const rounded = Number(entry.value.toPrecision(2));
+  const approx = `khoảng ${approxValue(entry.value, entry.unit)}`;
+  return industry ? `Chưa biết, tạm ước ${approx} theo ngành` : approx;
+}
+
+/** Two significant figures, no trailing ",0": a stand-in figure must not look like it came from the books. */
+export function approxValue(value: number, unit: string): string {
+  const rounded = Number(value.toPrecision(2));
   let digits = 0;
   if (!Number.isInteger(rounded)) {
     digits = Math.abs(rounded) < 1 ? 2 : 1;
   }
-  const unit = entry.unit === '%' ? '%' : ` ${entry.unit}`;
-  const approx = `khoảng ${aop.fmtNumber(rounded, digits)}${unit}`;
-  return industry ? `Chưa biết, tạm ước ${approx} theo ngành` : approx;
+  return `${aop.fmtNumber(rounded, digits)}${unit === '%' ? '%' : ` ${unit}`}`;
 }
 
 export function greetingFor(date: Date): string {

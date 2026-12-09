@@ -1760,3 +1760,223 @@
     transition: none;
   }
 }
+
+/* "Tiền tháng này": the first answer in the Hôm nay document, asked one number at a time. */
+.cos .ci-month {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--ci-line);
+  background: var(--ci-card);
+  box-shadow: var(--ci-shadow);
+  color: var(--ci-ink);
+}
+
+.cos .ci-month[data-verdict='short'],
+.cos .ci-month[data-verdict='collect'] {
+  border-color: var(--ci-warn-line);
+}
+
+.cos .ci-month[data-verdict='enough'] {
+  border-color: var(--ci-good-line);
+}
+
+.cos .ci-month-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.cos .ci-month-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.cos .ci-month-answer {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 650;
+  line-height: 1.4;
+}
+
+.cos .ci-month-sub {
+  margin: 0 0 4px;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--ci-muted);
+}
+
+.cos .ci-month-steps ol,
+.cos .ci-month-caveats {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.cos .ci-month-caveats {
+  color: var(--ci-muted);
+  font-size: 12.8px;
+}
+
+.cos .ci-month-lines {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.cos .ci-month-line {
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: var(--ci-well);
+}
+
+.cos .ci-month-line dt {
+  font-size: 12px;
+  color: var(--ci-muted);
+}
+
+.cos .ci-month-line dd {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 2px 0 0;
+  font-size: 14.5px;
+  font-weight: 650;
+}
+
+.cos .ci-month-line[data-status='unasked'] dd,
+.cos .ci-month-line[data-status='unknown'] dd {
+  color: var(--ci-faint);
+  font-weight: 500;
+}
+
+/* An inline question: label, why, input and a way out. */
+.cos .ci-ask {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--ci-line-strong);
+  background: var(--ci-page);
+}
+
+.cos .ci-ask-q {
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.4;
+}
+
+.cos .ci-ask-why {
+  margin: 0;
+  font-size: 12.8px;
+  color: var(--ci-muted);
+  line-height: 1.45;
+}
+
+.cos .ci-ask-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cos .ci-ask-row .ci-input {
+  flex: 1 1 180px;
+}
+
+.cos .ci-ask-error {
+  margin: 0;
+  font-size: 12.8px;
+  color: var(--ci-bad);
+}
+
+.cos .ci-ask .ci-link-btn {
+  align-self: flex-start;
+}
+
+.cos .ci-est-note {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.cos .ci-est-text {
+  margin: 0;
+}
+
+.cos .ci-est-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.cos .ci-est-note .ci-ask {
+  color: var(--ci-ink);
+}
+
+.cos .ci-need-fact .ci-ask {
+  background: var(--ci-card);
+}
+
+/* An advisor answer given on numbers that have since changed: kept, but read as history. */
+.cos .ci-msg-advisor[data-stale='true'] .ci-turn-card {
+  opacity: 0.62;
+}
+
+.cos .ci-turn-stale {
+  margin: 0 0 4px;
+  font-size: 12px;
+  color: var(--ci-muted);
+}
+
+/* What the app understood about the company, each part with its origin and a fix button. */
+.cos .ci-understood {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--ci-line);
+  background: var(--ci-card);
+}
+
+.cos .ci-understood-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--ci-muted);
+}
+
+.cos .ci-understood-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cos .ci-understood-item {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
+}
+
+.cos .ci-understood-label {
+  color: var(--ci-muted);
+}
+
+.cos .ci-understood-value {
+  font-weight: 650;
+}

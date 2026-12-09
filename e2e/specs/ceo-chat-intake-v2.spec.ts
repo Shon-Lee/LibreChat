@@ -34,26 +34,25 @@ function watchErrors(page: Page) {
   return errors;
 }
 
-/** Click the "Không rõ" chip until the 8/8 facts are collected and the studio opens. */
-async function answerAllWithEstimate(page: Page) {
-  const rail = page.getByLabel('Tiến độ 8 thông tin đầu vào');
-  for (let guard = 0; guard < 8; guard++) {
-    const inIntake = await page.locator('[data-intake-stage="intake"]').count();
-    const chip = page.getByRole('button', { name: ESTIMATE_CHIP });
-    if (!inIntake || !(await chip.isVisible().catch(() => false))) {
-      break;
-    }
-    await chip.click();
-  }
-  return rail;
-}
+const monthOf = (page: Page) => page.getByRole('region', { name: 'Tiền tháng này' });
 
-/** Screen 01 -> 02 -> 03 -> studio, for a sample link or the retail story. */
+/** Screen 01 -> studio on "Hôm nay": a sample link or story opens it with no question first. */
 async function startFromSample(page: Page, link: string) {
   await page.getByRole('button', { name: link, exact: true }).click();
-  await page.getByRole('button', { name: 'Đúng', exact: true }).click();
-  await answerAllWithEstimate(page);
   await expect(sidebarOf(page)).toBeVisible();
+  await expect(monthOf(page)).toBeVisible();
+}
+
+/** Answers "Tiền tháng này" with cash and spend and "Chưa biết" for the rest. */
+async function finishMonthCash(page: Page) {
+  const month = monthOf(page);
+  await month.getByLabel(/trong tài khoản và két/).fill('3 tỷ');
+  await month.getByRole('button', { name: 'Lưu' }).click();
+  await month.getByLabel(/lương, tiền thuê/).fill('1,5 tỷ');
+  await month.getByRole('button', { name: 'Lưu' }).click();
+  await month.getByRole('button', { name: 'Chưa biết' }).click();
+  await month.getByRole('button', { name: 'Chưa biết' }).click();
+  await expect(month.getByRole('status')).toContainText('Đủ');
 }
 
 /** Studio with 8 answered facts (no estimates), so a document reads "Chưa chốt" after its answer. */
@@ -111,26 +110,76 @@ test.describe('CEO OS chat-first intake v2', () => {
     expect(errors).toEqual([]);
   });
 
-  test('website -> 8/8 with estimate chips -> studio lists 11 documents, any of them opens, old pills are gone', async ({
+  test('a story reaches the "Tiền tháng này" answer in at most 5 steps, and each answer updates it', async ({
+    page,
+  }) => {
+    const errors = watchErrors(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    let steps = 0;
+
+    // Step 1: tell the story and send it
+    await page
+      .getByLabel(COMPOSER)
+      .fill('Xưởng cơ khí ở Bình Dương, 30 người, làm khung thép cho nhà xưởng.');
+    await page.getByRole('button', { name: 'Bắt đầu cùng quân sư' }).click();
+    steps += 1;
+
+    const month = monthOf(page);
+    await expect(month).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1 }).first()).toContainText('Hôm nay');
+    await expect(month.getByRole('status')).toHaveText('Chưa đủ số để kết luận');
+    await expect(month.getByText('Số 1/4')).toBeVisible();
+    await expect(month).toContainText(
+      'Đây là số đầu tiên để biết tháng này có đủ trả lương không.',
+    );
+
+    // Step 2: cash on hand
+    await month.getByLabel(/trong tài khoản và két/).fill('500 triệu');
+    await month.getByRole('button', { name: 'Lưu' }).click();
+    steps += 1;
+    await expect(month.getByText('Số 2/4')).toBeVisible();
+
+    // Step 3: monthly spend gives the first answer: short, by how much, what to do first
+    await month.getByLabel(/lương, tiền thuê/).fill('800 triệu');
+    await month.getByRole('button', { name: 'Lưu' }).click();
+    steps += 1;
+    await expect(month.getByRole('status')).toHaveText(
+      'Thiếu 300 triệu để trả lương và chi cố định tháng này.',
+    );
+    await expect(month.getByRole('listitem').first()).toHaveText(
+      'Trả lương trước, các khoản khác xếp sau.',
+    );
+    await page.screenshot({ path: `${SHOT_DIR}/01-month-answer-1440.png` });
+
+    // Step 4: what customers owe changes the answer right away: collect first
+    await month.getByLabel(/Khách đang nợ/).fill('400 triệu');
+    await month.getByRole('button', { name: 'Lưu' }).click();
+    steps += 1;
+    await expect(month.getByRole('status')).toContainText('nếu thu được 300 triệu từ khách nợ');
+
+    expect(steps).toBeLessThanOrEqual(5);
+    expect(await overflowPx(page)).toBeLessThanOrEqual(0);
+    expect(errors).toEqual([]);
+  });
+
+  test('website -> studio opens on Hôm nay with no question first -> lists 11 documents, any of them opens, old pills are gone', async ({
     page,
   }) => {
     const errors = watchErrors(page);
     await page.setViewportSize({ width: 1440, height: 900 });
 
-    // Screen 01 -> 02: paste a sample website into the composer
+    // Screen 01 -> studio: paste a sample website into the composer, nothing to confirm
     await page.getByLabel(COMPOSER).fill('baobiphuan.vn');
     await page.getByRole('button', { name: 'Bắt đầu cùng quân sư' }).click();
-    await expect(page.getByText(/Đã hiểu \d\/8/).first()).toBeVisible();
+    await expect(monthOf(page)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Đúng', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('region', { name: /^App đang hiểu về / })).toContainText(
+      'đoán từ website',
+    );
     expect(await overflowPx(page)).toBeLessThanOrEqual(0);
-    await page.screenshot({ path: `${SHOT_DIR}/02-summary-1440.png` });
-    await page.getByRole('button', { name: 'Đúng', exact: true }).click();
+    await page.screenshot({ path: `${SHOT_DIR}/02-today-month-1440.png` });
 
-    // Screen 03: every remaining question is answered with the estimate chip
-    await expect(page.getByRole('button', { name: ESTIMATE_CHIP })).toBeVisible();
-    await page.screenshot({ path: `${SHOT_DIR}/03-question-1440.png` });
-    await answerAllWithEstimate(page);
-
-    // Screen 05: 8/8 reached, the studio opens with the sidebar of 11 documents
+    // The studio opens with the sidebar of 11 documents
     const sidebar = sidebarOf(page);
     await expect(sidebar).toBeVisible();
     await expect(sidebar).toContainText('Góc nhìn điều hành');
@@ -154,7 +203,7 @@ test.describe('CEO OS chat-first intake v2', () => {
     // Nothing is forced: the open document says it still uses estimates, no "rà soát" gate remains
     const stage = page.locator('.ci-artifact-stage');
     await expect(page.getByRole('heading', { level: 1 }).first()).toContainText('Hôm nay');
-    await expect(stage).toContainText('Đang dùng số ước');
+    await expect(page.getByRole('note', { name: 'Số đang ước' })).toBeVisible();
     for (const gone of [
       'Đang rà soát',
       'Làm tiếp',
@@ -199,9 +248,15 @@ test.describe('CEO OS chat-first intake v2', () => {
   }) => {
     const errors = watchErrors(page);
     await startFromEightFields(page, 'Học viện Anh ngữ Sao Khuê');
-    await expect(page.getByText('Nhận xét từ số của công ty')).toHaveCount(0);
-    await expect(page.locator('.ci-artifact-stage')).toContainText('Đang dùng số ước');
+    // Cash and monthly spend come from the 8 numbers, so Hôm nay answers before any question
+    const month = monthOf(page);
+    await expect(month.getByRole('status')).toContainText('tháng này');
+    await expect(page.getByText('Nhận xét từ số của công ty')).toBeVisible();
+    await expect(page.locator('.ci-question-box')).toHaveCount(0);
 
+    // Once the month's last two numbers are answered, the document's own question follows
+    await month.getByRole('button', { name: 'Chưa biết' }).click();
+    await month.getByRole('button', { name: 'Chưa biết' }).click();
     await answerFirstRealChip(page);
     await expect(page.locator('.ci-artifact-stage')).toContainText('Chưa chốt');
     const choices = page.getByRole('group', { name: 'Lựa chọn tiếp theo' }).getByRole('button');
@@ -232,6 +287,7 @@ test.describe('CEO OS chat-first intake v2', () => {
     await startFromSample(page, 'baobiphuan.vn');
     const today = itemOf(page, 'today');
 
+    await finishMonthCash(page);
     await answerWith(page, ESTIMATE_CHIP).click();
     await expect(page.getByText('Nhận xét từ số của công ty')).toBeVisible();
     await expect(page.locator('.ci-chot-hint')).toContainText('Không bắt buộc');
@@ -321,6 +377,7 @@ test.describe('CEO OS chat-first intake v2', () => {
     expect(host).toEqual({ display: 'contents', width: 0 });
 
     const today = itemOf(page, 'today');
+    await finishMonthCash(page);
     await answerWith(page, ESTIMATE_CHIP).click();
     await confirmButton(page).click();
     await expect(today.locator('.ci-sb-date')).toHaveText(SIDEBAR_DATE);
@@ -337,6 +394,7 @@ test.describe('CEO OS chat-first intake v2', () => {
     const errors = watchErrors(page);
     await startFromSample(page, 'baobiphuan.vn');
     const ownName = (await companyNameOf(page).innerText()).trim();
+    await finishMonthCash(page);
     await answerWith(page, ESTIMATE_CHIP).click();
     await confirmButton(page).click();
     await expect(itemOf(page, 'today')).toHaveAttribute('data-status', 'confirmed');
@@ -404,7 +462,9 @@ test.describe('CEO OS chat-first intake v2', () => {
     await answerWith(page, ESTIMATE_CHIP).click();
     const t4 = page.locator('tr[data-threshold-id="t4"]');
     await expect(t4).toContainText('Phụ thuộc một sàn/kênh ngoài');
-    await expect(t4).toContainText('Đạt ngưỡng');
+    // Every money figure is still the industry estimate: no verdict yet, and the limit is a suggestion
+    await expect(t4).toContainText('Chưa đủ số để kết luận');
+    await expect(t4).toContainText('ngưỡng gợi ý theo ngành');
   });
 
   test('retail CSV with channel column updates concentration without crashing', async ({

@@ -1,13 +1,13 @@
+import { aop } from 'librechat-data-provider';
 import { MemoryRouter } from 'react-router-dom';
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { aop } from 'librechat-data-provider';
 import type { CeoCompany } from 'librechat-data-provider';
 import type { ReactNode } from 'react';
-import { CeoProvider } from '../../context';
-import { AopGraphProvider, useAopGraph } from '../GraphProvider';
 import type { UnifiedPlanSpace } from '../GraphProvider';
 import { buildSheetDelimited, buildTasksMarkdown } from '../companyBridge';
+import { AopGraphProvider, useAopGraph } from '../GraphProvider';
 import AopWorkspaceShell from '../AopWorkspaceShell';
+import { CeoProvider } from '../../context';
 
 const hostCompany: CeoCompany = {
   id: 'co-test-phuan',
@@ -112,7 +112,9 @@ describe('Unified AOP 5-Workspace & 7-Sheet DAG UI', () => {
 
     // Visit every sheet 1..7 and verify pl.revenue stays identical on Sheet 1, Sheet 2, Sheet 6
     fireEvent.click(screen.getByRole('tab', { name: /1\. Danh mục/ }));
-    expect(screen.getByRole('table', { name: 'Bảng 1 danh mục sản phẩm và dịch vụ' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('table', { name: 'Bảng 1 danh mục sản phẩm và dịch vụ' }),
+    ).toBeInTheDocument();
     expect(container.querySelector('[data-node-id="pl.revenue"]')).toHaveTextContent(expectedRev);
 
     fireEvent.click(screen.getByRole('tab', { name: /2\. Vì sao doanh thu thay đổi/ }));
@@ -309,7 +311,7 @@ describe('Unified AOP 5-Workspace & 7-Sheet DAG UI', () => {
     const retailT4Row = container.querySelector('tr[data-threshold-id="t4"]') as HTMLElement;
     expect(retailT4Row).toHaveTextContent('Phụ thuộc một sàn/kênh ngoài');
     expect(retailT4Row).toHaveTextContent('0,0%');
-    expect(retailT4Row).toHaveTextContent('Đạt ngưỡng');
+    expect(retailT4Row).toHaveTextContent('An toàn');
   });
 
   it('requires full DD/MM/YYYY with 4-digit year on task creation and hides technical node/unit codes in tooltips and inspector', () => {

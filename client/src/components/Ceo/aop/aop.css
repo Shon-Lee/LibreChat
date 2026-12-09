@@ -522,3 +522,29 @@
     scroll-behavior: auto !important;
   }
 }
+
+.aop-thr-state {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+.aop-thr-origin {
+  color: var(--aop-muted);
+  font-size: 11px;
+}
+.aop-est-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 10px 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--aop-warn-bd);
+  background: var(--aop-warn-soft);
+  color: var(--aop-warn);
+  font-size: 12.5px;
+  line-height: 1.45;
+}

@@ -1,4 +1,5 @@
 import { aop } from 'librechat-data-provider';
+import { guessedMoneyFacts, joinFactNames } from '../aop/evidence';
 import { thresholdWords } from '../aop/companyBridge';
 
 type CompanyT = aop.CompanyT;
@@ -38,7 +39,15 @@ export interface DocContext {
   scenarioId: aop.ScenarioId;
   impacts: aop.RiskImpact[];
   facts: Record<aop.FactKey, aop.FactEntry>;
+  /** Thresholds whose limit the owner set; every other limit is the industry suggestion. */
+  ownerThresholdIds?: readonly string[];
 }
+
+type Evidence = Pick<DocContext, 'facts' | 'ownerThresholdIds'>;
+
+/** "anh/chị đặt" only for a limit the owner set; otherwise the app's suggestion says so. */
+const cashLimitOwner = (ev: Evidence): string =>
+  ev.ownerThresholdIds?.includes('t1') ? 'anh/chị đặt' : 'gợi ý theo ngành';
 
 const ESTIMATE_SOURCE = /Ước|Mô phỏng|mẫu/i;
 export const ESTIMATE_CHIP_LABEL = 'Không rõ, ước theo ngành giúp';
@@ -241,16 +250,22 @@ const ASK_GOAL_SEEK: DocAction = {
   text: GOAL_SEEK_QUESTION,
 };
 
-function cashNote(c: CashView): string {
+function cashNote(c: CashView, ev: Evidence): string {
+  const note = cashRunwayNote(c, ev);
+  return guessedMoneyFacts(ev.facts).length > 0 ? `${note.slice(0, -1)} (tính từ số ước).` : note;
+}
+
+function cashRunwayNote(c: CashView, ev: Evidence): string {
   if (c.limit == null) {
     return `Tháng ${c.lowMonth} tiền xuống thấp nhất, vẫn đủ chi ${aop.fmtMonths(c.runway)}.`;
   }
   const limit = aop.fmtMonths(c.limit);
   const rounded = aop.fmtMonths(c.runway) === limit;
+  const owner = cashLimitOwner(ev);
   if (c.runway < c.limit) {
     return rounded
-      ? `Tháng ${c.lowMonth} tiền đủ chi gần ${limit}, hụt ngưỡng anh/chị đặt một chút.`
-      : `Tháng ${c.lowMonth} tiền chỉ còn đủ chi ${aop.fmtMonths(c.runway)}, dưới ngưỡng ${limit} anh/chị đặt.`;
+      ? `Tháng ${c.lowMonth} tiền đủ chi gần ${limit}, hụt ngưỡng ${owner} một chút.`
+      : `Tháng ${c.lowMonth} tiền chỉ còn đủ chi ${aop.fmtMonths(c.runway)}, dưới ngưỡng ${limit} ${owner}.`;
   }
   if (isTight(c)) {
     return rounded
@@ -275,15 +290,20 @@ function adviseToday(ctx: DocContext): DocAdvice {
   const cash = cashView(company, result);
   const breached = breachedThresholds(company, result);
   const total = company.thresholds.length;
+  const guessed = guessedMoneyFacts(ctx.facts);
   const notes: string[] = [];
-  if (breached.length > 0) {
+  if (guessed.length > 0) {
+    notes.push(
+      `Chưa đủ số để kết luận ${total} ngưỡng an toàn hay không: ${joinFactNames(guessed)} đang là số ước.`,
+    );
+  } else if (breached.length > 0) {
     notes.push(
       `Đang vượt ${breached.length}/${total} ngưỡng: ${breached.map((t) => t.label.toLowerCase()).join(', ')}.`,
     );
   } else {
     notes.push(`Cả ${total}/${total} ngưỡng an toàn đang đạt.`);
   }
-  notes.push(cashNote(cash));
+  notes.push(cashNote(cash, ctx));
   const actions: DocAction[] = [];
   const fixable = operatingThresholds(company, result)
     .filter((x) => !x.ok)
@@ -300,18 +320,27 @@ function adviseToday(ctx: DocContext): DocAdvice {
   }
   actions.push({ kind: 'open', label: 'Xem tháng nào kẹt tiền', artifactId: 'sheet-6' });
   actions.push({ kind: 'open', label: 'Xem rủi ro nào làm vượt ngưỡng', artifactId: 'sheet-7' });
-  const tone: DocTone = breached.length > 0 || isTight(cash) ? 'watch' : 'good';
+  let tone: DocTone = breached.length > 0 || isTight(cash) ? 'watch' : 'good';
+  if (guessed.length > 0) {
+    tone = 'neutral';
+  }
   const next: DocNext = isTight(cash)
     ? {
         id: 'sheet-6',
         reason: `Tiền tháng ${cash.lowMonth} đang sát ngưỡng, nên xem Tiền mặt 12 tháng để biết cần vay hay giãn chi.`,
       }
-    : breached.length > 0
+    : breached.length > 0 && guessed.length === 0
       ? {
           id: 'leaks',
           reason: `Đang vượt ngưỡng ${breached[0].label.toLowerCase()}, nên xem Rò rỉ lợi nhuận.`,
         }
-      : { id: 'growth', reason: 'Các ngưỡng đang ổn, nên xem doanh thu năm tới đến từ đâu.' };
+      : {
+          id: 'growth',
+          reason:
+            guessed.length > 0
+              ? 'Nên xem doanh thu năm tới đến từ đâu.'
+              : 'Các ngưỡng đang ổn, nên xem doanh thu năm tới đến từ đâu.',
+        };
   return { tone, notes, actions, next };
 }
 
@@ -464,13 +493,17 @@ function adviseDataChat(ctx: DocContext): DocAdvice {
   } else {
     notes.push(`Cả ${total}/${total} thông tin gốc là số anh/chị cung cấp.`);
   }
-  notes.push(cashNote(cashView(company, result)));
+  notes.push(cashNote(cashView(company, result), ctx));
   const actions: DocAction[] = [];
   if (collectionDays(company)) {
     actions.push(ASK_GOAL_SEEK);
   }
   actions.push({ kind: 'open', label: 'Xem Tiền mặt 12 tháng', artifactId: 'sheet-6' });
-  actions.push({ kind: 'open', label: `Xem ${thresholdWords(company)} hôm nay`, artifactId: 'today' });
+  actions.push({
+    kind: 'open',
+    label: `Xem ${thresholdWords(company)} hôm nay`,
+    artifactId: 'today',
+  });
   return {
     tone: estimated > 0 ? 'neutral' : 'good',
     notes,
@@ -704,11 +737,16 @@ function adviseCosts(ctx: DocContext): DocAdvice {
 function adviseCash(ctx: DocContext): DocAdvice {
   const { company, result } = ctx;
   const cash = cashView(company, result);
-  const notes: string[] = [cashNote(cash)];
+  const notes: string[] = [cashNote(cash, ctx)];
   if (cash.limit != null && cash.monthsBelow > 0) {
     notes.push(`${cash.monthsBelow}/12 tháng tiền xuống dưới ngưỡng ${aop.fmtMonths(cash.limit)}.`);
   }
-  notes.push(`Cuối năm còn ${money(cash.end)}, lãi ròng cả năm ${money(get(result, 'pl.net'))}.`);
+  const guessed = guessedMoneyFacts(ctx.facts);
+  notes.push(
+    guessed.length > 0
+      ? `Cuối năm còn khoảng ${money(cash.end)}, lãi ròng cả năm ước ${money(get(result, 'pl.net'))}, vì ${joinFactNames(guessed)} đang là số ước.`
+      : `Cuối năm còn ${money(cash.end)}, lãi ròng cả năm ${money(get(result, 'pl.net'))}.`,
+  );
   const tight = isTight(cash) || cash.monthsBelow > 0;
   const days = collectionDays(company);
   const actions: DocAction[] = [];

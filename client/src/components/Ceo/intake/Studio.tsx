@@ -3,11 +3,11 @@ import { aop } from 'librechat-data-provider';
 import { ArrowRight, Check, Undo2 } from 'lucide-react';
 import type { DocAction } from './docGuide';
 import type { AopSheetIndex } from '../aop';
+import type { NumberFact } from './FactAsk';
 import {
   ESTIMATE_CHIP_LABEL,
   adviseDoc,
   cleanAdvisorText,
-  countEstimatedFacts,
   docPurpose,
   isFlowTurn,
   plainTitle,
@@ -20,8 +20,13 @@ import {
   WhatChangedBar,
   useAopGraph,
 } from '../aop';
+import { isStaleTurn, planBasis, thresholdSummary } from '../aop/evidence';
+import { nextMonthCashQuestion, readMonthCash } from './monthCash';
+import { EstimateNote, NeedFact, guessedFacts } from './FactAsk';
 import DataChatArtifactView from './DataChatArtifactView';
+import MonthCashCard from './MonthCashCard';
 import { AdvisorLabel } from './parts';
+import Understood from './Understood';
 
 const SCENARIOS: Array<{ id: aop.ScenarioId; label: string }> = [
   { id: 'conservative', label: 'Thận trọng' },
@@ -67,6 +72,7 @@ export default function Studio() {
   const [draft, setDraft] = useState('');
   const [changingAnswer, setChangingAnswer] = useState(false);
   const [applied, setApplied] = useState<AppliedAction | null>(null);
+  const [fixingFact, setFixingFact] = useState<NumberFact | null>(null);
 
   const activeId = intakeV2.activeArtifactId;
   const meta = aop.getArtifactMeta(activeId);
@@ -75,7 +81,11 @@ export default function Studio() {
   const answer = state.answeredQuestion;
   const answered = answer != null || confirmed;
   const prompt = useMemo(() => aop.getArtifactBuildPrompt(activeId, company), [activeId, company]);
-  const showQuestion = !answered || changingAnswer;
+  // Hôm nay asks the month's cash numbers first; its own question waits until they are in.
+  const monthPending =
+    activeId === 'today' && nextMonthCashQuestion(readMonthCash(intakeV2)) !== null;
+  const showQuestion = (!answered || changingAnswer) && !monthPending;
+  const showAdvice = answered || activeId === 'today';
 
   const advice = useMemo(
     () =>
@@ -86,28 +96,39 @@ export default function Studio() {
         scenarioId,
         impacts,
         facts: intakeV2.facts,
+        ownerThresholdIds: intakeV2.ownerThresholdIds,
       }),
-    [activeId, company, result, adapter, scenarioId, impacts, intakeV2.facts],
+    [
+      activeId,
+      company,
+      result,
+      adapter,
+      scenarioId,
+      impacts,
+      intakeV2.facts,
+      intakeV2.ownerThresholdIds,
+    ],
   );
-  const estimatedFacts = countEstimatedFacts(intakeV2.facts);
-  const usesEstimate = estimatedFacts > 0 || !answered || answer === ESTIMATE_CHIP_LABEL;
+  const estimatedFacts = guessedFacts(intakeV2.facts).length;
+  const usesEstimate =
+    estimatedFacts > 0 || (!answered && !monthPending) || answer === ESTIMATE_CHIP_LABEL;
 
+  const basis = useMemo(() => planBasis(company, scenarioId), [company, scenarioId]);
   const chatTurns = useMemo(
     () =>
       intakeV2.studioTurns.flatMap((turn, idx) =>
         turn.artifactId === activeId && !isFlowTurn(intakeV2.studioTurns, idx)
-          ? [{ ...turn, idx, text: cleanAdvisorText(turn.text) }]
+          ? [{ ...turn, idx, text: cleanAdvisorText(turn.text), stale: isStaleTurn(turn, basis) }]
           : [],
       ),
-    [intakeV2.studioTurns, activeId],
+    [intakeV2.studioTurns, activeId, basis],
   );
 
-  const thresholdTotal = company.thresholds.length;
-  const violations = result.get('thr.violations');
-  const thresholdText =
-    violations === 0
-      ? `${thresholdTotal}/${thresholdTotal} ngưỡng an toàn`
-      : `${violations} ngưỡng vi phạm`;
+  const thresholdText = thresholdSummary(
+    company.thresholds,
+    result.get('thr.violations'),
+    intakeV2.facts,
+  );
 
   const openSheet = (idx: AopSheetIndex) => selectStudioArtifact(`sheet-${idx}` as aop.ArtifactId);
   const confirmedOn = state.confirmedAt ?? intakeV2.savedAt;
@@ -199,6 +220,8 @@ export default function Studio() {
               <p className="ci-turn-card ci-purpose">{docPurpose(activeId, adapter)}</p>
             </div>
 
+            <NeedFact key={activeId} docId={activeId} />
+
             {answered && answer != null && !changingAnswer && (
               <div className="ci-msg-user">
                 <span>{answer}</span>
@@ -238,7 +261,7 @@ export default function Studio() {
                   </button>
                 )}
               </div>
-            ) : (
+            ) : monthPending ? null : (
               <button
                 type="button"
                 className="ci-link-btn ci-change-answer"
@@ -248,7 +271,7 @@ export default function Studio() {
               </button>
             )}
 
-            {answered && (
+            {showAdvice && (
               <div className="ci-msg-advisor">
                 <AdvisorLabel text="Nhận xét từ số của công ty" />
                 <div className="ci-turn-card ci-advice" data-tone={advice.tone}>
@@ -309,14 +332,23 @@ export default function Studio() {
                   <span>{turn.text}</span>
                 </div>
               ) : (
-                <div key={turn.idx} className="ci-msg-advisor">
+                <div
+                  key={turn.idx}
+                  className="ci-msg-advisor"
+                  data-stale={turn.stale ? 'true' : undefined}
+                >
                   <AdvisorLabel text="Quân sư kế hoạch" />
+                  {turn.stale && (
+                    <p className="ci-turn-stale">
+                      Số lúc hỏi. Bộ số đã đổi sau đó, số mới ở khung bên phải.
+                    </p>
+                  )}
                   <div className="ci-turn-card">{turn.text}</div>
                 </div>
               ),
             )}
 
-            {answered && advice.next && (
+            {showAdvice && advice.next && (
               <div className="ci-next">
                 <p className="ci-next-reason">{advice.next.reason}</p>
                 <button
@@ -423,23 +455,26 @@ export default function Studio() {
           </div>
 
           <div className="ci-stage-body">
-            {usesEstimate && (
-              <div className="ci-est-banner" role="note">
-                <span>
-                  {estimatedFacts > 0
-                    ? `${estimatedFacts}/${aop.QUESTION_ORDER.length} thông tin gốc đang ước theo ngành, số đã làm tròn. Sửa để ra số của chính công ty.`
-                    : 'Tài liệu đang dùng mức ước theo ngành cho câu hỏi bên trái, số đã làm tròn.'}
-                </span>
-                {estimatedFacts > 0 && (
-                  <button
-                    type="button"
-                    className="ci-btn ci-btn-sm"
-                    onClick={openIntakeEditorFromStudio}
-                  >
-                    Sửa 8 thông tin gốc
-                  </button>
-                )}
-              </div>
+            {activeId === 'today' && (
+              <>
+                <Understood />
+                <MonthCashCard />
+              </>
+            )}
+            {estimatedFacts > 0 ? (
+              <EstimateNote
+                editing={fixingFact}
+                setEditing={setFixingFact}
+                onOpenAll={openIntakeEditorFromStudio}
+              />
+            ) : (
+              usesEstimate && (
+                <div className="ci-est-banner" role="note">
+                  <span>
+                    Tài liệu đang dùng mức ước theo ngành cho câu hỏi bên trái, số đã làm tròn.
+                  </span>
+                </div>
+              )
             )}
             <div
               className="cos-aop-shell"
@@ -448,7 +483,15 @@ export default function Studio() {
               <WhatChangedBar />
               {isDecisionSpace(activeId) && (
                 <>
-                  <DecisionView space={activeId} onSelectSheetArtifact={openSheet} />
+                  <DecisionView
+                    space={activeId}
+                    onSelectSheetArtifact={openSheet}
+                    onEditFact={(key) => {
+                      if (key !== 'name') {
+                        setFixingFact(key);
+                      }
+                    }}
+                  />
                   <ChallengeBox />
                 </>
               )}

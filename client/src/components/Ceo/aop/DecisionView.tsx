@@ -1,8 +1,10 @@
 import { aop } from 'librechat-data-provider';
-import { CheckCircle2, AlertTriangle, FileCheck2, ArrowRight, MessageSquare } from 'lucide-react';
+import { FileCheck2, ArrowRight, MessageSquare } from 'lucide-react';
 import type { AopSheetIndex, UnifiedPlanSpace } from './GraphProvider';
+import { guessedMoneyFacts, joinFactNames, FACT_PLAIN_NAME } from './evidence';
 import { formatNodeValue, useAopGraph } from './GraphProvider';
 import { thresholdWords } from './companyBridge';
+import ThresholdState from './ThresholdState';
 import NodeNumber from './NodeNumber';
 import { useCeo } from '../context';
 import SheetView from './SheetView';
@@ -126,9 +128,12 @@ function KpiTile({
 export default function DecisionView({
   space,
   onSelectSheetArtifact,
+  onEditFact,
 }: {
   space: UnifiedPlanSpace;
   onSelectSheetArtifact?: (sheet: AopSheetIndex) => void;
+  /** Opens the editor for an estimated base fact, so an "ước" figure can be fixed where it shows. */
+  onEditFact?: (key: aop.FactKey) => void;
 }) {
   const { askAdvisor } = useCeo();
   const {
@@ -140,7 +145,9 @@ export default function DecisionView({
     setLens,
     setActiveSheet,
     signAopBaseline,
+    intakeV2,
   } = useAopGraph();
+  const guessed = guessedMoneyFacts(intakeV2.facts);
 
   const openSheet = (sheet: AopSheetIndex) => {
     if (onSelectSheetArtifact) {
@@ -206,7 +213,8 @@ export default function DecisionView({
             >
               <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                 <strong style={{ fontSize: 13.5 }}>
-                  Với bộ số hiện tại, tiền mặt đủ chi thấp nhất là {runwayText}
+                  {guessed.length > 0 ? 'Với bộ số đang ước' : 'Với bộ số hiện tại'}, tiền mặt đủ
+                  chi thấp nhất là {runwayText}
                   {worstRisk
                     ? `, rủi ro lớn nhất cần canh là "${worstRisk.title}" (${aop.fmtMoney(worstRisk.netImpact, { signed: true })}).`
                     : '.'}
@@ -253,9 +261,13 @@ export default function DecisionView({
             subtitle="Khớp từ bảng hàng bán đến bảng tiền mặt"
           />
           <KpiTile
-            label="Lãi ròng sau thuế"
+            label={guessed.length > 0 ? 'Lãi ròng sau thuế (ước)' : 'Lãi ròng sau thuế'}
             nodeId="pl.net"
-            subtitle="Đã trừ khấu hao, lãi vay và thuế"
+            subtitle={
+              guessed.length > 0
+                ? `Tính từ số ước: ${joinFactNames(guessed)}`
+                : 'Đã trừ khấu hao, lãi vay và thuế'
+            }
           />
           <KpiTile
             label="Dòng tiền ròng năm"
@@ -269,6 +281,24 @@ export default function DecisionView({
             subtitle={`Cuối năm còn ${aop.fmtMoney(result.get('cash.end'))}`}
           />
         </div>
+
+        {guessed.length > 0 && (
+          <div className="aop-est-row" role="note" aria-label="Lãi lỗ cả năm là số ước">
+            <span>
+              Lãi hay lỗ cả năm đang là số ước vì {joinFactNames(guessed)} chưa phải số của công ty.
+              Sửa số nào thì lãi lỗ tính lại ngay.
+            </span>
+            {onEditFact && (
+              <span className="aop-bar-group">
+                {guessed.map((k) => (
+                  <button key={k} type="button" className="aop-btn" onClick={() => onEditFact(k)}>
+                    Sửa {FACT_PLAIN_NAME[k]}
+                  </button>
+                ))}
+              </span>
+            )}
+          </div>
+        )}
 
         <div className="aop-grid-2">
           <section className="aop-card" aria-label="Vì sao ra con số này">
@@ -326,17 +356,7 @@ export default function DecisionView({
                             <NodeNumber nodeId={`thr.${thr.id}.value`} />
                           </td>
                           <td className="al-l">
-                            {ok ? (
-                              <span className="aop-badge" data-tone="good">
-                                <CheckCircle2 size={11} aria-hidden="true" />
-                                An toàn
-                              </span>
-                            ) : (
-                              <span className="aop-badge" data-tone="bad">
-                                <AlertTriangle size={11} aria-hidden="true" />
-                                Cảnh báo
-                              </span>
-                            )}
+                            <ThresholdState id={thr.id} passes={ok} />
                           </td>
                         </tr>
                       );

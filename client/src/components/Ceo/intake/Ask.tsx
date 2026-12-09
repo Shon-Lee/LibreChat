@@ -1,0 +1,158 @@
+import { useEffect, useRef, useState } from 'react';
+import { isComposing } from './parts';
+
+export interface AskChip {
+  label: string;
+  value: number;
+}
+
+interface AskNumberProps {
+  /** Changes when the question changes; the typed text and any error reset then. */
+  id: string;
+  question: string;
+  why?: string;
+  placeholder: string;
+  /** Shown above the question, e.g. "Số 2/4". */
+  step?: string;
+  chips?: readonly AskChip[];
+  parse: (raw: string) => number | null;
+  invalidText: string;
+  onSave: (value: number) => void;
+  onChip?: (chip: AskChip) => void;
+  unknownLabel?: string;
+  onUnknown?: () => void;
+  cancelLabel?: string;
+  onCancel?: () => void;
+  /** Moves focus into the box when it appears and whenever the question changes. */
+  focusOnMount?: boolean;
+}
+
+/**
+ * One number asked the way an advisor asks it: the question, why it matters, a box to type in and
+ * a way out ("Chưa biết"). The form is not keyed by question, so focus stays in the box between
+ * questions.
+ */
+export default function AskNumber({
+  id,
+  question,
+  why,
+  placeholder,
+  step,
+  chips,
+  parse,
+  invalidText,
+  onSave,
+  onChip,
+  unknownLabel = 'Chưa biết',
+  onUnknown,
+  cancelLabel,
+  onCancel,
+  focusOnMount = false,
+}: AskNumberProps) {
+  const [raw, setRaw] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const inputId = `ci-ask-${id}`;
+  const whyId = `${inputId}-why`;
+  const errorId = `${inputId}-error`;
+
+  useEffect(() => {
+    setRaw('');
+    setError(null);
+  }, [id]);
+
+  useEffect(() => {
+    if (focusOnMount) {
+      inputRef.current?.focus();
+    }
+  }, [focusOnMount, id]);
+
+  const submit = () => {
+    const value = parse(raw);
+    if (value === null) {
+      setError(invalidText);
+      return;
+    }
+    setError(null);
+    onSave(value);
+  };
+
+  const describedBy = [why ? whyId : '', error ? errorId : ''].filter(Boolean).join(' ');
+
+  return (
+    <form
+      className="ci-ask"
+      onSubmit={(e) => {
+        e.preventDefault();
+        submit();
+      }}
+    >
+      {step && <span className="ci-question-step">{step}</span>}
+      <label htmlFor={inputId} className="ci-ask-q">
+        {question}
+      </label>
+      {why && (
+        <p id={whyId} className="ci-ask-why">
+          {why}
+        </p>
+      )}
+      {chips && chips.length > 0 && onChip && (
+        <div className="ci-chip-group" role="group" aria-label={`Chọn nhanh: ${question}`}>
+          {chips.map((chip) => (
+            <button
+              key={chip.label}
+              type="button"
+              className="ci-chip-btn"
+              onClick={() => onChip(chip)}
+            >
+              {chip.label}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="ci-ask-row">
+        <input
+          ref={inputRef}
+          id={inputId}
+          type="text"
+          inputMode="decimal"
+          autoComplete="off"
+          className="ci-input"
+          placeholder={placeholder}
+          value={raw}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={describedBy || undefined}
+          onChange={(e) => {
+            setRaw(e.target.value);
+            if (error) {
+              setError(null);
+            }
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && isComposing(e)) {
+              e.preventDefault();
+            }
+          }}
+        />
+        <button type="submit" className="ci-btn ci-btn-primary ci-btn-sm">
+          Lưu
+        </button>
+        {onUnknown && (
+          <button type="button" className="ci-btn ci-btn-sm" onClick={onUnknown}>
+            {unknownLabel}
+          </button>
+        )}
+      </div>
+      {error && (
+        <p id={errorId} className="ci-ask-error" role="alert">
+          {error}
+        </p>
+      )}
+      {onCancel && cancelLabel && (
+        <button type="button" className="ci-link-btn" onClick={onCancel}>
+          {cancelLabel}
+        </button>
+      )}
+    </form>
+  );
+}
