@@ -24,9 +24,11 @@ const HOST_ID = '65f000000000000000000002';
 
 function freshPhuAnBundle() {
   const company = aop.buildPreset('phu-an');
+  const withId = { ...company, id: HOST_ID };
   return {
-    company: { ...company, id: HOST_ID },
+    company: withId,
     batches: [],
+    intakeV2: aop.createInitialIntakeV2State(withId),
   };
 }
 
@@ -106,9 +108,9 @@ import {
   AopGraphProvider,
   AopWorkspaceShell,
   DataIntakeModal,
-  useAopGraph,
 } from '${normClient}/src/components/Ceo/aop';
 import type { UnifiedPlanSpace } from '${normClient}/src/components/Ceo/aop';
+import { CeoChatIntakeStudio } from '${normClient}/src/components/Ceo/intake';
 import '${normClient}/src/components/Ceo/ceo-v1.css';
 import '${normClient}/src/components/Ceo/aop/aop.css';
 
@@ -136,62 +138,13 @@ const TITLES: Record<UnifiedPlanSpace, string> = {
 };
 
 function ChatWorkspacePreview() {
-  const { setIntakeOpen, company, explanations } = useAopGraph();
   return (
-    <div className="cos-aop-shell">
-      <section className="aop-card">
-        <div className="aop-card-hd">
-          <div>
-            <span className="aop-card-title">Trao đổi với quân sư và nạp số liệu ({company.name})</span>
-            <div style={{ fontSize: 12, color: 'var(--aop-muted)', marginTop: 2 }}>
-              Hỏi trực tiếp bằng tiếng Việt, nhập thông tin cơ bản hoặc tải file Excel, CSV, sổ MISA để cập nhật kế hoạch năm
-            </div>
-          </div>
-          <button
-            type="button"
-            className="aop-btn"
-            data-variant="primary"
-            onClick={() => setIntakeOpen(true)}
-          >
-            <Upload size={14} aria-hidden="true" />
-            <span>Nạp dữ liệu (5 phút)</span>
-          </button>
-        </div>
-        <div className="aop-card-body">
-          <div
-            style={{
-              padding: '12px 14px',
-              borderRadius: 10,
-              background: 'var(--aop-subtle)',
-              border: '1px solid var(--aop-border)',
-              fontSize: 13,
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 6,
-            }}
-          >
-            <strong>Tóm tắt nhanh tình hình hiện tại:</strong>
-            {explanations.map((line, i) => (
-              <div key={i}>• {line}</div>
-            ))}
-          </div>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <input
-              type="text"
-              className="aop-input"
-              style={{ flex: 1, padding: '10px 12px' }}
-              readOnly
-              value="Nếu giá giấy tăng 12% trong quý 2, khách cần trả tiền trong bao nhiêu ngày để xưởng vẫn đủ tiền chi hơn 2 tháng?"
-            />
-            <button type="button" className="aop-btn" data-variant="primary">
-              <MessageSquare size={14} aria-hidden="true" />
-              <span>Gửi câu hỏi</span>
-            </button>
-          </div>
-        </div>
-      </section>
-      <DataIntakeModal />
-    </div>
+    <>
+      <CeoChatIntakeStudio />
+      <div className="cos-aop-shell" style={{ padding: 0, overflow: 'visible', height: 0 }}>
+        <DataIntakeModal />
+      </div>
+    </>
   );
 }
 
@@ -232,26 +185,32 @@ function PreviewShell() {
             companies={[hostCompany]}
             onNewChat={() => navigate('/chat')}
           />
-          <div className="cos-main" id="cos-main-workspace" style={{ minWidth: 0, overflowY: 'auto' }}>
-            <header className="cos-top cos-top-plan">
-              <div className="cos-company">
-                <h1>{route.screen === 'chat' ? 'Trò chuyện và dữ liệu' : TITLES[space]}</h1>
-                <small>{hostCompany.name}</small>
-              </div>
-              <div className="cos-top-actions">
-                <span className="cos-icon-btn">
-                  <Sun size={16} aria-hidden="true" />
-                </span>
-                <button
-                  type="button"
-                  className="cos-btn cos-btn-sm cos-btn-pri"
-                  onClick={() => navigate('/chat')}
-                >
-                  <Plus size={14} aria-hidden="true" />
-                  <span>Hỏi quân sư</span>
-                </button>
-              </div>
-            </header>
+          <div
+            className="cos-main"
+            id="cos-main-workspace"
+            style={{ minWidth: 0, overflowY: route.screen === 'chat' ? 'hidden' : 'auto', display: 'flex', flexDirection: 'column' }}
+          >
+            {route.screen === 'plan' && (
+              <header className="cos-top cos-top-plan">
+                <div className="cos-company">
+                  <h1>{TITLES[space]}</h1>
+                  <small>{hostCompany.name}</small>
+                </div>
+                <div className="cos-top-actions">
+                  <span className="cos-icon-btn">
+                    <Sun size={16} aria-hidden="true" />
+                  </span>
+                  <button
+                    type="button"
+                    className="cos-btn cos-btn-sm cos-btn-pri"
+                    onClick={() => navigate('/chat')}
+                  >
+                    <Plus size={14} aria-hidden="true" />
+                    <span>Hỏi quân sư</span>
+                  </button>
+                </div>
+              </header>
+            )}
             {route.screen === 'chat' ? (
               <ChatWorkspacePreview />
             ) : (
@@ -396,6 +355,7 @@ const server = http.createServer(async (req, res) => {
       sendJson(res, 200, {
         company: current.company,
         batches: current.batches,
+        ...(current.intakeV2 ? { intakeV2: current.intakeV2 } : {}),
         summary: aop.summarize(evaluated),
         explanations: aop.explain(evaluated),
       });
@@ -410,21 +370,75 @@ const server = http.createServer(async (req, res) => {
         sendJson(res, 400, { code: 'CEO_INVALID_AOP', message: 'Mô hình AOP không đúng cấu trúc chuẩn.' });
         return;
       }
+      const intakeCheck = body.intakeV2 ? aop.IntakeV2SessionSchema.safeParse(body.intakeV2) : null;
       const next = {
         company: checked.data,
         batches: Array.isArray(body.batches) ? body.batches : current.batches,
+        intakeV2: intakeCheck && intakeCheck.success ? intakeCheck.data : current.intakeV2,
       };
       memoryStore.set(companyId, next);
       const evaluated = aop.evaluateCompany(next.company);
       sendJson(res, 200, {
         company: next.company,
         batches: next.batches,
+        ...(next.intakeV2 ? { intakeV2: next.intakeV2 } : {}),
         summary: aop.summarize(evaluated),
       });
       return;
     }
 
     if (sub === 'ingest' && method === 'POST') {
+      if (body.kind === 'website') {
+        const rawUrl = typeof body.url === 'string' ? body.url.trim() : '';
+        const host = aop.extractUrlHostname(rawUrl);
+        if (!host) {
+          sendJson(res, 400, { code: 'CEO_INVALID_URL', message: 'Địa chỉ website chưa hợp lệ.' });
+          return;
+        }
+        if (host === 'localhost' || host === '127.0.0.1' || host.endsWith('.local') || host.startsWith('10.') || host.startsWith('192.168.')) {
+          sendJson(res, 400, { code: 'CEO_BLOCKED_URL', message: 'Địa chỉ mạng nội bộ hoặc máy chủ riêng tư không được phép đọc.' });
+          return;
+        }
+        const demo = aop.DEMO_WEBSITE_PROFILES[host];
+        if (demo) {
+          const facts = aop.makeEmptyFacts(demo.profile.wcLabel, demo.profile.unitName);
+          for (const [k, v] of Object.entries(demo.initialFacts)) {
+            if (v) facts[k] = { ...facts[k], value: v.value, source: v.source };
+          }
+          sendJson(res, 200, { ok: true, profile: { ...demo.profile, sourceInput: rawUrl }, facts, strippedCategories: [] });
+          return;
+        }
+        const unreach = aop.buildUnreachableUrlIntake(rawUrl);
+        sendJson(res, 200, { ok: true, ...unreach, strippedCategories: [] });
+        return;
+      }
+      if (body.kind === 'intake_xlsx') {
+        try {
+          const buf = Buffer.from(typeof body.base64 === 'string' ? body.base64 : '', 'base64');
+          const wb = XLSX.read(buf, { type: 'buffer' });
+          const firstSheet = wb.SheetNames[0];
+          if (!firstSheet) {
+            sendJson(res, 400, { code: 'CEO_INVALID_TABLE', message: 'Tệp Excel không có trang tính nào.' });
+            return;
+          }
+          const matrix = XLSX.utils.sheet_to_json(wb.Sheets[firstSheet], { header: 1, raw: true, defval: '' });
+          const parsed = aop.parseIntakeSpreadsheetMatrix(
+            typeof body.sourceName === 'string' ? body.sourceName : 'Tệp Excel',
+            matrix,
+            typeof body.wcLabel === 'string' ? body.wcLabel : undefined,
+            typeof body.unitName === 'string' ? body.unitName : undefined,
+          );
+          if (!parsed.ok) {
+            sendJson(res, 400, { code: 'CEO_INVALID_TABLE', message: parsed.error });
+            return;
+          }
+          sendJson(res, 200, parsed);
+          return;
+        } catch {
+          sendJson(res, 400, { code: 'CEO_INVALID_TABLE', message: 'Không đọc được tệp Excel.' });
+          return;
+        }
+      }
       if (body.kind === 'xlsx') {
         try {
           const buf = Buffer.from(typeof body.base64 === 'string' ? body.base64 : '', 'base64');

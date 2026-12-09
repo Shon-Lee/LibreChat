@@ -7,7 +7,7 @@ const port = Number(process.env.CEO_AOP_E2E_PORT || 4189);
 
 const config: PlaywrightTestConfig = {
   testDir: path.resolve(__dirname, 'specs'),
-  testMatch: /ceo-aop-unified\.spec\.ts$/,
+  testMatch: /ceo-(aop-unified|chat-intake-v2)\.spec\.ts$/,
   timeout: 45_000,
   expect: {
     timeout: 10_000,
