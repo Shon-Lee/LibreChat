@@ -24,7 +24,10 @@ const formatFactValue = (entry: aop.FactEntry): string => {
     return 'Chưa có trong tệp';
   }
   const text = typeof entry.value === 'number' ? numberFormat.format(entry.value) : entry.value;
-  return entry.unit ? `${text} ${entry.unit}` : text;
+  if (!entry.unit) {
+    return text;
+  }
+  return entry.unit === '%' ? `${text}%` : `${text} ${entry.unit}`;
 };
 
 /** Unit shown next to each of the 8 fields; per-month amounts keep their "/tháng". */
@@ -64,8 +67,8 @@ export function describeCompanyReplacement(
 
 const replacementLossText = ({ currentName, confirmedCount }: CompanyReplacement): string =>
   confirmedCount > 0
-    ? `${confirmedCount} tài liệu đã chốt của ${currentName} sẽ bị xóa và phải làm lại từ đầu.`
-    : `${currentName} chưa có tài liệu nào được chốt, nhưng các con số đang có sẽ bị thay hết.`;
+    ? `Nếu thay, ${confirmedCount} tài liệu đã chốt của ${currentName} sẽ rời khỏi màn hình và được cất lại trên máy này để lấy lại khi cần.`
+    : `Nếu thay, các con số đang có của ${currentName} sẽ được cất lại trên máy này để lấy lại khi cần. Hiện chưa có tài liệu nào được chốt.`;
 
 export default function DataIntakeModal() {
   const { company, intakeV2, intakeOpen, setIntakeOpen, ingestParsedSpreadsheetToStudio } =
@@ -80,8 +83,8 @@ export default function DataIntakeModal() {
       companyName={company.name}
       intake={intakeV2}
       onClose={() => setIntakeOpen(false)}
-      onCommit={(fileName, parsed) => {
-        ingestParsedSpreadsheetToStudio(fileName, parsed);
+      onCommit={(fileName, parsed, replaceCompany) => {
+        ingestParsedSpreadsheetToStudio(fileName, parsed, { replaceCompany });
         setIntakeOpen(false);
       }}
     />
@@ -106,7 +109,7 @@ function BooksDialog({
   companyName: string;
   intake: aop.IntakeV2SessionState;
   onClose: () => void;
-  onCommit: (fileName: string, parsed: ParsedOk) => void;
+  onCommit: (fileName: string, parsed: ParsedOk, replaceCompany: boolean) => void;
 }) {
   const units = { wcLabel: intake.profile.wcLabel, unitName: intake.profile.unitName };
   const [tab, setTab] = useState<'file' | 'eight'>('file');
@@ -180,7 +183,7 @@ function BooksDialog({
       setPending({ fileName, parsed, replacement, previewing: false });
       return;
     }
-    onCommit(fileName, parsed);
+    onCommit(fileName, parsed, false);
   };
 
   const takeFile = async (file: File) => {
@@ -302,7 +305,7 @@ function BooksDialog({
               onPreview={() => setPending({ ...pending, previewing: true })}
               onReplace={() => {
                 setPending(null);
-                onCommit(pending.fileName, pending.parsed);
+                onCommit(pending.fileName, pending.parsed, true);
               }}
             />
           ) : askDiscard ? (
@@ -521,7 +524,7 @@ function ReplaceConfirm({
       </h3>
       <div id="ci-replace-desc" className="ci-alert" data-tone="warn">
         {fileName} là số liệu của {replacement.incomingName}, khác với công ty đang làm là{' '}
-        {replacement.currentName}. Nếu thay, {replacementLossText(replacement)}
+        {replacement.currentName}. {replacementLossText(replacement)}
       </div>
       {previewing && (
         <>

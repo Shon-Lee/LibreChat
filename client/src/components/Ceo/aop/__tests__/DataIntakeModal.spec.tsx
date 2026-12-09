@@ -122,7 +122,8 @@ describe('DataIntakeModal', () => {
       name: `Thay ${OWN_NAME} bằng ${SAMPLE_NAME}?`,
     });
     expect(confirm).toHaveTextContent(`khác với công ty đang làm là ${OWN_NAME}`);
-    expect(confirm).toHaveTextContent('chưa có tài liệu nào được chốt');
+    expect(confirm).toHaveTextContent('Hiện chưa có tài liệu nào được chốt');
+    expect(confirm).toHaveTextContent('được cất lại trên máy này để lấy lại khi cần');
     expect(within(confirm).getByRole('button', { name: `Giữ ${OWN_NAME}` })).toHaveFocus();
 
     fireEvent.click(within(confirm).getByRole('button', { name: 'Chỉ xem thử, chưa thay' }));
