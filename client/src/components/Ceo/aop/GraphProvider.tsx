@@ -7,7 +7,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { aop } from 'librechat-data-provider';
+import { aop, request } from 'librechat-data-provider';
 import type { CeoCompany } from 'librechat-data-provider';
 import type { ReactNode } from 'react';
 import type {
@@ -306,7 +306,10 @@ function readArchive(hostId: string): ArchivedVersion | null {
     if (!raw) {
       return null;
     }
-    const parsed = JSON.parse(raw) as { bundle?: Partial<PersistedAopBundle>; archivedAt?: unknown };
+    const parsed = JSON.parse(raw) as {
+      bundle?: Partial<PersistedAopBundle>;
+      archivedAt?: unknown;
+    };
     const company = aop.Company.safeParse(parsed.bundle?.company);
     const intake = aop.IntakeV2SessionSchema.safeParse(parsed.bundle?.intakeV2);
     if (!company.success || !intake.success || typeof parsed.archivedAt !== 'string') {
@@ -353,7 +356,7 @@ async function syncServerModel(hostId: string, payload: PersistedAopBundle): Pro
   }
   try {
     const { updatedAtMs: _local, ...body } = payload;
-    await fetch(`/api/ceo/companies/${encodeURIComponent(hostId)}/aop`, {
+    await request.authenticatedFetch(`/api/ceo/companies/${encodeURIComponent(hostId)}/aop`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
@@ -412,10 +415,11 @@ export function AopGraphProvider({
       return undefined;
     }
     const seqAtStart = mutationSeqRef.current;
-    fetch(`/api/ceo/companies/${encodeURIComponent(hostCompany.id)}/aop`, {
-      method: 'GET',
-      credentials: 'include',
-    })
+    request
+      .authenticatedFetch(`/api/ceo/companies/${encodeURIComponent(hostCompany.id)}/aop`, {
+        method: 'GET',
+        credentials: 'include',
+      })
       .then((res) => (res.ok ? res.json() : null))
       .then(
         (
@@ -439,8 +443,7 @@ export function AopGraphProvider({
           }
           const local = bundleRef.current;
           const localMs = local.updatedAtMs ?? 0;
-          const serverMs =
-            typeof data.updatedAt === 'string' ? Date.parse(data.updatedAt) || 0 : 0;
+          const serverMs = typeof data.updatedAt === 'string' ? Date.parse(data.updatedAt) || 0 : 0;
           const serverIntake = aop.IntakeV2SessionSchema.safeParse(data.intakeV2);
           // Local work the server has not seen yet (or has never stored) wins and is sent up.
           if (localMs > 0 && (localMs > serverMs || !serverIntake.success)) {
@@ -477,14 +480,8 @@ export function AopGraphProvider({
   const intakeV2 = bundle.intakeV2;
   const adapter = useMemo(() => aop.getAdapter(company.archetype), [company.archetype]);
 
-  const result = useMemo(
-    () => aop.evaluateCompany(company, { scenarioId }),
-    [company, scenarioId],
-  );
-  const baseResult = useMemo(
-    () => aop.evaluateCompany(company, { scenarioId: 'base' }),
-    [company],
-  );
+  const result = useMemo(() => aop.evaluateCompany(company, { scenarioId }), [company, scenarioId]);
+  const baseResult = useMemo(() => aop.evaluateCompany(company, { scenarioId: 'base' }), [company]);
   const conservativeResult = useMemo(
     () => aop.evaluateCompany(company, { scenarioId: 'conservative' }),
     [company],
@@ -508,10 +505,7 @@ export function AopGraphProvider({
     [result, scenarioId, baseResult],
   );
 
-  const impacts = useMemo(
-    () => aop.riskImpacts(company, { scenarioId }),
-    [company, scenarioId],
-  );
+  const impacts = useMemo(() => aop.riskImpacts(company, { scenarioId }), [company, scenarioId]);
 
   const persistAll = useCallback(
     (
@@ -565,7 +559,11 @@ export function AopGraphProvider({
   );
 
   const commitNext = useCallback(
-    (nextCompany: CompanyT, nextBatches: DataBatchRecord[], nextScenario: ScenarioId = scenarioId) => {
+    (
+      nextCompany: CompanyT,
+      nextBatches: DataBatchRecord[],
+      nextScenario: ScenarioId = scenarioId,
+    ) => {
       persistAll(nextCompany, nextBatches, intakeV2, nextScenario);
     },
     [persistAll, intakeV2, scenarioId],
@@ -643,7 +641,11 @@ export function AopGraphProvider({
 
   const setNodeOverride = useCallback(
     (nodeId: string, value: number, reason?: string) => {
-      if (!Number.isFinite(value) || !result.has(nodeId) || !aop.isEditableNodeId(company, nodeId)) {
+      if (
+        !Number.isFinite(value) ||
+        !result.has(nodeId) ||
+        !aop.isEditableNodeId(company, nodeId)
+      ) {
         return;
       }
       const filtered = company.memory.overrides.filter((o) => o.nodeId !== nodeId);
@@ -909,7 +911,12 @@ export function AopGraphProvider({
       const vocab = aop.getAdapter(input.archetype).vocabulary;
       const wcLabel = meta.wcLabel.replace(/\s*\(đồng\)\s*/i, '').trim();
       const nextFacts: Record<aop.FactKey, aop.FactEntry> = {
-        name: { label: 'Tên doanh nghiệp', value: nextCompany.name, unit: '', source: 'Từ biểu mẫu 8 số' },
+        name: {
+          label: 'Tên doanh nghiệp',
+          value: nextCompany.name,
+          unit: '',
+          source: 'Từ biểu mẫu 8 số',
+        },
         revenue: {
           label: 'Doanh thu năm trước',
           value: Math.round((input.revenueLastYear / 1e9) * 100) / 100,
@@ -979,7 +986,10 @@ export function AopGraphProvider({
   );
 
   const ingestTabularText = useCallback(
-    (sourceName: string, rawText: string): { ok: true; rowCount: number } | { ok: false; error: string } => {
+    (
+      sourceName: string,
+      rawText: string,
+    ): { ok: true; rowCount: number } | { ok: false; error: string } => {
       const parsed = parseDelimitedItems(rawText);
       if (!parsed.ok) {
         return parsed;
@@ -1024,12 +1034,15 @@ export function AopGraphProvider({
         return { ok: false, error: 'Trình duyệt không hỗ trợ kết nối nạp tệp Excel.' };
       }
       try {
-        const res = await fetch(`/api/ceo/companies/${encodeURIComponent(hostCompany.id)}/aop/ingest`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          credentials: 'include',
-          body: JSON.stringify({ kind: 'xlsx', sourceName, base64 }),
-        });
+        const res = await request.authenticatedFetch(
+          `/api/ceo/companies/${encodeURIComponent(hostCompany.id)}/aop/ingest`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',
+            body: JSON.stringify({ kind: 'xlsx', sourceName, base64 }),
+          },
+        );
         const data = (await res.json()) as {
           company?: unknown;
           batches?: DataBatchRecord[];
@@ -1039,8 +1052,7 @@ export function AopGraphProvider({
           return {
             ok: false,
             error:
-              data.message ??
-              'Chưa thể nhập số liệu từ tệp Excel. Hãy kiểm tra tệp rồi thử lại.',
+              data.message ?? 'Chưa thể nhập số liệu từ tệp Excel. Hãy kiểm tra tệp rồi thử lại.',
           };
         }
         const checked = aop.Company.safeParse(data.company);
@@ -1154,7 +1166,9 @@ export function AopGraphProvider({
         id: batchId,
         sourceName: fileName,
         importedAt: new Date().toISOString(),
-        rowCount: parsed.tabularRows ? parsed.tabularRows.length : Object.keys(parsed.extractedFacts).length,
+        rowCount: parsed.tabularRows
+          ? parsed.tabularRows.length
+          : Object.keys(parsed.extractedFacts).length,
         kind: 'tabular',
       };
       const nextIntake = buildStudioEntryIntake(
@@ -1176,7 +1190,11 @@ export function AopGraphProvider({
         id: company.id,
       };
       const resetIntake = aop.createInitialIntakeV2State(nextCompany);
-      const readyFacts = deriveFactsFromCompany(nextCompany, resetIntake.facts, 'Dữ liệu mẫu khởi tạo');
+      const readyFacts = deriveFactsFromCompany(
+        nextCompany,
+        resetIntake.facts,
+        'Dữ liệu mẫu khởi tạo',
+      );
       const nextIntake = buildStudioEntryIntake(
         nextCompany,
         { ...resetIntake, facts: readyFacts },
@@ -1238,7 +1256,7 @@ export function AopGraphProvider({
           summaryConfirmed = false;
         } else if (typeof fetch === 'function') {
           try {
-            const res = await fetch(
+            const res = await request.authenticatedFetch(
               `/api/ceo/companies/${encodeURIComponent(hostCompany.id)}/aop/ingest`,
               {
                 method: 'POST',
@@ -1293,8 +1311,10 @@ export function AopGraphProvider({
         summaryConfirmed = false;
       } else {
         const baseTitle =
-          attachedFile!.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim() ||
-          'Doanh nghiệp từ tệp báo cáo';
+          attachedFile!.name
+            .replace(/\.[^.]+$/, '')
+            .replace(/[-_]+/g, ' ')
+            .trim() || 'Doanh nghiệp từ tệp báo cáo';
         nextProfile = {
           archetype: 'manufacturing_b2b',
           sourceInput: attachedFile!.name,
@@ -1696,9 +1716,7 @@ export function AopGraphProvider({
         return;
       }
       const baseIntake =
-        intakeV2.stage === 'returning'
-          ? { ...intakeV2, stage: 'studio' as const }
-          : intakeV2;
+        intakeV2.stage === 'returning' ? { ...intakeV2, stage: 'studio' as const } : intakeV2;
       const mutated = aop.interpretStudioChatMessage(
         {
           company,
@@ -1764,7 +1782,11 @@ export function AopGraphProvider({
 
   const openReturningHome = useCallback(
     (loadSampleIfUnsaved = false) => {
-      if (!intakeV2.isUserSaved && loadSampleIfUnsaved && aop.countConfirmedArtifacts(intakeV2.artifacts) === 0) {
+      if (
+        !intakeV2.isUserSaved &&
+        loadSampleIfUnsaved &&
+        aop.countConfirmedArtifacts(intakeV2.artifacts) === 0
+      ) {
         const sampleCompany = { ...aop.buildPreset('phu-an'), id: company.id };
         const sampleDemo = aop.DEMO_WEBSITE_PROFILES['baobiphuan.vn'];
         const sampleFacts = deriveFactsFromCompany(

@@ -194,6 +194,7 @@ describe('annual plan provider: reload and server sync', () => {
     });
     const stored = JSON.parse(localStorage.getItem(STORE_KEY) ?? '{}');
     expect(stored.batches[0].tabularRows).toEqual([row]);
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true));
     const posted = JSON.parse(calls.filter((c) => c.method === 'POST').at(-1)?.body ?? '{}');
     expect(posted.batches[0].tabularRows).toEqual([row]);
   });
