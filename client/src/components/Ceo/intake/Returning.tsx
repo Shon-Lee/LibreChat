@@ -11,6 +11,8 @@ const SCENARIO_LABEL: Record<aop.ScenarioId, string> = {
   custom: 'Của tôi',
 };
 
+const QUICK_OPEN_LIMIT = 6;
+
 const REOPEN_CHIPS: Array<{ id: aop.ArtifactId; label: string }> = [
   { id: 'today', label: 'Mở lại: Hôm nay & 5 ngưỡng' },
   { id: 'leaks', label: 'Mở lại: Rò rỉ lợi nhuận' },
@@ -29,10 +31,21 @@ export default function Returning() {
     sendStudioChatMessage,
   } = useAopGraph();
   const [draft, setDraft] = useState('');
+  const [showAll, setShowAll] = useState(false);
 
   const doneCount = aop.countConfirmedArtifacts(intakeV2.artifacts);
   const violations = result.get('thr.violations');
   const thresholdTotal = company.thresholds.length;
+  const total = aop.TOTAL_ARTIFACTS;
+  const doneText =
+    doneCount === total
+      ? `Thanh bên trái giữ trọn bộ ${total}/${total} tài liệu đã chốt (4 góc nhìn điều hành và 7 bảng kế hoạch năm).`
+      : `Thanh bên trái có đủ ${total} tài liệu (4 góc nhìn điều hành và 7 bảng kế hoạch năm), ${
+          doneCount > 0 ? `${doneCount} đã chốt` : 'chưa chốt tài liệu nào'
+        }.`;
+  const quickOpen = showAll
+    ? aop.ARTIFACT_CATALOG
+    : aop.ARTIFACT_CATALOG.slice(0, QUICK_OPEN_LIMIT);
 
   return (
     <div className="ci-root" data-intake-stage="returning">
@@ -44,9 +57,8 @@ export default function Returning() {
                 {greetingFor(new Date())}, {company.name}
               </h1>
               <p>
-                Thanh bên trái giữ trọn bộ {doneCount}/{aop.TOTAL_ARTIFACTS} tài liệu (gồm 4 góc
-                nhìn điều hành và 7 bảng kế hoạch năm). Bấm bất kỳ mục nào để mở lại cạnh cuộc trò
-                chuyện, hoặc hỏi thẳng quân sư bên dưới.
+                {doneText} Bấm bất kỳ mục nào để mở cạnh cuộc trò chuyện, hoặc hỏi thẳng quân sư bên
+                dưới.
               </p>
             </div>
             {intakeV2.isUserSaved ? (
@@ -76,7 +88,9 @@ export default function Returning() {
               <span className="ci-kpi-val ci-num">
                 {aop.fmtMonths(result.get('cash.minRunwayMonths'))}
               </span>
-              <span className="ci-kpi-sub">Cuối năm còn {aop.fmtMoney(result.get('cash.end'))}</span>
+              <span className="ci-kpi-sub">
+                Cuối năm còn {aop.fmtMoney(result.get('cash.end'))}
+              </span>
             </div>
             <div className="ci-kpi">
               <span className="ci-kpi-lbl">Trạng thái ngưỡng an toàn</span>
@@ -136,14 +150,14 @@ export default function Returning() {
             </div>
           </form>
 
-          <section className="ci-list-card" aria-label="Mở nhanh tài liệu gần đây">
+          <section className="ci-list-card" aria-label="Mở nhanh tài liệu">
             <div className="ci-list-hd">
-              <span>Mở nhanh tài liệu đã lưu (hoặc chọn trực tiếp ở thanh bên trái)</span>
+              <span>Mở nhanh tài liệu (hoặc chọn trực tiếp ở thanh bên trái)</span>
               <span className="ci-pill ci-num">
                 {doneCount}/{aop.TOTAL_ARTIFACTS} đã chốt
               </span>
             </div>
-            {aop.ARTIFACT_CATALOG.slice(0, 6).map((meta) => {
+            {quickOpen.map((meta) => {
               const st = intakeV2.artifacts[meta.id];
               return (
                 <div key={meta.id} className="ci-list-row">
@@ -155,7 +169,7 @@ export default function Returning() {
                         <span>{st.confirmedAt ?? intakeV2.savedAt}</span>
                       </span>
                     ) : (
-                      <span className="ci-pill">chưa làm</span>
+                      <span className="ci-pill">Chưa chốt</span>
                     )}
                   </span>
                   <button
@@ -170,6 +184,18 @@ export default function Returning() {
                 </div>
               );
             })}
+            {aop.ARTIFACT_CATALOG.length > QUICK_OPEN_LIMIT && (
+              <div className="ci-list-row">
+                <button
+                  type="button"
+                  className="ci-text-link"
+                  aria-expanded={showAll}
+                  onClick={() => setShowAll((v) => !v)}
+                >
+                  {showAll ? 'Thu gọn' : `Xem tất cả ${aop.ARTIFACT_CATALOG.length} tài liệu`}
+                </button>
+              </div>
+            )}
           </section>
         </div>
       </main>

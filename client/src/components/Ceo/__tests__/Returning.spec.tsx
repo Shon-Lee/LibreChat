@@ -1,0 +1,103 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { aop } from 'librechat-data-provider';
+import type { CeoCompany } from 'librechat-data-provider';
+import { AopGraphProvider, useAopGraph } from '../aop';
+import { CeoChatIntakeStudio } from '../intake';
+import { CeoProvider } from '../context';
+
+jest.mock('~/hooks', () => ({
+  useLocalize: () => (key: string) => key,
+  useAuthContext: () => ({ logout: jest.fn() }),
+}));
+
+jest.mock('~/data-provider', () => ({
+  useCeoThreadsQuery: () => ({ data: { items: [] } }),
+  useCeoDocsQuery: () => ({ data: { items: [] } }),
+}));
+
+const host: CeoCompany = {
+  id: '65f000000000000000000098',
+  name: aop.buildPreset('phu-an').name,
+  industry: 'manufacturing',
+  region: 'Bình Dương',
+  headcount: 218,
+  revenueLastYear: 186_400_000_000,
+  cashOnHand: 29_000_000_000,
+  monthlyFixedCost: 1_650_000_000,
+  description: 'Sản xuất bao bì carton',
+  roles: [],
+  createdAt: '2026-12-09T00:00:00.000Z',
+  updatedAt: '2026-12-09T00:00:00.000Z',
+};
+
+function HomeProbe() {
+  const { openReturningHome } = useAopGraph();
+  return (
+    <button type="button" onClick={() => openReturningHome(false)}>
+      probe-home
+    </button>
+  );
+}
+
+function renderApp() {
+  return render(
+    <MemoryRouter initialEntries={['/chat']}>
+      <CeoProvider
+        company={host}
+        mode="demo"
+        askAdvisor={jest.fn()}
+        attachFile={jest.fn()}
+        theme="light"
+        setTheme={jest.fn()}
+        toggleTheme={jest.fn()}
+      >
+        <AopGraphProvider hostCompany={host}>
+          <CeoChatIntakeStudio />
+          <HomeProbe />
+        </AopGraphProvider>
+      </CeoProvider>
+    </MemoryRouter>,
+  );
+}
+
+const openButtons = () => screen.getAllByRole('button', { name: /^Mở cạnh chat: / });
+
+describe('returning home', () => {
+  jest.setTimeout(120000);
+
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  it('says the full set is kept only when all 11 are confirmed, and lists every document on request', () => {
+    renderApp();
+    fireEvent.click(screen.getByRole('button', { name: /^Xem mẫu đã hoàn tất/ }));
+
+    expect(
+      screen.getByText(/Thanh bên trái giữ trọn bộ 11\/11 tài liệu đã chốt/),
+    ).toBeInTheDocument();
+    expect(openButtons()).toHaveLength(6);
+
+    const more = screen.getByRole('button', { name: 'Xem tất cả 11 tài liệu' });
+    expect(more).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(more);
+    expect(openButtons()).toHaveLength(aop.TOTAL_ARTIFACTS);
+    expect(screen.getByRole('button', { name: 'Thu gọn' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+  });
+
+  it('does not claim a full set before anything is confirmed', () => {
+    renderApp();
+    fireEvent.click(screen.getByRole('button', { name: 'probe-home' }));
+
+    expect(screen.queryByText(/giữ trọn bộ/)).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/Thanh bên trái có đủ 11 tài liệu .*chưa chốt tài liệu nào\./),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('chưa làm')).not.toBeInTheDocument();
+    expect(screen.getAllByText('Chưa chốt')).toHaveLength(6);
+  });
+});

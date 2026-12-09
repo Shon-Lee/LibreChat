@@ -1,10 +1,25 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Upload, SlidersHorizontal, MessageSquare } from 'lucide-react';
 import { aop } from 'librechat-data-provider';
 import { useAopGraph } from '../aop';
 
-const DEFAULT_GOALSEEK_QUESTION =
-  'Nếu giá giấy tăng 12% trong quý 2, khách cần trả tiền trong bao nhiêu ngày để xưởng vẫn đủ tiền chi hơn 2 tháng?';
+const GOALSEEK_SHOCK = 0.12;
+const GOALSEEK_SCOPE = { startM: 4, endM: 6 };
+
+/**
+ * The goal-seek question in the company's own words. The studio chat parser reads it back:
+ * "tăng 12%", "quý 2", "bao nhiêu ngày" and "tối thiểu X tháng" must stay in the text.
+ */
+export function goalSeekQuestion(company: aop.CompanyT, targetText: string): string | null {
+  if (!company.assumptions.some((a) => a.id === 'dso_days')) {
+    return null;
+  }
+  const input = company.assumptions.find((a) => a.id === 'input_cost_delta');
+  const lead = input
+    ? `Nếu ${input.label.charAt(0).toLowerCase()}${input.label.slice(1)} ${aop.fmtNumber(GOALSEEK_SHOCK * 100, 0)}% trong quý 2`
+    : 'Với giá vốn như hiện tại';
+  return `${lead}, công ty thu tiền chậm nhất sau bao nhiêu ngày mà vẫn đủ tiền chi tối thiểu ${targetText} tháng?`;
+}
 
 export default function DataChatArtifactView() {
   const {
@@ -18,17 +33,21 @@ export default function DataChatArtifactView() {
     toggleGoalSeekCard,
   } = useAopGraph();
 
-  const [draft, setDraft] = useState(DEFAULT_GOALSEEK_QUESTION);
-
   const cashThr = company.thresholds.find(
     (t) => t.id === 't1' || t.nodeId === 'cash.minRunwayMonths',
   );
   const liveTargetMonths = cashThr ? cashThr.limit : 2.0;
   const liveTargetText = aop.fmtNumber(liveTargetMonths, 1);
-  const goalSeekSummary = aop.solveDsoGoalSeekText(company, scenarioId, 0.12, null, {
-    startM: 4,
-    endM: 6,
-  });
+  const question = goalSeekQuestion(company, liveTargetText);
+  const [draft, setDraft] = useState(() => question ?? '');
+  const showGoalSeek = intakeV2.showGoalSeekCard;
+  const goalSeekSummary = useMemo(
+    () =>
+      showGoalSeek
+        ? aop.solveDsoGoalSeekText(company, scenarioId, GOALSEEK_SHOCK, null, GOALSEEK_SCOPE)
+        : '',
+    [showGoalSeek, company, scenarioId],
+  );
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -39,15 +58,12 @@ export default function DataChatArtifactView() {
               Trao đổi với quân sư và nạp số liệu ({company.name})
             </span>
             <div style={{ fontSize: 12, color: 'var(--aop-muted)', marginTop: 2 }}>
-              Hỏi trực tiếp bằng tiếng Việt, sửa 8 thông tin gốc hoặc tải thêm tệp Excel, CSV, sổ MISA để cập nhật kế hoạch năm
+              Hỏi trực tiếp bằng tiếng Việt, sửa 8 thông tin gốc hoặc tải thêm tệp Excel, CSV, sổ
+              MISA để cập nhật kế hoạch năm
             </div>
           </div>
           <div className="aop-bar-group">
-            <button
-              type="button"
-              className="aop-btn"
-              onClick={openIntakeEditorFromStudio}
-            >
+            <button type="button" className="aop-btn" onClick={openIntakeEditorFromStudio}>
               <SlidersHorizontal size={13} aria-hidden="true" />
               <span>Sửa 8 thông tin gốc</span>
             </button>
@@ -74,7 +90,15 @@ export default function DataChatArtifactView() {
             }}
           >
             <strong>Tóm tắt nhanh tình hình hiện tại:</strong>
-            <ul style={{ margin: '6px 0 0', paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 5 }}>
+            <ul
+              style={{
+                margin: '6px 0 0',
+                paddingLeft: 18,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 5,
+              }}
+            >
               {explanations.map((line, idx) => (
                 <li key={idx}>{line}</li>
               ))}
@@ -95,6 +119,7 @@ export default function DataChatArtifactView() {
               type="text"
               className="aop-input"
               aria-label="Nhập câu hỏi phân tích hoặc dò ngược cho quân sư"
+              placeholder="Hỏi quân sư bằng tiếng Việt về số liệu của công ty"
               style={{ flex: 1, padding: '9px 12px', fontSize: 12.8 }}
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
@@ -105,7 +130,7 @@ export default function DataChatArtifactView() {
             </button>
           </form>
 
-          {intakeV2.showGoalSeekCard ? (
+          {showGoalSeek ? (
             <div
               style={{
                 padding: '12px 14px',
@@ -127,22 +152,18 @@ export default function DataChatArtifactView() {
                 }}
               >
                 <strong style={{ fontSize: 12.8 }}>
-                  Bài toán dò ngược hạn thu tiền theo ngưỡng tiền mặt đang đặt (&gt;= {liveTargetText} tháng):
+                  Bài toán dò ngược hạn thu tiền theo ngưỡng tiền mặt đang đặt (&gt;={' '}
+                  {liveTargetText} tháng):
                 </strong>
-                <button
-                  type="button"
-                  className="aop-btn"
-                  onClick={toggleGoalSeekCard}
-                >
+                <button type="button" className="aop-btn" onClick={toggleGoalSeekCard}>
                   Ẩn bài dò ngược
                 </button>
               </div>
-              <div style={{ fontSize: 12.3, color: 'var(--aop-ink-2)' }}>
-                Câu hỏi kiểm tra:{' '}
-                <em>
-                  &ldquo;Nếu giá giấy tăng 12% trong quý 2, khách cần trả tiền trong bao nhiêu ngày để xưởng vẫn đủ tiền chi tối thiểu {liveTargetText} tháng?&rdquo;
-                </em>
-              </div>
+              {question && (
+                <div style={{ fontSize: 12.3, color: 'var(--aop-ink-2)' }}>
+                  Câu hỏi kiểm tra: <em>&ldquo;{question}&rdquo;</em>
+                </div>
+              )}
               <div style={{ fontSize: 12.8, fontWeight: 600 }}>
                 Kết quả tính trực tiếp: {goalSeekSummary}
               </div>
@@ -164,11 +185,7 @@ export default function DataChatArtifactView() {
               <span>
                 Đang mở chế độ tóm tắt dữ liệu ở trạng thái hiện tại (đã ẩn khung dò ngược tự động).
               </span>
-              <button
-                type="button"
-                className="aop-btn"
-                onClick={toggleGoalSeekCard}
-              >
+              <button type="button" className="aop-btn" onClick={toggleGoalSeekCard}>
                 Bật bài dò ngược giá đầu vào +12%
               </button>
             </div>
