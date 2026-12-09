@@ -294,10 +294,18 @@ export function mapHostIndustryToArchetype(industry: CeoCompany['industry']): Ar
   return 'service_education';
 }
 
+const DEMO_HOST_NAME = aop.buildPreset('phu-an').name.toLocaleLowerCase('vi');
+
+/** CeoCompany carries no demo flag, so the seeded sample is known by its preset name in any letter case. */
+export function isDemoHost(host: Pick<CeoCompany, 'name'>): boolean {
+  return host.name.trim().toLocaleLowerCase('vi') === DEMO_HOST_NAME;
+}
+
+/** A real company opens on its own profile figures; only the sample keeps the preset. */
 export function hydrateFromHostCompany(host: CeoCompany): CompanyT {
   const archetype = mapHostIndustryToArchetype(host.industry);
   const starter = buildStarterForArchetype(archetype, host.name);
-  if (host.revenueLastYear <= 0 || starter.name === host.name) {
+  if (host.revenueLastYear <= 0 || isDemoHost(host)) {
     return { ...starter, id: host.id, name: host.name };
   }
   return applyEightNumbers(
@@ -478,6 +486,12 @@ const SIX_P_BY_ARCHETYPE: Partial<Record<CompanyT['archetype'], Record<string, s
 
 export const sixPLabel = (key: string, archetype: CompanyT['archetype']): string =>
   SIX_P_BY_ARCHETYPE[archetype]?.[key] ?? SIX_P_LABELS[key] ?? key;
+
+/** "5 ngưỡng an toàn" with the company's real count, or a phrase without a number when it has none. */
+export const thresholdWords = (company: Pick<CompanyT, 'thresholds'>): string =>
+  company.thresholds.length > 0
+    ? `${company.thresholds.length} ngưỡng an toàn`
+    : 'các ngưỡng an toàn';
 
 export interface CapexRow {
   id: string;
@@ -702,7 +716,7 @@ export function buildSheetDelimited(sheetIndex: number, company: CompanyT, resul
         ...aop.MONTHS.map((m) => `T${m}`),
       ]),
     );
-    lines.push(row(['Nhu cầu đặt hàng', ...aop.MONTHS.map((m) => result.get(aop.monthId('capacity.used', m)))]));
+    lines.push(row(['Nhu cầu cần đáp ứng', ...aop.MONTHS.map((m) => result.get(aop.monthId('capacity.used', m)))]));
     lines.push(row(['Mức đáp ứng tối đa', ...aop.MONTHS.map((m) => result.get(aop.monthId('capacity.ceiling', m)))]));
     lines.push(row(['Phần vượt quá công suất', ...aop.MONTHS.map((m) => result.get(aop.monthId('capacity.over', m)))]));
   } else if (sheetIndex === 4) {
@@ -820,15 +834,11 @@ export function buildSheetDelimited(sheetIndex: number, company: CompanyT, resul
         ...aop.MONTHS.map((m) => `T${m} (${actualMonths.has(m) ? 'Đã chốt' : 'Dự báo'})`),
       ]),
     );
-    for (const [prefix, label] of [
-      ['cash.operating.recurring', 'Tiền từ vận hành'],
-      ['cash.workingCapital.recurring', 'Vốn lưu động theo tăng trưởng'],
-      ['cash.workingCapital.oneOff', 'Vốn lưu động một lần (đổi hạn nợ và tồn kho)'],
-      ['cash.deferredRevenueIn.recurring', 'Tiền khách đóng trước chưa ghi nhận'],
-      ['cash.capex.oneOff', 'Chi mua sắm tài sản lớn (một lần)'],
-      ['cash.net', 'Dòng tiền ròng trong tháng'],
-      ['cash.balance', 'Số dư tiền cuối tháng'],
-    ] as const) {
+    const cashRows: Array<[string, string]> = aop.CASH_STREAMS.filter((stream) =>
+      aop.MONTHS.some((m) => result.get(aop.monthId(`cash.${stream.key}`, m)) !== 0),
+    ).map((stream) => [`cash.${stream.key}`, CASH_ROW_LABELS[stream.key] ?? stream.label]);
+    cashRows.push(['cash.net', 'Dòng tiền ròng trong tháng'], ['cash.balance', 'Số dư tiền cuối tháng']);
+    for (const [prefix, label] of cashRows) {
       lines.push(row([label, ...aop.MONTHS.map((m) => result.get(aop.monthId(prefix, m)))]));
     }
   } else {
