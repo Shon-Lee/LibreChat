@@ -135,6 +135,7 @@ export type {
   CeoResult,
   CeoMethods,
   CeoClearResult,
+  CeoAopBundle,
   CeoDocCreate,
   CeoPlanState,
   CeoFileCreate,

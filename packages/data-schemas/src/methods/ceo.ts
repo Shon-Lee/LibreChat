@@ -143,14 +143,17 @@ export interface CeoMethods {
   /** Removes every thread, doc and file record of one company (the company itself stays). */
   clearCeoCompanyContent(scope: CeoScope): Promise<CeoClearResult>;
   /** Loads the stored AOP causal graph model and import batches for one company. */
-  getCeoAopModel?(
-    scope: CeoScope,
-  ): Promise<{ company: aop.CompanyT; batches: CeoDataBatchStorage[] } | null>;
-  /** Validates and upserts the AOP causal graph model and import batches for one company. */
-  saveCeoAopModel?(
-    scope: CeoScope,
-    data: { company: aop.CompanyT; batches: CeoDataBatchStorage[] },
-  ): Promise<{ company: aop.CompanyT; batches: CeoDataBatchStorage[] }>;
+  getCeoAopModel?(scope: CeoScope): Promise<CeoAopBundle | null>;
+  /** Validates and upserts the AOP model, import batches and chat intake session for one company. */
+  saveCeoAopModel?(scope: CeoScope, data: CeoAopBundle): Promise<CeoAopBundle>;
+}
+
+/** What one company keeps for its annual plan; `updatedAt` is set by the store, never by callers. */
+export interface CeoAopBundle {
+  company: aop.CompanyT;
+  batches: CeoDataBatchStorage[];
+  intakeV2?: aop.IntakeV2SessionState;
+  updatedAt?: string;
 }
 
 export interface CeoClearResult {
@@ -276,6 +279,23 @@ function toDoc(row: Lean<CeoDocStorage>): CeoDoc {
   return row.kind === 'annual_plan'
     ? { ...base, kind: 'annual_plan', content: row.content as CeoPlanContent }
     : { ...base, kind: 'weekly_tasks', content: row.content as CeoWeeklyContent };
+}
+
+/** Caps what one sheet may keep: past it the lines are dropped whole, never cut short. */
+const CEO_TABULAR_ROWS_CAP = 5000;
+
+function toBatch(b: CeoDataBatchStorage): CeoDataBatchStorage {
+  const rows = Array.isArray(b.tabularRows) ? b.tabularRows : [];
+  return {
+    id: String(b.id).slice(0, 64),
+    sourceName: String(b.sourceName).slice(0, 255),
+    importedAt: String(b.importedAt).slice(0, 40),
+    rowCount: Math.max(0, Math.round(Number(b.rowCount) || 0)),
+    kind: b.kind === 'tabular' ? 'tabular' : 'eight_numbers',
+    ...(b.kind === 'tabular' && rows.length > 0 && rows.length <= CEO_TABULAR_ROWS_CAP
+      ? { tabularRows: rows }
+      : {}),
+  };
 }
 
 function toFile(row: Lean<CeoFileStorage>): CeoFile {
@@ -729,38 +749,37 @@ export function createCeoMethods(mongoose: typeof import('mongoose')): CeoMethod
       if (!checked.success) {
         return null;
       }
+      const intake = aop.IntakeV2SessionSchema.safeParse(row.intakeV2);
       return {
         company: checked.data,
-        batches: (row.batches ?? []).map((b) => ({
-          id: b.id,
-          sourceName: b.sourceName,
-          importedAt: b.importedAt,
-          rowCount: b.rowCount,
-          kind: b.kind,
-        })),
+        batches: (row.batches ?? []).map(toBatch),
+        ...(intake.success ? { intakeV2: intake.data } : {}),
+        updatedAt: new Date(row.updatedAt).toISOString(),
       };
     },
 
     async saveCeoAopModel(scope, data) {
       const validCompany = aop.Company.parse(data.company);
-      const cleanBatches: CeoDataBatchStorage[] = (data.batches ?? []).map((b) => ({
-        id: String(b.id).slice(0, 64),
-        sourceName: String(b.sourceName).slice(0, 255),
-        importedAt: String(b.importedAt).slice(0, 40),
-        rowCount: Math.max(0, Math.round(Number(b.rowCount) || 0)),
-        kind: b.kind === 'tabular' ? 'tabular' : 'eight_numbers',
-      }));
-      await CeoAop.findOneAndUpdate(
+      const validIntake =
+        data.intakeV2 === undefined ? undefined : aop.IntakeV2SessionSchema.parse(data.intakeV2);
+      const cleanBatches = (data.batches ?? []).map(toBatch);
+      const saved = await CeoAop.findOneAndUpdate(
         scoped(scope),
         {
           $set: {
             model: validCompany,
             batches: cleanBatches,
+            ...(validIntake ? { intakeV2: validIntake } : {}),
           },
         },
         { upsert: true, new: true, setDefaultsOnInsert: true },
-      );
-      return { company: validCompany, batches: cleanBatches };
+      ).lean<Lean<CeoAopStorage>>();
+      return {
+        company: validCompany,
+        batches: cleanBatches,
+        ...(validIntake ? { intakeV2: validIntake } : {}),
+        ...(saved?.updatedAt ? { updatedAt: new Date(saved.updatedAt).toISOString() } : {}),
+      };
     },
   };
 }

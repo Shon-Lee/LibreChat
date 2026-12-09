@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
+import { aop } from 'librechat-data-provider';
 import type { CeoPlanContent, CeoWeeklyContent } from 'librechat-data-provider';
 import type { CeoMethods, CeoScope } from './ceo';
 import { createCeoModels } from '~/models/ceo';
@@ -329,6 +330,91 @@ describe('CEO OS methods', () => {
       threads: 0,
       docs: 0,
       files: 0,
+    });
+  });
+
+  describe('annual plan model', () => {
+    const row = {
+      code: 'TH-01',
+      name: 'Thùng carton 3 lớp',
+      group: 'Thùng',
+      baseVolume: 120000,
+      planVolume: 140000,
+      netPrice: 8200,
+      unitCost: 6100,
+    };
+
+    it('keeps the intake session, sheet lines and a store timestamp across reads', async () => {
+      const a = await company(userA);
+      const model = aop.buildPreset('phu-an');
+      const intakeV2 = {
+        ...aop.createInitialIntakeV2State(model),
+        stage: 'intake' as const,
+      };
+      const batch = {
+        id: 'bat_1',
+        sourceName: 'danh-muc.xlsx',
+        importedAt: '2026-12-09T08:00:00.000Z',
+        rowCount: 1,
+        kind: 'tabular' as const,
+        tabularRows: [row],
+      };
+      expect(await db.getCeoAopModel?.(a)).toBeNull();
+
+      const saved = await db.saveCeoAopModel?.(a, { company: model, batches: [batch], intakeV2 });
+      expect(saved?.updatedAt).toEqual(expect.any(String));
+
+      const loaded = await db.getCeoAopModel?.(a);
+      expect(loaded?.intakeV2).toEqual(intakeV2);
+      expect(loaded?.batches).toEqual([batch]);
+      expect(loaded?.company.id).toBe(model.id);
+      expect(loaded?.updatedAt).toBe(saved?.updatedAt);
+    });
+
+    it('keeps the stored intake session when a later save leaves it out', async () => {
+      const a = await company(userA);
+      const model = aop.buildPreset('phu-an');
+      const intakeV2 = aop.createInitialIntakeV2State(model);
+      await db.saveCeoAopModel?.(a, { company: model, batches: [], intakeV2 });
+      const next = await db.saveCeoAopModel?.(a, { company: model, batches: [] });
+      expect(next?.updatedAt).toEqual(expect.any(String));
+      expect((await db.getCeoAopModel?.(a))?.intakeV2).toEqual(intakeV2);
+    });
+
+    it('drops sheet lines that are too many rather than cutting them short, and rejects a bad session', async () => {
+      const a = await company(userA);
+      const model = aop.buildPreset('phu-an');
+      const rows = Array.from({ length: 5001 }, (_, i) => ({ ...row, code: `R${i}` }));
+      const saved = await db.saveCeoAopModel?.(a, {
+        company: model,
+        batches: [
+          {
+            id: 'bat_big',
+            sourceName: 'lon.xlsx',
+            importedAt: '2026-12-09',
+            rowCount: 5001,
+            kind: 'tabular',
+            tabularRows: rows,
+          },
+        ],
+      });
+      expect(saved?.batches[0]).not.toHaveProperty('tabularRows');
+      await expect(
+        db.saveCeoAopModel?.(a, {
+          company: model,
+          batches: [],
+          intakeV2: { stage: 'nowhere' } as never,
+        }),
+      ).rejects.toBeDefined();
+    });
+
+    it('scopes the model by owner and removes it with the company content', async () => {
+      const a = await company(userA);
+      const model = aop.buildPreset('phu-an');
+      await db.saveCeoAopModel?.(a, { company: model, batches: [] });
+      expect(await db.getCeoAopModel?.({ userId: userB, companyId: a.companyId })).toBeNull();
+      await db.clearCeoCompanyContent(a);
+      expect(await db.getCeoAopModel?.(a)).toBeNull();
     });
   });
 

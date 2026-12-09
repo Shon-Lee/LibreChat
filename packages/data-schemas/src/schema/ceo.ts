@@ -219,12 +219,26 @@ export const ceoFileSchema: Schema<CeoFileStorage> = new Schema<CeoFileStorage>(
 );
 ceoFileSchema.index({ user: 1, companyId: 1, createdAt: -1 });
 
+/** One product/service line read from an uploaded sheet; kept so a reload can rebuild the catalog. */
+export interface CeoTabularRowStorage {
+  code?: string;
+  name: string;
+  group: string;
+  channel?: string;
+  baseVolume: number;
+  planVolume: number;
+  netPrice: number;
+  unitCost: number;
+}
+
 export interface CeoDataBatchStorage {
   id: string;
   sourceName: string;
   importedAt: string;
   rowCount: number;
   kind: 'eight_numbers' | 'tabular';
+  /** The sheet's lines (tabular batches only), so editing facts after a reload keeps the catalog. */
+  tabularRows?: CeoTabularRowStorage[];
 }
 
 export interface CeoAopStorage {
@@ -234,6 +248,8 @@ export interface CeoAopStorage {
   /** Validated against `aop.Company` Zod schema before every write. */
   model: unknown;
   batches: CeoDataBatchStorage[];
+  /** Chat-first intake session (answers, confirmed documents); validated against the Zod schema. */
+  intakeV2?: unknown;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -245,6 +261,7 @@ const dataBatchSchema = new Schema<CeoDataBatchStorage>(
     importedAt: { type: String, required: true, maxlength: 40 },
     rowCount: { type: Number, required: true, min: 0 },
     kind: { type: String, enum: ['eight_numbers', 'tabular'], required: true },
+    tabularRows: { type: [Schema.Types.Mixed], default: undefined },
   },
   { _id: false },
 );
@@ -256,6 +273,7 @@ export const ceoAopSchema: Schema<CeoAopStorage> = new Schema<CeoAopStorage>(
     companyId: company,
     model: { type: Schema.Types.Mixed, required: true },
     batches: { type: [dataBatchSchema], default: [] },
+    intakeV2: { type: Schema.Types.Mixed },
   },
   options,
 );
