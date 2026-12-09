@@ -13,3 +13,5 @@ export * from './explain';
 export * from './tabular';
 export * from './preset';
 export * from './intake';
+export * from './chatName';
+export * from './chatAnswers';

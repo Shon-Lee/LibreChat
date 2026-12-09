@@ -11,6 +11,7 @@ import { capFirst, fmtByUnit, fmtDateVN, fmtMoney, fmtMonths, fmtNumber } from '
 import { MONTHS, itemKey, monthCum, monthId, quarterId } from './core';
 import { Archetype, Company, SCENARIO_IDS } from './schema';
 import { goalForward, goalSeek } from './goalseek';
+import { DEFAULT_COMPANY_NAME, extractCompanyName } from './chatName';
 import { withThresholdLimit } from './adapters';
 import { evaluateCompany } from './graph';
 import { worstRiskId } from './risk';
@@ -779,14 +780,9 @@ export function inferIntakeFromFreeText(cleanedRaw: string): {
   let products = 'Theo mô tả ban đầu của anh/chị';
   let compName = '';
 
-  const namedMatch =
-    /\b(?:công ty|xưởng|cửa hàng|quán|trung tâm|chuỗi)\s+(?:riêng\s+)?([^\n,.;]{2,42})/i.exec(
-      cleaned,
-    );
-  if (namedMatch) {
-    const phrase = capFirst(namedMatch[0].replace(/\s+(?:ở|tại)\s+.*$/i, '').trim());
-    compName = phrase;
-    industry = phrase;
+  const namedCompany = extractCompanyName(cleaned);
+  if (namedCompany) {
+    compName = namedCompany;
   }
   const prodMatch = /\b(?:bán|sản xuất|gia công|kinh doanh|dạy|cung cấp)\s+([^\n,.;]{2,45})/i.exec(
     cleaned,
@@ -892,7 +888,7 @@ export function inferIntakeFromFreeText(cleanedRaw: string): {
       sourceInput: cleanedRaw,
       isSimulatedWebsite: false,
       unreachableUrl: false,
-      name: compName || 'Doanh nghiệp của anh/chị',
+      name: compName || DEFAULT_COMPANY_NAME,
       industry,
       products,
       channels,
@@ -1012,7 +1008,12 @@ export function mergeStoryIntoIntake(
       facts[k] = { ...facts[k], value: told.facts[k].value, source: told.facts[k].source };
     }
   });
-  if (facts.name.value === null || facts.name.value === '') {
+  // Tên riêng trong lời kể thắng tên đọc từ tên miền.
+  const domainNamed =
+    base.facts.name.source === 'Từ địa chỉ web' &&
+    told.facts.name.value !== null &&
+    extractCompanyName(text) !== null;
+  if (facts.name.value === null || facts.name.value === '' || domainNamed) {
     facts.name = { ...facts.name, ...told.facts.name };
   }
 
@@ -1023,7 +1024,7 @@ export function mergeStoryIntoIntake(
     archetype,
     unitName,
     wcLabel,
-    name: base.profile.name || told.profile.name,
+    name: domainNamed ? told.profile.name : base.profile.name || told.profile.name,
     industry: base.profile.industry || told.profile.industry,
     products: base.profile.products || told.profile.products,
     channels: unreadable || !base.profile.channels ? told.profile.channels : base.profile.channels,
@@ -1652,7 +1653,7 @@ export function getIntakeQuestionSpec(
   profile: IntakeCompanyProfile,
   facts?: Record<FactKey, FactEntry>,
 ): IntakeQuestionSpec {
-  const companyName = profile.name || 'Doanh nghiệp của anh/chị';
+  const companyName = profile.name || DEFAULT_COMPANY_NAME;
   const isManufacturing = profile.archetype === 'manufacturing_b2b';
   const scale = getKnownScaleBillions(profile, facts);
   const ratios = isManufacturing ? RATIO_MANUFACTURING : RATIO_OTHER;
