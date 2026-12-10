@@ -434,6 +434,9 @@ const tidyOption = (o: aop.OptionEntry): aop.OptionEntry => ({
 });
 
 /** Vì sao một loại mô hình đã giữ lại không được giữ: câu cho người đọc, ghi ở `kindsConsidered` thay cho dòng đã bị loại. */
+/** Dòng của loại mà lần chạy này mô hình không nêu: chưa xét, chưa phải bỏ. */
+export const UNEXAMINED = 'Chưa xét lần này: mô hình không nêu loại này; bấm chạy lại phần này để xét.';
+
 const REFUSED: Readonly<Record<string, string>> = {
   tactic: 'Tên hướng là việc vận hành của xưởng hay bán hàng (vào mục G5), không phải một hướng đi của khung.',
   unknown_basis: 'Hướng này dựa vào mục không có trong hồ sơ.',
@@ -511,6 +514,8 @@ function groundDirections(result: NormalizedSection, known: ReadonlySet<aop.Elem
     const verdict = line ? judgeStake(line.line, pool, scale, totals) : 'no_stake';
     if (verdict !== 'ok') {
       why.add(verdict);
+      // Mã kiểm của phương pháp là `own_scale`; hai mã cũ vẫn ghi để nhật ký cũ đọc được.
+      if (verdict === 'macro_stake' || verdict === 'total_stake') why.add('own_scale');
       refused.set(kind, verdict);
       continue;
     }
@@ -545,7 +550,9 @@ function groundDirections(result: NormalizedSection, known: ReadonlySet<aop.Elem
     lines.set(kind, rendered ? clip([rendered, link].filter(Boolean).join(' '), 700) : said);
     candidates.push({ kind, options });
   }
-  candidates.sort((a, b) => rank(a.kind) - rank(b.kind));
+  // Công ty đang lỗ hay giữ tiền: "Tinh gọn" và "Xử lý rủi ro lớn nhất" đã qua kiểm thì được giữ trước, đẩy loại xếp thấp nhất ra ngoài khi đã đủ ba.
+  const forced = (kind: aop.DirectionKind): number => (pressure && (kind === 'streamline' || kind === 'defend') ? 0 : 1);
+  candidates.sort((a, b) => forced(a.kind) - forced(b.kind) || rank(a.kind) - rank(b.kind));
   const kept: aop.OptionEntry[] = [];
   const keptKinds: aop.DirectionKind[] = [];
   for (const { kind, options } of candidates) {
@@ -648,12 +655,16 @@ function groundDirections(result: NormalizedSection, known: ReadonlySet<aop.Elem
     .filter(([k]) => !shown.has(k))
     .map(([k, rule]) => ({ directionKind: k, kept: false, line: REFUSED[rule] ?? REFUSED.small, ...(reviews.find((r) => r.directionKind === k)?.basis ? { basis: reviews.find((r) => r.directionKind === k)?.basis } : {}) }));
   dropped.push(...turned);
-  if (keptKinds.length + dropped.length + waiting.length < aop.DIRECTION_KINDS.length) result.rejected.push({ elementId: 'F4', rule: 'kinds_skipped' });
+  // Loại mô hình không nêu lần này: ghi rõ là chưa xét, không để biến mất khỏi danh sách chín loại.
+  const accounted = new Set<aop.DirectionKind>([...keptKinds, ...dropped.map((r) => r.directionKind), ...waiting.map((r) => r.directionKind)]);
+  const unexamined: aop.KindReview[] = aop.DIRECTION_KINDS.filter((k) => !accounted.has(k)).map((k) => ({ directionKind: k, kept: false, line: UNEXAMINED }));
+  if (unexamined.length) result.rejected.push({ elementId: 'F4', rule: 'kinds_skipped' });
   const label = (k: aop.DirectionKind): string => aop.DIRECTION_KIND_LABELS[k];
   const head = `Giữ ${keptKinds.length} hướng đi: ${keptKinds.map(label).join(', ')}.`;
   // Tên các loại bỏ không bao giờ bị cắt; nếu chật thì rút dòng "vì sao chọn", lý do đầy đủ nằm ở kindsConsidered.
   const wait = waiting.length ? ` Chờ số từ anh/chị: ${waiting.map((r) => label(r.directionKind)).join(', ')} (câu hỏi ở phần câu hỏi còn mở).` : '';
-  const tail = (dropped.length ? ` Đã xét và bỏ: ${dropped.map((r) => label(r.directionKind)).join(', ')} (lý do ở từng dòng).` : '') + wait;
+  const unseen = unexamined.length ? ` Chưa xét lần này: ${unexamined.map((r) => label(r.directionKind)).join(', ')}.` : '';
+  const tail = (dropped.length ? ` Đã xét và bỏ: ${dropped.map((r) => label(r.directionKind)).join(', ')} (lý do ở từng dòng).` : '') + wait + unseen;
   const room = Math.floor((SUMMARY_MAX - head.length - tail.length) / keptKinds.length) - 1;
   const summary =
     head +
@@ -669,7 +680,7 @@ function groundDirections(result: NormalizedSection, known: ReadonlySet<aop.Elem
     ...item,
     summary,
     entries: judged.map(tidyOption),
-    kindsConsidered: [...keptLines, ...waiting.map(tidyReview), ...dropped.map(tidyReview)].slice(0, aop.DIRECTION_KINDS.length),
+    kindsConsidered: [...keptLines, ...waiting.map(tidyReview), ...dropped.map(tidyReview), ...unexamined].slice(0, aop.DIRECTION_KINDS.length),
     basis: [...new Set([...(item.basis ?? []), ...basis])].slice(0, 20),
   });
 }

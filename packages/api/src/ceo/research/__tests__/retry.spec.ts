@@ -94,6 +94,8 @@ function deps(c: ResearchClient, over: Partial<ResearchDeps> = {}): ResearchDeps
     newId: () => `job${++n}`,
     callTimeoutMs: 5_000,
     totalBudgetMs: 60_000,
+    // Các phép thử này đếm lượt hỏi lại của F4 ở chế độ một lượt; chế độ hai lượt có spec riêng (kinds.spec.ts).
+    tuning: { splitKinds: false },
     ...over,
   };
 }

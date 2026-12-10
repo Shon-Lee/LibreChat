@@ -1,7 +1,7 @@
 import { aop } from 'librechat-data-provider';
 import type { NormalizedSection } from '../normalize';
 import { digestItems, synthesisPrompt } from '../prompts';
-import { e1Ceiling, groundSynthesis, isTactic } from '../synth';
+import { UNEXAMINED, e1Ceiling, groundSynthesis, isTactic } from '../synth';
 import { ObservedUrls, normalizeSection } from '../normalize';
 
 const URL_A = 'https://example.gov.vn/bao-cao-2025.pdf';
@@ -167,13 +167,17 @@ describe('F4: a big company gets big directions, with the reasoning shown', () =
     expect(rules).toContain('no_stake');
   });
 
-  it('a dropped kind whose reason quotes an invented number loses that line, and the shortfall is logged without retrying', () => {
+  it('a dropped kind whose reason quotes an invented number loses that line and is listed as "Chưa xét lần này"; the shortfall is logged without retrying', () => {
     const made = f4({
       kindsConsidered: [stake.region, stake.acquire, review('export', false, 'Thị trường xuất khẩu chỉ 777 tỷ.'), ...ALL_DROPPED(['region', 'acquire', 'export'])],
       entries: [...direction('Vùng mới: miền Bắc', 'region'), ...direction('Mua lại: nhà máy', 'acquire', ['C6'])],
     });
     const { f4: kept, rules } = ground(made);
-    expect(kept?.kindsConsidered?.some((r) => r.directionKind === 'export')).toBe(false);
+    const shown = kept?.kindsConsidered?.find((r) => r.directionKind === 'export');
+    expect(shown).toMatchObject({ kept: false, line: UNEXAMINED });
+    expect(shown?.line).not.toContain('777');
+    expect(kept?.kindsConsidered?.length).toBe(aop.DIRECTION_KINDS.length);
+    expect(kept?.summary).toContain('Chưa xét lần này');
     expect(rules).toContain('kinds_skipped');
   });
 });

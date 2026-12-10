@@ -5,10 +5,12 @@ import { SECTION_SLICES } from './elements';
  * Các núm giảm token và thời gian; để trống thì chạy đúng như trước đây.
  * `sliceSize`: số mục tối đa mỗi lượt tìm (lát to hơn thì ít lượt, ít lặp lại lời nhắc, nhưng mỗi lượt lâu hơn).
  * `lean`: lời nhắc rút gọn (luật chung ngắn hơn, cùng nội dung bắt buộc).
+ * `splitKinds`: F4 tách hai lượt gọi (xét chín loại, rồi viết phương án cho loại đã giữ); để trống là bật, `false` là một lượt như trước.
  */
 export interface ResearchTuning {
   sliceSize?: number;
   lean?: boolean;
+  splitKinds?: boolean;
 }
 
 function whole(value: string | undefined, min: number, max: number): number | undefined {
@@ -20,7 +22,8 @@ function whole(value: string | undefined, min: number, max: number): number | un
 export function researchTuningFromEnv(env: Record<string, string | undefined>): ResearchTuning {
   const sliceSize = whole(env.CEO_OS_RESEARCH_SLICE, 2, 16);
   const lean = /^(1|true|yes)$/i.test((env.CEO_OS_RESEARCH_LEAN ?? '').trim());
-  return { ...(sliceSize ? { sliceSize } : {}), ...(lean ? { lean: true } : {}) };
+  const single = /^(0|false|no|off)$/i.test((env.CEO_OS_RESEARCH_SPLIT_KINDS ?? '').trim());
+  return { ...(sliceSize ? { sliceSize } : {}), ...(lean ? { lean: true } : {}), ...(single ? { splitKinds: false } : {}) };
 }
 
 /** Các lát của một nhóm; có `sliceSize` thì gộp lại thành lát cỡ đó, giữ thứ tự mục. */

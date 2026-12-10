@@ -182,10 +182,7 @@ export function ownerDigest(answers: readonly aop.OwnerKindAnswer[] | undefined)
 const KIND_COUNT = aop.DIRECTION_KINDS.length;
 const DIRECTION_KINDS_TEXT = aop.DIRECTION_KINDS.map((k) => `"${k}" (${aop.DIRECTION_KIND_LABELS[k].toLowerCase()})`).join(', ');
 
-/** Việc của từng mục trong lượt tổng hợp; lát nào chỉ nhận phần của mình. */
-const SYNTHESIS_TASKS: Readonly<Partial<Record<ElementId, string>>> = {
-  F1: '- F1: a vision draft for 3 to 5 years, built from what the company has published (F2 if present) and the findings. status "inferred", "basis" lists the element ids it rests on. It is a draft the owner will edit.',
-  F4: `- F4: 2 to 3 strategic directions, where the company goes in 3 to 5 years. The owner wants a practical adviser, not safe small ideas. Work in this order.
+const F4_KINDS = `- F4: 2 to 3 strategic directions, where the company goes in 3 to 5 years. The owner wants a practical adviser, not safe small ideas. Work in this order.
   (1) Read the scale of the company from FINDINGS: revenue, cash and deposits, debt, capacity, position in the market and the share of the leader. Read D1 in FINDINGS (the number-1 objective) and the company's own plan and latest year (C12, C6): every direction must serve D1. When the plan or the latest year is a loss, or D1 is to hold cash, a direction that needs new capital (a new shop, plant, equipment, stock, a purchase) is kept only if its cost is in FINDINGS and fits under the cash ceiling of E1; prefer the kinds that release or protect cash.
   (2) STEP ONE, before you choose anything: write the stake for ALL ${KIND_COUNT} kinds, one by one: ${DIRECTION_KINDS_TEXT}. The stake is the part of the company that THIS kind moves, as a number from FINDINGS. The company's total revenue and its total cash are NOT stakes: every kind touches them, so they only serve as the base of an arithmetic step. A whole-economy total (public investment of the country, GDP, national credit, a national budget) is context only. Per kind:
   - "streamline" (Tinh gọn): the cost line it cuts, for example cost of goods = revenue - gross profit from C6 (write it as "giá vốn <năm> = <doanh thu> - <lãi gộp> = <kết quả> tỷ, mỗi 1% là <kết quả chia 100> tỷ", the first two numbers copied from C6, both from the latest year in FINDINGS, never an older year when a newer one is there); never total revenue. When the plan or the latest year is a loss, or D1 is to hold cash, judge it on the item that drives the loss (name it, with its figure from FINDINGS) and on the days of stock (C8): cash tied in stock = cost of goods x days / 365, not only on the cost of goods. The code writes this arithmetic itself when C6 has the year; you still write the kind's reason.
@@ -195,11 +192,18 @@ const SYNTHESIS_TASKS: Readonly<Partial<Record<ElementId, string>>> = {
   - "defend" (Xử lý rủi ro lớn nhất): the single biggest SOURCED threat to the cash or the survival of the company, taken from FINDINGS (the size of a provision or a recall, a loss in the plan, a debt falling due, the loss of a key customer, a licence at risk, the cash tied in stock). The stake is the size of that threat in the company's own figures (for example the provision amount, the loss of the plan, the debt due), at the scale of the company, never a whole-economy figure and never total revenue or total cash. Options: "0" keeps the current policy; A and B are the two ways to remove or shrink the threat (for example change the terms of a buyback or exchange for new sales, or cut the days of stock and state the cash freed from the figures), judged at full commitment against the ceiling of E1.
   - "export", "direct", "alliance", "green": the sales, the market or the cost line that kind touches.
   A derived figure is allowed when the line writes the arithmetic from figures copied exactly from FINDINGS (a - b, a x b, a x 1%); the code checks that every input is a figure in FINDINGS. Where FINDINGS give no such figure for a kind, write that the evidence is missing (say what) and that kind has no stake. A missing detail (no named target, no price) is not by itself a reason to drop a kind whose stake is large: its options 0, A, B become the first steps (screen candidates, set a budget against the cash in E1).
-  (3) STEP TWO, only after all ${KIND_COUNT} stakes are written: keep the 2 or 3 kinds with the biggest company-scale stake. If the plan or the latest year of the company is a loss, or D1 is to hold cash, or a risk of G4 is sourced at more than 10% of revenue or profit, judge "defend" FIRST: it is kept unless its line says why the threat is already handled (with the figure). It counts in the 2 or 3 kept kinds. Order "kindsConsidered" by that stake, biggest first. Do not keep a kind whose stake is a small fraction of revenue or cash while a kind with real evidence and a bigger stake is available.
-  (4) "kindsConsidered": all ${KIND_COUNT} kinds in that order, each {"directionKind":"region","kept":true,"line":"...","basis":["B10","C7"]}. For a kept kind, "line" is "vì sao chọn": the stake of STEP ONE (at least one figure for the part this kind moves, not total revenue or total cash alone, the same digits as in FINDINGS, or a derived figure written with its arithmetic; use the newest full year that FINDINGS give, never an older year when a newer one is there) followed by one sentence that starts with "Phục vụ mục tiêu số 1" and says in terms of D1 how this direction serves it. Write numbers the Vietnamese way with at most 2 decimals (5.509,6; 380.000 tấn), never raw digits such as 5156.984370216. For a dropped kind, "line" is the reason it was dropped: no evidence in FINDINGS (say what is missing), or a stake too small (cite the figure). If the ONLY thing missing is a figure the owner of the company knows and no public page has (for example its own share in a region, its own export sales, its own energy bill) the kind is not dropped for good: keep "kept": false and add "awaiting":{"question":"<one question in plain Vietnamese that asks that one figure>","unit":"%"} (at most 3 kinds, never for a kind with a public figure missing). A kind with OWNER ANSWERS in FINDINGS has that figure: use it as the stake.
-  (5) "entries" of kind "option", exactly 3 per kept kind, and the three rows of one kind carry the identical "direction" text: option "0" (keep as is), "A", "B": {"kind":"option","direction":"<kind label>: <short name>","directionKind":"region","basis":["C7","B10"],"option":"A","summary":"","scoreAgainstD1":"how it serves the number-1 objective in D1","gains":[],"giveUps":[],"constraintChecks":[{"elementId":"E1","verdict":"ok|exceeds|unknown","note":""}]}. "basis" lists the element ids it rests on (at least 1, only ids that appear in FINDINGS), "summary" names them in brackets, e.g. "(B13, G4)".
+  (3) STEP TWO, only after all ${KIND_COUNT} stakes are written: keep the 2 or 3 kinds with the biggest company-scale stake. If the plan or the latest year of the company is a loss, or D1 is to hold cash, or a risk of G4 is sourced at more than 10% of revenue or profit, judge "defend" FIRST: it is kept unless its line says why the threat is already handled (with the figure). It counts in the 2 or 3 kept kinds. Under the same conditions "streamline" is kept too, judged on the item that drives the loss and on the days of stock, unless its line shows there is no such item and no stock to free; the code keeps both ahead of the other kinds and drops the lowest-ranked kind when three are already kept. Order "kindsConsidered" by that stake, biggest first. Do not keep a kind whose stake is a small fraction of revenue or cash while a kind with real evidence and a bigger stake is available.
+  (4) "kindsConsidered": all ${KIND_COUNT} kinds in that order (a kind you leave out is shown to the owner as "Chưa xét lần này"), each {"directionKind":"region","kept":true,"line":"...","basis":["B10","C7"]}. For a kept kind, "line" is "vì sao chọn": the stake of STEP ONE (at least one figure for the part this kind moves, not total revenue or total cash alone, the same digits as in FINDINGS, or a derived figure written with its arithmetic; use the newest full year that FINDINGS give, never an older year when a newer one is there) followed by one sentence that starts with "Phục vụ mục tiêu số 1" and says in terms of D1 how this direction serves it. Write numbers the Vietnamese way with at most 2 decimals (5.509,6; 380.000 tấn), never raw digits such as 5156.984370216. For a dropped kind, "line" is the reason it was dropped: no evidence in FINDINGS (say what is missing), or a stake too small (cite the figure). If the ONLY thing missing is a figure the owner of the company knows and no public page has (for example its own share in a region, its own export sales, its own energy bill) the kind is not dropped for good: keep "kept": false and add "awaiting":{"question":"<one question in plain Vietnamese that asks that one figure>","unit":"%"} (at most 3 kinds, never for a kind with a public figure missing). A kind with OWNER ANSWERS in FINDINGS has that figure: use it as the stake.
+`;
+
+const F4_OPTIONS = `  (5) "entries" of kind "option", exactly 3 per kept kind, and the three rows of one kind carry the identical "direction" text: option "0" (keep as is), "A", "B": {"kind":"option","direction":"<kind label>: <short name>","directionKind":"region","basis":["C7","B10"],"option":"A","summary":"","scoreAgainstD1":"how it serves the number-1 objective in D1","gains":[],"giveUps":[],"constraintChecks":[{"elementId":"E1","verdict":"ok|exceeds|unknown","note":""}]}. "basis" lists the element ids it rests on (at least 1, only ids that appear in FINDINGS), "summary" names them in brackets, e.g. "(B13, G4)".
   (6) constraintChecks: check each option against the constraints E1, E2, E4, E5 by element id, and judge the option at its FULL commitment (the plant, the equipment, the purchase price, the new warehouse), never only its first step (screen, compare, quote). If the cost of the option is in FINDINGS, compare it with the E figure: "ok" or "exceeds", and quote both numbers in the note. If the cost is not in FINDINGS, the verdict is "unknown" and the note says so and gives the ceiling from E1 in its own digits, for example "Chưa có giá mua; trần tiền dùng được khoảng 1435,6 tỷ (E1), sau khi chừa vốn vận hành." Never write "ok" because the first step is cheap. Option "0" (keep as is) may be "ok". Use "unknown" without a figure only when FINDINGS give no figure for that constraint.
-  A direction is one of the ${KIND_COUNT} kinds. A plant tactic or a sales tactic (cut waste, quote a project, schedule delivery, buy materials, set payment terms, stock levels) is NOT a direction: those are rules and go in G5. status "inferred".`,
+  A direction is one of the ${KIND_COUNT} kinds. A plant tactic or a sales tactic (cut waste, quote a project, schedule delivery, buy materials, set payment terms, stock levels) is NOT a direction: those are rules and go in G5. status "inferred".`;
+
+/** Việc của từng mục trong lượt tổng hợp; lát nào chỉ nhận phần của mình. */
+const SYNTHESIS_TASKS: Readonly<Partial<Record<ElementId, string>>> = {
+  F1: '- F1: a vision draft for 3 to 5 years, built from what the company has published (F2 if present) and the findings. status "inferred", "basis" lists the element ids it rests on. It is a draft the owner will edit.',
+  F4: `${F4_KINDS}${F4_OPTIONS}`,
   G5: '- G5: 5 to 10 rules an owner can check as yes or no from a number or a document, written as a numbered list inside "summary" ("1. ...\n2. ..."). Operational practices belong here: how to approve a quote, buy raw material, promise a delivery date, set payment terms. Each rule names what to check. status "inferred".',
   G7: '- G7: the numbers the owner should watch. In "figures" put one figure per number to watch (4 to 8): "label" is what to watch (for example "Tỷ giá trung tâm"), "value", "unit" and "period" are the value as of today, exactly as written in FINDINGS (the same digits); "sources" lists the URLs of the findings it comes from; "basis" lists the element ids. Do NOT write any limit, threshold or "vượt mức": the tolerance belongs to the owner and is asked separately. "summary" is one sentence. status "inferred".',
   D1: '- D1: your suggestion for the number-1 objective of the owner, one of: tăng doanh thu, giữ biên lãi, giữ tiền mặt, đúng luật, khách hài lòng. status "inferred", "basis" lists the element ids, and the summary starts with "Gợi ý:" and gives the reason.',
@@ -250,6 +254,22 @@ export function rejectionNote(rejected: readonly Rejection[]): string {
   return `Your previous reply for these elements was rejected. Answer again, returning only these elements, and fix exactly these problems:\n${lines.join('\n')}`;
 }
 
+/** F4 một lượt (`all`), hay tách hai lượt: xét chín loại (`kinds`), rồi viết phương án cho các loại đã giữ (`options`). */
+export type F4Part = 'all' | 'kinds' | 'options';
+
+const F4_KINDS_ONLY = `${F4_KINDS}
+  This step writes ONLY steps (1) to (4): return F4 with "status":"inferred", a one-sentence "summary", "basis" and "kindsConsidered". Do not write "entries": the options are written in the next step for the kinds you keep.`;
+
+const F4_OPTIONS_ONLY = `- F4: the options for the kinds kept in KIND REVIEW. Return F4 with "status":"inferred", a one-sentence "summary" and "basis", and "entries" only; the kinds are already decided. Work from step (5):
+${F4_OPTIONS}`;
+
+const f4Task = (part: F4Part): string => (part === 'kinds' ? F4_KINDS_ONLY : part === 'options' ? F4_OPTIONS_ONLY : (SYNTHESIS_TASKS.F4 as string));
+
+/** Các loại đã giữ và đã bỏ của lượt xét loại, đưa sang lượt viết phương án. */
+export function kindReviewText(reviews: readonly aop.KindReview[]): string {
+  return reviews.map((r) => `- ${r.directionKind} (${r.kept ? 'KEPT' : 'dropped'}): ${r.line}${r.basis?.length ? ` [basis ${r.basis.join(', ')}]` : ''}`).join('\n');
+}
+
 export function synthesisPrompt(
   now: Date,
   host: string,
@@ -258,7 +278,11 @@ export function synthesisPrompt(
   lean = false,
   ids: readonly ElementId[] = SECTION_ELEMENTS.synthesis,
   fix = '',
+  f4: F4Part = 'all',
+  decided = '',
 ): string {
+  const tasks = ids.map((id) => (id === 'F4' ? f4Task(f4) : SYNTHESIS_TASKS[id])).filter(Boolean).join('\n');
+  const settled = f4 === 'options' && decided ? `\nKIND REVIEW (already decided in the previous step, do not change it; write "entries" for the kept kinds only, and omit "kindsConsidered"):\n${decided}\n` : '';
   return `${rules(now, lean)}
 
 SECTION: synthesis. Use the findings below as your main input; web search is allowed only to check recent news.
@@ -266,9 +290,9 @@ ${seedBlock(seed, host, undefined)}
 
 FINDINGS SO FAR:
 ${digest}
-
+${settled}
 ${fix ? `${fix}\n\n` : ''}Write these elements:
-${ids.map((id) => SYNTHESIS_TASKS[id]).filter(Boolean).join('\n')}
+${tasks}
 Elements:
 ${briefLines(ids)}`;
 }

@@ -7,10 +7,11 @@ import type { SelfIdentity } from './compete';
 import type { SectionKey } from './elements';
 import type { PageReader } from './sources';
 import type { UrlProbe } from './verify';
-import { SECTION_LABELS, companyPrompt, digestItems, industryPrompt, macroPrompt, notesPrompt, regulationPrompt, rejectionNote, synthesisPrompt, ownerDigest } from './prompts';
+import { SECTION_LABELS, companyPrompt, digestItems, industryPrompt, kindReviewText, macroPrompt, notesPrompt, regulationPrompt, rejectionNote, synthesisPrompt, ownerDigest } from './prompts';
 import { LATEST_NOTE, hasLatest, latestQuarter, mergeNotes, notesTargets, settleSameDoc, statementUrls } from './notes';
 import { MAX_LIVE_STEPS, PROGRESS_GAP_MS, describeProgress } from './progress';
 import { ObservedUrls, mergeAddendum, normalizeSection } from './normalize';
+import { KIND_RULES, reviewKinds } from './kinds';
 import { ceilingItem, groundSynthesis, liquidityItem } from './synth';
 import { ADDENDUM_ELEMENTS, SECTION_SLICES } from './elements';
 import { competitorCount, withoutSelf } from './compete';
@@ -647,9 +648,37 @@ async function attempt(
   // Lượt tổng hợp mà F1 hay F4 bị loại: giữ kết quả lần đầu để ghép với lần thử lại, và nếu lần hai hỏng thì vẫn còn phần đã đạt.
   let first: NormalizedSection | null = null;
   let askIds = ids;
+  // F4 tách hai lượt: lượt đầu xét chín loại, lượt sau viết phương án cho loại đã giữ. Lượt đầu hỏng thì F4 chưa đọc được, các mục khác của lát vẫn chạy.
+  const split = synthesis && ids.includes('F4') && deps.tuning?.splitKinds !== false;
+  let reviews: aop.KindReview[] | undefined;
+  let lostF4 = false;
+  const kindsRun = {
+    client,
+    now,
+    host: job.host,
+    seed,
+    digest,
+    lean,
+    known: known.flatMap((i) => (i.sources ?? []).map((s) => s.url)),
+    deadline: state.deadline,
+    callMs,
+    minMs: MIN_RETRY_MS,
+    onProgress: (progress: ResearchProgress) => state.live(key, progress),
+  };
+  const out = (r: NormalizedSection | null): NormalizedSection | null => (lostF4 && r && !r.invalid.includes('F4') ? { ...r, invalid: [...r.invalid, 'F4'] } : r);
+  if (split) {
+    reviews = await reviewKinds(kindsRun);
+    if (reviews) input = synthesisPrompt(now, job.host, seed, digest, lean, ids, '', 'options', kindReviewText(reviews));
+    else {
+      lostF4 = true;
+      askIds = ids.filter((id) => id !== 'F4');
+      if (!askIds.length) return out(null);
+      input = synthesisPrompt(now, job.host, seed, digest, lean, askIds);
+    }
+  }
   for (let tryNo = 0; tryNo < 2; tryNo++) {
     const left = state.deadline - Date.now();
-    if (tryNo > 0 && left < MIN_RETRY_MS) return first ? settleRetry(first) : null;
+    if (tryNo > 0 && left < MIN_RETRY_MS) return out(first ? settleRetry(first) : null);
     try {
       const call = await client.search({
         input,
@@ -672,6 +701,9 @@ async function attempt(
         host: job.host,
       });
       if (synthesis) {
+        // Dòng xét loại là của lượt một; lượt phương án chỉ viết phương án.
+        const f4 = result.items.findIndex((i) => i.elementId === 'F4' && i.status !== 'missing');
+        if (reviews && f4 >= 0) result.items[f4] = { ...result.items[f4], kindsConsidered: reviews };
         groundSynthesis(result, digest, known, ownerText);
         noteAbsent(result, askIds);
       }
@@ -679,20 +711,28 @@ async function attempt(
       if (result.stats.accepted === 0 && !first) throw new CeoAiError('CEO_AI_INVALID', 'no usable item');
       const merged: NormalizedSection = first ? mergeRetry(first, result, askIds) : result;
       const bad = synthesis ? retryIdsOf(merged, ids) : [];
-      if (!bad.length || tryNo > 0) return synthesis ? settleRetry(merged) : merged;
+      if (!bad.length || tryNo > 0) return out(synthesis ? settleRetry(merged) : merged);
       // Bị loại vì quy tắc, không phải vì lỗi mạng: hỏi lại một lần, nêu rõ quy tắc nào hỏng.
       first = merged;
       askIds = bad;
-      input = synthesisPrompt(now, job.host, seed, digest, lean, bad, rejectionNote(merged.rejected.filter((r) => bad.includes(r.elementId))));
+      const why = merged.rejected.filter((r) => bad.includes(r.elementId));
+      const again = reviews && bad.includes('F4');
+      if (again) {
+        // Số lợi ích hỏng ở dòng xét loại thì hỏi lại lượt xét loại trước, rồi viết lại phương án theo các loại mới.
+        const kindsWhy = why.filter((r) => r.elementId === 'F4' && KIND_RULES.includes(r.rule));
+        if (kindsWhy.length) reviews = (await reviewKinds(kindsRun, rejectionNote(kindsWhy))) ?? reviews;
+      }
+      const optionsWhy = again ? why.filter((r) => r.elementId !== 'F4' || !KIND_RULES.includes(r.rule)) : why;
+      input = synthesisPrompt(now, job.host, seed, digest, lean, bad, optionsWhy.length ? rejectionNote(optionsWhy) : '', again ? 'options' : 'all', reviews ? kindReviewText(reviews) : '');
     } catch (error) {
-      if (!(error instanceof Error)) return first ? settleRetry(first) : null;
+      if (!(error instanceof Error)) return out(first ? settleRetry(first) : null);
       if (/http (400|401|402|403|404)/.test(error.message)) {
         // Lỗi khóa, hạn mức hay yêu cầu sai: thử lại lần hai cũng cho kết quả đó.
         console.error(JSON.stringify({ level: 'warn', msg: 'research section refused', section: key, detail: error.message.slice(0, 80) }));
-        return first ? settleRetry(first) : null;
+        return out(first ? settleRetry(first) : null);
       }
       console.error(JSON.stringify({ level: 'warn', msg: 'research section failed', section: key, attempt: tryNo + 1, name: error.name, code: (error as CeoAiError).code, detail: error instanceof CeoAiError ? error.message.slice(0, 80) : undefined }));
-      if (first) return settleRetry(first);
+      if (first) return out(settleRetry(first));
     }
   }
   return null;

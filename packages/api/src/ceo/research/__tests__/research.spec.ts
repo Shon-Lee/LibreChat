@@ -11,7 +11,8 @@ import { buildOpenQuestions } from '../questions';
 import { CeoAiError } from '../../ai/types';
 
 const URL_A = 'https://example.gov.vn/bao-cao-2025.pdf';
-const slices = (key: keyof typeof SECTION_SLICES): number => SECTION_SLICES[key].length;
+/** Số lượt gọi của một nhóm; tổng hợp có thêm một lượt xét loại của F4 (F4 tách hai lượt). */
+const slices = (key: keyof typeof SECTION_SLICES): number => SECTION_SLICES[key].length + (key === 'synthesis' ? 1 : 0);
 const SCOPE = { userId: 'u1', companyId: 'c1' };
 
 const RULES_TEXT = ['Các nguyên tắc kiểm được:', ...[1, 2, 3, 4, 5, 6].map((n) => `${n}. Quy tắc ${n}: kiểm một con số hay một văn bản.`)].join('\n');
@@ -683,7 +684,7 @@ describe('token levers', () => {
     const lean = watch(fakeClient());
     await run({ ...deps(lean), tuning: { sliceSize: 100, lean: true } }, 'https://mau.vn');
     expect(lean.calls.length).toBeLessThan(plain.calls.length);
-    expect(lean.calls.length).toBe(5);
+    expect(lean.calls.length).toBe(6);
     expect(inputs.reduce((n, i) => n + i.length, 0)).toBeLessThan(plainBytes * 0.7);
     expect(inputs.every((i) => /Never guess/i.test(i) && /exact URL/.test(i) && /plain Vietnamese/.test(i))).toBe(true);
   });
