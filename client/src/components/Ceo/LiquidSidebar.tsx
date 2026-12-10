@@ -138,6 +138,8 @@ function ArtifactProgressSidebar({
     setIntakeOpen,
     startNewIntakeReset,
     previousVersion,
+    isSamplePreview,
+    exitSamplePreview,
   } = aopCtx;
   const reset = useResetGuard({ companyName: aopCompany.name, intakeV2, previousVersion });
   const [collapsed, setCollapsed] = useAtom(studioNavCollapsedAtom);
@@ -283,6 +285,14 @@ function ArtifactProgressSidebar({
 
         <div className="ci-sb-company-box">
           <div className="ci-sb-company-name">{aopCompany.name}</div>
+          {isSamplePreview && (
+            <div className="ci-sb-company-sub">
+              <span>Đang xem bộ mẫu minh họa · </span>
+              <button type="button" className="ci-text-link" onClick={exitSamplePreview}>
+                Thoát xem mẫu
+              </button>
+            </div>
+          )}
           <div className="ci-sb-company-sub">
             {doneCount > 0 ? (
               <>
@@ -413,8 +423,9 @@ export default function LiquidSidebar({
   const intentTimer = useRef<ReturnType<typeof setTimeout>>();
   const suppressHoverUntilLeaveRef = useRef(false);
 
-  const threads = useCeoThreadsQuery(company.id);
-  const docs = useCeoDocsQuery(company.id, {});
+  const persistedCompanyId = aop.isZeroCompanyDraftId(company.id) ? undefined : company.id;
+  const threads = useCeoThreadsQuery(persistedCompanyId);
+  const docs = useCeoDocsQuery(persistedCompanyId, {});
 
   const expanded = pinned || hovered || searchFocused;
   const peeking = expanded && !pinned;

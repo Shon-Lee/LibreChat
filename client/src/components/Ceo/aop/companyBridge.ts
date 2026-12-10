@@ -1,9 +1,10 @@
-import { aop } from 'librechat-data-provider';
-import type { CeoCompany } from 'librechat-data-provider';
+import { aop, foldVietnamese } from 'librechat-data-provider';
+import type { CeoCompany, CeoCompanyInput } from 'librechat-data-provider';
 import {
   THRESHOLD_ORIGIN_LABEL,
   THRESHOLD_VERDICT_LABEL,
   guessedMoneyFacts,
+  isGuessedFact,
   joinFactNames,
   thresholdOrigin,
   thresholdVerdict,
@@ -329,6 +330,123 @@ export function mapHostIndustryToArchetype(industry: CeoCompany['industry']): Ar
     return 'trade_retail';
   }
   return 'service_education';
+}
+
+const DEFAULT_INTAKE_CHANNEL_TEXTS = new Set([
+  'bán trực tiếp tại điểm bán của anh/chị',
+  'tuyển sinh và phục vụ trực tiếp tại cơ sở',
+  'bán trực tiếp theo đơn hàng cho khách',
+  'theo dữ liệu bán hàng trong tệp',
+  'bán trực tiếp cho khách hàng',
+]);
+
+const DEFAULT_INTAKE_CUSTOMER_TEXTS = new Set([
+  'khách mua lẻ trực tiếp tại khu vực',
+  'học viên và khách hàng cá nhân tại địa phương',
+  'khách hàng đặt đơn thường xuyên',
+  'theo sổ theo dõi của doanh nghiệp',
+  'khách hàng mục tiêu của công ty',
+]);
+
+export function mapArchetypeToHostIndustry(
+  archetype: ArchetypeId,
+  industryLabel?: string,
+): { industry: CeoCompany['industry']; customIndustry?: string } {
+  const cleanLabel = !aop.isMissingIntakeIndustry(industryLabel)
+    ? aop.stripPersonalInfo(industryLabel ?? '').cleaned.trim().slice(0, 120)
+    : '';
+  const folded = foldVietnamese(cleanLabel);
+  let industry: CeoCompany['industry'];
+  if (archetype === 'manufacturing_b2b') {
+    industry = /\b(ban buon|phan phoi|ban le|cua hang|nha hang|quan|ca phe)\b/.test(folded)
+      ? 'retail_fnb'
+      : /\b(van tai|logistics|kho van|phong kham|y te|xay dung|thi cong|giao duc|dao tao|dich vu|tu van)\b/.test(
+            folded,
+          )
+        ? 'services'
+        : 'manufacturing';
+  } else if (archetype === 'trade_retail') {
+    industry = 'retail_fnb';
+  } else {
+    industry = 'services';
+  }
+  return {
+    industry,
+    ...(cleanLabel ? { customIndustry: cleanLabel } : {}),
+  };
+}
+
+/**
+ * Dựng đủ các trường hồ sơ CeoCompany (tên, ngành, ngành chi tiết, địa bàn, nhân sự, doanh thu,
+ * tiền mặt, chi cố định, mô tả sản phẩm và khách hàng) từ phiên cửa vào trò chuyện để đồng bộ xuống máy chủ.
+ */
+export function buildCeoCompanyInputFromIntake(
+  profile: aop.IntakeCompanyProfile,
+  facts: Record<aop.FactKey, aop.FactEntry>,
+  monthCash?: Partial<Record<aop.MonthCashKey, number | null>>,
+): CeoCompanyInput {
+  const rawName =
+    typeof facts.name.value === 'string' && facts.name.value.trim()
+      ? facts.name.value
+      : profile.name;
+  const cleanName =
+    aop.stripPersonalInfo(rawName).cleaned.trim().slice(0, 160) || aop.DEFAULT_COMPANY_NAME;
+  const { industry, customIndustry } = mapArchetypeToHostIndustry(
+    profile.archetype,
+    profile.industry,
+  );
+  const region = !aop.isMissingIntakeLocation(profile.location)
+    ? aop.stripPersonalInfo(profile.location).cleaned.trim().slice(0, 160)
+    : '';
+  const headcount =
+    !isGuessedFact(facts.staff) && typeof facts.staff.value === 'number'
+      ? Math.max(0, Math.round(facts.staff.value))
+      : 0;
+  const revenueLastYear =
+    !isGuessedFact(facts.revenue) && typeof facts.revenue.value === 'number'
+      ? Math.max(0, Math.round(facts.revenue.value * 1e9))
+      : 0;
+  const cashOnHand =
+    typeof monthCash?.cash === 'number'
+      ? Math.max(0, Math.round(monthCash.cash))
+      : !isGuessedFact(facts.cash) && typeof facts.cash.value === 'number'
+        ? Math.max(0, Math.round(facts.cash.value * 1e9))
+        : 0;
+  const monthlyFixedCost =
+    typeof monthCash?.spend === 'number'
+      ? Math.max(0, Math.round(monthCash.spend))
+      : !isGuessedFact(facts.fixedCost) && typeof facts.fixedCost.value === 'number'
+        ? Math.max(0, Math.round(facts.fixedCost.value * 1e9))
+        : 0;
+
+  const descParts: string[] = [];
+  if (!aop.isMissingIntakeProducts(profile.products)) {
+    const cleanProd = aop.stripPersonalInfo(profile.products).cleaned.trim();
+    if (cleanProd) {
+      descParts.push(`Sản phẩm: ${cleanProd}`);
+    }
+  }
+  const cleanCustomers = aop.stripPersonalInfo(profile.customers ?? '').cleaned.trim();
+  if (cleanCustomers && !DEFAULT_INTAKE_CUSTOMER_TEXTS.has(cleanCustomers.toLowerCase())) {
+    descParts.push(`Khách hàng: ${cleanCustomers}`);
+  }
+  const cleanChannels = aop.stripPersonalInfo(profile.channels ?? '').cleaned.trim();
+  if (cleanChannels && !DEFAULT_INTAKE_CHANNEL_TEXTS.has(cleanChannels.toLowerCase())) {
+    descParts.push(`Kênh bán: ${cleanChannels}`);
+  }
+  const description = descParts.join('. ').slice(0, 2000);
+
+  return {
+    name: cleanName,
+    industry,
+    ...(customIndustry ? { customIndustry } : {}),
+    region,
+    headcount,
+    revenueLastYear,
+    cashOnHand,
+    monthlyFixedCost,
+    description,
+  };
 }
 
 const DEMO_HOST_NAME = aop.buildPreset('phu-an').name.toLocaleLowerCase('vi');

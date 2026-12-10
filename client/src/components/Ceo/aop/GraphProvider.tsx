@@ -8,7 +8,7 @@ import {
   useState,
 } from 'react';
 import { aop, request } from 'librechat-data-provider';
-import type { CeoCompany } from 'librechat-data-provider';
+import type { CeoCompany, CeoCompanyInput, CeoCompanyPatch } from 'librechat-data-provider';
 import type { ReactNode } from 'react';
 import type {
   ArchetypeId,
@@ -51,8 +51,10 @@ import {
   ARCHETYPE_LABELS,
   applyEightNumbers,
   applyTabularRows,
+  buildCeoCompanyInputFromIntake,
   buildStarterForArchetype,
   hydrateFromHostCompany,
+  isDemoHost,
   parseDelimitedItems,
 } from './companyBridge';
 import { hasOwnerFacts, ownerOnlyFacts, researchFacts } from '../research/apply';
@@ -136,7 +138,10 @@ export interface AopGraphContextValue {
   submitFrontDoorInput: (
     rawText: string,
     attachedFile?: AttachedIntakeFilePayload | null,
-  ) => Promise<{ ok: true } | { ok: false; error: string }>;
+  ) => Promise<{ ok: true; companyId: string } | { ok: false; error: string }>;
+  /** True while viewing the isolated 11/11 sample preview (never saved over the active company). */
+  isSamplePreview: boolean;
+  exitSamplePreview: () => void;
   confirmIntakeSummary: () => void;
   updateIntakeSummaryProfile: (patch: Partial<aop.IntakeCompanyProfile>) => void;
   applyIntakeSummaryFreeText: (rawText: string) => string;
@@ -484,14 +489,42 @@ async function syncServerModel(hostId: string, payload: PersistedAopBundle): Pro
   }
 }
 
+function initialSyncSnapshot(host: CeoCompany): string {
+  if (aop.isZeroCompanyDraftId(host.id)) {
+    return '';
+  }
+  const snap: CeoCompanyInput = {
+    name: host.name,
+    industry: host.industry,
+    ...(host.customIndustry ? { customIndustry: host.customIndustry } : {}),
+    region: host.region,
+    headcount: host.headcount,
+    revenueLastYear: host.revenueLastYear,
+    cashOnHand: host.cashOnHand,
+    monthlyFixedCost: host.monthlyFixedCost,
+    description: host.description,
+  };
+  return JSON.stringify(snap);
+}
+
 export function AopGraphProvider({
   hostCompany,
+  onEnsureHostCompany,
+  onSyncHostCompany,
   children,
 }: {
   hostCompany: CeoCompany;
+  onEnsureHostCompany?: (input: CeoCompanyInput) => Promise<CeoCompany | null>;
+  onSyncHostCompany?: (
+    companyId: string,
+    patch: CeoCompanyPatch,
+  ) => Promise<CeoCompany | null> | void;
   children: ReactNode;
 }) {
   const [bundle, setBundle] = useState<PersistedAopBundle>(() => loadStoredBundle(hostCompany));
+  const [samplePreview, setSamplePreview] = useState<PersistedAopBundle | null>(null);
+  const samplePreviewRef = useRef<PersistedAopBundle | null>(null);
+  samplePreviewRef.current = samplePreview;
   const [scenarioId, setScenarioIdState] = useState<ScenarioId>(
     () => bundle.intakeV2.scenarioId ?? 'base',
   );
@@ -503,6 +536,13 @@ export function AopGraphProvider({
   const [forcedIntakeQuestionKey, setForcedIntakeQuestionKey] = useState<aop.FactKey | null>(null);
   const tabularRowsRef = useRef<aop.TabularAopRow[] | null>(extractTabularRows(bundle.batches));
   const hostIdRef = useRef(hostCompany.id);
+  const justCreatedHostIdRef = useRef<string | null>(null);
+  const creatingHostPromiseRef = useRef<Promise<string | null> | null>(null);
+  const lastSyncedCompanyJsonRef = useRef<string>(initialSyncSnapshot(hostCompany));
+  const onEnsureHostRef = useRef(onEnsureHostCompany);
+  onEnsureHostRef.current = onEnsureHostCompany;
+  const onSyncHostRef = useRef(onSyncHostCompany);
+  onSyncHostRef.current = onSyncHostCompany;
   const bundleRef = useRef(bundle);
   bundleRef.current = bundle;
   /** Counts local changes so a server answer that began before one of them is never applied. */
@@ -524,6 +564,9 @@ export function AopGraphProvider({
   useEffect(() => {
     if (hostIdRef.current !== hostCompany.id) {
       hostIdRef.current = hostCompany.id;
+      lastSyncedCompanyJsonRef.current = initialSyncSnapshot(hostCompany);
+      samplePreviewRef.current = null;
+      setSamplePreview(null);
       const nextLoaded = loadStoredBundle(hostCompany);
       bundleRef.current = nextLoaded;
       tabularRowsRef.current = extractTabularRows(nextLoaded.batches);
@@ -542,7 +585,11 @@ export function AopGraphProvider({
 
   useEffect(() => {
     let active = true;
-    if (typeof fetch !== 'function') {
+    if (typeof fetch !== 'function' || aop.isZeroCompanyDraftId(hostCompany.id)) {
+      return undefined;
+    }
+    if (justCreatedHostIdRef.current === hostCompany.id) {
+      justCreatedHostIdRef.current = null;
       return undefined;
     }
     const seqAtStart = mutationSeqRef.current;
@@ -606,9 +653,10 @@ export function AopGraphProvider({
     };
   }, [hostCompany.id]);
 
-  const company = bundle.company;
-  const batches = bundle.batches;
-  const intakeV2 = bundle.intakeV2;
+  const activeBundle = samplePreview ?? bundle;
+  const company = activeBundle.company;
+  const batches = activeBundle.batches;
+  const intakeV2 = activeBundle.intakeV2;
   const adapter = useMemo(() => aop.adapterFor(company), [company]);
 
   const result = useMemo(() => aop.evaluateCompany(company, { scenarioId }), [company, scenarioId]);
@@ -638,6 +686,90 @@ export function AopGraphProvider({
 
   const impacts = useMemo(() => aop.riskImpacts(company, { scenarioId }), [company, scenarioId]);
 
+  const exitSamplePreview = useCallback(() => {
+    samplePreviewRef.current = null;
+    setSamplePreview(null);
+    setScenarioIdState(bundleRef.current.intakeV2.scenarioId);
+    setLastDelta(null);
+  }, []);
+
+  const ensurePersistedHostId = useCallback(
+    async (seedInput: CeoCompanyInput): Promise<string | null> => {
+      if (!aop.isZeroCompanyDraftId(hostIdRef.current)) {
+        return hostIdRef.current;
+      }
+      const createFn = onEnsureHostRef.current;
+      if (!createFn) {
+        return hostIdRef.current;
+      }
+      if (creatingHostPromiseRef.current) {
+        return creatingHostPromiseRef.current;
+      }
+      const pending = (async () => {
+        try {
+          const created = await createFn(seedInput);
+          if (!created || aop.isZeroCompanyDraftId(created.id)) {
+            return null;
+          }
+          try {
+            localStorage.removeItem(storageKey(aop.ZERO_COMPANY_DRAFT_ID));
+          } catch {
+            /* ignore */
+          }
+          hostIdRef.current = created.id;
+          justCreatedHostIdRef.current = created.id;
+          lastSyncedCompanyJsonRef.current = initialSyncSnapshot(created);
+          return created.id;
+        } catch {
+          return null;
+        } finally {
+          creatingHostPromiseRef.current = null;
+        }
+      })();
+      creatingHostPromiseRef.current = pending;
+      return pending;
+    },
+    [],
+  );
+
+  const syncHostCompanyFields = useCallback(
+    (targetHostId: string, nextIntake: aop.IntakeV2SessionState) => {
+      if (aop.isZeroCompanyDraftId(targetHostId)) {
+        return;
+      }
+      const syncFn = onSyncHostRef.current;
+      if (!syncFn) {
+        return;
+      }
+      if (isDemoHost(hostCompany) && !aop.isZeroCompanyDraftId(hostCompany.id)) {
+        return;
+      }
+      const candidate = buildCeoCompanyInputFromIntake(
+        nextIntake.profile,
+        nextIntake.facts,
+        nextIntake.monthCash,
+      );
+      const nextJson = JSON.stringify(candidate);
+      if (nextJson === lastSyncedCompanyJsonRef.current) {
+        return;
+      }
+      lastSyncedCompanyJsonRef.current = nextJson;
+      const patch: CeoCompanyPatch = {
+        name: candidate.name,
+        industry: candidate.industry,
+        customIndustry: candidate.customIndustry ?? '',
+        region: candidate.region,
+        headcount: candidate.headcount,
+        revenueLastYear: candidate.revenueLastYear,
+        cashOnHand: candidate.cashOnHand,
+        monthlyFixedCost: candidate.monthlyFixedCost,
+        description: candidate.description,
+      };
+      void syncFn(targetHostId, patch);
+    },
+    [hostCompany],
+  );
+
   const persistAll = useCallback(
     (
       nextCompany: CompanyT,
@@ -645,6 +777,7 @@ export function AopGraphProvider({
       nextIntake: aop.IntakeV2SessionState,
       nextScenario: ScenarioId = nextIntake.scenarioId,
       suppressDelta = false,
+      overrideHostId?: string,
     ) => {
       if (suppressDelta) {
         setLastDelta(null);
@@ -656,26 +789,48 @@ export function AopGraphProvider({
           setLastDelta(delta);
         }
       }
-      const syncedIntake: aop.IntakeV2SessionState = {
+      const sanitizedCompany = aop.sanitizeCompanyPii(nextCompany);
+      const sanitizedIntake = aop.sanitizeIntakeV2Session({
         ...nextIntake,
-        studioTurns: stampTurns(nextIntake.studioTurns, planBasis(nextCompany, nextScenario)),
+        studioTurns: stampTurns(nextIntake.studioTurns, planBasis(sanitizedCompany, nextScenario)),
         scenarioId: nextScenario,
         savedAt: todayVN(),
-      };
+      });
       const nowMs = Date.now();
+      // While previewing the isolated 11/11 sample, keep every interaction strictly in memory.
+      if (samplePreviewRef.current !== null) {
+        const previewBundle: PersistedAopBundle = {
+          company: sanitizedCompany,
+          batches: withTabularRows(nextBatches, tabularRowsRef.current, nowMs),
+          intakeV2: { ...sanitizedIntake, isUserSaved: false },
+          updatedAtMs: nowMs,
+        };
+        samplePreviewRef.current = previewBundle;
+        setSamplePreview(previewBundle);
+        if (nextScenario !== scenarioId) {
+          setScenarioIdState(nextScenario);
+        }
+        return;
+      }
       // Earlier signed baselines survive a rebuild of the company from the answers.
+      const baseCo = bundleRef.current.company;
       const keepsBaseline =
-        nextCompany.signedAopSnapshot?.signedAt === company.signedAopSnapshot?.signedAt;
+        sanitizedCompany.signedAopSnapshot?.signedAt === baseCo.signedAopSnapshot?.signedAt;
       const carriedCompany: CompanyT =
         keepsBaseline &&
-        (nextCompany.signedAopHistory ?? []).length === 0 &&
-        (company.signedAopHistory ?? []).length > 0
-          ? { ...nextCompany, signedAopHistory: company.signedAopHistory }
-          : nextCompany;
+        (sanitizedCompany.signedAopHistory ?? []).length === 0 &&
+        (baseCo.signedAopHistory ?? []).length > 0
+          ? { ...sanitizedCompany, signedAopHistory: baseCo.signedAopHistory }
+          : sanitizedCompany;
+      const targetHostId = overrideHostId ?? hostIdRef.current;
+      const finalCompany =
+        !aop.isZeroCompanyDraftId(targetHostId) && carriedCompany.id !== targetHostId
+          ? { ...carriedCompany, id: targetHostId }
+          : carriedCompany;
       const nextBundle: PersistedAopBundle = {
-        company: carriedCompany,
+        company: finalCompany,
         batches: withTabularRows(nextBatches, tabularRowsRef.current, nowMs),
-        intakeV2: syncedIntake,
+        intakeV2: sanitizedIntake,
         updatedAtMs: nowMs,
       };
       mutationSeqRef.current += 1;
@@ -684,23 +839,26 @@ export function AopGraphProvider({
       if (nextScenario !== scenarioId) {
         setScenarioIdState(nextScenario);
       }
-      saveStoredBundle(hostCompany.id, nextBundle);
-      void syncServerModel(hostCompany.id, nextBundle);
+      if (!aop.isZeroCompanyDraftId(targetHostId)) {
+        saveStoredBundle(targetHostId, nextBundle);
+        void syncServerModel(targetHostId, nextBundle);
+        syncHostCompanyFields(targetHostId, sanitizedIntake);
+      }
     },
-    [company, scenarioId, hostCompany.id],
+    [company, scenarioId, syncHostCompanyFields],
   );
 
   /** The latest persist and scenario, for model answers that land after later renders. */
   const persistRef = useRef(persistAll);
   persistRef.current = persistAll;
 
-  const setWebsiteRead = useCallback(
-    (read: WebsiteRead | null) => {
-      setWebsiteReadState(read);
-      saveWebsiteRead(hostCompany.id, read);
-    },
-    [hostCompany.id],
-  );
+  const setWebsiteRead = useCallback((read: WebsiteRead | null, targetId?: string) => {
+    setWebsiteReadState(read);
+    const id = targetId ?? hostIdRef.current;
+    if (!aop.isZeroCompanyDraftId(id)) {
+      saveWebsiteRead(id, read);
+    }
+  }, []);
 
   /** A new company or a restart: answers still on their way belong to the old one. */
   const forgetPendingAi = useCallback(() => {
@@ -724,17 +882,26 @@ export function AopGraphProvider({
       lastQuestion?: string,
       turn?: { rules: AiState; replyIdx: number; replyText: string },
     ) => {
-      if (!canReachServer() || !text.trim()) {
+      const cleanText = aop.stripPersonalInfo(text).cleaned;
+      const targetHostId = hostIdRef.current;
+      if (
+        !canReachServer() ||
+        !cleanText.trim() ||
+        aop.isZeroCompanyDraftId(targetHostId) ||
+        samplePreviewRef.current !== null
+      ) {
         return;
       }
       const epoch = aiEpochRef.current;
       const body: aop.AiUnderstandRequest = {
-        text: text.slice(0, 2000),
+        text: cleanText.slice(0, 2000),
         profile: pre.profile,
         facts: pre.facts,
-        ...(lastQuestion ? { lastQuestion: { text: lastQuestion.slice(0, 400) } } : {}),
+        ...(lastQuestion
+          ? { lastQuestion: { text: aop.stripPersonalInfo(lastQuestion).cleaned.slice(0, 400) } }
+          : {}),
       };
-      void postAi<unknown>(aiUrl(hostCompany.id, 'understand'), body, UNDERSTAND_TIMEOUT_MS).then(
+      void postAi<unknown>(aiUrl(targetHostId, 'understand'), body, UNDERSTAND_TIMEOUT_MS).then(
         (raw) => {
           const understood = readUnderstanding(raw);
           if (
@@ -830,17 +997,22 @@ export function AopGraphProvider({
       basis: string;
       replaceIdx?: number;
     }) => {
+      const targetHostId = hostIdRef.current;
+      if (aop.isZeroCompanyDraftId(targetHostId) || samplePreviewRef.current !== null) {
+        return;
+      }
       const epoch = aiEpochRef.current;
       const askId = (aiAskSeqRef.current += 1);
       const waiting = input.replaceIdx === undefined;
       if (waiting) {
         setAiThinking({ id: askId, artifactId: input.artifactId });
       }
+      const cleanQuestion = aop.stripPersonalInfo(input.question).cleaned;
       const body: aop.AiAdviseRequest = {
-        question: input.question.slice(0, 1000),
+        question: cleanQuestion.slice(0, 1000),
         context: input.context,
       };
-      void postAi<unknown>(aiUrl(hostCompany.id, 'advise'), body, ADVISE_TIMEOUT_MS).then((raw) => {
+      void postAi<unknown>(aiUrl(targetHostId, 'advise'), body, ADVISE_TIMEOUT_MS).then((raw) => {
         if (epoch !== aiEpochRef.current) {
           return;
         }
@@ -1255,16 +1427,23 @@ export function AopGraphProvider({
 
   const ingestEightNumbers = useCallback(
     (input: EightNumbersInput) => {
+      if (samplePreviewRef.current !== null) {
+        samplePreviewRef.current = null;
+        setSamplePreview(null);
+      }
+      const realCo = bundleRef.current.company;
+      const realIntake = bundleRef.current.intakeV2;
+      const realBatches = bundleRef.current.batches;
       const batchId = `bat_${Date.now().toString(36)}`;
       const isSameActiveWorkspace =
-        (intakeV2.isUserSaved ||
-          intakeV2.stage === 'studio' ||
-          intakeV2.stage === 'returning' ||
-          aop.countConfirmedArtifacts(intakeV2.artifacts) > 0) &&
-        company.name.trim().toLowerCase() === input.name.trim().toLowerCase() &&
-        company.archetype === input.archetype;
+        (realIntake.isUserSaved ||
+          realIntake.stage === 'studio' ||
+          realIntake.stage === 'returning' ||
+          aop.countConfirmedArtifacts(realIntake.artifacts) > 0) &&
+        realCo.name.trim().toLowerCase() === input.name.trim().toLowerCase() &&
+        realCo.archetype === input.archetype;
 
-      const nextCompany = applyEightNumbers(company, input, batchId, isSameActiveWorkspace);
+      const nextCompany = applyEightNumbers(realCo, input, batchId, isSameActiveWorkspace);
       const batch: DataBatchRecord = {
         id: batchId,
         sourceName: 'Thông tin cơ bản',
@@ -1328,9 +1507,9 @@ export function AopGraphProvider({
       };
 
       const baseIntake: aop.IntakeV2SessionState = {
-        ...intakeV2,
+        ...realIntake,
         profile: {
-          ...intakeV2.profile,
+          ...realIntake.profile,
           archetype: input.archetype,
           name: nextCompany.name,
           industry: meta.title,
@@ -1346,9 +1525,22 @@ export function AopGraphProvider({
         isSameActiveWorkspace,
         `Đã cập nhật 8 thông tin cơ bản của ${nextCompany.name} và giữ nguyên toàn bộ tài liệu đã xác nhận ở thanh bên trái.`,
       );
-      persistAll(nextCompany, [batch, ...batches], nextIntake, 'base');
+      void (async () => {
+        const activeId = await ensurePersistedHostId(
+          buildCeoCompanyInputFromIntake(nextIntake.profile, nextFacts),
+        );
+        const resolvedId = activeId ?? hostIdRef.current;
+        persistAll(
+          { ...nextCompany, id: resolvedId },
+          [batch, ...realBatches],
+          nextIntake,
+          'base',
+          false,
+          resolvedId,
+        );
+      })();
     },
-    [company, batches, intakeV2, buildStudioEntryIntake, persistAll],
+    [buildStudioEntryIntake, ensurePersistedHostId, persistAll],
   );
 
   const ingestTabularText = useCallback(
@@ -1360,8 +1552,15 @@ export function AopGraphProvider({
       if (!parsed.ok) {
         return parsed;
       }
+      if (samplePreviewRef.current !== null) {
+        samplePreviewRef.current = null;
+        setSamplePreview(null);
+      }
+      const realCo = bundleRef.current.company;
+      const realIntake = bundleRef.current.intakeV2;
+      const realBatches = bundleRef.current.batches;
       const batchId = `bat_${Date.now().toString(36)}`;
-      const nextCompany = applyTabularRows(company, parsed.rows, batchId);
+      const nextCompany = applyTabularRows(realCo, parsed.rows, batchId);
       const batch: DataBatchRecord = {
         id: batchId,
         sourceName: sourceName || 'Tệp bảng tính',
@@ -1370,25 +1569,38 @@ export function AopGraphProvider({
         kind: 'tabular',
       };
       const hasProgress =
-        intakeV2.isUserSaved ||
-        intakeV2.stage === 'studio' ||
-        intakeV2.stage === 'returning' ||
-        aop.countConfirmedArtifacts(intakeV2.artifacts) > 0;
+        realIntake.isUserSaved ||
+        realIntake.stage === 'studio' ||
+        realIntake.stage === 'returning' ||
+        aop.countConfirmedArtifacts(realIntake.artifacts) > 0;
       const nextFacts = deriveFactsFromCompany(
         nextCompany,
-        intakeV2.facts,
+        realIntake.facts,
         `Từ tệp ${sourceName || 'bảng tính'}`,
       );
       const nextIntake = buildStudioEntryIntake(
         nextCompany,
-        { ...intakeV2, facts: nextFacts },
+        { ...realIntake, facts: nextFacts },
         hasProgress,
         `Đã nạp ${parsed.rows.length} dòng dữ liệu từ "${sourceName || 'Tệp bảng tính'}" và cập nhật đồng bộ toàn bộ tài liệu (giữ nguyên các mục đã xác nhận).`,
       );
-      persistAll(nextCompany, [batch, ...batches], nextIntake);
+      void (async () => {
+        const activeId = await ensurePersistedHostId(
+          buildCeoCompanyInputFromIntake(nextIntake.profile, nextFacts),
+        );
+        const resolvedId = activeId ?? hostIdRef.current;
+        persistAll(
+          { ...nextCompany, id: resolvedId },
+          [batch, ...realBatches],
+          nextIntake,
+          nextIntake.scenarioId,
+          false,
+          resolvedId,
+        );
+      })();
       return { ok: true, rowCount: parsed.rows.length };
     },
-    [company, batches, intakeV2, buildStudioEntryIntake, persistAll],
+    [buildStudioEntryIntake, ensurePersistedHostId, persistAll],
   );
 
   const ingestWorkbookBase64 = useCallback(
@@ -1400,8 +1612,23 @@ export function AopGraphProvider({
         return { ok: false, error: 'Trình duyệt không hỗ trợ kết nối nạp tệp Excel.' };
       }
       try {
+        if (samplePreviewRef.current !== null) {
+          samplePreviewRef.current = null;
+          setSamplePreview(null);
+        }
+        const realIntake = bundleRef.current.intakeV2;
+        const realBatches = bundleRef.current.batches;
+        const activeId = await ensurePersistedHostId(
+          buildCeoCompanyInputFromIntake(realIntake.profile, realIntake.facts),
+        );
+        if (!activeId) {
+          return {
+            ok: false,
+            error: 'Chưa tạo được hồ sơ doanh nghiệp trên máy chủ. Anh/chị vui lòng thử lại.',
+          };
+        }
         const res = await request.authenticatedFetch(
-          `/api/ceo/companies/${encodeURIComponent(hostCompany.id)}/aop/ingest`,
+          `/api/ceo/companies/${encodeURIComponent(activeId)}/aop/ingest`,
           {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -1428,24 +1655,31 @@ export function AopGraphProvider({
             error: 'Chưa thể nhập số liệu từ tệp Excel. Hãy kiểm tra tệp rồi thử lại.',
           };
         }
-        const nextBatches = Array.isArray(data.batches) ? data.batches : batches;
+        const nextBatches = Array.isArray(data.batches) ? data.batches : realBatches;
         const hasProgress =
-          intakeV2.isUserSaved ||
-          intakeV2.stage === 'studio' ||
-          intakeV2.stage === 'returning' ||
-          aop.countConfirmedArtifacts(intakeV2.artifacts) > 0;
+          realIntake.isUserSaved ||
+          realIntake.stage === 'studio' ||
+          realIntake.stage === 'returning' ||
+          aop.countConfirmedArtifacts(realIntake.artifacts) > 0;
         const nextFacts = deriveFactsFromCompany(
           checked.data,
-          intakeV2.facts,
+          realIntake.facts,
           `Từ tệp ${sourceName}`,
         );
         const nextIntake = buildStudioEntryIntake(
           checked.data,
-          { ...intakeV2, facts: nextFacts },
+          { ...realIntake, facts: nextFacts },
           hasProgress,
           `Đã nạp tệp Excel "${sourceName}" và cập nhật đồng bộ các tài liệu (giữ nguyên các mục đã xác nhận).`,
         );
-        persistAll(checked.data, nextBatches, nextIntake);
+        persistAll(
+          { ...checked.data, id: activeId },
+          nextBatches,
+          nextIntake,
+          nextIntake.scenarioId,
+          false,
+          activeId,
+        );
         return { ok: true, rowCount: checked.data.items.length };
       } catch {
         return {
@@ -1455,7 +1689,7 @@ export function AopGraphProvider({
         };
       }
     },
-    [hostCompany.id, batches, intakeV2, buildStudioEntryIntake, persistAll],
+    [buildStudioEntryIntake, ensurePersistedHostId, persistAll],
   );
 
   /** True when this sheet names another company than the one in progress, so loading it needs a yes. */
@@ -1485,20 +1719,27 @@ export function AopGraphProvider({
       parsed: Extract<aop.ParsedIntakeSpreadsheetResult, { ok: true }>,
       options: { replaceCompany?: boolean } = {},
     ) => {
+      if (samplePreviewRef.current !== null) {
+        samplePreviewRef.current = null;
+        setSamplePreview(null);
+      }
+      const realCo = bundleRef.current.company;
+      const realIntake = bundleRef.current.intakeV2;
+      const realBatches = bundleRef.current.batches;
       const replaceCompany = options.replaceCompany === true;
       const hasProgress =
-        intakeV2.isUserSaved ||
-        intakeV2.stage === 'studio' ||
-        intakeV2.stage === 'returning' ||
-        aop.countConfirmedArtifacts(intakeV2.artifacts) > 0;
+        realIntake.isUserSaved ||
+        realIntake.stage === 'studio' ||
+        realIntake.stage === 'returning' ||
+        aop.countConfirmedArtifacts(realIntake.artifacts) > 0;
       const preserveExisting = hasProgress && !replaceCompany;
       if (replaceCompany && hasProgress) {
         archiveCurrent();
       }
 
       const mergedFacts: Record<aop.FactKey, aop.FactEntry> = preserveExisting
-        ? { ...intakeV2.facts }
-        : deriveFactsFromCompany(company, intakeV2.facts, 'Theo mẫu khởi tạo');
+        ? { ...realIntake.facts }
+        : deriveFactsFromCompany(realCo, realIntake.facts, 'Theo mẫu khởi tạo');
 
       for (const [k, entry] of Object.entries(parsed.extractedFacts)) {
         const fk = k as aop.FactKey;
@@ -1512,11 +1753,11 @@ export function AopGraphProvider({
       }
 
       const nextProfile: aop.IntakeCompanyProfile = {
-        ...intakeV2.profile,
+        ...realIntake.profile,
         name:
           typeof mergedFacts.name.value === 'string' && mergedFacts.name.value.trim()
             ? mergedFacts.name.value.trim()
-            : company.name,
+            : realCo.name,
       };
       tabularRowsRef.current = parsed.tabularRows;
       const batchId = `bat_${Date.now().toString(36)}`;
@@ -1524,8 +1765,8 @@ export function AopGraphProvider({
         nextProfile,
         mergedFacts,
         parsed.tabularRows,
-        (arch, nm) => ({ ...buildStarterForArchetype(arch, nm), id: company.id }),
-        preserveExisting ? company : null,
+        (arch, nm) => ({ ...buildStarterForArchetype(arch, nm), id: realCo.id }),
+        preserveExisting ? realCo : null,
         batchId,
       );
       const batch: DataBatchRecord = {
@@ -1539,13 +1780,37 @@ export function AopGraphProvider({
       };
       const nextIntake = buildStudioEntryIntake(
         nextCompany,
-        { ...intakeV2, profile: nextProfile, facts: mergedFacts },
+        { ...realIntake, profile: nextProfile, facts: mergedFacts },
         preserveExisting,
         `${parsed.summaryNote} Đã cập nhật đồng bộ toàn bộ tài liệu của ${nextCompany.name} và giữ nguyên các mục đã xác nhận.`,
       );
-      persistAll(nextCompany, replaceCompany ? [batch] : [batch, ...batches], nextIntake);
+      if (!aop.isZeroCompanyDraftId(hostIdRef.current)) {
+        persistAll(
+          nextCompany,
+          replaceCompany ? [batch] : [batch, ...realBatches],
+          nextIntake,
+          nextIntake.scenarioId,
+          false,
+          hostIdRef.current,
+        );
+        return;
+      }
+      void (async () => {
+        const activeId = await ensurePersistedHostId(
+          buildCeoCompanyInputFromIntake(nextProfile, mergedFacts),
+        );
+        const resolvedId = activeId ?? hostIdRef.current;
+        persistAll(
+          { ...nextCompany, id: resolvedId },
+          replaceCompany ? [batch] : [batch, ...realBatches],
+          nextIntake,
+          nextIntake.scenarioId,
+          false,
+          resolvedId,
+        );
+      })();
     },
-    [company, batches, intakeV2, archiveCurrent, buildStudioEntryIntake, persistAll],
+    [archiveCurrent, buildStudioEntryIntake, ensurePersistedHostId, persistAll],
   );
 
   const switchArchetypeStarter = useCallback(
@@ -1576,21 +1841,28 @@ export function AopGraphProvider({
   // =========================================================================
 
   const startNewIntakeReset = useCallback(() => {
+    if (samplePreviewRef.current !== null) {
+      exitSamplePreview();
+      return;
+    }
     archiveCurrent();
     forgetPendingAi();
     setWebsiteRead(null);
     tabularRowsRef.current = null;
     setForcedIntakeQuestionKey(null);
-    const freshCompany = { ...buildStarterForArchetype('manufacturing_b2b'), id: company.id };
+    const freshCompany = {
+      ...buildStarterForArchetype('manufacturing_b2b'),
+      id: hostIdRef.current,
+    };
     const freshIntake = aop.createInitialIntakeV2State(freshCompany);
     persistAll(freshCompany, [], freshIntake, 'base');
-  }, [company.id, archiveCurrent, forgetPendingAi, setWebsiteRead, persistAll]);
+  }, [archiveCurrent, exitSamplePreview, forgetPendingAi, setWebsiteRead, persistAll]);
 
   const submitFrontDoorInput = useCallback(
     async (
       rawText: string,
       attachedFile?: AttachedIntakeFilePayload | null,
-    ): Promise<{ ok: true } | { ok: false; error: string }> => {
+    ): Promise<{ ok: true; companyId: string } | { ok: false; error: string }> => {
       const { cleaned, strippedCategories } = aop.stripPersonalInfo(rawText);
       if (!cleaned && !attachedFile) {
         return {
@@ -1600,6 +1872,10 @@ export function AopGraphProvider({
         };
       }
 
+      if (samplePreviewRef.current !== null) {
+        samplePreviewRef.current = null;
+        setSamplePreview(null);
+      }
       archiveCurrent();
       forgetPendingAi();
       tabularRowsRef.current = attachedFile?.tabularRows ?? null;
@@ -1631,7 +1907,7 @@ export function AopGraphProvider({
           try {
             // The model reads up to three pages; the server falls back to rules before this ends.
             const res = await fetchWithDeadline(
-              `/api/ceo/companies/${encodeURIComponent(hostCompany.id)}/aop/ingest`,
+              `/api/ceo/companies/${encodeURIComponent(hostIdRef.current)}/aop/ingest`,
               {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -1733,6 +2009,16 @@ export function AopGraphProvider({
         }
       }
 
+      const activeHostId = await ensurePersistedHostId(
+        buildCeoCompanyInputFromIntake(nextProfile, nextFacts),
+      );
+      if (!activeHostId) {
+        return {
+          ok: false,
+          error: 'Chưa tạo được hồ sơ doanh nghiệp trên máy chủ. Anh/chị vui lòng thử lại.',
+        };
+      }
+
       // Straight to "Hôm nay": what is not known yet is estimated by industry and labelled so; each
       // document asks for its own numbers later. Only a link we could not read, with nothing said
       // about the company, still stops at the description form.
@@ -1743,13 +2029,14 @@ export function AopGraphProvider({
         nextProfile = { ...nextProfile, unreachableUrl: false };
       }
 
+      const realBatches = bundleRef.current.batches;
       const nextCompany = aop.buildCompanyFromIntakeFacts(
         nextProfile,
         nextFacts,
         tabularRowsRef.current,
-        (arch, nm) => ({ ...buildStarterForArchetype(arch, nm), id: company.id }),
+        (arch, nm) => ({ ...buildStarterForArchetype(arch, nm), id: activeHostId }),
         null,
-        tabularRowsRef.current ? batches[0]?.id : undefined,
+        tabularRowsRef.current ? realBatches[0]?.id : undefined,
       );
 
       let nextIntake: aop.IntakeV2SessionState = {
@@ -1772,20 +2059,18 @@ export function AopGraphProvider({
         nextIntake = { ...buildStudioEntryIntake(nextCompany, nextIntake, false), studioTurns: [] };
       }
 
-      persistAll(nextCompany, batches, nextIntake, 'base', true);
-      setWebsiteRead(read);
+      persistAll(nextCompany, realBatches, nextIntake, 'base', true, activeHostId);
+      setWebsiteRead(read, activeHostId);
       // The rules read the story at once; the model may read more of it a little later.
       const story = frontUrl ? frontStory : cleaned;
       if (knowsCompany && story.trim()) {
         understandInBackground(story, { profile: nextProfile, facts: nextFacts }, 'today');
       }
-      return { ok: true };
+      return { ok: true, companyId: activeHostId };
     },
     [
-      hostCompany.id,
-      company.id,
-      batches,
       archiveCurrent,
+      ensurePersistedHostId,
       forgetPendingAi,
       setWebsiteRead,
       understandInBackground,
@@ -2133,11 +2418,23 @@ export function AopGraphProvider({
 
   const editIntakeProfile = useCallback(
     (field: aop.OwnerProfileField, value: string) => {
-      const text = value.trim();
+      const stripped = aop.stripPersonalInfo(value);
+      const text = stripped.cleaned.trim();
       if (!text) {
         return;
       }
-      const nextProfile: aop.IntakeCompanyProfile = { ...intakeV2.profile, [field]: text };
+      let nextProfile: aop.IntakeCompanyProfile = { ...intakeV2.profile, [field]: text };
+      if (field === 'industry') {
+        const detected = aop.detectIndustryFromText(text.toLowerCase());
+        if (detected.matched) {
+          nextProfile = {
+            ...nextProfile,
+            archetype: detected.archetype,
+            unitName: detected.unitName,
+            wcLabel: detected.wcLabel,
+          };
+        }
+      }
       const nextFacts: Record<aop.FactKey, aop.FactEntry> =
         field === 'name'
           ? {
@@ -2155,10 +2452,19 @@ export function AopGraphProvider({
       const ownerProfileFields = Array.from(
         new Set([...(intakeV2.ownerProfileFields ?? []), field]),
       );
+      const mergedStripped = [
+        ...new Set([...intakeV2.strippedCategories, ...stripped.strippedCategories]),
+      ];
       persistAll(
         nextCompany,
         batches,
-        { ...intakeV2, profile: nextProfile, facts: nextFacts, ownerProfileFields },
+        {
+          ...intakeV2,
+          profile: nextProfile,
+          facts: nextFacts,
+          ownerProfileFields,
+          strippedCategories: mergedStripped,
+        },
         scenarioId,
         true,
       );
@@ -2269,10 +2575,17 @@ export function AopGraphProvider({
       if (!trimmed) {
         return;
       }
-      const baseIntake =
-        intakeV2.stage === 'returning' ? { ...intakeV2, stage: 'studio' as const } : intakeV2;
+      const stripped = aop.stripPersonalInfo(trimmed);
+      const cleanText = stripped.cleaned || '[đã lược dữ liệu cá nhân]';
+      const mergedStripped = [
+        ...new Set([...intakeV2.strippedCategories, ...stripped.strippedCategories]),
+      ];
+      const baseIntake = {
+        ...(intakeV2.stage === 'returning' ? { ...intakeV2, stage: 'studio' as const } : intakeV2),
+        strippedCategories: mergedStripped,
+      };
       const artifactId = baseIntake.activeArtifactId;
-      const userTurn: aop.StudioChatTurn = { role: 'user', artifactId, text: trimmed };
+      const userTurn: aop.StudioChatTurn = { role: 'user', artifactId, text: cleanText };
       const turnsWith = (reply: string): aop.StudioChatTurn[] => [
         ...baseIntake.studioTurns,
         userTurn,
@@ -2280,12 +2593,15 @@ export function AopGraphProvider({
       ];
       const pre = { profile: baseIntake.profile, facts: baseIntake.facts };
       const openQuestion = aop.getArtifactBuildPrompt(artifactId, company).question;
-      const aiOn = canReachServer();
+      const aiOn =
+        canReachServer() &&
+        !aop.isZeroCompanyDraftId(hostIdRef.current) &&
+        samplePreviewRef.current === null;
       const evaluated = aop.evaluateCompany(company, { scenarioId });
       /** Rules answer first; the model answers from the same numbers the screen shows. */
       const advise = (fallbackText: string, replaceIdx?: number) =>
         adviseInBackground({
-          question: trimmed,
+          question: cleanText,
           artifactId,
           context: buildAdviseContext(company, evaluated, baseIntake.facts, [fallbackText]),
           fallbackText,
@@ -2293,7 +2609,7 @@ export function AopGraphProvider({
           replaceIdx,
         });
 
-      const fix = aop.parseCorrection(aop.stripPersonalInfo(trimmed).cleaned, pre);
+      const fix = aop.parseCorrection(cleanText, pre);
       if (fix.changes.length > 0) {
         const fixedCompany = aop.buildCompanyFromIntakeFacts(
           fix.profile,
@@ -2320,7 +2636,7 @@ export function AopGraphProvider({
           true,
         );
         understandInBackground(
-          trimmed,
+          cleanText,
           { ...pre, ownerProfileFields: owners },
           artifactId,
           openQuestion,
@@ -2332,7 +2648,7 @@ export function AopGraphProvider({
         );
         return;
       }
-      const asked = aop.answerQuestion(trimmed, company, evaluated, baseIntake.facts);
+      const asked = aop.answerQuestion(cleanText, company, evaluated, baseIntake.facts);
       if (asked?.understood) {
         const turns = turnsWith(asked.text);
         persistAll(
@@ -2347,7 +2663,7 @@ export function AopGraphProvider({
         return;
       }
       // A typed question with no figure in it is never an answer to the open build question.
-      if (asked && !asked.understood && /\?\s*$/.test(trimmed) && !/\d/.test(trimmed)) {
+      if (asked && !asked.understood && /\?\s*$/.test(cleanText) && !/\d/.test(cleanText)) {
         persistAll(
           company,
           batches,
@@ -2373,7 +2689,7 @@ export function AopGraphProvider({
           studioTurns: baseIntake.studioTurns,
           showGoalSeekCard: baseIntake.showGoalSeekCard,
         },
-        trimmed,
+        cleanText,
       );
       // A question nobody understood must say so, not read the summary back.
       const lastTurn = mutated.studioTurns[mutated.studioTurns.length - 1];
@@ -2410,7 +2726,7 @@ export function AopGraphProvider({
         advise(asked.text);
         return;
       }
-      understandInBackground(trimmed, pre, artifactId, openQuestion);
+      understandInBackground(cleanText, pre, artifactId, openQuestion);
     },
     [
       company,
@@ -2459,12 +2775,13 @@ export function AopGraphProvider({
 
   const openReturningHome = useCallback(
     (loadSampleIfUnsaved = false) => {
+      const realIntake = bundleRef.current.intakeV2;
       if (
-        !intakeV2.isUserSaved &&
+        !realIntake.isUserSaved &&
         loadSampleIfUnsaved &&
-        aop.countConfirmedArtifacts(intakeV2.artifacts) === 0
+        aop.countConfirmedArtifacts(realIntake.artifacts) === 0
       ) {
-        const sampleCompany = { ...aop.buildPreset('phu-an'), id: company.id };
+        const sampleCompany = { ...aop.buildPreset('phu-an'), id: 'sample-preview' };
         const sampleDemo = aop.DEMO_WEBSITE_PROFILES['baobiphuan.vn'];
         const sampleFacts = deriveFactsFromCompany(
           sampleCompany,
@@ -2476,21 +2793,26 @@ export function AopGraphProvider({
         for (const m of aop.ARTIFACT_CATALOG) {
           allConfirmed[m.id] = { status: 'confirmed', confirmedAt: dateStr };
         }
-        persistAll(
-          sampleCompany,
-          batches,
-          {
-            ...intakeV2,
+        const previewBundle: PersistedAopBundle = {
+          company: sampleCompany,
+          batches: [],
+          intakeV2: {
+            ...aop.createInitialIntakeV2State(sampleCompany),
             stage: 'returning',
-            isUserSaved: true,
+            isUserSaved: false,
             summaryConfirmed: true,
             profile: { ...sampleDemo.profile },
             facts: sampleFacts,
             artifacts: allConfirmed,
             activeArtifactId: 'today',
+            scenarioId: 'base',
+            savedAt: dateStr,
           },
-          'base',
-        );
+        };
+        samplePreviewRef.current = previewBundle;
+        setSamplePreview(previewBundle);
+        setScenarioIdState('base');
+        setLastDelta(null);
         return;
       }
       persistAll(company, batches, {
@@ -2560,6 +2882,8 @@ export function AopGraphProvider({
       intakeV2: effectiveIntakeV2,
       startNewIntakeReset,
       submitFrontDoorInput,
+      isSamplePreview: samplePreview !== null,
+      exitSamplePreview,
       answerMonthCash,
       editIntakeProfile,
       confirmIntakeSummary,
@@ -2625,6 +2949,8 @@ export function AopGraphProvider({
       effectiveIntakeV2,
       startNewIntakeReset,
       submitFrontDoorInput,
+      samplePreview,
+      exitSamplePreview,
       answerMonthCash,
       editIntakeProfile,
       confirmIntakeSummary,

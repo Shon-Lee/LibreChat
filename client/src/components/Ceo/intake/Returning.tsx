@@ -38,6 +38,8 @@ export default function Returning() {
     setIntakeOpen,
     selectStudioArtifact,
     sendStudioChatMessage,
+    isSamplePreview,
+    exitSamplePreview,
   } = useAopGraph();
   const [draft, setDraft] = useState('');
 
@@ -60,14 +62,21 @@ export default function Returning() {
                 dưới.
               </p>
             </div>
-            {intakeV2.isUserSaved ? (
+            {intakeV2.isUserSaved && !isSamplePreview ? (
               <span className="ci-pill" data-tone="good">
                 Đã lưu {doneCount}/{aop.TOTAL_ARTIFACTS} tài liệu · {intakeV2.savedAt}
               </span>
             ) : (
-              <span className="ci-pill" data-tone="warn">
-                Phiên mẫu minh họa
-              </span>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                <span className="ci-pill" data-tone="warn">
+                  Phiên mẫu minh họa
+                </span>
+                {isSamplePreview && (
+                  <button type="button" className="ci-btn ci-btn-sm" onClick={exitSamplePreview}>
+                    Thoát xem mẫu
+                  </button>
+                )}
+              </div>
             )}
           </div>
 
