@@ -1,5 +1,6 @@
 import { aop, foldVietnamese } from 'librechat-data-provider';
 import { parseCompanyNumbers, parseVnNumber } from '../advisor/numbers';
+import { toBillions } from '../research/units';
 import { e1Ceiling } from '../research/cash';
 import { viNumber } from '../research/tidy';
 import { latestFigures } from './dossier';
@@ -74,8 +75,9 @@ function costPerUnit(texts: readonly string[], items: readonly aop.DossierItem[]
     if (item.status === 'missing') continue;
     for (const f of latestFigures(item, 30)) {
       const label = fold(f.label);
-      if (f.value !== undefined && f.unit === 'tỷ đồng' && /(chi phi|von|dau tu)/.test(label) && label.includes(kind) && /(moi|mot)/.test(label)) {
-        return { value: f.value, text: `${viNumber(f.value)} tỷ đồng (${item.elementId}: ${f.label}, ${f.period})` };
+      const billions = toBillions(f);
+      if (billions !== undefined && /(chi phi|von|dau tu)/.test(label) && label.includes(kind) && /(moi|mot)/.test(label)) {
+        return { value: billions, text: `${viNumber(f.value as number)} ${f.unit} (${item.elementId}: ${f.label}, ${f.period})` };
       }
     }
   }

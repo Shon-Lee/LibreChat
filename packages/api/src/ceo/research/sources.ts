@@ -89,7 +89,7 @@ export function numberOnPage(raw: string, pageText: string): boolean {
 const decimalsOf = (v: number): number => (String(v).split('.')[1] ?? '').length;
 
 /** Hệ số đổi từ đơn vị đã ghi sang đơn vị có thể thấy trên trang: tỷ đồng thì tỷ, triệu đồng, đồng. */
-const SCALES: Readonly<Record<string, readonly number[]>> = { 'tỷ đồng': [1, 1e3, 1e9], 'triệu đồng': [1, 1e3, 1e6] };
+const SCALES: Readonly<Record<string, readonly number[]>> = { 'tỷ đồng': [1, 1e3, 1e9], 'triệu đồng': [1, 1e3, 1e6], 'nghìn đồng': [1, 1e3] };
 
 /**
  * `page`: con số có trên trang. Tìm theo mọi cách viết (theo đơn vị đã ghi, theo triệu đồng, theo đồng; dấu chấm hay dấu phẩy);
@@ -97,7 +97,7 @@ const SCALES: Readonly<Record<string, readonly number[]>> = { 'tỷ đồng': [1
  */
 export function figureOnPage(fig: Fig, pageText: string): boolean {
   if (fig.value === undefined) return true;
-  const scales = SCALES[fig.unit] ?? [1];
+  const scales = SCALES[fig.unit.split('/')[0].trim()] ?? [1];
   const half = 0.5 * 10 ** -decimalsOf(fig.value);
   const tokens = numbersOn(pageText);
   return scales.some((k) => tokens.some((t) => Math.abs(t - fig.value! * k) <= half * k + 1e-9 * k));

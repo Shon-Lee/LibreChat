@@ -2,6 +2,7 @@ import { aop } from 'librechat-data-provider';
 import { SCOPE_ELEMENTS, unstatedNote, unstatedRevenue } from './scope';
 import { lateNote, lateSeries, pairNote, unpaired } from './cadence';
 import { checkSourcePeriods, expiringUrl } from './sources';
+import { UNIT_NOTE, checkUnits } from './units';
 import { parseJsonReply } from '../ai/client';
 import { DEFAULT_AFFECTS } from './elements';
 
@@ -374,7 +375,9 @@ export function normalizeSection(rawText: string, options: NormalizeOptions): No
     } else if (status === 'missing') {
       item = { ...base, status: 'missing' };
     } else {
-      const checked = checkSourcePeriods(sources.length ? cleanFigures(r.figures) : [], sources, id);
+      const units = checkUnits(sources.length ? cleanFigures(r.figures) : [], summary ?? '');
+      if (units.converted.length || units.dropped.length) rejected.push({ elementId: id, rule: 'unit' });
+      const checked = checkSourcePeriods(units.figures, sources, id);
       const figures = checked.kept;
       if (checked.dropped.length) rejected.push({ elementId: id, rule: 'source_period' });
       const affects = Array.isArray(r.affects)
@@ -389,7 +392,7 @@ export function normalizeSection(rawText: string, options: NormalizeOptions): No
       if (late || missingPair) rejected.push({ elementId: id, rule: 'latest' });
       const unstated = SCOPE_ELEMENTS.includes(id) ? unstatedRevenue(figures) : [];
       if (unstated.length) rejected.push({ elementId: id, rule: 'scope' });
-      const notes = [late ? lateNote(late) : '', missingPair ? pairNote(missingPair) : '', checked.dropped.length ? PERIOD_NOTE(checked.dropped) : '', unstated.length ? unstatedNote(unstated) : ''].filter(Boolean);
+      const notes = [late ? lateNote(late) : '', missingPair ? pairNote(missingPair) : '', checked.dropped.length ? PERIOD_NOTE(checked.dropped) : '', units.dropped.length ? UNIT_NOTE(units.dropped) : '', unstated.length ? unstatedNote(unstated) : ''].filter(Boolean);
       item = {
         ...base,
         ...aging,
