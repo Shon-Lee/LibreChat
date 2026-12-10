@@ -17,3 +17,4 @@ export * from './chatName';
 export * from './chatAnswers';
 export * from './sector';
 export * from './generic';
+export * from './ai';
