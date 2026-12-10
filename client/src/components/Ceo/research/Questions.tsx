@@ -173,7 +173,8 @@ export default function OpenQuestions({
           <p className="rs-muted">Không nhớ chính xác thì gõ một khoảng, ví dụ 8 đến 12.</p>
         )}
         <AnswerBox
-          key={key}
+          // The engine's suggestion can arrive after the card: a new draft starts the field again.
+          key={`${key}:${suggestion?.draft ?? ''}`}
           label={q.question}
           unit={unit}
           numeric={fact == null && Boolean(unit)}

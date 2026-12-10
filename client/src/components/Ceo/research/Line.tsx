@@ -1,12 +1,23 @@
+import { Fragment, useState } from 'react';
 import { aop } from 'librechat-data-provider';
+import type { ReactNode } from 'react';
 import type { ShownStatus } from './Status';
 import type { ResearchView } from './hooks';
-import { StatusTag, SuggestTag, basisText, figureText, sourceTitle } from './Status';
+import {
+  StatusTag,
+  SuggestTag,
+  hostOf,
+  basisText,
+  figureText,
+  figureLabel,
+  sourceTitle,
+  headlineFigure,
+} from './Status';
 import { ELEMENT_NAMES } from './elements';
 
 const LEVEL: Record<aop.Level, string> = { low: 'thấp', medium: 'vừa', high: 'cao' };
 
-function EntryText({ entry, inKind }: { entry: aop.DossierEntry; inKind?: boolean }) {
+function EntryText({ entry }: { entry: aop.DossierEntry }) {
   switch (entry.kind) {
     case 'competitor':
       return (
@@ -41,22 +52,6 @@ function EntryText({ entry, inKind }: { entry: aop.DossierEntry; inKind?: boolea
           )}
         </>
       );
-    case 'option': {
-      const kind =
-        entry.directionKind && !inKind
-          ? `Loại hướng đi: ${aop.DIRECTION_KIND_LABELS[entry.directionKind]}`
-          : null;
-      const sub = [kind, basisLine(entry.basis)].filter(Boolean).join(' · ');
-      return (
-        <>
-          <strong>
-            {inKind ? '' : `${entry.direction}, `}phương án {entry.option}
-          </strong>
-          {`: ${entry.summary}`}
-          {sub && <span className="rs-entry-sub">{sub}</span>}
-        </>
-      );
-    }
     case 'segment':
       return (
         <>
@@ -69,26 +64,213 @@ function EntryText({ entry, inKind }: { entry: aop.DossierEntry; inKind?: boolea
   }
 }
 
-const elementText = (ids: readonly aop.ElementId[]): string =>
-  ids.map((id) => `${id} ${ELEMENT_NAMES[id]}`).join(', ');
+const ID_TAIL = /\s*\(([A-G]\d{1,2}(?:\s*[,;]\s*[A-G]\d{1,2})*)\)(\s*[.;:]?)\s*$/;
 
-const basisLine = (ids: readonly aop.ElementId[] | undefined): string | null =>
-  ids && ids.length > 0 ? `Dựa vào: ${elementText(ids)}` : null;
+/**
+ * Drops a closing "(A7, B12, D1)" that holds only element ids: the chips under the line already name
+ * them. A bracket with anything else in it stays.
+ */
+export function stripIds(text: string): string {
+  const m = text.match(ID_TAIL);
+  if (!m || !m[1].split(/[,;]/).every((id) => aop.isElementId(id.trim()))) {
+    return text;
+  }
+  return `${text.slice(0, m.index).trimEnd()}${m[2].trim()}`;
+}
 
-/** The elements a line rests on, one chip each. */
-function BasisChips({ ids }: { ids?: readonly aop.ElementId[] }) {
+const MAX_CHIPS = 3;
+
+interface BasisChipProps {
+  basis: string;
+  sources?: readonly aop.DossierSource[];
+  /** Inside a line head a link would compete with the fold, so a site shows as text there. */
+  plain?: boolean;
+}
+
+function BasisChip({ basis, sources, plain }: BasisChipProps) {
+  if (aop.isElementId(basis)) {
+    return (
+      <span className="rs-tag rs-chip">
+        {basis} {ELEMENT_NAMES[basis]}
+      </span>
+    );
+  }
+  const host = hostOf(basis);
+  if (!host) {
+    return <span className="rs-tag rs-chip">{basis}</span>;
+  }
+  const page = sources?.find((s) => s.url === basis);
+  const title = page ? sourceTitle(page) : host;
+  if (plain) {
+    return (
+      <span className="rs-tag rs-chip" title={title}>
+        {host}
+      </span>
+    );
+  }
+  return (
+    <a className="rs-tag rs-chip" href={basis} target="_blank" rel="noreferrer" title={title}>
+      {host}
+    </a>
+  );
+}
+
+interface BasisChipsProps {
+  ids?: readonly string[];
+  label?: string;
+  /** Show this many, then "và N mục khác" that opens the rest; all when absent. */
+  limit?: number;
+  sources?: readonly aop.DossierSource[];
+}
+
+/** The elements (or pages) a line rests on, one chip each; a link shows as its site, never the URL. */
+export function BasisChips({ ids, label = 'Dựa vào:', limit, sources }: BasisChipsProps) {
+  const [all, setAll] = useState(false);
   if (!ids || ids.length === 0) {
     return null;
   }
+  const cut = limit != null && !all && ids.length > limit;
+  const shown = cut ? ids.slice(0, limit) : ids;
   return (
     <span className="rs-chips">
-      <span className="rs-muted">Dựa vào:</span>
-      {ids.map((id) => (
-        <span key={id} className="rs-tag rs-chip">
-          {id} {ELEMENT_NAMES[id]}
-        </span>
+      <span className="rs-muted">{label}</span>{' '}
+      {shown.map((id) => (
+        <Fragment key={id}>
+          <BasisChip basis={id} sources={sources} />{' '}
+        </Fragment>
       ))}
+      {cut && (
+        <button
+          type="button"
+          className="ci-link-btn rs-more"
+          aria-expanded={false}
+          onClick={() => setAll(true)}
+        >
+          và {ids.length - shown.length} mục khác
+        </button>
+      )}
     </span>
+  );
+}
+
+/** The folded form for a line head, where a button cannot sit: the first chips and how many more. */
+function BasisPeek({
+  ids,
+  sources,
+}: {
+  ids: readonly string[];
+  sources?: readonly aop.DossierSource[];
+}) {
+  const shown = ids.slice(0, MAX_CHIPS);
+  return (
+    <span className="rs-chips rs-line-basis">
+      <span className="rs-muted">Suy ra từ:</span>{' '}
+      {shown.map((id) => (
+        <Fragment key={id}>
+          <BasisChip basis={id} sources={sources} plain />{' '}
+        </Fragment>
+      ))}
+      {shown.length < ids.length && (
+        <span className="rs-muted">và {ids.length - shown.length} mục khác</span>
+      )}
+    </span>
+  );
+}
+
+const VERDICT: Record<aop.OptionEntry['constraintChecks'][number]['verdict'], string> = {
+  ok: 'vừa',
+  exceeds: 'vượt',
+  unknown: 'chưa biết',
+};
+
+const optionName = (option: aop.OptionEntry['option']): string =>
+  option === '0' ? 'Phương án 0: giữ nguyên' : `Phương án ${option}`;
+
+/**
+ * One option as the owner decides on it: what it is, what it rests on, what it gains and gives up, how
+ * it scores against goal number 1, and every constraint check with its verdict and note in full.
+ */
+function OptionCard({
+  entry,
+  inKind,
+  tag,
+}: {
+  entry: aop.OptionEntry;
+  inKind?: boolean;
+  tag: ReactNode;
+}) {
+  const kind =
+    entry.directionKind && !inKind
+      ? `Loại hướng đi: ${aop.DIRECTION_KIND_LABELS[entry.directionKind]}`
+      : null;
+  const gains = entry.gains ?? [];
+  const giveUps = entry.giveUps ?? [];
+  const checks = entry.constraintChecks ?? [];
+  return (
+    <>
+      <p className="rs-option-head">
+        <strong>
+          {inKind ? '' : `${entry.direction}, `}
+          {optionName(entry.option)}
+        </strong>
+        {`: ${stripIds(entry.summary)} `}
+        {tag}
+      </p>
+      {kind && <span className="rs-entry-sub">{kind}</span>}
+      <BasisChips ids={entry.basis} limit={MAX_CHIPS} />
+      <dl className="rs-option-facts">
+        {gains.length > 0 && (
+          <div>
+            <dt>Được</dt>
+            <dd>
+              <ul>
+                {gains.map((g, i) => (
+                  <li key={i}>{stripIds(g)}</li>
+                ))}
+              </ul>
+            </dd>
+          </div>
+        )}
+        {giveUps.length > 0 && (
+          <div>
+            <dt>Mất</dt>
+            <dd>
+              <ul>
+                {giveUps.map((g, i) => (
+                  <li key={i}>{stripIds(g)}</li>
+                ))}
+              </ul>
+            </dd>
+          </div>
+        )}
+        {entry.scoreAgainstD1 && (
+          <div>
+            <dt>So với mục tiêu số 1</dt>
+            <dd>{stripIds(entry.scoreAgainstD1)}</dd>
+          </div>
+        )}
+        {checks.length > 0 && (
+          <div>
+            <dt>Ràng buộc</dt>
+            <dd>
+              <ul className="rs-checks">
+                {checks.map((c) => (
+                  <li key={c.elementId} data-verdict={c.verdict}>
+                    <span className="rs-check-name">
+                      {c.elementId} {ELEMENT_NAMES[c.elementId]}
+                    </span>{' '}
+                    <span className="rs-tag rs-verdict" data-verdict={c.verdict}>
+                      {VERDICT[c.verdict]}
+                    </span>{' '}
+                    <span className="rs-check-note">{c.note}</span>
+                  </li>
+                ))}
+              </ul>
+            </dd>
+          </div>
+        )}
+      </dl>
+    </>
   );
 }
 
@@ -110,14 +292,21 @@ function EntryList({ entries, status, first, basis, inKind, label }: EntryListPr
     <ul className="rs-entries" aria-label={label}>
       {entries.map((entry, i) => {
         const src = entrySource(entry);
+        const tag = src ? (
+          <StatusTag status="sourced" source={src} />
+        ) : (
+          <StatusTag status={status} source={first} basis={basis} />
+        );
+        if (entry.kind === 'option') {
+          return (
+            <li key={`${entry.kind}-${i}`} className="rs-option" data-option={entry.option}>
+              <OptionCard entry={entry} inKind={inKind} tag={tag} />
+            </li>
+          );
+        }
         return (
           <li key={`${entry.kind}-${i}`}>
-            <EntryText entry={entry} inKind={inKind} />{' '}
-            {src ? (
-              <StatusTag status="sourced" source={src} />
-            ) : (
-              <StatusTag status={status} source={first} basis={basis} />
-            )}
+            <EntryText entry={entry} /> {tag}
           </li>
         );
       })}
@@ -133,12 +322,10 @@ function Directions({
   item,
   status,
   first,
-  basis,
 }: {
   item: aop.DossierItem;
   status: ShownStatus;
   first?: aop.DossierSource;
-  basis?: string;
 }) {
   const kinds = item.kindsConsidered ?? [];
   const entries = item.entries ?? [];
@@ -150,8 +337,6 @@ function Directions({
   const loose = entries.filter(
     (e) => e.kind !== 'option' || !e.directionKind || !keptKinds.has(e.directionKind),
   );
-  // The chips under each line name what it rests on, so its tag shows the status alone.
-  const tagBasis = (ids?: readonly aop.ElementId[]) => (ids && ids.length > 0 ? undefined : basis);
   return (
     <div className="rs-directions">
       {kept.map((k) => {
@@ -165,10 +350,10 @@ function Directions({
           >
             <h4>{name}</h4>
             <p className="rs-why">
-              <strong>Vì sao chọn:</strong> {k.line}{' '}
-              <StatusTag status={status} source={first} basis={tagBasis(k.basis)} />
+              <strong>Vì sao chọn:</strong> {stripIds(k.line)}{' '}
+              <StatusTag status={status} source={first} />
             </p>
-            <BasisChips ids={k.basis} />
+            <BasisChips ids={k.basis} limit={MAX_CHIPS} />
             <EntryList
               entries={ofKind(k.directionKind)}
               status={status}
@@ -179,9 +364,7 @@ function Directions({
           </section>
         );
       })}
-      {loose.length > 0 && (
-        <EntryList entries={loose} status={status} first={first} basis={basis} />
-      )}
+      {loose.length > 0 && <EntryList entries={loose} status={status} first={first} />}
       {dropped.length > 0 && (
         <details className="rs-dropped" open>
           <summary>Đã xét và bỏ ({dropped.length})</summary>
@@ -189,9 +372,9 @@ function Directions({
             {dropped.map((k) => (
               <li key={k.directionKind} data-kind={k.directionKind}>
                 <strong>{aop.DIRECTION_KIND_LABELS[k.directionKind]}</strong>
-                {`: ${k.line} `}
-                <StatusTag status={status} source={first} basis={tagBasis(k.basis)} />
-                <BasisChips ids={k.basis} />
+                {`: ${stripIds(k.line)} `}
+                <StatusTag status={status} source={first} />
+                <BasisChips ids={k.basis} limit={MAX_CHIPS} />
               </li>
             ))}
           </ul>
@@ -231,7 +414,8 @@ export default function ElementLine({
   const figures = item?.figures ?? [];
   const sources = item?.sources ?? [];
   const entries = item?.entries ?? [];
-  const basis = basisText(item?.basis);
+  const basis = item?.basis ?? [];
+  const head = headlineFigure(figures, item?.asOf);
   // F4 that names the kinds it weighed: the full lines replace the clipped summary.
   const weighed = (item?.kindsConsidered?.length ?? 0) > 0;
   return (
@@ -241,9 +425,15 @@ export default function ElementLine({
         <span className="rs-line-name">{ELEMENT_NAMES[id]}</span>
         <span className="rs-line-tags">
           {item?.suggested && <SuggestTag />}
-          <StatusTag status={status} source={first} basis={basis} />
+          <StatusTag status={status} source={first} basis={basisText(basis)} brief />
         </span>
-        {figures[0] && <span className="rs-line-figure">{figureText(figures[0])}</span>}
+        {head && (
+          <span className="rs-line-figure">
+            <span className="rs-figure-label">{figureLabel(head.figure, head.forecast)}:</span>{' '}
+            <strong>{figureText(head.figure)}</strong>
+          </span>
+        )}
+        {status === 'inferred' && basis.length > 0 && <BasisPeek ids={basis} sources={sources} />}
         {withSource && first && <span className="rs-line-source">{sourceTitle(first)}</span>}
         {withSource && status === 'unread' && unreadText && (
           <span className="rs-line-source">{unreadText}</span>
@@ -272,16 +462,18 @@ export default function ElementLine({
                   {f.consolidated ? ', hợp nhất' : ''})
                 </span>
                 <strong>{figureText(f)}</strong>
-                <StatusTag status={status} source={first} basis={basis} />
+                <StatusTag status={status} source={first} />
               </li>
             ))}
           </ul>
         )}
-        {item && weighed && <Directions item={item} status={status} first={first} basis={basis} />}
+        {item && weighed && <Directions item={item} status={status} first={first} />}
         {!weighed && entries.length > 0 && (
-          <EntryList entries={entries} status={status} first={first} basis={basis} />
+          <EntryList entries={entries} status={status} first={first} />
         )}
-        {status === 'inferred' && basis && <p className="rs-muted">Cơ sở: {basis}</p>}
+        {status === 'inferred' && basis.length > 0 && (
+          <BasisChips ids={basis} label="Cơ sở:" limit={MAX_CHIPS} sources={sources} />
+        )}
         {sources.length > 0 && (
           <ul className="rs-sources" aria-label={`Nguồn của ${ELEMENT_NAMES[id]}`}>
             {sources.map((s) => (
