@@ -631,28 +631,59 @@ export function readingStepIndex(elapsedSec: number): number {
 }
 
 /** "trang chủ", "trang giới thiệu", "trang sản phẩm" or the page's own path. */
-export function pageName(url: string): string {
-  let path = '/';
+const pagePath = (url: string): string => {
   try {
-    path = new URL(url).pathname || '/';
+    return new URL(url).pathname || '/';
   } catch {
-    path = url.replace(/^https?:\/\/[^/]+/i, '') || '/';
+    return url.replace(/^https?:\/\/[^/]+/i, '') || '/';
   }
-  const lower = decodeURIComponent(path).toLowerCase();
+};
+
+const PAGE_KINDS: ReadonlyArray<{ name: string; test: RegExp }> = [
+  { name: 'trang giới thiệu', test: /gioi-thieu|about|ve-chung-toi|introduction|cong-ty/ },
+  {
+    name: 'trang sản phẩm',
+    test: /san-pham|product|collection|catalog|category|danh-muc|shop|cua-hang|menu|dich-vu|service/,
+  },
+  { name: 'trang liên hệ', test: /lien-he|contact/ },
+  { name: 'trang tin tức', test: /tin-tuc|news|blog|bai-viet/ },
+];
+
+/** A page by its kind ("trang chủ", "trang sản phẩm"), or null when the path does not say. */
+function pageKind(url: string): string | null {
+  let lower = pagePath(url).toLowerCase();
+  try {
+    lower = decodeURIComponent(lower);
+  } catch {
+    /* keep the raw path */
+  }
   if (lower === '/' || lower === '' || /^\/(index|home|trang-chu)(\.\w+)?\/?$/.test(lower)) {
     return 'trang chủ';
   }
-  if (/gioi-thieu|about|ve-chung-toi|introduction|cong-ty/.test(lower)) {
-    return 'trang giới thiệu';
-  }
-  if (/san-pham|product|shop|menu|dich-vu|service/.test(lower)) {
-    return 'trang sản phẩm';
-  }
-  return `trang ${path}`;
+  return PAGE_KINDS.find((k) => k.test.test(lower))?.name ?? null;
 }
 
-export const pagesReadText = (meta: aop.AiWebsiteMeta): string =>
-  Array.from(new Set(meta.pagesRead.map(pageName))).join(', ');
+/** A page named by kind for the owner; a page of no known kind is "một trang khác", never its path. */
+export function pageName(url: string): string {
+  return pageKind(url) ?? 'một trang khác';
+}
+
+/** "trang chủ, trang giới thiệu, trang sản phẩm", with pages of no known kind counted at the end. */
+export function pagesReadText(meta: aop.AiWebsiteMeta): string {
+  const kinds = meta.pagesRead.map(pageKind);
+  const named = Array.from(new Set(kinds.filter((k): k is string => k !== null)));
+  const others = kinds.filter((k) => k === null).length;
+  if (others === 1) {
+    named.push('một trang khác');
+  } else if (others > 1) {
+    named.push(`${others} trang khác`);
+  }
+  return named.join(', ');
+}
+
+/** The raw paths read, for a tooltip only. */
+export const pagesReadTitle = (meta: aop.AiWebsiteMeta): string =>
+  meta.pagesRead.map(pagePath).join(', ');
 
 /** True when the model answered (not the rule-based fallback reader). */
 export const readByModel = (meta: aop.AiWebsiteMeta | null | undefined): boolean =>

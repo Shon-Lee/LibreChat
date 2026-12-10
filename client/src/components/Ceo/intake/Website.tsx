@@ -5,6 +5,7 @@ import {
   revenueLead,
   pagesReadText,
   readingSteps,
+  pagesReadTitle,
   readingStepIndex,
 } from '../aop/ai';
 import { AdvisorLabel } from './parts';
@@ -65,7 +66,7 @@ export function WebsiteNote() {
     <div className="ci-msg-advisor" data-website-read={readByModel(meta) ? 'ai' : RULES_MODEL}>
       <AdvisorLabel text="Đã đọc website" />
       <div className="ci-turn-card ci-website-note">
-        <p>
+        <p title={readByModel(meta) ? pagesReadTitle(meta) : undefined}>
           {readByModel(meta)
             ? `Tôi đã đọc ${pages || 'trang chủ'} của ${host} và ghi lại điều hiểu được ở khung bên phải, kèm câu trên trang làm căn cứ.`
             : `Trang ${host} đọc bằng bộ đọc nhanh (mô hình chưa trả lời kịp), nên chỉ lấy được ý chính. Anh/chị xem bên phải và sửa chỗ chưa đúng.`}

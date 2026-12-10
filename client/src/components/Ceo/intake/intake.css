@@ -1002,6 +1002,16 @@
   border-color: var(--ci-warn-line);
 }
 
+.cos .ci-answer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cos .ci-answer p {
+  margin: 0;
+}
+
 .cos .ci-advice-notes {
   margin: 0;
   padding-left: 18px;

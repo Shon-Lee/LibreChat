@@ -28,6 +28,7 @@ import MonthCashCard from './MonthCashCard';
 import { THINKING_TEXT } from '../aop/ai';
 import { WebsiteNote } from './Website';
 import { AdvisorLabel } from './parts';
+import { AnswerText } from './Answer';
 import Understood from './Understood';
 
 const SCENARIOS: Array<{ id: aop.ScenarioId; label: string }> = [
@@ -350,7 +351,9 @@ export default function Studio() {
                       Số lúc hỏi. Bộ số đã đổi sau đó, số mới ở khung bên phải.
                     </p>
                   )}
-                  <div className="ci-turn-card">{turn.text}</div>
+                  <div className="ci-turn-card">
+                    <AnswerText text={turn.text} />
+                  </div>
                   {turn.idx === aiUndoTurn && (
                     <button type="button" className="ci-link-btn" onClick={undoAiUnderstanding}>
                       <Undo2 size={12} aria-hidden="true" />

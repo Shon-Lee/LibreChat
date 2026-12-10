@@ -7,6 +7,7 @@ import {
   staffHint,
   readByModel,
   pagesReadText,
+  pagesReadTitle,
 } from '../aop/ai';
 import { ORIGIN_LABEL, factOrigin, profileOrigin } from '../aop/evidence';
 import { approxValue, formatFactValue } from './parts';
@@ -115,7 +116,10 @@ export default function Understood() {
         App đang hiểu về {profile.name || 'công ty'}
       </h2>
       {meta && (
-        <p className="ci-understood-pages">
+        <p
+          className="ci-understood-pages"
+          title={readByModel(meta) ? pagesReadTitle(meta) : undefined}
+        >
           {readByModel(meta)
             ? `Đã đọc ${pagesReadText(meta) || 'trang chủ'} của ${websiteRead?.host}${meta.cached ? ' (lần đọc trong 7 ngày qua)' : ''}. Không lấy số tiền nào từ trang.`
             : `Đã đọc ${websiteRead?.host} bằng bộ đọc nhanh vì mô hình chưa trả lời kịp; chỉ có ý chính, anh/chị sửa chỗ chưa đúng.`}

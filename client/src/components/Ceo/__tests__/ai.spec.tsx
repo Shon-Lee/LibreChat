@@ -6,6 +6,8 @@ import {
   THINKING_TEXT,
   WEBSITE_READ_TIMEOUT_MS,
   pageName,
+  pagesReadText,
+  pagesReadTitle,
   scaleText,
   revenueLead,
   undoAiMerge,
@@ -391,6 +393,22 @@ describe('advise context and website helpers', () => {
     expect(pageName('https://tvpfood.com/')).toBe('trang chủ');
     expect(pageName('https://tvpfood.com/gioi-thieu')).toBe('trang giới thiệu');
     expect(pageName('https://tvpfood.com/san-pham/pate')).toBe('trang sản phẩm');
+    expect(pageName('https://tvpfood.com/collections/')).toBe('trang sản phẩm');
+    expect(pageName('https://tvpfood.com/xyz-123')).toBe('một trang khác');
+    const read = {
+      ...TVP_META,
+      pagesRead: [
+        'https://tvpfood.com/',
+        'https://tvpfood.com/gioi-thieu',
+        'https://tvpfood.com/collections/',
+        'https://tvpfood.com/collections/pate',
+        'https://tvpfood.com/xyz-123',
+      ],
+    };
+    // Pages are named by kind; the raw path is never in the sentence, only in the tooltip.
+    expect(pagesReadText(read)).toBe('trang chủ, trang giới thiệu, trang sản phẩm, một trang khác');
+    expect(pagesReadText(read)).not.toContain('/');
+    expect(pagesReadTitle(read)).toContain('/collections/');
     expect(readingStepIndex(0)).toBe(0);
     expect(readingStepIndex(15)).toBe(2);
   });
