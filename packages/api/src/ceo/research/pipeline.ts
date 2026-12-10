@@ -18,6 +18,7 @@ import { buildOpenQuestions } from './questions';
 import { CeoAiError } from '../ai/types';
 import { verifyCited } from './verify';
 import { askedItems, askedPages } from './asked';
+import { consistentItems } from './consistent';
 import { Book, pagedItems } from './sources';
 import { slicesFor } from './tuning';
 
@@ -318,6 +319,10 @@ export async function executeJob(deps: ResearchDeps, job: ResearchJob, emit: Res
       // Trần tiền (cổ tức đã duyệt sau ngày khóa sổ, vay ngắn hạn) do code viết vào E1: người đọc E1 thấy cùng con số F4 dùng.
       const withCeiling = ceilingItem(job.items);
       if (withCeiling) await land([withCeiling]);
+      // `consistent`: cùng một số đếm (cửa hàng, người, nhà máy) ở cùng kỳ phải khớp giữa các yếu tố; chỗ lệch được ghi ở cả hai dòng trước khi tổng hợp.
+      const same = consistentItems(job.items);
+      for (const c of same.conflicts) console.error(JSON.stringify({ level: 'warn', msg: 'research item rejected', section: 'company', elementId: c.a.id, rule: 'consistent', attempt: 1 }));
+      if (same.items.length) await land(same.items);
       const haveBase = job.items.some((i) => i.status !== 'missing' && (i.elementId.startsWith('C') || i.elementId.startsWith('B')));
       if (haveBase) {
         state.deadline = Math.max(state.deadline, Date.now() + SYNTHESIS_RESERVE_MS);
