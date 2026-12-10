@@ -1,4 +1,5 @@
 import { aop } from 'librechat-data-provider';
+import { RESEARCH_SOURCE } from '../research/apply';
 
 type ThresholdT = aop.ThresholdT;
 
@@ -181,12 +182,13 @@ export function stampTurns(
 export const isStaleTurn = (turn: aop.StudioChatTurn, basis: string): boolean =>
   turn.role === 'advisor' && turn.basis != null && turn.basis !== basis;
 
-export type Origin = 'owner' | 'range' | 'file' | 'website' | 'story' | 'industry';
+export type Origin = 'owner' | 'range' | 'research' | 'file' | 'website' | 'story' | 'industry';
 
 /** Where each thing the app knows came from, in the owner's words. */
 export const ORIGIN_LABEL: Record<Origin, string> = {
   owner: 'anh/chị nói',
   range: 'anh/chị chọn khoảng',
+  research: 'có nguồn',
   file: 'từ sổ sách',
   website: 'đoán từ website',
   story: 'đoán từ lời anh/chị kể',
@@ -198,6 +200,10 @@ export function factOrigin(entry: aop.FactEntry): Origin {
   const source = entry.source;
   if (rangeOf(entry)) {
     return 'range';
+  }
+  // Taken from the research dossier with a page behind it; it must never read as the owner's word.
+  if (source.startsWith(RESEARCH_SOURCE)) {
+    return 'research';
   }
   if (/website|địa chỉ web/i.test(source)) {
     return 'website';

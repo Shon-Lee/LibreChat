@@ -7,6 +7,7 @@ import {
   isGuessedFact,
   joinFactNames,
 } from '../aop/evidence';
+import { scaleHintsOf } from '../research/apply';
 import { useAopGraph } from '../aop';
 import AskNumber from './Ask';
 
@@ -60,11 +61,12 @@ export function FactAsk({
   onCancel,
   focusOnMount,
 }: FactAskProps) {
-  const { intakeV2, editIntakeFactInline } = useAopGraph();
+  const { company, intakeV2, editIntakeFactInline } = useAopGraph();
   const { profile, facts } = intakeV2;
+  const hints = useMemo(() => scaleHintsOf(company, facts), [company, facts]);
   const spec = useMemo(
-    () => aop.getIntakeQuestionSpec(factKey, profile, facts),
-    [factKey, profile, facts],
+    () => aop.getIntakeQuestionSpec(factKey, profile, facts, hints),
+    [factKey, profile, facts, hints],
   );
   const chips = useMemo(
     () =>
@@ -82,6 +84,12 @@ export function FactAsk({
       placeholder={spec.placeholder}
       chips={chips}
       parse={(raw) => aop.parseFactAnswer(factKey, raw, profile)}
+      parseRange={(raw) => aop.parseFactRange(factKey, raw, profile)}
+      onRange={(range, raw) => {
+        const mid = (range.low + range.high) / 2;
+        editIntakeFactInline(factKey, mid, `${RANGE_SOURCE_PREFIX}${raw}`, range);
+        onDone?.();
+      }}
       invalidText={INVALID_FACT}
       onSave={(value) => {
         editIntakeFactInline(factKey, value, OWNER_SOURCE);

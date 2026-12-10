@@ -16,6 +16,9 @@ interface AskNumberProps {
   step?: string;
   chips?: readonly AskChip[];
   parse: (raw: string) => number | null;
+  /** Read before `parse`: a typed range ("8 đến 12") is saved as a range through `onRange`. */
+  parseRange?: (raw: string) => { low: number; high: number } | null;
+  onRange?: (range: { low: number; high: number }, raw: string) => void;
   invalidText: string;
   onSave: (value: number) => void;
   onChip?: (chip: AskChip) => void;
@@ -40,6 +43,8 @@ export default function AskNumber({
   step,
   chips,
   parse,
+  parseRange,
+  onRange,
   invalidText,
   onSave,
   onChip,
@@ -68,6 +73,12 @@ export default function AskNumber({
   }, [focusOnMount, id]);
 
   const submit = () => {
+    const range = parseRange && onRange ? parseRange(raw) : null;
+    if (range && onRange) {
+      setError(null);
+      onRange(range, raw.trim());
+      return;
+    }
     const value = parse(raw);
     if (value === null) {
       setError(invalidText);

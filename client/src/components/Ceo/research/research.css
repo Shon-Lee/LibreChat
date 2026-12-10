@@ -1,0 +1,578 @@
+/* Research in the 11 documents: progress, status labels, dossier lines and engine panels.
+   Colours are the `--ci-*` tokens of intake.css, so light and dark both resolve; no raw colours.
+   The patterns (cards, pills, rows) follow intake.css; these selectors only add what the dossier
+   needs and that the shared ones cannot express: a status per line and the A to G group bars. */
+
+.cos .rs-progress,
+.cos .rs-panel,
+.cos .rs-question {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--ci-line);
+  border-radius: 12px;
+  background: var(--ci-card);
+  color: var(--ci-ink);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.cos .rs-panel h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.cos .rs-group h4 {
+  margin: 10px 0 4px;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--ci-ink2);
+}
+
+.cos .rs-muted {
+  margin: 0;
+  color: var(--ci-muted);
+  font-size: 12.5px;
+}
+
+.cos .rs-progress-head {
+  font-size: 13.5px;
+}
+
+.cos .rs-progress-now {
+  margin: 0;
+  color: var(--ci-ink2);
+}
+
+.cos .rs-checklist {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cos .rs-checklist li {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 8px;
+  padding: 5px 0;
+  font-size: 13px;
+  color: var(--ci-muted);
+}
+
+.cos .rs-check-icon {
+  color: var(--ci-muted);
+}
+
+.cos .rs-check-state {
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cos .rs-check-live,
+.cos .rs-check-fail {
+  grid-column: 2 / -1;
+  margin: 2px 0 0;
+  font-size: 12.5px;
+}
+
+.cos .rs-check-live {
+  color: var(--ci-ink2);
+  overflow-wrap: anywhere;
+}
+
+.cos .rs-checklist li[data-state='now'] {
+  color: var(--ci-ink);
+}
+
+.cos .rs-checklist li[data-state='now'] .rs-check-name {
+  font-weight: 600;
+}
+
+.cos .rs-checklist li[data-state='now'] .rs-check-icon {
+  color: var(--ci-ink);
+}
+
+.cos .rs-checklist li[data-state='done'] {
+  color: var(--ci-ink2);
+}
+
+.cos .rs-checklist li[data-state='done'] .rs-check-icon {
+  color: var(--ci-good);
+}
+
+.cos .rs-checklist li[data-state='failed'],
+.cos .rs-checklist li[data-state='failed'] .rs-check-icon {
+  color: var(--ci-warn);
+}
+
+.cos .rs-check-fail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--ci-warn);
+}
+
+.cos .rs-check-fail button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.cos .rs-groups {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cos .rs-group-row > summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 72px;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
+  font-size: 12.5px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.cos .rs-group-row > summary::-webkit-details-marker {
+  display: none;
+}
+
+.cos .rs-group-row > summary:focus-visible {
+  outline: 2px solid var(--ci-ink);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.cos .rs-group-row[open] > summary .rs-group-name {
+  color: var(--ci-ink);
+  font-weight: 600;
+}
+
+.cos .rs-group-row > .rs-lines,
+.cos .rs-group-row > p {
+  margin: 4px 0 8px;
+}
+
+.cos .rs-group-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ci-ink2);
+}
+
+.cos .rs-group-count {
+  font-variant-numeric: tabular-nums;
+  color: var(--ci-muted);
+}
+
+.cos .rs-bar {
+  display: block;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--ci-well);
+  overflow: hidden;
+}
+
+.cos .rs-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--ci-good);
+  transition: width 0.4s ease;
+}
+
+.cos .rs-failures {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cos .rs-failures li,
+.cos .rs-unread {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+  padding: 7px 10px;
+  border: 1px solid var(--ci-warn-line);
+  border-radius: 9px;
+  background: var(--ci-warn-soft);
+  color: var(--ci-warn);
+  font-size: 12.5px;
+}
+
+.cos .rs-failures button,
+.cos .rs-progress > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  align-self: flex-start;
+}
+
+/* Status label beside every number and line. */
+.cos .rs-tag {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 1px 7px;
+  border: 1px solid var(--ci-line);
+  border-radius: 999px;
+  background: var(--ci-well);
+  color: var(--ci-ink2);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-decoration: none;
+}
+
+.cos a.rs-tag:hover {
+  text-decoration: underline;
+}
+
+.cos .rs-tag[data-status='sourced'] {
+  border-color: var(--ci-good-line);
+  background: var(--ci-good-soft);
+  color: var(--ci-good);
+}
+
+.cos .rs-tag[data-status='owner'] {
+  border-color: var(--ci-line-strong);
+  background: var(--ci-card);
+  color: var(--ci-ink);
+}
+
+.cos .rs-tag[data-status='suggested'],
+.cos .rs-tag[data-status='unread'] {
+  border-color: var(--ci-warn-line);
+  background: var(--ci-warn-soft);
+  color: var(--ci-warn);
+}
+
+.cos .rs-tag[data-status='missing'],
+.cos .rs-tag[data-status='pending'] {
+  color: var(--ci-faint);
+}
+
+.cos .rs-place {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.cos .rs-lines {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--ci-line);
+}
+
+.cos .rs-line {
+  border-bottom: 1px solid var(--ci-line);
+}
+
+.cos .rs-line-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 7px 2px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.cos .rs-line-head::-webkit-details-marker {
+  display: none;
+}
+
+.cos .rs-line-head:focus-visible {
+  outline: 2px solid var(--ci-ink);
+  outline-offset: 1px;
+  border-radius: 6px;
+}
+
+.cos .rs-line-id {
+  min-width: 26px;
+  color: var(--ci-faint);
+  font-size: 12px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.cos .rs-line-name,
+.cos .rs-row-label {
+  flex: 1 1 180px;
+  min-width: 0;
+  color: var(--ci-ink);
+}
+
+.cos .rs-line[data-status='missing'] .rs-line-name,
+.cos .rs-line[data-status='pending'] .rs-line-name {
+  color: var(--ci-muted);
+}
+
+.cos .rs-line-tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-width: 100%;
+}
+
+.cos .rs-line-figure,
+.cos .rs-row-value {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.cos .rs-line-source {
+  flex-basis: 100%;
+  padding-left: 34px;
+  color: var(--ci-muted);
+  font-size: 12px;
+}
+
+.cos .rs-line-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 2px 10px 34px;
+  color: var(--ci-ink2);
+}
+
+.cos .rs-line-body p {
+  margin: 0;
+}
+
+.cos .rs-figures,
+.cos .rs-entries,
+.cos .rs-sources,
+.cos .rs-rows {
+  display: grid;
+  /* One column that may shrink: a long label tag must not widen the track and stop lines wrapping. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cos .rs-figures li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.cos .rs-figures strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.cos .rs-sources a {
+  color: var(--ci-ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.cos .rs-rows > li {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px 0;
+  border-top: 1px solid var(--ci-line);
+}
+
+.cos .rs-rows > li:first-child {
+  border-top: 0;
+}
+
+.cos .rs-row-main,
+.cos .rs-row-detail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+
+.cos .rs-row-detail {
+  color: var(--ci-ink2);
+  font-size: 12.5px;
+}
+
+.cos .rs-rows > li[data-state='breach'] .rs-state {
+  color: var(--ci-bad);
+}
+
+.cos .rs-rows > li[data-state='ok'] .rs-state {
+  color: var(--ci-good);
+}
+
+.cos .rs-rows > li[data-state='unmeasured'] .rs-state {
+  color: var(--ci-warn);
+}
+
+.cos .rs-caps {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.cos .rs-caps li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 9px 12px;
+  border: 1px solid var(--ci-bad-line);
+  border-radius: 9px;
+  background: var(--ci-bad-soft);
+  color: var(--ci-bad);
+  font-size: 12.8px;
+}
+
+.cos .rs-question-head,
+.cos .rs-question-text {
+  margin: 0;
+}
+
+.cos .rs-question-text {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.cos .rs-suggestion {
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: var(--ci-well);
+  font-size: 13px;
+}
+
+.cos .rs-suggestion p {
+  margin: 0;
+}
+
+.cos .rs-question-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.cos .rs-answer {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cos .rs-answer-row {
+  display: flex;
+  gap: 6px;
+}
+
+.cos .rs-answer-row .ci-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.cos .rs-error {
+  margin: 0;
+  color: var(--ci-bad);
+  font-size: 12.5px;
+}
+
+.cos .rs-counts {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cos .rs-bar > span {
+    transition: none;
+  }
+}
+
+.cos .rs-entry-sub {
+  display: block;
+  margin-top: 2px;
+  color: var(--ci-ink2);
+  font-size: 12.5px;
+}
+
+/* F4: each kept direction with why it was chosen above its option cards, then the kinds dropped. */
+.cos .rs-directions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cos .rs-direction {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--ci-line);
+  border-radius: 10px;
+  background: var(--ci-card);
+}
+
+.cos .rs-direction h4,
+.cos .rs-dropped > summary {
+  margin: 0;
+  color: var(--ci-ink);
+  font-size: 13.5px;
+  font-weight: 650;
+}
+
+.cos .rs-why {
+  margin: 0;
+  color: var(--ci-ink);
+}
+
+.cos .rs-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.cos .rs-entries > li > .rs-chips {
+  margin-top: 4px;
+}
+
+.cos .rs-chip {
+  font-weight: 500;
+}
+
+.cos .rs-dropped {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cos .rs-dropped > summary {
+  margin-bottom: 6px;
+  cursor: pointer;
+}
+
+.cos .rs-dropped > summary:focus-visible {
+  outline: 2px solid var(--ci-ink);
+  outline-offset: 2px;
+  border-radius: 4px;
+}

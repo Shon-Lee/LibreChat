@@ -55,6 +55,7 @@ import {
   hydrateFromHostCompany,
   parseDelimitedItems,
 } from './companyBridge';
+import { hasOwnerFacts, ownerOnlyFacts, researchFacts } from '../research/apply';
 
 export type WorkspaceLens = 'decision' | 'sheet';
 export type AopSheetIndex = 1 | 2 | 3 | 4 | 5 | 6 | 7;
@@ -151,7 +152,20 @@ export interface AopGraphContextValue {
   ) => void;
   rewindIntakeQuestion: (key: aop.FactKey) => void;
   estimateMissingIntakeFacts: () => void;
-  editIntakeFactInline: (key: aop.FactKey, val: number | string, source?: string) => void;
+  /** A range keeps both ends on the fact and shows as a range; `val` is then its midpoint. */
+  editIntakeFactInline: (
+    key: aop.FactKey,
+    val: number | string,
+    source?: string,
+    range?: { low: number; high: number },
+  ) => void;
+  /** The server company id the research job and its stored record belong to. */
+  hostCompanyId: string;
+  /**
+   * Builds the plan from the research dossier and the owner's risk limits. What the owner told is kept;
+   * sourced dossier figures replace estimates.
+   */
+  applyResearchDossier: (dossier: aop.Dossier, owner?: aop.OwnerPosture) => void;
   /** Records one "Tiền tháng này" answer in đồng; null is "chưa biết". */
   answerMonthCash: (key: aop.MonthCashKey, dong: number | null) => void;
   /** The owner corrects what the app understood (trade, name...); the field stops reading as a guess. */
@@ -2021,10 +2035,16 @@ export function AopGraphProvider({
   );
 
   const editIntakeFactInline = useCallback(
-    (key: aop.FactKey, val: number | string, source = 'Anh/chị sửa') => {
+    (
+      key: aop.FactKey,
+      val: number | string,
+      source = 'Anh/chị sửa',
+      range?: { low: number; high: number },
+    ) => {
+      const entry = { ...intakeV2.facts[key], value: val, source, range: undefined };
       const nextFacts: Record<aop.FactKey, aop.FactEntry> = {
         ...intakeV2.facts,
-        [key]: { ...intakeV2.facts[key], value: val, source },
+        [key]: range && range.high > range.low ? aop.withFactRange(entry, range, source) : entry,
       };
       const nextProfile: aop.IntakeCompanyProfile =
         key === 'name' && typeof val === 'string' && val.trim()
@@ -2033,9 +2053,11 @@ export function AopGraphProvider({
 
       const hasProgress =
         intakeV2.isUserSaved || aop.countConfirmedArtifacts(intakeV2.artifacts) > 0;
+      // A plan built from research is only overwritten by what the owner told, never by estimates.
+      const ownerFacts = hasProgress ? ownerOnlyFacts(nextFacts) : null;
       const nextCompany = aop.buildCompanyFromIntakeFacts(
-        nextProfile,
-        nextFacts,
+        ownerFacts ? { ...nextProfile, archetype: company.archetype } : nextProfile,
+        ownerFacts ?? nextFacts,
         tabularRowsRef.current,
         (arch, nm) => ({ ...buildStarterForArchetype(arch, nm), id: company.id }),
         hasProgress ? company : null,
@@ -2057,6 +2079,26 @@ export function AopGraphProvider({
       persistAll(nextCompany, batches, nextIntake, scenarioId, true);
     },
     [intakeV2, company, batches, scenarioId, buildStudioEntryIntake, persistAll],
+  );
+
+  const applyResearchDossier = useCallback(
+    (dossier: aop.Dossier, owner?: aop.OwnerPosture) => {
+      const bridged = aop.companyFromDossier(dossier, { id: company.id, owner }).company;
+      const facts = researchFacts(intakeV2.facts, bridged);
+      const ownerFacts = hasOwnerFacts(facts) ? ownerOnlyFacts(facts) : null;
+      const nextCompany = ownerFacts
+        ? aop.buildCompanyFromIntakeFacts(
+            { ...intakeV2.profile, archetype: bridged.archetype },
+            ownerFacts,
+            tabularRowsRef.current,
+            (arch, nm) => ({ ...buildStarterForArchetype(arch, nm), id: company.id }),
+            bridged,
+          )
+        : bridged;
+      // Saved so a later edit builds on this plan instead of starting again from estimates.
+      persistAll(nextCompany, batches, { ...intakeV2, facts, isUserSaved: true }, scenarioId, true);
+    },
+    [intakeV2, company.id, batches, scenarioId, persistAll],
   );
 
   const answerMonthCash = useCallback(
@@ -2528,6 +2570,8 @@ export function AopGraphProvider({
       rewindIntakeQuestion,
       estimateMissingIntakeFacts,
       editIntakeFactInline,
+      hostCompanyId: hostCompany.id,
+      applyResearchDossier,
       openIntakeEditorFromStudio,
       returnToStudioFromIntakeEditor,
       selectStudioArtifact,
@@ -2591,6 +2635,8 @@ export function AopGraphProvider({
       rewindIntakeQuestion,
       estimateMissingIntakeFacts,
       editIntakeFactInline,
+      hostCompany.id,
+      applyResearchDossier,
       openIntakeEditorFromStudio,
       returnToStudioFromIntakeEditor,
       selectStudioArtifact,

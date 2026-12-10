@@ -11,6 +11,8 @@ import {
   sourceLabel,
   sourceTone,
 } from './parts';
+import { RANGE_SOURCE_PREFIX } from '../aop/evidence';
+import { scaleHintsOf } from '../research/apply';
 import { useResetGuard } from './ResetGuard';
 import { useAopGraph } from '../aop';
 
@@ -82,7 +84,9 @@ export default function Questions() {
   const missingKeys = aop.getMissingFactKeys(intakeV2.facts);
   const understood = aop.countUnderstoodFacts(intakeV2.facts);
   const activeKey = intakeV2.summaryConfirmed ? (missingKeys[0] ?? null) : null;
-  const activeSpec = activeKey ? aop.getIntakeQuestionSpec(activeKey, p, intakeV2.facts) : null;
+  const activeSpec = activeKey
+    ? aop.getIntakeQuestionSpec(activeKey, p, intakeV2.facts, scaleHintsOf(company, intakeV2.facts))
+    : null;
   const formOpen = summaryForm !== null || p.unreachableUrl;
   const form = summaryForm ?? pickSummary(p);
   const canReturnToStudio = intakeV2.isUserSaved || doneCount > 0 || missingKeys.length === 0;
@@ -141,6 +145,13 @@ export default function Questions() {
       setQuestionError(null);
       return;
     }
+    const range = aop.parseFactRange(activeKey, trimmed, p);
+    if (range) {
+      answerIntakeQuestion(activeKey, (range.low + range.high) / 2, trimmed, false, trimmed);
+      setDockDraft('');
+      setQuestionError(null);
+      return;
+    }
     const value = aop.parseFactAnswer(activeKey, trimmed, p);
     if (value === null) {
       setQuestionError(
@@ -171,6 +182,13 @@ export default function Questions() {
         return;
       }
       editIntakeFactInline('name', nm);
+      setEditingKey(null);
+      return;
+    }
+    const range = aop.parseFactRange(key, editingDraft, p);
+    if (range) {
+      const mid = (range.low + range.high) / 2;
+      editIntakeFactInline(key, mid, `${RANGE_SOURCE_PREFIX}${editingDraft.trim()}`, range);
       setEditingKey(null);
       return;
     }

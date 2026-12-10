@@ -33,6 +33,7 @@ const AI_WEBSITE_LABEL = 'từ website (AI đọc)';
 const TONE: Record<Origin, 'good' | 'warn'> = {
   owner: 'good',
   range: 'good',
+  research: 'good',
   file: 'good',
   website: 'warn',
   story: 'warn',
@@ -60,7 +61,7 @@ export default function Understood() {
     if (key === 'staff' && origin === 'website' && hint) {
       return scaleText(hint);
     }
-    return origin === 'owner' || origin === 'file'
+    return origin === 'owner' || origin === 'file' || origin === 'research'
       ? formatFactValue(key, entry)
       : `khoảng ${approxValue(entry.value, entry.unit)}`;
   };

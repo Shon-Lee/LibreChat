@@ -2,20 +2,23 @@ import { useRef, useState } from 'react';
 import { aop } from 'librechat-data-provider';
 import { Paperclip, ArrowRight, FileSpreadsheet, X } from 'lucide-react';
 import type { AttachedIntakeFilePayload } from '../aop';
+import { clearResearch, startResearch, useResearchRecord } from '../research/store';
+import ResearchProgress from '../research/Progress';
 import { BrandButton, isComposing } from './parts';
 import { useResetGuard } from './ResetGuard';
 import { ReadingProgress } from './Website';
+import { viewOf } from '../research/hooks';
 import { readIntakeFile } from './files';
 import { useAopGraph } from '../aop';
 
 const SAMPLE_STORY =
   'Chuỗi cửa hàng gia dụng Minh Tâm ở TP.HCM, 18 nhân viên, doanh thu năm ngoái 14 tỷ';
 
-/** The host a typed link will be read from, or null for a story or a built-in sample site. */
-function websiteHost(text: string): string | null {
+/** The link and host a typed site will be read from, or null for a story or a built-in sample site. */
+function websiteOf(text: string): { url: string; host: string } | null {
   const { url } = aop.splitIntakeInput(aop.stripPersonalInfo(text).cleaned);
   const host = url ? aop.extractUrlHostname(url) : null;
-  return host && !aop.DEMO_WEBSITE_PROFILES[host] ? host : null;
+  return url && host && !aop.DEMO_WEBSITE_PROFILES[host] ? { url, host } : null;
 }
 
 /** Screen 01: one composer for a website, a file or a few sentences about the company. */
@@ -28,7 +31,9 @@ export default function Start() {
     submitFrontDoorInput,
     openReturningHome,
     previousVersion,
+    hostCompanyId,
   } = useAopGraph();
+  const researchRec = useResearchRecord(hostCompanyId);
   const reset = useResetGuard({ companyName: company.name, intakeV2, previousVersion });
 
   const [draft, setDraft] = useState('');
@@ -66,7 +71,14 @@ export default function Start() {
     const text = overrideText ?? draft;
     setBusy(true);
     setError(null);
-    setReadingHost(websiteHost(text));
+    const site = websiteOf(text);
+    setReadingHost(site?.host ?? null);
+    // The research runs beside the site read; a story or a file drops research of an earlier link.
+    if (site) {
+      startResearch(hostCompanyId, site.url, site.host);
+    } else if (text.trim() || attached) {
+      clearResearch(hostCompanyId);
+    }
     const out = await submitFrontDoorInput(text, overrideText !== undefined ? null : attached);
     setBusy(false);
     setReadingHost(null);
@@ -174,6 +186,9 @@ export default function Start() {
             )}
 
             {busy && readingHost && <ReadingProgress host={readingHost} />}
+            {busy && readingHost && researchRec?.host === readingHost && (
+              <ResearchProgress view={viewOf(hostCompanyId, researchRec)} />
+            )}
 
             {error && (
               <div className="ci-alert" role="alert">

@@ -23,8 +23,13 @@ import {
 import { isStaleTurn, planBasis, thresholdSummary } from '../aop/evidence';
 import { nextMonthCashQuestion, readMonthCash } from './monthCash';
 import { EstimateNote, NeedFact, guessedFacts } from './FactAsk';
+import ResearchPlace, { CapFlags } from '../research/Place';
 import DataChatArtifactView from './DataChatArtifactView';
+import ResearchProgress from '../research/Progress';
+import OpenQuestions from '../research/Questions';
+import { useResearch } from '../research/hooks';
 import MonthCashCard from './MonthCashCard';
+import ResearchSync from '../research/Sync';
 import { THINKING_TEXT } from '../aop/ai';
 import { WebsiteNote } from './Website';
 import { AdvisorLabel } from './parts';
@@ -75,6 +80,7 @@ export default function Studio() {
     aiUndoTurn,
     undoAiUnderstanding,
   } = useAopGraph();
+  const research = useResearch();
   const [draft, setDraft] = useState('');
   const [changingAnswer, setChangingAnswer] = useState(false);
   const [applied, setApplied] = useState<AppliedAction | null>(null);
@@ -207,9 +213,13 @@ export default function Studio() {
   };
 
   const appliedHere = applied && applied.docId === activeId ? applied : null;
+  const showProgress =
+    research != null &&
+    (research.rec.status !== 'done' || research.rec.failures.length > 0 || activeId === 'today');
 
   return (
     <div className="ci-root" data-intake-stage="studio" data-active-artifact={activeId}>
+      <ResearchSync />
       <div className="ci-studio-workspace">
         <section className="ci-studio-chat" aria-label="Quân sư cho tài liệu đang mở">
           <div className="ci-studio-chat-hd">
@@ -229,6 +239,9 @@ export default function Studio() {
             {activeId === 'today' && <WebsiteNote />}
 
             <NeedFact key={activeId} docId={activeId} />
+
+            {showProgress && research && <ResearchProgress view={research} />}
+            {research && <OpenQuestions view={research} docId={activeId} />}
 
             {answered && answer != null && !changingAnswer && (
               <div className="ci-msg-user">
@@ -480,6 +493,7 @@ export default function Studio() {
           </div>
 
           <div className="ci-stage-body">
+            <CapFlags docId={activeId} />
             {activeId === 'today' && (
               <>
                 <Understood />
@@ -524,6 +538,7 @@ export default function Studio() {
               {meta.sheetIndex && <SheetView standaloneSheet={meta.sheetIndex} />}
               <NodeInspectorDrawer />
             </div>
+            <ResearchPlace docId={activeId} view={research} />
           </div>
         </section>
       </div>
