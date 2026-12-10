@@ -312,7 +312,11 @@ export function groundUnderstanding(raw: unknown, userText: string): GroundedUnd
     if (NUMERIC_KEYS.has(key)) {
       const value = typeof upd.value === 'string' ? Number(upd.value.replace(',', '.')) : upd.value;
       if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) continue;
-      if (!numberIsInText(key as FactKey, value, quote) && !numberIsInText(key as FactKey, value, userText)) continue;
+      const stated = numberIsInText(key as FactKey, value, quote) || numberIsInText(key as FactKey, value, userText);
+      // Doanh thu năm = số bán mỗi tháng nhân 12; chỉ nhận khi câu trích nói "tháng" và có con số tháng đó.
+      const fromMonthly =
+        key === 'revenue' && /tháng/i.test(quote) && numberIsInText('revenue' as FactKey, Math.round((value / 12) * 1e6) / 1e6, quote);
+      if (!stated && !fromMonthly) continue;
       if (key === 'grossMargin' && value > 100) continue;
       byKey.set(key, { key: key as AiUpdateKey, value: key === 'staff' ? Math.round(value) : value, quote });
     } else if (PROFILE_KEYS.has(key) || key === 'name') {

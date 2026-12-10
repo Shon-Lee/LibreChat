@@ -41,7 +41,9 @@ export async function fetchPage(start: string, deps: PageFetchDeps): Promise<Pag
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), left);
     try {
-      const res = await deps.fetchImpl(target.href, {
+      // Called as a bare function: workerd throws "Illegal invocation" when fetch runs with another object as `this`.
+      const { fetchImpl } = deps;
+      const res = await fetchImpl(target.href, {
         method: 'GET',
         redirect: 'manual',
         signal: controller.signal,

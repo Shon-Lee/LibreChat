@@ -18,6 +18,24 @@ import type {
   EightNumbersInput,
   ScenarioId,
 } from './companyBridge';
+import type { AiMerge, WebsiteRead } from './ai';
+import {
+  ADVISE_TIMEOUT_MS,
+  THINKING_TEXT,
+  UNDERSTAND_TIMEOUT_MS,
+  WEBSITE_READ_TIMEOUT_MS,
+  aiUrl,
+  postAi,
+  readAdvice,
+  undoAiMerge,
+  canReachServer,
+  mergeAiUpdates,
+  readWebsiteMeta,
+  fetchWithDeadline,
+  aiUnderstoodLine,
+  readUnderstanding,
+  buildAdviseContext,
+} from './ai';
 import {
   OWNER_SOURCE,
   ESTIMATE_CHIP_TEXT,
@@ -157,12 +175,49 @@ export interface AopGraphContextValue {
   /** The version set aside by the last replacement or restart on this device, if any. */
   previousVersion: PreviousVersionInfo | null;
   restorePreviousVersion: () => boolean;
+  /** What the website reader found for the company now open, with its quotes; null when none. */
+  websiteRead: WebsiteRead | null;
+  /** Set while the model is writing the answer to a question the rules could not answer. */
+  aiThinking: { artifactId: aop.ArtifactId } | null;
+  /** Index of the chat turn holding the last "Đã hiểu thêm" line while it can still be undone. */
+  aiUndoTurn: number | null;
+  undoAiUnderstanding: () => void;
 }
 
 const AopGraphContext = createContext<AopGraphContextValue | null>(null);
 
 const storageKey = (companyId: string): string => `cos-aop-v1:${companyId}`;
 const archiveKey = (companyId: string): string => `cos-aop-v1:${companyId}:prev`;
+const websiteKey = (companyId: string): string => `cos-aop-v1:${companyId}:web`;
+
+function loadWebsiteRead(companyId: string): WebsiteRead | null {
+  try {
+    const raw = localStorage.getItem(websiteKey(companyId));
+    if (!raw) {
+      return null;
+    }
+    const parsed = JSON.parse(raw) as Partial<WebsiteRead>;
+    const meta = readWebsiteMeta(parsed.meta);
+    if (!meta || typeof parsed.url !== 'string' || typeof parsed.host !== 'string') {
+      return null;
+    }
+    return { url: parsed.url, host: parsed.host, meta };
+  } catch {
+    return null;
+  }
+}
+
+function saveWebsiteRead(companyId: string, read: WebsiteRead | null): void {
+  try {
+    if (read) {
+      localStorage.setItem(websiteKey(companyId), JSON.stringify(read));
+    } else {
+      localStorage.removeItem(websiteKey(companyId));
+    }
+  } catch {
+    /* ignore quota errors */
+  }
+}
 
 /** A sheet longer than this keeps no lines: a cut-short catalog would give wrong totals. */
 const TABULAR_ROWS_CAP = 5000;
@@ -437,6 +492,16 @@ export function AopGraphProvider({
   const [previousVersion, setPreviousVersion] = useState<PreviousVersionInfo | null>(() =>
     describeArchive(readArchive(hostCompany.id)),
   );
+  const [websiteRead, setWebsiteReadState] = useState<WebsiteRead | null>(() =>
+    loadWebsiteRead(hostCompany.id),
+  );
+  const [aiThinking, setAiThinking] = useState<{ id: number; artifactId: aop.ArtifactId } | null>(
+    null,
+  );
+  const [aiUndo, setAiUndo] = useState<{ turnIdx: number; merge: AiMerge } | null>(null);
+  /** Bumped whenever the company in progress is replaced, so a late model answer is dropped. */
+  const aiEpochRef = useRef(0);
+  const aiAskSeqRef = useRef(0);
 
   useEffect(() => {
     if (hostIdRef.current !== hostCompany.id) {
@@ -450,6 +515,10 @@ export function AopGraphProvider({
       setLastDelta(null);
       setInspectedNodeId(null);
       setForcedIntakeQuestionKey(null);
+      aiEpochRef.current += 1;
+      setWebsiteReadState(loadWebsiteRead(hostCompany.id));
+      setAiThinking(null);
+      setAiUndo(null);
     }
   }, [hostCompany]);
 
@@ -602,6 +671,197 @@ export function AopGraphProvider({
     },
     [company, scenarioId, hostCompany.id],
   );
+
+  /** The latest persist and scenario, for model answers that land after later renders. */
+  const persistRef = useRef(persistAll);
+  persistRef.current = persistAll;
+
+  const setWebsiteRead = useCallback(
+    (read: WebsiteRead | null) => {
+      setWebsiteReadState(read);
+      saveWebsiteRead(hostCompany.id, read);
+    },
+    [hostCompany.id],
+  );
+
+  /** A new company or a restart: answers still on their way belong to the old one. */
+  const forgetPendingAi = useCallback(() => {
+    aiEpochRef.current += 1;
+    setAiThinking(null);
+    setAiUndo(null);
+  }, []);
+
+  /**
+   * Asks the model what a typed line says, after the rules already applied what they read. Only
+   * fields the model quotes and reads differently are changed, with one "Đã hiểu thêm" line that
+   * can be undone; when the model and the rules agree nothing is posted.
+   */
+  const understandInBackground = useCallback(
+    (
+      text: string,
+      pre: Pick<aop.IntakeV2SessionState, 'profile' | 'facts'>,
+      artifactId: aop.ArtifactId,
+      lastQuestion?: string,
+    ) => {
+      if (!canReachServer() || !text.trim()) {
+        return;
+      }
+      const epoch = aiEpochRef.current;
+      const body: aop.AiUnderstandRequest = {
+        text: text.slice(0, 2000),
+        profile: pre.profile,
+        facts: pre.facts,
+        ...(lastQuestion ? { lastQuestion: { text: lastQuestion.slice(0, 400) } } : {}),
+      };
+      void postAi<unknown>(aiUrl(hostCompany.id, 'understand'), body, UNDERSTAND_TIMEOUT_MS).then(
+        (raw) => {
+          const understood = readUnderstanding(raw);
+          if (
+            !understood ||
+            understood.source !== 'ai' ||
+            understood.intent === 'question' ||
+            epoch !== aiEpochRef.current
+          ) {
+            return;
+          }
+          const latest = bundleRef.current;
+          const intake = latest.intakeV2;
+          const merge = mergeAiUpdates(intake, understood);
+          if (merge.phrases.length === 0) {
+            return;
+          }
+          const turns: aop.StudioChatTurn[] = [
+            ...intake.studioTurns,
+            { role: 'advisor', artifactId, text: aiUnderstoodLine(merge.phrases) },
+          ];
+          const nextCompany = aop.buildCompanyFromIntakeFacts(
+            merge.profile,
+            merge.facts,
+            tabularRowsRef.current,
+            (arch, nm) => ({ ...buildStarterForArchetype(arch, nm), id: latest.company.id }),
+            latest.company,
+          );
+          persistRef.current(
+            nextCompany,
+            latest.batches,
+            {
+              ...intake,
+              profile: merge.profile,
+              facts: merge.facts,
+              ownerProfileFields: merge.ownerProfileFields,
+              studioTurns: turns,
+            },
+            intake.scenarioId,
+            true,
+          );
+          setAiUndo({ turnIdx: turns.length - 1, merge });
+        },
+      );
+    },
+    [hostCompany.id],
+  );
+
+  /**
+   * Asks the model to answer a question from the numbers on screen. With `replaceIdx`, the
+   * template answer already shown at that turn is replaced when the model answers; without it a
+   * "đang suy nghĩ" turn waits and the template is the fallback.
+   */
+  const adviseInBackground = useCallback(
+    (input: {
+      question: string;
+      artifactId: aop.ArtifactId;
+      context: aop.AiAdviseContext;
+      fallbackText: string;
+      basis: string;
+      replaceIdx?: number;
+    }) => {
+      const epoch = aiEpochRef.current;
+      const askId = (aiAskSeqRef.current += 1);
+      const waiting = input.replaceIdx === undefined;
+      if (waiting) {
+        setAiThinking({ id: askId, artifactId: input.artifactId });
+      }
+      const body: aop.AiAdviseRequest = {
+        question: input.question.slice(0, 1000),
+        context: input.context,
+      };
+      void postAi<unknown>(aiUrl(hostCompany.id, 'advise'), body, ADVISE_TIMEOUT_MS).then((raw) => {
+        if (epoch !== aiEpochRef.current) {
+          return;
+        }
+        if (waiting) {
+          setAiThinking((cur) => (cur?.id === askId ? null : cur));
+        }
+        const advice = readAdvice(raw);
+        const fromModel = advice?.source === 'ai';
+        const latest = bundleRef.current;
+        const turns = latest.intakeV2.studioTurns;
+        let nextTurns: aop.StudioChatTurn[];
+        if (!waiting) {
+          const idx = input.replaceIdx as number;
+          const turn = turns[idx];
+          if (!fromModel || !turn || turn.text !== input.fallbackText) {
+            return;
+          }
+          nextTurns = turns.map((t, i) => (i === idx ? { ...t, text: advice.answer } : t));
+        } else {
+          nextTurns = [
+            ...turns,
+            {
+              role: 'advisor',
+              artifactId: input.artifactId,
+              text: fromModel ? advice.answer : input.fallbackText,
+              basis: input.basis,
+            },
+          ];
+        }
+        persistRef.current(
+          latest.company,
+          latest.batches,
+          { ...latest.intakeV2, studioTurns: nextTurns },
+          latest.intakeV2.scenarioId,
+          true,
+        );
+      });
+    },
+    [hostCompany.id],
+  );
+
+  const undoAiUnderstanding = useCallback(() => {
+    const note = aiUndo;
+    if (!note) {
+      return;
+    }
+    setAiUndo(null);
+    const latest = bundleRef.current;
+    const intake = latest.intakeV2;
+    const back = undoAiMerge(intake, note.merge);
+    const turns = intake.studioTurns.map((t, i) =>
+      i === note.turnIdx
+        ? { ...t, text: `Đã hoàn tác, giữ như trước: bỏ ${note.merge.phrases.join(', ')}.` }
+        : t,
+    );
+    const nextCompany = aop.buildCompanyFromIntakeFacts(
+      back.profile,
+      back.facts,
+      tabularRowsRef.current,
+      (arch, nm) => ({ ...buildStarterForArchetype(arch, nm), id: latest.company.id }),
+      latest.company,
+    );
+    persistRef.current(
+      nextCompany,
+      latest.batches,
+      {
+        ...intake,
+        profile: back.profile,
+        facts: back.facts,
+        ownerProfileFields: back.ownerProfileFields,
+        studioTurns: turns,
+      },
+      intake.scenarioId,
+      true,
+    );
+  }, [aiUndo]);
 
   const commitNext = useCallback(
     (
@@ -1260,12 +1520,14 @@ export function AopGraphProvider({
 
   const startNewIntakeReset = useCallback(() => {
     archiveCurrent();
+    forgetPendingAi();
+    setWebsiteRead(null);
     tabularRowsRef.current = null;
     setForcedIntakeQuestionKey(null);
     const freshCompany = { ...buildStarterForArchetype('manufacturing_b2b'), id: company.id };
     const freshIntake = aop.createInitialIntakeV2State(freshCompany);
     persistAll(freshCompany, [], freshIntake, 'base');
-  }, [company.id, archiveCurrent, persistAll]);
+  }, [company.id, archiveCurrent, forgetPendingAi, setWebsiteRead, persistAll]);
 
   const submitFrontDoorInput = useCallback(
     async (
@@ -1282,6 +1544,7 @@ export function AopGraphProvider({
       }
 
       archiveCurrent();
+      forgetPendingAi();
       tabularRowsRef.current = attachedFile?.tabularRows ?? null;
       setForcedIntakeQuestionKey(null);
 
@@ -1292,6 +1555,7 @@ export function AopGraphProvider({
       let nextFacts: Record<aop.FactKey, aop.FactEntry>;
       let mergedStripped = [...strippedCategories];
       let summaryConfirmed = false;
+      let read: WebsiteRead | null = null;
 
       if (frontUrl) {
         const host = aop.extractUrlHostname(frontUrl);
@@ -1308,7 +1572,8 @@ export function AopGraphProvider({
           summaryConfirmed = false;
         } else if (typeof fetch === 'function') {
           try {
-            const res = await request.authenticatedFetch(
+            // The model reads up to three pages; the server falls back to rules before this ends.
+            const res = await fetchWithDeadline(
               `/api/ceo/companies/${encodeURIComponent(hostCompany.id)}/aop/ingest`,
               {
                 method: 'POST',
@@ -1316,6 +1581,7 @@ export function AopGraphProvider({
                 credentials: 'include',
                 body: JSON.stringify({ kind: 'website', url: frontUrl }),
               },
+              WEBSITE_READ_TIMEOUT_MS,
             );
             const data = (await res.json()) as {
               ok?: boolean;
@@ -1324,6 +1590,7 @@ export function AopGraphProvider({
               profile?: aop.IntakeCompanyProfile;
               facts?: Record<aop.FactKey, aop.FactEntry>;
               strippedCategories?: string[];
+              ai?: unknown;
             };
             if (!res.ok && data.code === 'CEO_BLOCKED_URL') {
               return {
@@ -1336,6 +1603,8 @@ export function AopGraphProvider({
             if (res.ok && data.profile && data.facts) {
               nextProfile = data.profile;
               nextFacts = data.facts;
+              const meta = readWebsiteMeta(data.ai);
+              read = meta && host ? { url: frontUrl, host, meta } : null;
               if (Array.isArray(data.strippedCategories)) {
                 mergedStripped = [...new Set([...mergedStripped, ...data.strippedCategories])];
               }
@@ -1447,9 +1716,25 @@ export function AopGraphProvider({
       }
 
       persistAll(nextCompany, batches, nextIntake, 'base', true);
+      setWebsiteRead(read);
+      // The rules read the story at once; the model may read more of it a little later.
+      const story = frontUrl ? frontStory : cleaned;
+      if (knowsCompany && story.trim()) {
+        understandInBackground(story, { profile: nextProfile, facts: nextFacts }, 'today');
+      }
       return { ok: true };
     },
-    [hostCompany.id, company.id, batches, archiveCurrent, buildStudioEntryIntake, persistAll],
+    [
+      hostCompany.id,
+      company.id,
+      batches,
+      archiveCurrent,
+      forgetPendingAi,
+      setWebsiteRead,
+      understandInBackground,
+      buildStudioEntryIntake,
+      persistAll,
+    ],
   );
 
   const confirmIntakeSummary = useCallback(() => {
@@ -1891,15 +2176,29 @@ export function AopGraphProvider({
       }
       const baseIntake =
         intakeV2.stage === 'returning' ? { ...intakeV2, stage: 'studio' as const } : intakeV2;
+      const artifactId = baseIntake.activeArtifactId;
+      const userTurn: aop.StudioChatTurn = { role: 'user', artifactId, text: trimmed };
       const turnsWith = (reply: string): aop.StudioChatTurn[] => [
         ...baseIntake.studioTurns,
-        { role: 'user', artifactId: baseIntake.activeArtifactId, text: trimmed },
-        { role: 'advisor', artifactId: baseIntake.activeArtifactId, text: reply },
+        userTurn,
+        { role: 'advisor', artifactId, text: reply },
       ];
-      const fix = aop.parseCorrection(aop.stripPersonalInfo(trimmed).cleaned, {
-        profile: baseIntake.profile,
-        facts: baseIntake.facts,
-      });
+      const pre = { profile: baseIntake.profile, facts: baseIntake.facts };
+      const openQuestion = aop.getArtifactBuildPrompt(artifactId, company).question;
+      const aiOn = canReachServer();
+      const evaluated = aop.evaluateCompany(company, { scenarioId });
+      /** Rules answer first; the model answers from the same numbers the screen shows. */
+      const advise = (fallbackText: string, replaceIdx?: number) =>
+        adviseInBackground({
+          question: trimmed,
+          artifactId,
+          context: buildAdviseContext(company, evaluated, baseIntake.facts, [fallbackText]),
+          fallbackText,
+          basis: planBasis(company, scenarioId),
+          replaceIdx,
+        });
+
+      const fix = aop.parseCorrection(aop.stripPersonalInfo(trimmed).cleaned, pre);
       if (fix.changes.length > 0) {
         const fixedCompany = aop.buildCompanyFromIntakeFacts(
           fix.profile,
@@ -1922,26 +2221,21 @@ export function AopGraphProvider({
           scenarioId,
           true,
         );
+        understandInBackground(trimmed, pre, artifactId, openQuestion);
         return;
       }
-      const asked = aop.answerQuestion(
-        trimmed,
-        company,
-        aop.evaluateCompany(company, { scenarioId }),
-        baseIntake.facts,
-      );
+      const asked = aop.answerQuestion(trimmed, company, evaluated, baseIntake.facts);
       if (asked?.understood) {
+        const turns = turnsWith(asked.text);
         persistAll(
           company,
           batches,
-          {
-            ...baseIntake,
-            stage: 'studio',
-            isUserSaved: true,
-            studioTurns: turnsWith(asked.text),
-          },
+          { ...baseIntake, stage: 'studio', isUserSaved: true, studioTurns: turns },
           scenarioId,
         );
+        if (aiOn) {
+          advise(asked.text, turns.length - 1);
+        }
         return;
       }
       // A typed question with no figure in it is never an answer to the open build question.
@@ -1949,16 +2243,26 @@ export function AopGraphProvider({
         persistAll(
           company,
           batches,
-          { ...baseIntake, stage: 'studio', isUserSaved: true, studioTurns: turnsWith(asked.text) },
+          {
+            ...baseIntake,
+            stage: 'studio',
+            isUserSaved: true,
+            studioTurns: aiOn
+              ? [...baseIntake.studioTurns, userTurn]
+              : turnsWith(asked.text),
+          },
           scenarioId,
         );
+        if (aiOn) {
+          advise(asked.text);
+        }
         return;
       }
       const mutated = aop.interpretStudioChatMessage(
         {
           company,
           scenarioId,
-          activeArtifactId: baseIntake.activeArtifactId,
+          activeArtifactId: artifactId,
           artifacts: baseIntake.artifacts,
           studioTurns: baseIntake.studioTurns,
           showGoalSeekCard: baseIntake.showGoalSeekCard,
@@ -1972,6 +2276,12 @@ export function AopGraphProvider({
         !asked.understood &&
         lastTurn?.role === 'advisor' &&
         lastTurn.text.startsWith(aop.SUMMARY_READBACK_PREFIX);
+      let studioTurns = mutated.studioTurns;
+      if (readSummaryBack) {
+        studioTurns = aiOn
+          ? mutated.studioTurns.slice(0, -1)
+          : [...mutated.studioTurns.slice(0, -1), { ...lastTurn, text: asked.text }];
+      }
       persistAll(
         mutated.company,
         batches,
@@ -1984,16 +2294,27 @@ export function AopGraphProvider({
           stage: 'studio',
           isUserSaved: true,
           artifacts: mutated.artifacts,
-          studioTurns: readSummaryBack
-            ? [...mutated.studioTurns.slice(0, -1), { ...lastTurn, text: asked.text }]
-            : mutated.studioTurns,
+          studioTurns,
           showGoalSeekCard: mutated.showGoalSeekCard,
           scenarioId: mutated.scenarioId,
         },
         mutated.scenarioId,
       );
+      if (readSummaryBack && aiOn) {
+        advise(asked.text);
+        return;
+      }
+      understandInBackground(trimmed, pre, artifactId, openQuestion);
     },
-    [company, scenarioId, batches, intakeV2, persistAll],
+    [
+      company,
+      scenarioId,
+      batches,
+      intakeV2,
+      persistAll,
+      adviseInBackground,
+      understandInBackground,
+    ],
   );
 
   const confirmActiveStudioArtifact = useCallback(() => {
@@ -2155,6 +2476,10 @@ export function AopGraphProvider({
       fileWouldReplaceCompany,
       previousVersion,
       restorePreviousVersion,
+      websiteRead,
+      aiThinking: aiThinking ? { artifactId: aiThinking.artifactId } : null,
+      aiUndoTurn: aiUndo?.turnIdx ?? null,
+      undoAiUnderstanding,
     }),
     [
       company,
@@ -2214,6 +2539,10 @@ export function AopGraphProvider({
       fileWouldReplaceCompany,
       previousVersion,
       restorePreviousVersion,
+      websiteRead,
+      aiThinking,
+      aiUndo,
+      undoAiUnderstanding,
     ],
   );
 

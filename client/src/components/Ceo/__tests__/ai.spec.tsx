@@ -1,0 +1,439 @@
+import { MemoryRouter } from 'react-router-dom';
+import { aop, request } from 'librechat-data-provider';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { CeoCompany } from 'librechat-data-provider';
+import {
+  THINKING_TEXT,
+  WEBSITE_READ_TIMEOUT_MS,
+  pageName,
+  scaleText,
+  revenueLead,
+  undoAiMerge,
+  mergeAiUpdates,
+  fetchWithDeadline,
+  aiUnderstoodLine,
+  readingStepIndex,
+  buildAdviseContext,
+} from '../aop/ai';
+import { CeoChatIntakeStudio } from '../intake';
+import { AopGraphProvider } from '../aop';
+import { CeoProvider } from '../context';
+
+jest.mock('~/hooks', () => ({
+  useLocalize: () => (key: string) => key,
+  useAuthContext: () => ({ logout: jest.fn() }),
+}));
+
+jest.mock('~/data-provider', () => ({
+  useCeoThreadsQuery: () => ({ data: { items: [] } }),
+  useCeoDocsQuery: () => ({ data: { items: [] } }),
+}));
+
+const COMPOSER = 'Dán website, gửi file, hoặc kể về công ty anh/chị';
+const STUDIO_INPUT = 'Nhắn quân sư chỉnh số liệu hoặc hỏi dò mục tiêu';
+
+const host: CeoCompany = {
+  id: '65f000000000000000000077',
+  name: 'Công ty thử',
+  industry: 'manufacturing',
+  region: 'TP.HCM',
+  headcount: 20,
+  revenueLastYear: 10_000_000_000,
+  cashOnHand: 1_000_000_000,
+  monthlyFixedCost: 200_000_000,
+  description: '',
+  roles: [],
+  createdAt: '2026-12-09T00:00:00.000Z',
+  updatedAt: '2026-12-09T00:00:00.000Z',
+};
+
+const TVP_META: aop.AiWebsiteMeta = {
+  model: 'gpt-6.2-astra',
+  evidence: [
+    { field: 'industry', quote: 'chuyên sản xuất nhân bánh mì và pate' },
+    { field: 'customers', quote: 'cung cấp cho hơn 2.000 tiệm bánh mì' },
+    { field: 'location', quote: 'Nhà máy tại Bình Dương' },
+  ],
+  pagesRead: ['https://tvpfood.com/', 'https://tvpfood.com/gioi-thieu'],
+  sectorId: 'food_processing',
+  products: ['Pate', 'Chà bông'],
+  scaleHints: [{ kind: 'staff', value: 130, floor: true, quote: 'đội ngũ 130+ nhân viên' }],
+};
+
+function tvpIngest(meta: aop.AiWebsiteMeta | null) {
+  const facts = aop.makeEmptyFacts('Công nợ khách chưa thu', 'tấn');
+  facts.name = { ...facts.name, value: 'TVP Food', source: 'Từ website công khai' };
+  facts.staff = {
+    ...facts.staff,
+    value: 130,
+    source: 'Từ website công khai, trang nêu 130+ (mức tối thiểu)',
+  };
+  return {
+    ok: true,
+    profile: {
+      archetype: 'manufacturing_b2b',
+      sourceInput: 'tvpfood.com',
+      isSimulatedWebsite: false,
+      unreachableUrl: false,
+      name: 'TVP Food',
+      industry: 'Xưởng nhân bánh mì',
+      products: 'Pate, Chà bông',
+      channels: 'Bán sỉ cho tiệm bánh mì',
+      customers: 'Tiệm bánh mì',
+      location: 'Bình Dương',
+      unitName: 'tấn',
+      wcLabel: 'Công nợ khách chưa thu',
+    },
+    facts,
+    strippedCategories: [],
+    ...(meta ? { ai: meta } : {}),
+  };
+}
+
+type Route = (url: string, body: Record<string, unknown>) => unknown | Promise<unknown>;
+
+/** Routes the provider's server calls; anything unrouted answers 404 like a server without AI. */
+function mockServer(routes: Record<string, Route>) {
+  const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
+  (global as unknown as { fetch: unknown }).fetch = jest.fn();
+  jest.spyOn(request, 'authenticatedFetch').mockImplementation(async (url, init) => {
+    const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+    calls.push({ url, body });
+    const key = Object.keys(routes).find((k) => url.endsWith(k));
+    if (!key || init?.method !== 'POST') {
+      return { ok: false, status: 404, json: async () => ({}) } as Response;
+    }
+    const payload = await routes[key](url, body);
+    return { ok: true, status: 200, json: async () => payload } as Response;
+  });
+  return calls;
+}
+
+function renderApp() {
+  return render(
+    <MemoryRouter initialEntries={['/chat']}>
+      <CeoProvider
+        company={host}
+        mode="demo"
+        askAdvisor={jest.fn()}
+        attachFile={jest.fn()}
+        theme="light"
+        setTheme={jest.fn()}
+        toggleTheme={jest.fn()}
+      >
+        <AopGraphProvider hostCompany={host}>
+          <CeoChatIntakeStudio />
+        </AopGraphProvider>
+      </CeoProvider>
+    </MemoryRouter>,
+  );
+}
+
+function sendFrontDoor(text: string) {
+  const composer = screen.getByLabelText(COMPOSER);
+  fireEvent.change(composer, { target: { value: text } });
+  fireEvent.keyDown(composer, { key: 'Enter' });
+}
+
+function typeInStudio(text: string) {
+  const input = screen.getByLabelText(STUDIO_INPUT);
+  fireEvent.change(input, { target: { value: text } });
+  fireEvent.submit(input.closest('form') as HTMLFormElement);
+}
+
+/** A promise the test resolves by hand, to hold a model answer back until the rules have shown. */
+function deferred<T>() {
+  let resolve: (v: T) => void = () => undefined;
+  const promise = new Promise<T>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
+
+afterEach(() => {
+  jest.restoreAllMocks();
+  jest.useRealTimers();
+  delete (global as unknown as { fetch?: unknown }).fetch;
+  window.localStorage.clear();
+});
+
+describe('AI update merge (rules first, AI later, undo)', () => {
+  const base = () => {
+    const facts = aop.makeEmptyFacts();
+    facts.staff = { ...facts.staff, value: 40, source: 'Anh/chị sửa' };
+    facts.revenue = { ...facts.revenue, value: 20, source: aop.INDUSTRY_ESTIMATE_SOURCE };
+    const profile = { ...tvpIngest(null).profile, customers: 'Đại lý' } as aop.IntakeCompanyProfile;
+    return { profile, facts, ownerProfileFields: [] as aop.OwnerProfileField[] };
+  };
+
+  it('changes only what the model reads differently, and says it in one line', () => {
+    const merged = mergeAiUpdates(base(), {
+      intent: 'story',
+      updates: [
+        { key: 'staff', value: 45, quote: '45 người' },
+        { key: 'revenue', value: 28, quote: '28 tỷ' },
+        { key: 'customers', value: 'tiệm bánh mì', quote: 'tiệm bánh mì' },
+      ],
+    });
+    expect(merged.facts.staff.value).toBe(45);
+    expect(merged.facts.revenue).toMatchObject({ value: 28, source: aop.AI_UNDERSTAND_SOURCE });
+    expect(merged.profile.customers).toBe('tiệm bánh mì');
+    expect(merged.ownerProfileFields).toContain('customers');
+    expect(aiUnderstoodLine(merged.phrases)).toBe(
+      'Đã hiểu thêm: 45 người, doanh thu năm trước 28 tỷ và khách chính là tiệm bánh mì.',
+    );
+  });
+
+  it('says nothing when the model agrees with the rules', () => {
+    const merged = mergeAiUpdates(base(), {
+      intent: 'answer',
+      updates: [
+        { key: 'staff', value: 40, quote: '40 người' },
+        { key: 'customers', value: 'đại lý', quote: 'đại lý' },
+      ],
+    });
+    expect(merged.phrases).toEqual([]);
+    expect(aiUnderstoodLine(merged.phrases)).toBe('');
+  });
+
+  it('a correction is labelled as the owner fixing it; 450 triệu reads in triệu', () => {
+    const merged = mergeAiUpdates(base(), {
+      intent: 'correction',
+      updates: [{ key: 'cash', value: 0.45, quote: '450 triệu' }],
+    });
+    expect(merged.facts.cash.source).toBe(aop.CORRECTION_SOURCE);
+    expect(merged.phrases).toEqual(['tiền mặt đang có 450 triệu']);
+  });
+
+  it('undo restores what the model changed but keeps a field the owner changed since', () => {
+    const start = base();
+    const merged = mergeAiUpdates(start, {
+      intent: 'story',
+      updates: [
+        { key: 'staff', value: 45, quote: '45 người' },
+        { key: 'customers', value: 'tiệm bánh mì', quote: 'tiệm bánh mì' },
+      ],
+    });
+    const later = {
+      ...merged,
+      facts: { ...merged.facts, staff: { ...merged.facts.staff, value: 50, source: 'Anh/chị nhập' } },
+    };
+    const back = undoAiMerge(later, merged);
+    expect(back.profile.customers).toBe('Đại lý');
+    expect(back.facts.staff.value).toBe(50);
+    expect(back.ownerProfileFields).not.toContain('customers');
+    expect(back.restored).toBe(1);
+  });
+});
+
+describe('advise context and website helpers', () => {
+  it('sends the engine numbers formatted exactly as the screen shows them', () => {
+    const company = aop.buildPreset('phu-an');
+    const result = aop.evaluateCompany(company, { scenarioId: 'base' });
+    const facts = aop.makeEmptyFacts();
+    facts.revenue = { ...facts.revenue, value: 186.4, source: 'Anh/chị nhập' };
+    const ctx = buildAdviseContext(company, result, facts, ['Lãi ròng âm vì chi phí cao.']);
+    expect(ctx.numbers).toContainEqual({
+      label: 'Lãi ròng năm kế hoạch',
+      text: aop.fmtMoney(result.get('pl.net')),
+    });
+    expect(ctx.numbers).toContainEqual({ label: 'Doanh thu năm trước', text: '186,4 tỷ' });
+    expect(ctx.sources).toContain('Doanh thu năm trước: Anh/chị nhập');
+    expect(ctx.trace).toContain('Lãi ròng âm vì chi phí cao.');
+    expect(aop.AiAdviseRequestSchema.safeParse({ question: 'Vì sao?', context: ctx }).success).toBe(
+      true,
+    );
+  });
+
+  it('a staff floor reads as a floor and pages read by their role', () => {
+    expect(scaleText({ kind: 'staff', value: 130, floor: true, quote: '130+' })).toBe(
+      'trang nêu hơn 130 người',
+    );
+    expect(pageName('https://tvpfood.com/')).toBe('trang chủ');
+    expect(pageName('https://tvpfood.com/gioi-thieu')).toBe('trang giới thiệu');
+    expect(pageName('https://tvpfood.com/san-pham/pate')).toBe('trang sản phẩm');
+    expect(readingStepIndex(0)).toBe(0);
+    expect(readingStepIndex(15)).toBe(2);
+  });
+
+  it('frames the first money question by what was read, without a figure from the site', () => {
+    const { profile, facts } = tvpIngest(TVP_META);
+    const lead = revenueLead(
+      profile as aop.IntakeCompanyProfile,
+      { ...facts, revenue: { ...facts.revenue, value: 85, source: aop.INDUSTRY_ESTIMATE_SOURCE } },
+      TVP_META,
+    );
+    expect(lead).toBe(
+      'Xưởng nhân bánh mì cỡ hơn 130 người thường có doanh thu năm quanh 85 tỷ theo mức ngành, đang dùng tạm. Trang web không nêu số tiền nào, anh/chị cho biết doanh thu năm trước khoảng bao nhiêu?',
+    );
+  });
+
+  it('gives up on a website read after 90 seconds', async () => {
+    jest.useFakeTimers();
+    (global as unknown as { fetch: unknown }).fetch = jest.fn();
+    jest.spyOn(request, 'authenticatedFetch').mockImplementation(
+      (_url, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+        }),
+    );
+    const pending = fetchWithDeadline('/x', { method: 'POST' }, WEBSITE_READ_TIMEOUT_MS);
+    const settled = jest.fn();
+    pending.catch(settled);
+    await act(async () => {
+      jest.advanceTimersByTime(WEBSITE_READ_TIMEOUT_MS - 1);
+    });
+    expect(settled).not.toHaveBeenCalled();
+    await act(async () => {
+      jest.advanceTimersByTime(1);
+    });
+    expect(settled).toHaveBeenCalled();
+  });
+});
+
+describe('the client with the model behind it', () => {
+  jest.setTimeout(60000);
+
+  it('shows which page is being read, then each field with its quote from the page', async () => {
+    const ingest = deferred<unknown>();
+    mockServer({ '/aop/ingest': () => ingest.promise });
+    renderApp();
+    sendFrontDoor('tvpfood.com');
+
+    expect(
+      await screen.findByText(/Đang đọc trang chủ tvpfood\.com/, { selector: '.ci-reading-now' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Đang đọc/ })).toBeDisabled();
+
+    await act(async () => {
+      ingest.resolve(tvpIngest(TVP_META));
+    });
+    const understood = await screen.findByRole('region', { name: /^App đang hiểu về TVP Food/ });
+    expect(understood).toHaveTextContent('trang nêu hơn 130 người');
+    expect(understood).toHaveTextContent('từ website (AI đọc)');
+    expect(understood).toHaveTextContent('Đã đọc trang chủ, trang giới thiệu của tvpfood.com');
+    expect(understood).not.toHaveTextContent('đoán từ website');
+
+    const customers = understood.querySelector('[data-item="customers"]') as HTMLElement;
+    expect(within(customers).getByText('Căn cứ trên trang')).toBeInTheDocument();
+    expect(customers).toHaveTextContent('cung cấp cho hơn 2.000 tiệm bánh mì');
+    const staff = understood.querySelector('[data-item="staff"]') as HTMLElement;
+    expect(staff).toHaveTextContent('đội ngũ 130+ nhân viên');
+
+    // The first money question is framed by what the site said; no money came from the site.
+    expect(
+      screen.getByText(/^Xưởng nhân bánh mì cỡ hơn 130 người thường có doanh thu năm quanh/),
+    ).toBeInTheDocument();
+  });
+
+  it('says plainly when the quick reader was used instead of the model', async () => {
+    mockServer({ '/aop/ingest': () => tvpIngest({ ...TVP_META, model: 'rules' }) });
+    renderApp();
+    sendFrontDoor('tvpfood.com');
+    const understood = await screen.findByRole('region', { name: /^App đang hiểu về TVP Food/ });
+    expect(understood).toHaveTextContent('bộ đọc nhanh');
+    expect(understood).toHaveTextContent('đoán từ website');
+    expect(understood).not.toHaveTextContent('AI đọc');
+  });
+
+  it('falls back to the description form when the read fails or times out', async () => {
+    mockServer({
+      '/aop/ingest': () => {
+        throw new Error('aborted');
+      },
+    });
+    renderApp();
+    sendFrontDoor('tvpfood.com');
+    expect(await screen.findByText(/Mục đang hỏi|Lưu mô tả/)).toBeInTheDocument();
+    expect(screen.queryByText(/Đang đọc trang chủ/)).not.toBeInTheDocument();
+  });
+
+  it('applies the rules at once, then adds what the model read with an undo', async () => {
+    const understand = deferred<unknown>();
+    const calls = mockServer({ '/aop/understand': () => understand.promise });
+    renderApp();
+    sendFrontDoor('Cơ khí Minh Hùng ở Hải Phòng, gia công chi tiết máy. Xưởng khoảng 30 người.');
+    await screen.findByLabelText(STUDIO_INPUT);
+    await waitFor(() => expect(calls.some((c) => c.url.endsWith('/aop/understand'))).toBe(true));
+    // The story's own understanding call resolves with nothing new.
+    await act(async () => {
+      understand.resolve({ intent: 'story', updates: [], source: 'ai' });
+    });
+
+    const second = deferred<unknown>();
+    mockServer({ '/aop/understand': () => second.promise });
+    typeInStudio('Sửa lại: xưởng 45 người, khách chính là các nhà máy ô tô');
+    expect(await screen.findByText(/Đã đổi số nhân sự (từ .+ )?thành 45 người/)).toBeInTheDocument();
+
+    await act(async () => {
+      second.resolve({
+        intent: 'correction',
+        updates: [
+          { key: 'staff', value: 45, quote: 'xưởng 45 người' },
+          { key: 'customers', value: 'các nhà máy ô tô', quote: 'các nhà máy ô tô' },
+          { key: 'revenue', value: 28, quote: '28 tỷ' },
+        ],
+        source: 'ai',
+      });
+    });
+    // Staff and customers were already applied by the rules, so only the new figure is named.
+    expect(await screen.findByText('Đã hiểu thêm: doanh thu năm trước 28 tỷ.')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Hoàn tác phần hiểu thêm này' }));
+    expect(await screen.findByText(/^Đã hoàn tác, giữ như trước/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Hoàn tác phần hiểu thêm này' })).toBeNull();
+  });
+
+  it('shows the template answer to a why question at once and replaces it with the model answer', async () => {
+    const advise = deferred<unknown>();
+    const calls = mockServer({ '/aop/advise': () => advise.promise });
+    renderApp();
+    sendFrontDoor('Cơ khí Minh Hùng ở Hải Phòng, gia công chi tiết máy. Xưởng khoảng 30 người.');
+    await screen.findByLabelText(STUDIO_INPUT);
+
+    typeInStudio('Khấu hao và lãi vay lấy từ đâu ra?');
+    expect(await screen.findByText(/gồm khấu hao tài sản hiện có/)).toBeInTheDocument();
+    const sent = calls.find((c) => c.url.endsWith('/aop/advise'));
+    expect(sent?.body.question).toBe('Khấu hao và lãi vay lấy từ đâu ra?');
+    expect(
+      aop.AiAdviseRequestSchema.safeParse(sent?.body).success,
+    ).toBe(true);
+
+    await act(async () => {
+      advise.resolve({
+        answer: 'Khấu hao lấy theo tài sản đang có; lãi vay theo dư nợ. Nên xem tiếp bảng dòng tiền.',
+        source: 'ai',
+      });
+    });
+    expect(await screen.findByText(/lãi vay theo dư nợ/)).toBeInTheDocument();
+    expect(screen.queryByText(/gồm khấu hao tài sản hiện có/)).not.toBeInTheDocument();
+  });
+
+  it('a question the rules cannot answer waits with a short thinking turn, then the model answers', async () => {
+    const advise = deferred<unknown>();
+    mockServer({ '/aop/advise': () => advise.promise });
+    renderApp();
+    sendFrontDoor('Cơ khí Minh Hùng ở Hải Phòng, gia công chi tiết máy. Xưởng khoảng 30 người.');
+    await screen.findByLabelText(STUDIO_INPUT);
+
+    typeInStudio('Có nên mua thêm một máy cắt laser không?');
+    expect(await screen.findByText(THINKING_TEXT)).toBeInTheDocument();
+    expect(screen.queryByText(/Tôi chưa hiểu câu hỏi này/)).not.toBeInTheDocument();
+
+    await act(async () => {
+      advise.resolve({ answer: 'Chưa nên, tiền đủ chi còn mỏng. Nên xem tiếp bảng dòng tiền.', source: 'ai' });
+    });
+    expect(await screen.findByText(/Chưa nên, tiền đủ chi còn mỏng/)).toBeInTheDocument();
+    expect(screen.queryByText(THINKING_TEXT)).not.toBeInTheDocument();
+  });
+
+  it('when the model is not there the template answer comes back instead of the thinking turn', async () => {
+    mockServer({});
+    renderApp();
+    sendFrontDoor('Cơ khí Minh Hùng ở Hải Phòng, gia công chi tiết máy. Xưởng khoảng 30 người.');
+    await screen.findByLabelText(STUDIO_INPUT);
+    typeInStudio('Thời tiết Hà Nội cuối tuần thế nào?');
+    expect(await screen.findByText(/Tôi chưa hiểu câu hỏi này/)).toBeInTheDocument();
+    expect(screen.queryByText(THINKING_TEXT)).not.toBeInTheDocument();
+  });
+});

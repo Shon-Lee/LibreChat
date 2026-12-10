@@ -119,7 +119,7 @@ describe('CEO OS Chat-First Intake v2 API layer (0-value preservation, SSRF & PI
       'gaithanh.example.com, công ty tôi bán tiêu, 12 người',
       fakeFetch,
     );
-    expect(seen).toEqual(['https://gaithanh.example.com']);
+    expect(seen).toEqual(['https://gaithanh.example.com/']);
     expect(res.ok).toBe(true);
     if (res.ok) {
       expect(res.profile.unreachableUrl).toBe(false);
@@ -163,7 +163,7 @@ describe('CEO OS Chat-First Intake v2 API layer (0-value preservation, SSRF & PI
       }) as unknown as typeof fetch;
       const res = await inspectPublicWebsiteForIntake('tvpfood.example.com', fakeFetch);
       expect(calls.map((c) => c.url)).toEqual([
-        'https://tvpfood.example.com',
+        'https://tvpfood.example.com/',
         'https://www.tvpfood.example.com/vi',
       ]);
       expect(calls.every((c) => c.redirect === 'manual')).toBe(true);
@@ -181,7 +181,7 @@ describe('CEO OS Chat-First Intake v2 API layer (0-value preservation, SSRF & PI
         return redirect('http://localhost:8080/admin');
       }) as unknown as typeof fetch;
       const res = await inspectPublicWebsiteForIntake('tvpfood.example.com', fakeFetch);
-      expect(seen).toEqual(['https://tvpfood.example.com']);
+      expect(seen).toEqual(['https://tvpfood.example.com/']);
       expect(res.ok).toBe(false);
       if (!res.ok) {
         expect(res.code).toBe('CEO_BLOCKED_URL');
@@ -192,7 +192,8 @@ describe('CEO OS Chat-First Intake v2 API layer (0-value preservation, SSRF & PI
       let n = 0;
       const fakeFetch = (async () => redirect(`https://hop${++n}.example.com/`)) as unknown as typeof fetch;
       const res = await inspectPublicWebsiteForIntake('tvpfood.example.com', fakeFetch);
-      expect(n).toBe(4);
+      // Three redirects plus the final hop per address, for the address itself and its www twin.
+      expect(n).toBe(8);
       expect(res.ok).toBe(true);
       if (res.ok) {
         expect(res.profile.unreachableUrl).toBe(true);

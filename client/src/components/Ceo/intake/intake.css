@@ -1980,3 +1980,84 @@
 .cos .ci-understood-value {
   font-weight: 650;
 }
+
+/* Website reading: the step the server is on while the owner waits, never a bare spinner. */
+.cos .ci-reading {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--ci-line);
+  background: var(--ci-well);
+  font-size: 13px;
+}
+
+.cos .ci-reading-now {
+  margin: 0;
+  font-weight: 650;
+  color: var(--ci-ink);
+}
+
+.cos .ci-reading-time,
+.cos .ci-reading-hint {
+  color: var(--ci-muted);
+  font-weight: 400;
+}
+
+.cos .ci-reading-hint {
+  margin: 0;
+  font-size: 12px;
+}
+
+.cos .ci-reading-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding-left: 18px;
+  color: var(--ci-faint);
+}
+
+.cos .ci-reading-step[data-state='done'] {
+  color: var(--ci-good);
+}
+
+.cos .ci-reading-step[data-state='now'] {
+  color: var(--ci-ink);
+}
+
+/* "Căn cứ trên trang": the sentence the website reader took a field from. */
+.cos .ci-understood-pages {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--ci-muted);
+}
+
+.cos .ci-evidence {
+  flex-basis: 100%;
+  font-size: 12.5px;
+  color: var(--ci-muted);
+}
+
+.cos .ci-evidence > summary {
+  cursor: pointer;
+  width: fit-content;
+}
+
+.cos .ci-evidence > summary:focus-visible {
+  outline: 2px solid var(--ci-pri);
+  outline-offset: 2px;
+}
+
+.cos .ci-evidence-quote {
+  display: block;
+  margin: 4px 0 0;
+  padding-left: 10px;
+  border-left: 2px solid var(--ci-line-strong);
+  color: var(--ci-ink);
+}
+
+.cos .ci-turn-thinking {
+  color: var(--ci-muted);
+}

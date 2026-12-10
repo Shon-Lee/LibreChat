@@ -288,6 +288,113 @@ const htmlShell = `<!DOCTYPE html>
   </body>
 </html>`;
 
+/**
+ * Stand-ins for the edge model (W7's /aop/understand, /aop/advise and the website reader's `ai`
+ * evidence), so the client's rules-first, model-later flow can be driven without a real model.
+ * They are off unless CEO_PREVIEW_AI=1, so the default server answers as one without a model (no AI
+ * routes, tvpfood.com unreachable); CEO_PREVIEW_AI_DELAY_MS holds each model answer back.
+ */
+const AI_DELAY_MS = Number(process.env.CEO_PREVIEW_AI_DELAY_MS || 0);
+const AI_ON = process.env.CEO_PREVIEW_AI === '1';
+const waitForModel = () => new Promise((resolve) => setTimeout(resolve, AI_DELAY_MS));
+
+const TVP_FOOD = {
+  profile: {
+    archetype: 'manufacturing_b2b',
+    isSimulatedWebsite: false,
+    unreachableUrl: false,
+    name: 'TVP Food',
+    industry: 'Xưởng nhân bánh mì',
+    products: 'Pate, Chà bông',
+    channels: 'Bán sỉ cho tiệm bánh mì',
+    customers: 'Tiệm bánh mì',
+    location: 'Bình Dương',
+    unitName: 'tấn',
+    wcLabel: 'Công nợ khách chưa thu',
+  },
+  ai: {
+    model: 'gpt-6.2-astra',
+    evidence: [
+      { field: 'industry', quote: 'chuyên sản xuất nhân bánh mì và pate' },
+      { field: 'products', quote: 'Pate, chà bông, xúc xích tươi' },
+      { field: 'customers', quote: 'cung cấp cho hơn 2.000 tiệm bánh mì' },
+      { field: 'channels', quote: 'giao sỉ tận tiệm mỗi sáng' },
+      { field: 'location', quote: 'Nhà máy tại Bình Dương' },
+    ],
+    pagesRead: ['https://tvpfood.com/', 'https://tvpfood.com/gioi-thieu', 'https://tvpfood.com/san-pham'],
+    sectorId: 'food_processing',
+    products: ['Pate', 'Chà bông'],
+    scaleHints: [{ kind: 'staff', value: 130, floor: true, quote: 'đội ngũ 130+ nhân viên' }],
+  },
+};
+
+function tvpFoodIngest(rawUrl) {
+  const facts = aop.makeEmptyFacts(TVP_FOOD.profile.wcLabel, TVP_FOOD.profile.unitName);
+  facts.name = { ...facts.name, value: 'TVP Food', source: 'Từ website công khai' };
+  facts.staff = { ...facts.staff, value: 130, source: 'Từ website công khai, trang nêu 130+ (mức tối thiểu)' };
+  return {
+    ok: true,
+    profile: { ...TVP_FOOD.profile, sourceInput: rawUrl },
+    facts,
+    strippedCategories: [],
+    ai: TVP_FOOD.ai,
+  };
+}
+
+const VI_TENS = { 'hai mươi': 20, 'ba mươi': 30, 'bốn mươi': 40, 'năm mươi': 50 };
+const VI_UNITS = { mốt: 1, hai: 2, ba: 3, bốn: 4, lăm: 5, năm: 5, sáu: 6, bảy: 7, tám: 8, chín: 9 };
+
+/** Reads a figure written in words ("hai mươi tám tỷ"), which the rules do not. */
+function wordsBillions(text) {
+  const m = text.match(/((?:hai|ba|bốn|năm) mươi)(?: (mốt|hai|ba|bốn|lăm|năm|sáu|bảy|tám|chín))? tỷ/u);
+  if (!m) return null;
+  return { value: VI_TENS[m[1]] + (m[2] ? VI_UNITS[m[2]] : 0), quote: m[0] };
+}
+
+function mockUnderstand(body) {
+  const text = typeof body.text === 'string' ? body.text : '';
+  const lower = text.toLowerCase();
+  const updates = [];
+  const staff = text.match(/(\d+)\s*người/u);
+  if (staff) updates.push({ key: 'staff', value: Number(staff[1]), quote: staff[0] });
+  const revenue = wordsBillions(lower) || (() => {
+    const m = lower.match(/(?:doanh thu|bán được|làm được)[^\d]{0,20}(\d+(?:[.,]\d+)?)\s*tỷ/u);
+    return m ? { value: Number(m[1].replace(',', '.')), quote: m[0] } : null;
+  })();
+  if (revenue) updates.push({ key: 'revenue', value: revenue.value, quote: revenue.quote });
+  const customers = text.match(/khách (?:chính )?là ([^,.;]+)/u);
+  if (customers) updates.push({ key: 'customers', value: customers[1].trim(), quote: customers[1].trim() });
+  const intent = /\?\s*$/.test(text)
+    ? 'question'
+    : /(sửa|nhầm|không phải)/u.test(lower)
+      ? 'correction'
+      : body.lastQuestion
+        ? 'answer'
+        : 'story';
+  return { intent, updates, source: 'ai' };
+}
+
+function mockAdvise(body) {
+  const numbers = Array.isArray(body?.context?.numbers) ? body.context.numbers : [];
+  const pick = (label) => numbers.find((n) => n.label === label)?.text;
+  const question = typeof body?.question === 'string' ? body.question.toLowerCase() : '';
+  const net = pick('Lãi ròng năm kế hoạch');
+  const gross = pick('Lãi gộp năm kế hoạch');
+  const opex = pick('Chi phí vận hành năm kế hoạch');
+  const runway = pick('Tiền đủ chi thấp nhất');
+  if (/(vì sao|tại sao)/u.test(question) && net && gross && opex) {
+    return {
+      answer: `Lãi ròng năm kế hoạch là ${net} vì lãi gộp ${gross} phải gánh chi phí vận hành ${opex}, còn lại mới trừ khấu hao, lãi vay và thuế. Muốn lãi ròng lên, chỗ dễ đổi nhất là chi phí vận hành. Nên xem tiếp bảng chi phí vận hành.`,
+      source: 'ai',
+    };
+  }
+  const base = runway ? `Tháng mỏng nhất tiền chỉ đủ chi ${runway}.` : 'Bộ số hiện chưa đủ để trả lời chắc.';
+  return {
+    answer: `${base} Một khoản mua lớn nên đợi đến khi tiền đủ chi trên hai tháng, hoặc trả góp để không dồn vào một tháng. Nên xem tiếp bảng dòng tiền theo tháng.`,
+    source: 'ai',
+  };
+}
+
 function readBody(req) {
   return new Promise((resolve, reject) => {
     const chunks = [];
@@ -343,7 +450,7 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  const aopMatch = urlPath.match(/^\/api\/ceo\/companies\/([^/]+)\/aop(\/(ingest|override))?$/);
+  const aopMatch = urlPath.match(/^\/api\/ceo\/companies\/([^/]+)\/aop(\/(ingest|override|understand|advise))?$/);
   if (aopMatch) {
     const companyId = decodeURIComponent(aopMatch[1]);
     const sub = aopMatch[3] || '';
@@ -386,6 +493,18 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    if (sub === 'understand' && method === 'POST' && AI_ON) {
+      await waitForModel();
+      sendJson(res, 200, mockUnderstand(body));
+      return;
+    }
+
+    if (sub === 'advise' && method === 'POST' && AI_ON) {
+      await waitForModel();
+      sendJson(res, 200, mockAdvise(body));
+      return;
+    }
+
     if (sub === 'ingest' && method === 'POST') {
       if (body.kind === 'website') {
         const rawUrl = typeof body.url === 'string' ? body.url.trim() : '';
@@ -396,6 +515,11 @@ const server = http.createServer(async (req, res) => {
         }
         if (host === 'localhost' || host === '127.0.0.1' || host.endsWith('.local') || host.startsWith('10.') || host.startsWith('192.168.')) {
           sendJson(res, 400, { code: 'CEO_BLOCKED_URL', message: 'Địa chỉ mạng nội bộ hoặc máy chủ riêng tư không được phép đọc.' });
+          return;
+        }
+        if (AI_ON && (host === 'tvpfood.com' || host === 'www.tvpfood.com')) {
+          await waitForModel();
+          sendJson(res, 200, tvpFoodIngest(rawUrl));
           return;
         }
         const demo = aop.DEMO_WEBSITE_PROFILES[host];
@@ -536,6 +660,8 @@ const server = http.createServer(async (req, res) => {
       sendJson(res, 400, { code: 'CEO_UNSUPPORTED_ACTION', message: 'Thao tác không hỗ trợ.' });
       return;
     }
+    sendJson(res, 404, { code: 'CEO_NOT_FOUND', message: 'Không có.' });
+    return;
   }
 
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });

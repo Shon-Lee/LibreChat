@@ -34,6 +34,10 @@ export function guessedFacts(facts: Record<aop.FactKey, aop.FactEntry>): NumberF
 
 interface FactAskProps {
   factKey: NumberFact;
+  /** Replaces the standard question, e.g. one framed by what the website said. */
+  question?: string;
+  /** Keeps the input id unique when the same fact is asked in two places at once. */
+  askId?: string;
   step?: string;
   onDone?: () => void;
   unknownLabel?: string;
@@ -46,6 +50,8 @@ interface FactAskProps {
 /** Asks one base fact inline: pick a range (kept as a range) or type the exact figure. */
 export function FactAsk({
   factKey,
+  question,
+  askId,
   step,
   onDone,
   unknownLabel,
@@ -69,9 +75,9 @@ export function FactAsk({
   );
   return (
     <AskNumber
-      id={factKey}
+      id={askId ?? factKey}
       step={step}
-      question={spec.title}
+      question={question ?? spec.title}
       why={spec.hint}
       placeholder={spec.placeholder}
       chips={chips}

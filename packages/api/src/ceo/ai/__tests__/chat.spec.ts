@@ -51,6 +51,13 @@ describe('understandMessage', () => {
     }
   });
 
+  it('rules fallback reads monthly sales as yearly revenue and role nouns as staff', async () => {
+    const out = await understandMessage(undefined, reqOf('mỗi tháng bán khoảng 300 triệu, có 15 giáo viên'));
+    expect(out.source).toBe('rules');
+    expect(out.updates.find((u) => u.key === 'revenue')?.value).toBeCloseTo(3.6, 3);
+    expect(out.updates.find((u) => u.key === 'staff')?.value).toBe(15);
+  });
+
   it('reads a bare answer to the question just asked', async () => {
     const out = await understandMessage(undefined, reqOf('1,5 tỷ', 'revenue'));
     expect(out).toMatchObject({ intent: 'answer', source: 'rules' });

@@ -4,11 +4,19 @@ import { Paperclip, ArrowRight, FileSpreadsheet, X } from 'lucide-react';
 import type { AttachedIntakeFilePayload } from '../aop';
 import { BrandButton, isComposing } from './parts';
 import { useResetGuard } from './ResetGuard';
+import { ReadingProgress } from './Website';
 import { readIntakeFile } from './files';
 import { useAopGraph } from '../aop';
 
 const SAMPLE_STORY =
   'Chuỗi cửa hàng gia dụng Minh Tâm ở TP.HCM, 18 nhân viên, doanh thu năm ngoái 14 tỷ';
+
+/** The host a typed link will be read from, or null for a story or a built-in sample site. */
+function websiteHost(text: string): string | null {
+  const { url } = aop.splitIntakeInput(aop.stripPersonalInfo(text).cleaned);
+  const host = url ? aop.extractUrlHostname(url) : null;
+  return host && !aop.DEMO_WEBSITE_PROFILES[host] ? host : null;
+}
 
 /** Screen 01: one composer for a website, a file or a few sentences about the company. */
 export default function Start() {
@@ -28,6 +36,8 @@ export default function Start() {
   const [dragActive, setDragActive] = useState(false);
   const [busy, setBusy] = useState(false);
   const [attached, setAttached] = useState<AttachedIntakeFilePayload | null>(null);
+  /** The site being read while the server works, for the step-by-step progress. */
+  const [readingHost, setReadingHost] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const doneCount = aop.countConfirmedArtifacts(intakeV2.artifacts);
@@ -56,8 +66,10 @@ export default function Start() {
     const text = overrideText ?? draft;
     setBusy(true);
     setError(null);
+    setReadingHost(websiteHost(text));
     const out = await submitFrontDoorInput(text, overrideText !== undefined ? null : attached);
     setBusy(false);
+    setReadingHost(null);
     if (!out.ok) {
       setError(out.error);
       return;
@@ -160,6 +172,8 @@ export default function Start() {
                 </button>
               </div>
             )}
+
+            {busy && readingHost && <ReadingProgress host={readingHost} />}
 
             {error && (
               <div className="ci-alert" role="alert">

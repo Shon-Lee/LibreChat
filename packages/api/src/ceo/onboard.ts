@@ -193,7 +193,11 @@ async function inspectPublicWebsiteUrl(
     fetchImpl,
     blockedHost: (u) => findBlockedUrlHost(u),
     rules: (html) => ({ ...aop.inferIntakeFromWebsiteHtml(trimmed, html) }),
-  }).catch(() => ({ kind: 'unreachable' as const }));
+  }).catch((error: unknown) => {
+    // Name only: the message can carry the submitted address.
+    console.error(JSON.stringify({ level: 'warn', msg: 'website read failed', name: (error as Error)?.name }));
+    return { kind: 'unreachable' as const };
+  });
   if (outcome.kind === 'blocked') {
     return {
       ok: false,

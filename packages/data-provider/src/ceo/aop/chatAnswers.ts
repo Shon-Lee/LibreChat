@@ -202,7 +202,7 @@ const isHypothetical = (text: string, index: number): boolean =>
 const PER_PERIOD = /^\s*(?:\/|một|mỗi|trên|\/)\s*(?:ngày|tháng|quý|tuần)/iu;
 
 function extractStaff(text: string): number | null {
-  const unit = String.raw`(?:nhân sự|nhân viên|nhân công|lao động|công nhân|cán bộ|người)(?![\p{L}])`;
+  const unit = String.raw`(?:nhân sự|nhân viên|nhân công|lao động|công nhân|cán bộ|giáo viên|thợ|đầu bếp|kỹ sư|tư vấn viên|người)(?![\p{L}])`;
   const a = new RegExp(String.raw`(${NUM})(?:\s*${DASH}\s*(${NUM}))?\s*${unit}`, 'iu').exec(text);
   const b = new RegExp(
     String.raw`(?:nhân sự|nhân viên|số người|quân số|đội ngũ)${GAP(25)}(${NUM})(?!\s*(?:%|tỷ|triệu|tr\b|nghìn))`,
@@ -219,6 +219,23 @@ function extractStaff(text: string): number | null {
   }
   const v = hi !== null && hi >= lo ? (lo + hi) / 2 : lo;
   return Math.round(v);
+}
+
+/** "mỗi tháng bán khoảng 300 triệu" hoặc "doanh thu 2 tỷ một tháng": số theo tháng, đổi sang năm bằng nhân 12. */
+function extractMonthlySales(text: string): number | null {
+  const perMonth = String.raw`(?:mỗi|một|hàng|1|/)\s*tháng`;
+  const patterns = [
+    String.raw`${perMonth}${GAP(30)}(?:bán|thu|doanh số|doanh thu)${GAP(25)}${MONEY}`,
+    String.raw`(?:bán|doanh số|doanh thu|thu về)${GAP(25)}${MONEY}\s*(?:\/|một|mỗi|trên|hàng)\s*tháng`,
+  ];
+  for (const p of patterns) {
+    const m = new RegExp(p, 'iu').exec(text);
+    const v = m ? moneyFrom(m, 1) : null;
+    if (v !== null && v > 0) {
+      return v;
+    }
+  }
+  return null;
 }
 
 function extractMoney(text: string, lead: string, gap = 40): number | null {
@@ -454,6 +471,14 @@ export function parseCorrection(
     })();
   if (revenue !== null && revenue > 0) {
     setFact('revenue', 'revenue', revenue);
+  }
+  const monthlySales = revenue === null ? extractMonthlySales(body) : null;
+  if (monthlySales !== null) {
+    setFact('revenue', 'revenue', Math.round(monthlySales * 12 * 1000) / 1000);
+    facts.revenue = {
+      ...facts.revenue,
+      source: `${CORRECTION_SOURCE} (nói ${fmtBillions(monthlySales)} mỗi tháng, nhân 12 tháng thành doanh thu năm)`,
+    };
   }
   const cash = extractMoney(body, String.raw`tiền mặt|tiền trong (?:két|tài khoản|ngân hàng)|số dư (?:tiền|tài khoản)`, 40);
   if (cash !== null) {

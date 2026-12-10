@@ -25,6 +25,8 @@ import { nextMonthCashQuestion, readMonthCash } from './monthCash';
 import { EstimateNote, NeedFact, guessedFacts } from './FactAsk';
 import DataChatArtifactView from './DataChatArtifactView';
 import MonthCashCard from './MonthCashCard';
+import { THINKING_TEXT } from '../aop/ai';
+import { WebsiteNote } from './Website';
 import { AdvisorLabel } from './parts';
 import Understood from './Understood';
 
@@ -68,6 +70,9 @@ export default function Studio() {
     sendStudioChatMessage,
     confirmActiveStudioArtifact,
     openIntakeEditorFromStudio,
+    aiThinking,
+    aiUndoTurn,
+    undoAiUnderstanding,
   } = useAopGraph();
   const [draft, setDraft] = useState('');
   const [changingAnswer, setChangingAnswer] = useState(false);
@@ -150,7 +155,7 @@ export default function Studio() {
       return;
     }
     el.scrollTop = el.scrollHeight;
-  }, [activeId, chatTurns.length, answered]);
+  }, [activeId, chatTurns.length, answered, aiThinking]);
 
   const assumptionValue = (nodeId: string): number | null =>
     company.assumptions.find((a) => a.id === nodeId)?.value ?? null;
@@ -219,6 +224,8 @@ export default function Studio() {
               <AdvisorLabel text="Tài liệu này để làm gì" />
               <p className="ci-turn-card ci-purpose">{docPurpose(activeId, adapter)}</p>
             </div>
+
+            {activeId === 'today' && <WebsiteNote />}
 
             <NeedFact key={activeId} docId={activeId} />
 
@@ -344,8 +351,23 @@ export default function Studio() {
                     </p>
                   )}
                   <div className="ci-turn-card">{turn.text}</div>
+                  {turn.idx === aiUndoTurn && (
+                    <button type="button" className="ci-link-btn" onClick={undoAiUnderstanding}>
+                      <Undo2 size={12} aria-hidden="true" />
+                      <span>Hoàn tác phần hiểu thêm này</span>
+                    </button>
+                  )}
                 </div>
               ),
+            )}
+
+            {aiThinking?.artifactId === activeId && (
+              <div className="ci-msg-advisor" data-thinking="true">
+                <AdvisorLabel text="Quân sư kế hoạch" />
+                <div className="ci-turn-card ci-turn-thinking" role="status" aria-live="polite">
+                  {THINKING_TEXT}
+                </div>
+              </div>
             )}
 
             {showAdvice && advice.next && (

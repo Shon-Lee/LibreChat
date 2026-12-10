@@ -35,6 +35,7 @@ updates: the facts the message states. key is one of:
 - revenue (last year's revenue, in billions of dong), cash (cash on hand, billions), wc (receivables or stock, billions), fixedCost (fixed cost per MONTH, billions), grossMargin (percent, 0 to 100), staff (head count, integer), volume (last year's output in the unit of the current volume field);
 - name, industry, products, channels, customers, location (plain Vietnamese text), sectorId (only when the message clearly says the trade; one of: ${aop.SECTOR_IDS.join(', ')}).
 Money value is in BILLIONS of dong: "28 tỷ" is 28, "1,5 tỷ" is 1.5, "450 triệu" is 0.45, "tám chục người" staff is 80. Percent as a plain number: "40%" is 40.
+Monthly sales: "mỗi tháng bán khoảng 300 triệu" is yearly revenue 3.6 (the monthly figure times 12); the quote must be the sentence with the monthly figure. Staff counts also come as role nouns: "15 giáo viên", "6 đầu bếp", "12 thợ", "8 kỹ sư", "3 tư vấn viên" are staff 15, 6, 12, 8, 3.
 Each update needs "quote": the exact words from the message that state it (copied character for character). Only include what the message really says; never infer a number that is not written; if the app just asked about one field and the message is a bare number, that number answers that field.
 For intent "question", updates is [] and "question" is the question made clear in one sentence. Otherwise question is null.
 Reply with one JSON object only.`;

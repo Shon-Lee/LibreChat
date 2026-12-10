@@ -809,7 +809,7 @@ export function inferIntakeFromFreeText(cleanedRaw: string): {
     facts.name = { label: 'Tên doanh nghiệp', value: compName, unit: '', source: 'Từ lời kể' };
   }
 
-  const staffMatch = /(\d+(?:[.,]\d+)?)\s*(?:nhân viên|nhân sự|người|công nhân)(?![\p{L}])/iu.exec(
+  const staffMatch = /(\d+(?:[.,]\d+)?)\s*(?:nhân viên|nhân sự|người|công nhân|giáo viên|thợ|đầu bếp|kỹ sư|tư vấn viên)(?![\p{L}])/iu.exec(
     cleaned,
   );
   if (staffMatch) {
@@ -849,6 +849,22 @@ export function inferIntakeFromFreeText(cleanedRaw: string): {
     ).exec(cleaned);
     return m ? parseMoneyBillions(m[1]) : null;
   };
+  // "mỗi tháng bán khoảng 300 triệu" hay "doanh thu 2 tỷ một tháng": số theo tháng nhân 12 thành doanh thu năm.
+  const money = String.raw`(\d+(?:[.,]\d+)?\s*(?:tỷ|tỉ|triệu|tr)(?![\p{L}]))`;
+  const perMonth = String.raw`(?:mỗi|một|hàng|1|/)\s*tháng`;
+  const monthlyM =
+    new RegExp(String.raw`${perMonth}[^,;\n]*?(?:bán|thu|doanh số|doanh thu)[^,;\n]*?${money}`, 'iu').exec(cleaned) ??
+    new RegExp(String.raw`(?:bán|doanh số|doanh thu|thu về)[^,;\n]*?${money}[^,;\n]*?${perMonth}`, 'iu').exec(cleaned);
+  if (facts.revenue.value === null && monthlyM) {
+    const monthly = parseMoneyBillions(monthlyM[1]);
+    if (monthly !== null) {
+      putMoney(
+        'revenue',
+        Math.round(monthly * 12 * 1000) / 1000,
+        `Từ lời kể (anh/chị nói khoảng ${monthlyM[1].trim()} mỗi tháng, nhân 12 tháng thành doanh thu năm)`,
+      );
+    }
+  }
   if (facts.revenue.value === null) {
     const r = moneyAfter('doanh thu');
     if (r !== null) {
@@ -919,7 +935,7 @@ export function inferIntakeFromFreeText(cleanedRaw: string): {
 const GENERIC_TITLE_SEGMENT =
   /^(?:trang\s*chủ|trang\s*chu|home(?:\s*page)?|welcome|chào\s*mừng|index|official\s*site|website\s*chính\s*thức)$/i;
 const NAV_NOISE =
-  /(?:skip to (?:main )?content|chuyển đến nội dung|bỏ qua nội dung|search for:?|tìm kiếm|menu|đăng nhập|đăng ký)/gi;
+  /(?<![\p{L}])(?:skip to (?:main )?content|chuyển đến nội dung|bỏ qua nội dung|search for:?|tìm kiếm|menu|đăng nhập|đăng ký)(?![\p{L}])/giu;
 
 function cleanHtmlText(value: string): string {
   return value
@@ -979,10 +995,10 @@ function readJsonLdOrganization(html: string): { name?: string; description?: st
 
 /** Sản phẩm chỉ lấy từ câu giới thiệu "sản xuất và cung cấp X", dừng ở dấu câu; không lấy từ menu hay đuôi tiêu đề. */
 function productsFromPitch(pitch: string): string {
-  const m = /(?:sản xuất|cung cấp|kinh doanh|bán|phân phối|chuyên)(?:\s+và\s+(?:cung cấp|phân phối|kinh doanh|bán))?\s+([^
-,.;:|]{2,45})/i.exec(
-    stripNavNoise(pitch),
-  );
+  const m =
+    /(?:sản xuất|cung cấp|kinh doanh|bán|phân phối|chuyên)(?:\s+và\s+(?:cung cấp|phân phối|kinh doanh|bán))?\s+([^\n,.;:|]{2,45})/i.exec(
+      stripNavNoise(pitch),
+    );
   return m ? capFirst(m[1].replace(/\s+(?:ở|tại|cho|với)\s+.*$/i, '').trim()) : '';
 }
 
