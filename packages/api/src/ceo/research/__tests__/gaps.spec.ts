@@ -130,12 +130,16 @@ describe('synthesis: directions, rules and numbers to watch', () => {
   });
   const direction = (name: string, kind: string, basis: string[]) => (['0', 'A', 'B'] as const).map((o) => option(name, kind, o, basis));
 
+  const reviews = (kept: string[]): aop.KindReview[] =>
+    aop.DIRECTION_KINDS.map((k) => ({ directionKind: k, kept: kept.includes(k), line: kept.includes(k) ? 'Vì sao chọn: tỷ giá 25692 đồng ở A4 và tiền 1435,6 tỷ.' : 'Hồ sơ không có dữ kiện cho loại này.', basis: ['C6'] }));
+
   it('F4 keeps up to three directions, each one of the framework kinds, each resting on real items', () => {
     const f4: aop.DossierItem = {
       elementId: 'F4',
       status: 'inferred',
       summary: 'Hướng đi (C6, B13).',
       basis: ['C6'],
+      kindsConsidered: reviews(['export', 'streamline', 'alliance', 'acquire']),
       entries: [
         ...direction('Xuất khẩu: Campuchia', 'export', ['B13', 'C6']),
         ...direction('Tinh gọn: giảm kho', 'streamline', ['C6']),
@@ -149,7 +153,8 @@ describe('synthesis: directions, rules and numbers to watch', () => {
     groundSynthesis(result, digest, known);
     const kept = (result.items.find((i: aop.DossierItem) => i.elementId === 'F4')?.entries ?? []) as aop.OptionEntry[];
     const kinds = [...new Set(kept.map((e) => e.directionKind))];
-    expect(kinds).toEqual(['export', 'streamline', 'alliance']);
+    // Thứ tự theo hàng xếp của mô hình trong kindsConsidered; loại thứ tư bị cắt vì chỉ giữ ba hướng.
+    expect(kinds).toEqual(['export', 'alliance', 'acquire']);
     expect(kept).toHaveLength(9);
     expect(kinds.every((k) => aop.DIRECTION_KINDS.includes(k as aop.DirectionKind))).toBe(true);
     expect(kept.every((e) => (e.basis ?? []).length > 0)).toBe(true);

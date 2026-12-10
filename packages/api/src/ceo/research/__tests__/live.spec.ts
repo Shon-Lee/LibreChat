@@ -146,7 +146,9 @@ function readVars(): Record<string, string> {
       F1: { status: pick('F1')?.status, basis: pick('F1')?.basis },
       F4: (f4?.entries ?? [])
         .filter((e): e is aop.OptionEntry => e.kind === 'option')
-        .map((e) => ({ direction: e.direction, directionKind: e.directionKind, option: e.option, basis: e.basis })),
+        .map((e) => ({ direction: e.direction, directionKind: e.directionKind, option: e.option, basis: e.basis, checks: e.constraintChecks.map((c) => `${c.elementId}:${c.verdict}`) })),
+      F4kinds: f4?.kindsConsidered,
+      F4summary: f4?.summary,
     };
     console.log(JSON.stringify(summary, null, 1));
     expect(last?.type).toBe('done');

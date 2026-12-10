@@ -42,7 +42,7 @@ function reply(ids: readonly string[], opts: { urls?: string[]; missing?: string
           ...(id === 'C3' ? { figures: [{ label: 'Nhân sự', value: 100, unit: 'người', period: '2024' }] } : {}),
           ...(id === 'G7' ? { figures: [{ label: 'Nhân sự', value: 100, unit: 'người', period: '2024' }] } : {}),
           ...(id === 'G5' ? { summary: RULES_TEXT } : {}),
-          ...(id === 'F4' ? { entries: DIRECTION_ENTRIES } : {}),
+          ...(id === 'F4' ? { entries: DIRECTION_ENTRIES, kindsConsidered: [{ directionKind: 'region', kept: true, line: 'Vì sao chọn: công ty có 100 người, đủ làm thêm một vùng.', basis: ['C3'] }] } : {}),
           ...(id === 'G4' ? { entries: [{ kind: 'risk', title: 'Thuế', why: 'Mỹ điều tra.', likelihood: 'medium', impact: 'high', polarity: 'risk', mitigation: 'Giữ hai thị trường xuất khẩu.', url: URL_A }] } : {}),
         },
   );

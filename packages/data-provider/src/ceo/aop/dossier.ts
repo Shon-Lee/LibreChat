@@ -304,6 +304,22 @@ export const DossierEntrySchema: z.ZodType<DossierEntry> = z.discriminatedUnion(
 // Một yếu tố, một câu hỏi mở, cả hồ sơ
 // ---------------------------------------------------------------------------
 
+/** Một loại hướng đi theo khung đã được xét cho F4: giữ hay bỏ, và vì sao, nói bằng số có nguồn. */
+export interface KindReview {
+  directionKind: DirectionKind;
+  /** true: hướng đi được giữ trong F4, `line` là "vì sao chọn" (quy mô lợi ích bằng số). false: bị bỏ, `line` là lý do. */
+  kept: boolean;
+  line: string;
+  /** Mã các yếu tố trong hồ sơ mà dòng này dựa vào. */
+  basis?: ElementId[];
+}
+export const KindReviewSchema: z.ZodType<KindReview> = z.object({
+  directionKind: z.enum(DIRECTION_KINDS),
+  kept: z.boolean(),
+  line: z.string().min(1).max(500),
+  basis: z.array(ElementIdSchema).max(12).optional(),
+});
+
 export interface DossierItem {
   elementId: ElementId;
   status: DossierStatus;
@@ -315,6 +331,8 @@ export interface DossierItem {
   basis?: string[];
   affects?: AffectsLine[];
   entries?: DossierEntry[];
+  /** Chỉ F4: cả 8 loại hướng đi theo khung, xếp theo quy mô lợi ích từ lớn đến nhỏ, mỗi loại có dòng giữ hay bỏ. */
+  kindsConsidered?: KindReview[];
   /** Ngày của dữ kiện mới nhất trong yếu tố (YYYY-MM-DD, YYYY-MM hoặc YYYY). */
   asOf?: string;
   /** true với gợi ý của AI mà chủ chưa xác nhận (nhóm D, nháp tầm nhìn): màn hình ghi rõ "gợi ý". */
@@ -331,6 +349,7 @@ export const DossierItemSchema: z.ZodType<DossierItem> = z
     basis: z.array(z.string().min(1).max(2000)).max(20).optional(),
     affects: z.array(AffectsLineSchema).max(AFFECTS_LINES.length).optional(),
     entries: z.array(DossierEntrySchema).max(40).optional(),
+    kindsConsidered: z.array(KindReviewSchema).max(DIRECTION_KINDS.length).optional(),
     asOf: z.string().max(32).optional(),
     suggested: z.boolean().optional(),
   })

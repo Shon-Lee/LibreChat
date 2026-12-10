@@ -129,6 +129,11 @@ Các trường tùy chọn thêm sau (chỉ thêm, không đổi tên hay bỏ t
 - `risk.mitigation` (G4): một câu gợi ý cách giảm rủi ro hay nắm cơ hội; mỗi dòng G4 có. Người giữ rủi ro không có trong hồ sơ: chủ tự chọn.
 - `option.directionKind` và `option.basis` (F4): loại hướng đi theo khung (`product`, `region`, `export`, `direct`, `alliance`, `acquire`, `streamline`, `green`)
   và mã các yếu tố trong hồ sơ mà hướng đi dựa vào. Mỗi hướng đi đủ ba phương án 0, A, B; 2 đến 3 hướng, mỗi loại một lần. Việc vận hành (mua nguyên liệu, báo giá) thuộc G5.
+- `DossierItem.kindsConsidered` (chỉ F4, tùy chọn; kiểu `KindReview`, schema `aop.KindReviewSchema`): `{ directionKind, kept, line, basis? }[]`, tối đa 8, mỗi loại của khung một dòng. Mô hình xét cả 8 loại,
+  xếp theo quy mô lợi ích (thị trường hay doanh thu đang bàn, chênh lệch thị phần với đầu ngành, tiền có thể dùng), lấy tối đa 3 loại đầu. Loại giữ (`kept: true`): `line` là "vì sao chọn", nói bằng số có trong hồ sơ; không có số
+  thì hướng đó bị loại (`no_stake`). Loại bỏ (`kept: false`): `line` là lý do bỏ (hồ sơ không có dữ kiện, hay lợi ích quá nhỏ kèm số). Thứ tự của mảng là hàng xếp; các hướng trong `entries` đi theo hàng đó. `summary` của F4 do code ghép từ các dòng này.
+  Kiểm tra ràng buộc (`constraintChecks`) với E1 và E2 dùng số của hồ sơ khi có: để "unknown" lúc E1 hay E2 đã có số thì bị hỏi lại (`unknown_with_figure`). Hướng đi là một trong 8 loại; việc xưởng hay bán hàng (giảm hao hụt, báo giá, lịch giao, tồn kho) không phải hướng đi (`tactic`) và vào G5.
+  Mã quy tắc mới trong nhật ký và lần hỏi lại: `tactic`, `no_stake`, `unknown_with_figure`, `kinds_skipped`; `too_few_directions` và `kinds_skipped` chỉ ghi nhật ký, không gây lần hỏi lại.
 - G5 có 5 đến 10 luật đánh số, mỗi luật kiểm được bằng một con số hay một văn bản.
 - G7 là danh sách số cần theo dõi: mỗi số kèm giá trị hiện tại có nguồn. Mức lệch chịu được là của chủ: hồ sơ chỉ có một câu hỏi `G7` (đơn vị %, `priority` 3), và
   khi chủ chưa đặt thì chữ hiện là "chưa đặt mức", không bao giờ "vượt mức hôm nay". Mức chủ trả lời nằm ở `posture.tolerances[<mã giả định>]` (phân số 0 đến 1), cùng chỗ với điểm xem lại của bộ động cơ.
@@ -179,11 +184,15 @@ và giữ nguyên các dòng, hạt giống và lỗi của việc trước (`jo
 Nhóm nào còn yếu tố vắng thì chỉ chạy lại các lát chứa chúng; không còn thì làm mới cả nhóm, bỏ bộ nhớ đệm. Không có việc trước thì chạy đầy đủ.
 Luồng sự kiện, lưu từng lượt và nối lại sau khi tải trang giống mọi việc khác.
 
-Thời gian: vài phút, chất lượng đặt trước tốc độ; macro tuần này và ngành đã tìm trong 7 ngày được dùng lại nên lần sau nhanh hơn. Mỗi lượt tìm lỗi được thử lại một lần,
+Thời gian: một việc được chạy tối đa 15 phút (`DEFAULT_TOTAL_MS` = 900000), chất lượng đặt trước tốc độ; mỗi lượt gọi vẫn có hạn riêng và được thử lại một lần; macro tuần này và ngành đã tìm trong 7 ngày được dùng lại nên lần sau nhanh hơn. Mỗi lượt tìm lỗi được thử lại một lần,
 rồi ghi vào `failures`; mục đó không bao giờ được điền bằng ước đoán. Lượt tổng hợp (F1, F4) còn được hỏi lại một lần khi mô hình trả về nhưng bị loại
 vì một quy tắc (loại hướng đi, căn cứ không có trong hồ sơ, thiếu phương án 0/A/B, trùng loại, thiếu căn cứ): lần hỏi lại nêu rõ quy tắc nào hỏng và chỉ xin lại mục đó; hỏng
 lần hai thì F1/F4 vào `failures`, không ghi gì thay vào. Lượt tổng hợp luôn có thời gian riêng (không bị các lượt tìm trước dùng hết). Nhật ký của máy chủ ghi mỗi mục bị loại bằng
 mã mục và mã quy tắc, không có nội dung. Mọi nguồn trong hồ sơ là địa chỉ mô hình thực sự đã mở khi tìm.
+
+**Luồng sống đủ 15 phút.** Luồng SSE gửi một dòng chú thích `: keepalive` mỗi 15 giây (`KEEPALIVE_MS`) giữa các sự kiện; trình duyệt và `client/.../research/stream.ts` bỏ qua dòng này, nhưng biên và proxy (cắt luồng im lặng khoảng 100 giây) không coi luồng là chết.
+Trên Cloudflare Worker việc chạy nằm trong `ctx.waitUntil`, lưu từng lượt vào D1 và giữ chỗ 90 giây (nhịp tim 20 giây); nếu người xem rớt kết nối, `GET .../research/:jobId?stream=1` nối lại và, khi chỗ giữ đã hết hạn, làm tiếp từ phần còn thiếu với hạn giờ mới cho lượt đó.
+Bản `deploy/cloudflare/vendor` là bản chép của gói api: chạy `sync-vendor.mjs` trước khi triển khai để Worker nhận các thay đổi này.
 
 ## Lỗi
 

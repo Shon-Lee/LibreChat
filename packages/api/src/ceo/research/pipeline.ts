@@ -19,7 +19,8 @@ export const WEEK_MS = 7 * 24 * 3_600_000;
 const LEASE_MS = 90_000;
 const HEARTBEAT_MS = 20_000;
 const DEFAULT_CALL_MS = 170_000;
-const DEFAULT_TOTAL_MS = 300_000;
+/** Ngân sách cả việc: 15 phút. Chủ chấp nhận chờ lâu để có chất lượng; mỗi lượt gọi vẫn có hạn riêng và chỉ thử lại một lần. */
+export const DEFAULT_TOTAL_MS = 900_000;
 const MIN_RETRY_MS = 25_000;
 /** Thời gian chừa riêng cho lượt tổng hợp: các lượt tìm trước dùng hết ngân sách thì tổng hợp vẫn có một lượt đầy đủ và một lần thử lại. */
 const SYNTHESIS_RESERVE_MS = 240_000;
@@ -550,7 +551,7 @@ async function attempt(
       }
       logRejected(key, result, tryNo + 1);
       if (result.stats.accepted === 0 && !first) throw new CeoAiError('CEO_AI_INVALID', 'no usable item');
-      const merged = first ? mergeRetry(first, result, askIds) : result;
+      const merged: NormalizedSection = first ? mergeRetry(first, result, askIds) : result;
       const bad = synthesis ? retryIdsOf(merged, ids) : [];
       if (!bad.length || tryNo > 0) return synthesis ? settleRetry(merged) : merged;
       // Bị loại vì quy tắc, không phải vì lỗi mạng: hỏi lại một lần, nêu rõ quy tắc nào hỏng.
@@ -584,7 +585,7 @@ function noteAbsent(result: NormalizedSection, asked: readonly aop.ElementId[]):
 }
 
 /** Chỉ ghi nhật ký, không loại mục: F4 còn một hướng dùng được thì giữ, không tốn thêm một lượt gọi. */
-const SOFT_RULES: readonly RejectRule[] = ['too_few_directions'];
+const SOFT_RULES: readonly RejectRule[] = ['too_few_directions', 'kinds_skipped'];
 const hard = (r: Rejection): boolean => !SOFT_RULES.includes(r.rule);
 
 /** F1 hay F4 của lượt này bị loại vì một quy tắc cứng. */
@@ -602,7 +603,7 @@ function mergeRetry(first: NormalizedSection, second: NormalizedSection, asked: 
     const after = second.items.find((i) => i.elementId === id);
     const usable = (i: aop.DossierItem | undefined): i is aop.DossierItem => !!i && i.status !== 'missing';
     const afterClean = !second.rejected.some((r) => r.elementId === id && hard(r));
-    const pickAfter = usable(after) && afterClean && (!usable(before) || (after.entries?.length ?? 0) >= (before.entries?.length ?? 0));
+    const pickAfter = usable(after) && (!usable(before) || afterClean);
     const chosen = pickAfter ? after : usable(before) ? before : (after ?? before);
     if (chosen) items.push(chosen);
     const why = second.rejected.filter((r) => r.elementId === id);

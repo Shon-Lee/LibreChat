@@ -153,6 +153,21 @@ function cleanEntries(elementId: ElementId, raw: unknown, observed: ObservedUrls
   return out.slice(0, 40);
 }
 
+/** Các loại hướng đi đã xét cho F4: mỗi loại một dòng, trùng loại thì lấy dòng đầu; dòng sai dạng bị bỏ. */
+function cleanReviews(raw: unknown): aop.KindReview[] {
+  if (!Array.isArray(raw)) return [];
+  const out: aop.KindReview[] = [];
+  for (const entry of raw.slice(0, 16)) {
+    const r = asRecord(entry);
+    if (!r) continue;
+    const kind = String(r.directionKind ?? '').trim().toLowerCase();
+    const basis = Array.isArray(r.basis) ? [...new Set(r.basis.map((b) => String(b).trim().toUpperCase()).filter(aop.isElementId))].slice(0, 12) : [];
+    const parsed = aop.KindReviewSchema.safeParse({ directionKind: kind, kept: r.kept === true, line: asString(r.line, 500), ...(basis.length ? { basis } : {}) });
+    if (parsed.success && !out.some((x) => x.directionKind === parsed.data.directionKind)) out.push(parsed.data);
+  }
+  return out;
+}
+
 const OFFICIAL_HOST = /(^|\.)(hose\.vn|hnx\.vn|hsx\.vn|ssc\.gov\.vn|vsd\.vn)$|\.gov\.vn$/;
 const MIRROR_HOST = /(simplize|fiingroup|fpts|vietstock|cafef|vndirect|ssi\.com|tcbs|stockbiz|vnexpress|tinnhanhchungkhoan)/;
 
@@ -221,6 +236,10 @@ export const REJECT_RULES = [
   'missing_option',
   'duplicate_kind',
   'too_few_directions',
+  'tactic',
+  'no_stake',
+  'unknown_with_figure',
+  'kinds_skipped',
   'too_few_rules',
   'no_watch_figure',
   'absent',
@@ -282,6 +301,7 @@ export function normalizeSection(rawText: string, options: NormalizeOptions): No
     let status = (aop.DOSSIER_STATUSES as readonly string[]).includes(String(r.status)) ? (r.status as aop.DossierStatus) : 'missing';
     if (status === 'owner' || !summary) status = 'missing';
     let entries = cleanEntries(id, r.entries, options.observed);
+    const reviews = id === 'F4' ? cleanReviews(r.kindsConsidered) : [];
     if (id === 'G4') {
       // Mỗi dòng rủi ro phải có cách giảm; dòng thiếu thì bỏ, và không còn dòng nào thì cả mục chưa đọc được.
       const before = entries.length;
@@ -328,6 +348,7 @@ export function normalizeSection(rawText: string, options: NormalizeOptions): No
         ...(status === 'inferred' ? { basis } : {}),
         ...(affects.length ? { affects } : fallbackAffects ? { affects: [...fallbackAffects] } : {}),
         ...(entries.length ? { entries } : {}),
+        ...(id === 'F4' && reviews.length ? { kindsConsidered: reviews } : {}),
         ...(asOf && DATE.test(asOf) ? { asOf } : {}),
         ...(options.suggestOnly?.includes(id) ? { suggested: true } : {}),
       };

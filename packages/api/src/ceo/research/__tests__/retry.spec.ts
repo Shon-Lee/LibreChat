@@ -20,7 +20,7 @@ const option = (o: '0' | 'A' | 'B', direction: string, kind: string | undefined,
   scoreAgainstD1: 'Phục vụ mục tiêu số 1.',
   gains: ['Thêm khách'],
   giveUps: ['Vốn'],
-  constraintChecks: [{ elementId: 'E1', verdict: 'unknown', note: 'Chưa rõ.' }],
+  constraintChecks: [{ elementId: 'E1', verdict: 'ok', note: 'Cần ít hơn 2057 tỷ tiền dùng được.' }],
 });
 const direction = (name: string, kind: string | undefined, basis?: string[]) => (['0', 'A', 'B'] as const).map((o) => option(o, name, kind, basis));
 
@@ -32,11 +32,15 @@ const item = (id: string, extra: Record<string, unknown> = {}) => ({
   sources: [{ title: 'Nguồn', url: `${URL_A}#page=3` }],
   ...(id === 'C3' ? { figures: [{ label: 'Nhân sự', value: 100, unit: 'người', period: '2024' }] } : {}),
   ...(id === 'G7' ? { figures: [{ label: 'Nhân sự', value: 100, unit: 'người', period: '2024' }] } : {}),
+  ...(id === 'E1' ? { figures: [{ label: 'Tiền dùng được', value: 2057, unit: 'tỷ đồng', period: 'Q3/2026' }] } : {}),
   ...(id === 'G5' ? { summary: RULES } : {}),
   ...(id === 'G4' ? { entries: [{ kind: 'risk', title: 'Thuế', why: 'Mỹ điều tra.', likelihood: 'medium', impact: 'high', polarity: 'risk', mitigation: 'Giữ hai thị trường xuất khẩu.', url: URL_A }] } : {}),
   ...extra,
 });
-const good = (entries: unknown[]) => ({ elementId: 'F4', status: 'inferred', summary: 'Hướng đi (C3, C6).', basis: ['C3', 'C6'], entries });
+const kindsOf = (entries: unknown[]): Set<string> => new Set((entries as { directionKind?: string }[]).flatMap((e) => (e.directionKind ? [e.directionKind] : [])));
+const reviews = (kept: Set<string>) =>
+  aop.DIRECTION_KINDS.map((k) => ({ directionKind: k, kept: kept.has(k), line: kept.has(k) ? 'Vì sao chọn: công ty có 100 người, đủ làm thêm.' : 'Hồ sơ không có dữ kiện cho loại này.', basis: ['C3'] }));
+const good = (entries: unknown[]) => ({ elementId: 'F4', status: 'inferred', summary: 'Hướng đi (C3, C6).', basis: ['C3', 'C6'], entries, kindsConsidered: reviews(kindsOf(entries)) });
 
 type Reply = (asked: string[], attempt: number, input: string, timeoutMs: number) => string | Error | undefined;
 
@@ -196,6 +200,18 @@ describe('synthesis retry when F1 or F4 is rejected', () => {
     expect(f(d, 'F1')?.status).toBe('inferred');
     expect(f(d, 'F4')).toBeUndefined();
     expect(d.failures.find((x) => x.group === 'synthesis')?.elementIds).toEqual(['F4']);
+  });
+
+  it('an option that says "unknown" against an E1 figure that exists is asked again with the rule', async () => {
+    const unknown = direction('Vùng mới: miền Trung', 'region').map((o) => ({ ...o, constraintChecks: [{ elementId: 'E1', verdict: 'unknown', note: 'Chưa rõ.' }] }));
+    const c = client((_a, attempt) => (attempt === 1 ? JSON.stringify({ items: [item('F1'), good(unknown)] }) : undefined));
+    const d = await run(deps(c));
+    expect(logged()).toContainEqual(expect.objectContaining({ elementId: 'F4', rule: 'unknown_with_figure', attempt: 1 }));
+    const retry = c.inputs.find((i) => i.includes('was rejected')) ?? '';
+    expect(retry).toMatch(/- F4: E1 or E2 has figures/);
+    const checks = (f(d, 'F4')?.entries ?? []).flatMap((e) => (e.kind === 'option' ? e.constraintChecks : []));
+    expect(checks.length).toBeGreaterThan(0);
+    expect(checks.every((x) => x.verdict !== 'unknown')).toBe(true);
   });
 
   it('a valid first answer is not retried', async () => {
