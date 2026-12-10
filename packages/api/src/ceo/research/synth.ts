@@ -79,6 +79,25 @@ function stakeGrounded(line: string, digest: string): boolean {
   return tokens.length > 0 && numbersGrounded(tokens.join(' '), digest);
 }
 
+/**
+ * Số ở tầm công ty: có trong một yếu tố không thuộc nhóm A (kinh tế vĩ mô) nào, tức doanh thu và cơ cấu, thị phần, quy mô thị trường của sản phẩm hay vùng, tiền.
+ * Một con số chỉ có ở nhóm A (tổng vốn đầu tư công cả nước, GDP, tín dụng cả nước) nói cả nền kinh tế, không nói công ty giành được bao nhiêu.
+ */
+function companyScaleTokens(items: readonly aop.DossierItem[]): Set<string> {
+  const out = new Set<string>();
+  for (const i of items) {
+    if (i.status === 'missing' || i.elementId.startsWith('A')) continue;
+    for (const n of numberTokens(`${i.summary} ${JSON.stringify(i.figures ?? [])} ${JSON.stringify(i.entries ?? [])}`)) out.add(n);
+  }
+  return out;
+}
+
+/** Dòng "vì sao chọn" mà mọi con số đều chỉ là số vĩ mô: không đủ làm lợi ích của công ty. */
+const macroOnly = (line: string, scale: ReadonlySet<string>): boolean => {
+  const tokens = figureTokens(line);
+  return tokens.length > 0 && !tokens.some((n) => scale.has(n));
+};
+
 /** Lý do bỏ một loại có thể không có số; nếu có số thì phải có trong các dòng đã tìm. */
 const reasonGrounded = (line: string, digest: string): boolean => numbersGrounded(figureTokens(line).join(' '), digest);
 
@@ -98,13 +117,68 @@ const groundedFigures = (note: string, digest: string): string[] => [...new Set(
 /** Giá của phương án có nguồn khi ghi chú nêu ít nhất hai số có thật: giá phải trả và trần của E1. */
 const costSourced = (note: string, digest: string): boolean => groundedFigures(note, digest).length >= 2;
 
-/** Trần tiền dùng được theo E1, viết sẵn cho ghi chú; không có số thì không có trần. */
-function e1Ceiling(items: readonly aop.DossierItem[]): string | undefined {
+/** Kỳ của một số: 'Q3/2026', '09/2026', '2025' thành một số để so cũ mới; không đọc được thì 0. */
+function periodRank(period: string): number {
+  const q = /^Q([1-4])\/(\d{4})$/i.exec(period.trim());
+  if (q) return Number(q[2]) * 100 + Number(q[1]) * 3;
+  const m = /^(\d{1,2})\/(\d{4})$/.exec(period.trim());
+  if (m) return Number(m[2]) * 100 + Number(m[1]);
+  const y = /^(\d{4})$/.exec(period.trim());
+  return y ? Number(y[1]) * 100 + 12 : 0;
+}
+
+const RESTRICTED = /hạn chế|phong tỏa|ký quỹ|ký cược|cầm cố|thế chấp/i;
+
+export interface Ceiling {
+  total: number;
+  /** Chữ nêu số và cách ra số, ví dụ "2.148,8 tỷ đồng (E1: tiền 713,16 + tiền gửi có kỳ hạn 1.435,65, Q3/2026)". */
+  text: string;
+  /** Câu nói phần bị hạn chế đã trừ hay chưa. */
+  restricted: string;
+}
+
+const fmt = (n: number): string => viNumber(n);
+
+/**
+ * Trần tiền dùng được do code tính, không để mô hình chọn: tiền cộng tiền gửi có kỳ hạn của kỳ mới nhất ở E1, ghép theo `key`.
+ * Trừ khoản bị hạn chế chỉ khi có số đó cùng kỳ; số ở kỳ cũ hơn thì nói bằng lời là chưa trừ. Không có `key` thì lấy số "dùng được" của E1.
+ */
+export function e1Ceiling(items: readonly aop.DossierItem[]): Ceiling | undefined {
   const figures = (items.find((i) => i.elementId === 'E1')?.figures ?? []).filter((f) => f.value !== undefined);
-  const pick = figures.find((f) => /dùng được/i.test(f.label)) ?? figures.find((f) => /tỷ/.test(f.unit)) ?? figures[0];
-  if (!pick) return undefined;
-  const [int, frac] = String(pick.value).split('.');
-  return `${int.replace(/\B(?=(\d{3})+(?!\d))/g, '.')}${frac ? `,${frac}` : ''} ${pick.unit}`;
+  const keyed = figures.filter((f) => f.key === 'cash' || f.key === 'term_deposits');
+  if (keyed.length === 0) {
+    const pick = figures.find((f) => /dùng được/i.test(f.label)) ?? figures.find((f) => /tỷ/.test(f.unit)) ?? figures[0];
+    return pick ? { total: pick.value as number, text: `${fmt(pick.value as number)} ${pick.unit} (E1, ${pick.period})`, restricted: '' } : undefined;
+  }
+  const latest = Math.max(...keyed.map((f) => periodRank(f.period)));
+  const at = (key: 'cash' | 'term_deposits') => keyed.find((f) => f.key === key && periodRank(f.period) === latest);
+  const cash = at('cash');
+  const deposits = at('term_deposits');
+  const parts = [cash, deposits].filter((f): f is aop.DossierFigure => !!f);
+  const unit = parts[0].unit;
+  if (parts.some((f) => f.unit !== unit)) return undefined;
+  const period = parts[0].period;
+  const restricted = [...(items.find((i) => i.elementId === 'E1')?.figures ?? []), ...(items.find((i) => i.elementId === 'C6')?.figures ?? [])].filter(
+    (f) => f.value !== undefined && RESTRICTED.test(f.label) && f.unit === unit,
+  );
+  const sameRank = restricted.filter((f) => periodRank(f.period) === latest);
+  const older = restricted.filter((f) => periodRank(f.period) < latest).sort((x, y) => periodRank(y.period) - periodRank(x.period))[0];
+  const minus = sameRank.reduce((sum, f) => sum + (f.value as number), 0);
+  const gross = parts.reduce((sum, f) => sum + (f.value as number), 0);
+  const total = gross - minus;
+  const how = [cash && `tiền ${fmt(cash.value as number)}`, deposits && `tiền gửi có kỳ hạn ${fmt(deposits.value as number)}`].filter(Boolean).join(' + ');
+  const sub = sameRank.length ? ` - khoản bị hạn chế ${fmt(minus)}` : '';
+  const restrictedNote = sameRank.length ? '' : older ? `chưa trừ khoản bị hạn chế (${older.period}: ${fmt(older.value as number)} ${older.unit})` : '';
+  return { total, text: `${fmt(total)} ${unit} (E1: ${how}${sub}, ${period})`, restricted: restrictedNote };
+}
+
+/** Ý của ghi chú mô hình viết mà không có số và không nêu trần: lý do chưa có giá. */
+function priceReason(note: string): string {
+  const kept = note
+    .split(/(?<=\.)\s+/)
+    .map((x) => x.trim())
+    .filter((x) => x.length > 20 && !/\d/.test(x) && !/trần/i.test(x) && /giá|mua|nợ|vốn|góp/i.test(x));
+  return kept.length ? kept.join(' ') : 'Chưa có giá nguồn cho phương án này.';
 }
 
 /** Các ràng buộc E1, E2 có số trong hồ sơ: ở đó kiểm tra không được để "chưa rõ". */
@@ -153,6 +227,7 @@ function groundDirections(result: NormalizedSection, known: ReadonlySet<aop.Elem
     const at = reviews.findIndex((r) => r.directionKind === kind);
     return at < 0 ? reviews.length : at;
   };
+  const scale = companyScaleTokens(items);
   const candidates: { kind: aop.DirectionKind; options: aop.OptionEntry[] }[] = [];
   for (const options of byDirection.values()) {
     const have = new Set(options.map((o) => o.option));
@@ -164,6 +239,10 @@ function groundDirections(result: NormalizedSection, known: ReadonlySet<aop.Elem
     const line = reviews.find((r) => r.directionKind === kind && r.kept);
     if (!line || !stakeGrounded(line.line, digest)) {
       why.add('no_stake');
+      continue;
+    }
+    if (macroOnly(line.line, scale)) {
+      why.add('macro_stake');
       continue;
     }
     candidates.push({ kind, options });
@@ -204,15 +283,17 @@ function groundDirections(result: NormalizedSection, known: ReadonlySet<aop.Elem
     const heavy = o.option !== '0' && committed(o);
     const constraintChecks = o.constraintChecks.map((c) => {
       if (!checked.includes(c.elementId)) return c;
-      if (heavy && c.elementId === 'E1') {
+      if (c.elementId === 'E1' && ceiling) {
         // Phương án phải được đo ở mức cam kết đầy đủ (thiết bị, nhà máy, giá mua), không phải bước đầu rẻ.
-        // Code sửa chứ không hỏi lại: cùng kết luận đúng, đỡ một lượt gọi.
-        const repaired = { ...c, verdict: 'unknown' as const, note: ceiling ? `Chưa có giá nguồn cho phương án này; trần tiền dùng được khoảng ${ceiling} (E1), chưa trừ vốn vận hành.` : c.note };
-        if (c.verdict === 'ok' && !costSourced(c.note, digest)) {
+        // Số trần là của code (tiền cộng tiền gửi, cùng kỳ), không phải số mô hình chọn. Code sửa chứ không hỏi lại: đỡ một lượt gọi.
+        const tail = ceiling.restricted ? `${ceiling.restricted}, chưa trừ vốn vận hành` : 'chưa trừ vốn vận hành';
+        const unpriced = (reason: string) => ({ ...c, verdict: 'unknown' as const, note: `${reason} Trần tiền dùng được khoảng ${ceiling.text}, ${tail}.`.slice(0, 300) });
+        if (o.option === '0' && c.verdict === 'ok') return { ...c, note: `Giữ nguyên, không cần vốn thêm; tiền dùng được ${ceiling.text}.`.slice(0, 300) };
+        if (heavy && c.verdict === 'ok' && !costSourced(c.note, digest)) {
           firstStep = true;
-          return repaired;
+          return unpriced('Chưa có giá nguồn cho phương án này.');
         }
-        if (c.verdict === 'unknown') return groundedFigures(c.note, digest).length > 0 ? c : repaired;
+        if (heavy && c.verdict === 'unknown') return unpriced(priceReason(c.note));
       }
       if (c.verdict === 'unknown') flat = true;
       return c;

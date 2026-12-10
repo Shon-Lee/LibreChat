@@ -238,6 +238,7 @@ export const REJECT_RULES = [
   'too_few_directions',
   'tactic',
   'no_stake',
+  'macro_stake',
   'unknown_with_figure',
   'ok_on_first_step',
   'kinds_skipped',

@@ -224,7 +224,7 @@ describe('synthesis retry when F1 or F4 is rejected', () => {
     expect(c.inputs.some((i) => i.includes('was rejected'))).toBe(false);
     const checks = (f(d, 'F4')?.entries ?? []).flatMap((e) => (e.kind === 'option' && e.option === 'B' ? e.constraintChecks.filter((x) => x.elementId === 'E1') : []));
     expect(checks[0]?.verdict).toBe('unknown');
-    expect(checks[0]?.note).toMatch(/trần tiền dùng được/);
+    expect(checks[0]?.note).toMatch(/Trần tiền dùng được/);
   });
 
   it('a valid first answer is not retried', async () => {

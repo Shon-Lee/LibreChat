@@ -122,7 +122,14 @@ describe('freshness and source order', () => {
 
 describe('synthesis: directions, rules and numbers to watch', () => {
   const digest = 'C6 Tài chính [sourced]: Tiền và tương đương tiền: 297 tỷ đồng (2025) | Tiền gửi có kỳ hạn: 1435,6 tỷ đồng (Q3/2026)\nA4 Tỷ giá [sourced]: Tỷ giá trung tâm: 25692 đồng (12/2026)';
-  const known: aop.DossierItem[] = (['C6', 'A4', 'B13', 'G4', 'D1'] as const).map((id) => ({ elementId: id, status: 'sourced', summary: id, sources: [{ title: 'x', url: OWN }] }));
+  const known: aop.DossierItem[] = (['C6', 'A4', 'B13', 'G4', 'D1'] as const).map((id) => ({
+    elementId: id,
+    status: 'sourced',
+    summary: id,
+    sources: [{ title: 'x', url: OWN }],
+    ...(id === 'C6' ? { figures: [{ label: 'Tiền gửi có kỳ hạn', value: 1435.6, unit: 'tỷ đồng', period: 'Q3/2026' }] } : {}),
+    ...(id === 'A4' ? { figures: [{ label: 'Tỷ giá trung tâm', value: 25692, unit: 'VND/USD', period: '11/2026' }] } : {}),
+  }));
   const section = (items: aop.DossierItem[]): NormalizedSection =>
     ({ items, invalid: [] as aop.ElementId[], rejected: [], extra: {}, stats: { accepted: items.length, dropped: 0, downgraded: 0, aged: 0, noMitigation: 0 } }) as unknown as NormalizedSection;
   const option = (direction: string, directionKind: string, o: '0' | 'A' | 'B', basis: string[]) => ({

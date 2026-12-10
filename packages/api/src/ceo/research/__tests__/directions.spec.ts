@@ -1,7 +1,7 @@
 import { aop } from 'librechat-data-provider';
 import type { NormalizedSection } from '../normalize';
 import { digestItems, synthesisPrompt } from '../prompts';
-import { groundSynthesis, isTactic } from '../synth';
+import { e1Ceiling, groundSynthesis, isTactic } from '../synth';
 import { ObservedUrls, normalizeSection } from '../normalize';
 
 const URL_A = 'https://example.gov.vn/bao-cao-2025.pdf';
@@ -30,6 +30,7 @@ const FINDINGS: aop.DossierItem[] = [
   sourced('B13', 'Xuất khẩu.'),
   sourced('G4', 'Rủi ro giá hạt nhựa.'),
   sourced('D1', 'Giữ biên lãi.'),
+  sourced('A7', 'Đầu tư công cả nước.', [fig('Vốn đầu tư công giải ngân', 809390, 'tỷ đồng', '11 tháng 2026')]),
 ];
 const digest = digestItems(FINDINGS);
 
@@ -304,7 +305,7 @@ describe('F4: constraint checks judge the whole option, not its first step', () 
 
   it('"unknown" with no figure on an unpriced commitment is repaired in code with the E1 ceiling, not sent back', () => {
     const r = withB('Chưa rõ.', 'unknown');
-    expect(e1(r.f4)?.note).toMatch(/trần tiền dùng được khoảng 2\.057 tỷ đồng \(E1\)/);
+    expect(e1(r.f4)?.note).toMatch(/Trần tiền dùng được khoảng 2\.057 tỷ đồng \(E1, Q3\/2026\)/);
     expect(r.rules).not.toContain('unknown_with_figure');
   });
 
@@ -316,5 +317,101 @@ describe('F4: constraint checks judge the whole option, not its first step', () 
     const r = withB('Chỉ thêm đơn hàng, vừa với tiền dùng được.', 'ok', 'Tăng bán cho đại lý hiện có ở miền Bắc.');
     expect(e1(r.f4)?.verdict).toBe('ok');
     expect(r.rules).not.toContain('ok_on_first_step');
+  });
+});
+
+describe('F4: the E1 ceiling is computed by code from cash plus term deposits', () => {
+  const e1 = (figures: aop.DossierFigure[], extra: aop.DossierItem[] = []) => [sourced('E1', 'Vốn dùng được.', figures), ...extra];
+  const keyed = (period: string, cash: number, deposits: number): aop.DossierFigure[] => [
+    { ...fig('Tiền và tương đương tiền', cash, 'tỷ đồng', period), key: 'cash' },
+    { ...fig('Tiền gửi có kỳ hạn', deposits, 'tỷ đồng', period), key: 'term_deposits' },
+  ];
+
+  it('adds the cash and the term deposits of the latest period, matched by key', () => {
+    const c = e1Ceiling(e1([...keyed('Q2/2026', 100, 200), ...keyed('Q3/2026', 713.155875013, 1435.645958907)]));
+    expect(c?.total).toBeCloseTo(2148.8018, 3);
+    expect(c?.text).toContain('2.148,8 tỷ đồng');
+    expect(c?.text).toContain('tiền 713,16');
+    expect(c?.text).toContain('tiền gửi có kỳ hạn 1.435,65');
+    expect(c?.text).toContain('Q3/2026');
+  });
+
+  it('subtracts a restricted amount only when it is sourced for the same period', () => {
+    const same = e1Ceiling(e1(keyed('Q3/2026', 700, 1400), [sourced('C6', 'Tiền.', [fig('Tiền bị hạn chế sử dụng', 50, 'tỷ đồng', 'Q3/2026')])]));
+    expect(same?.total).toBe(2050);
+    expect(same?.text).toContain('khoản bị hạn chế 50');
+    expect(same?.restricted).toBe('');
+  });
+
+  it('names an older restricted amount in words and does not subtract it', () => {
+    const older = e1Ceiling(e1(keyed('Q3/2026', 700, 1400), [sourced('C6', 'Tiền.', [fig('Tiền bị hạn chế sử dụng', 42, 'tỷ đồng', '2025')])]));
+    expect(older?.total).toBe(2100);
+    expect(older?.restricted).toBe('chưa trừ khoản bị hạn chế (2025: 42 tỷ đồng)');
+  });
+
+  it('falls back to the single "dùng được" figure when E1 carries no keyed figures, and to nothing without a figure', () => {
+    expect(e1Ceiling(e1([fig('Tiền dùng được', 2057, 'tỷ đồng', 'Q3/2026')]))?.total).toBe(2057);
+    expect(e1Ceiling([sourced('E1', 'Chưa có số.')])).toBeUndefined();
+  });
+
+  const heavyDirection = (checkNote: string) => {
+    const entries = direction('Vùng mới: miền Bắc', 'region', ['B10']).map((o) => ({
+      ...o,
+      summary: o.option === 'B' ? 'Mua thiết bị mới.' : 'Dùng đại lý có sẵn.',
+      constraintChecks: [{ elementId: 'E1', verdict: o.option === 'B' ? 'unknown' : 'ok', note: checkNote }, { elementId: 'E2', verdict: 'ok', note: 'Công suất 150000 tấn.' }],
+    }));
+    const keyedFindings = [...FINDINGS.filter((i) => i.elementId !== 'E1'), ...e1(keyed('Q3/2026', 713.155875013, 1435.645958907))];
+    const out = section(f4({ kindsConsidered: [review('region', true, 'Tiền Phong dẫn đầu miền Bắc với 32,4% thị phần.', ['B10']), ...ALL_DROPPED(['region'])], entries }));
+    groundSynthesis(out, digestItems(keyedFindings), keyedFindings);
+    return out.items.find((i) => i.elementId === 'F4');
+  };
+  const note = (item: aop.DossierItem | undefined, o: string) =>
+    (item?.entries ?? []).flatMap((e) => (e.kind === 'option' && e.option === o ? e.constraintChecks.filter((c) => c.elementId === 'E1') : []))[0]?.note ?? '';
+
+  it('the unknown note carries the code total, not the figure the model picked, and keeps its reason without numbers', () => {
+    const item = heavyDirection('Chưa có giá mua quyền kiểm soát. Trần tham chiếu là 1.435,646 tỷ đồng tiền gửi.');
+    expect(note(item, 'B')).toBe('Chưa có giá mua quyền kiểm soát. Trần tiền dùng được khoảng 2.148,8 tỷ đồng (E1: tiền 713,16 + tiền gửi có kỳ hạn 1.435,65, Q3/2026), chưa trừ vốn vận hành.');
+    expect(note(item, 'B')).not.toContain('Trần tham chiếu');
+  });
+
+  it('option 0 is compared against the same total', () => {
+    const item = heavyDirection('Vốn tăng thêm bằng 0 so với 713,156 tỷ đồng tiền.');
+    expect(note(item, '0')).toBe('Giữ nguyên, không cần vốn thêm; tiền dùng được 2.148,8 tỷ đồng (E1: tiền 713,16 + tiền gửi có kỳ hạn 1.435,65, Q3/2026).');
+  });
+});
+
+describe('F4: a national total is not a stake', () => {
+  const macro = review('alliance', true, 'Cả nước giải ngân 809390 tỷ đồng vốn đầu tư công trong 11 tháng 2026, nên đáng ưu tiên liên minh.', ['A7']);
+  const own = review('region', true, 'Tiền Phong dẫn đầu miền Bắc với 32,4% thị phần.', ['B10']);
+
+  it('a kind whose only stake figure is a national total is not kept, and the rule is named', () => {
+    const made = f4({
+      kindsConsidered: [macro, own, review('acquire', true, 'Tiền gửi 1760 tỷ.', ['C6']), ...ALL_DROPPED(['alliance', 'region', 'acquire'])],
+      entries: [...direction('Liên minh: nhà phân phối', 'alliance', ['A7']), ...direction('Vùng mới: miền Bắc', 'region'), ...direction('Mua lại: nhà máy', 'acquire', ['C6'])],
+    });
+    const { f4: kept } = ground(made);
+    expect(directionsOf(kept)).toEqual(['Vùng mới: miền Bắc', 'Mua lại: nhà máy']);
+    expect(kept?.kindsConsidered?.some((r) => r.directionKind === 'alliance' && r.kept)).toBe(false);
+  });
+
+  it('when only national-total kinds are left the item is rejected with macro_stake', () => {
+    const made = f4({ kindsConsidered: [macro, ...ALL_DROPPED(['alliance'])], entries: direction('Liên minh: nhà phân phối', 'alliance', ['A7']) });
+    const { f4: kept, rules } = ground(made);
+    expect(kept).toBeUndefined();
+    expect(rules).toContain('macro_stake');
+  });
+
+  it('with a national total as context beside a company-scale figure, the kind is kept', () => {
+    const both = review('alliance', true, 'Cả nước giải ngân 809390 tỷ đồng vốn đầu tư công; Tiền Phong dẫn đầu với 32,4% thị phần nên liên minh giúp giành phần của công ty.', ['A7', 'B10']);
+    const made = f4({ kindsConsidered: [both, own, ...ALL_DROPPED(['alliance', 'region'])], entries: [...direction('Liên minh: nhà phân phối', 'alliance', ['A7', 'B10']), ...direction('Vùng mới: miền Bắc', 'region')] });
+    expect(directionsOf(ground(made).f4)).toEqual(['Liên minh: nhà phân phối', 'Vùng mới: miền Bắc']);
+  });
+
+  it('the prompt orders the reasoning: all eight stakes first at company scale, then the top two or three', () => {
+    const text = synthesisPrompt(NOW, 'binhminhplastic.com.vn', undefined, digest, false, ['F4', 'F1']);
+    expect(text).toMatch(/STEP ONE, before you choose anything: write the stake for ALL 8 kinds/);
+    expect(text).toMatch(/STEP TWO, only after all 8 stakes are written: keep the 2 or 3/);
+    expect(text).toMatch(/whole-economy total/);
+    expect(text.indexOf('STEP ONE')).toBeLessThan(text.indexOf('STEP TWO'));
   });
 });
