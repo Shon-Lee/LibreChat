@@ -14,6 +14,8 @@ interface Template {
    * (dòng ghi "Còn lại cho chủ"); `watch` khi điểm xem lại (G7) đã có số theo dõi mà chủ chưa đặt mức lệch.
    */
   ask?: 'missing' | 'left' | 'watch';
+  /** Số liệu công ty niêm yết đã công bố trong báo cáo tài chính: không hỏi chủ của công ty niêm yết. */
+  public?: boolean;
 }
 
 /** Câu chữ đánh dấu phần chỉ chủ biết trong dòng D8, E3, E8. */
@@ -27,7 +29,11 @@ const TEMPLATES: readonly Template[] = [
   { elementId: 'C3', question: 'Công ty mình hiện có khoảng bao nhiêu người làm việc?', acceptsRange: false, unit: 'người', why: 'Số người quyết định chi phí lương và sức làm của cả kế hoạch.', priority: 1 },
   { elementId: 'C6', question: 'Doanh thu năm vừa rồi của công ty khoảng bao nhiêu?', acceptsRange: true, unit: 'tỷ đồng', why: 'Làm mốc gốc cho mục tiêu doanh thu năm tới.', priority: 1 },
   { elementId: 'C6', question: 'Tiền mặt và tiền gửi ngân hàng hiện có khoảng bao nhiêu?', acceptsRange: true, unit: 'tỷ đồng', why: 'Để biết công ty trụ được mấy tháng khi có biến cố.', priority: 1 },
-  { elementId: 'C6', question: 'Lãi gộp trên mỗi 100 đồng doanh thu khoảng bao nhiêu?', acceptsRange: true, unit: '%', why: 'Để tìm chỗ lợi nhuận bị rò.', priority: 2 },
+  { elementId: 'E1', question: 'Trong số tiền mặt và tiền gửi đó, bao nhiêu dùng được ngay, không tính tiền đã hứa chi hay bị giữ lại (cổ tức đã duyệt, tiền ký quỹ, tiền đặt cọc)?', acceptsRange: true, unit: 'tỷ đồng', why: 'Đây là trần tiền của mọi phương án; chỉ anh/chị biết khoản nào đã hứa chi.', priority: 1, public: true },
+  { elementId: 'D4', question: 'Tổng nợ vay ngân hàng và trái phiếu hiện có khoảng bao nhiêu, trong đó bao nhiêu đến hạn trong 12 tháng tới?', acceptsRange: true, unit: 'tỷ đồng', why: 'Nợ đến hạn là khoản phải trả trước khi nghĩ tới hướng đi mới.', priority: 1, public: true },
+  { elementId: 'E7', question: 'Các khoản vay đang có điều kiện gì: lãi suất, ngày đến hạn, tài sản bảo đảm, và mức nợ trên vốn mà ngân hàng cho phép?', acceptsRange: false, why: 'Điều kiện vay là trần cứng: vượt nó thì bị đòi nợ sớm.', priority: 2, public: true },
+  { elementId: 'E6', question: 'Có khoản nào đã cam kết phải trả mà chưa trả hết không: thuê mặt bằng hay máy, hợp đồng mua tối thiểu, bảo lãnh cho bên khác, mỗi năm khoảng bao nhiêu?', acceptsRange: true, unit: 'tỷ đồng', why: 'Cam kết cứng lấy đi một phần tiền trước khi có hướng đi mới.', priority: 2, public: true },
+  { elementId: 'C6', question: 'Lãi gộp trên mỗi 100 đồng doanh thu khoảng bao nhiêu?', acceptsRange: true, unit: '%', why: 'Để tìm chỗ lợi nhuận bị rò.', priority: 3 },
   { elementId: 'D2', question: 'Trong năm nay, nếu kịch bản xấu xảy ra, anh/chị chịu lỗ tối đa bao nhiêu?', acceptsRange: true, unit: 'tỷ đồng', why: 'Để đặt ngưỡng lỗ trong bảng rủi ro.', priority: 2 },
   { elementId: 'D3', question: 'Tài khoản luôn phải còn tiền đủ chi cho bao nhiêu tháng?', acceptsRange: true, unit: 'tháng', why: 'Để đặt mức tiền mặt tối thiểu.', priority: 2 },
   { elementId: 'E1', question: 'Hạn mức vay còn dùng được ở ngân hàng khoảng bao nhiêu?', acceptsRange: true, unit: 'tỷ đồng', why: 'Vốn là trần cứng của mọi phương án.', priority: 2 },
@@ -44,11 +50,12 @@ export const MAX_OPEN_QUESTIONS = 8;
 /**
  * Hỏi những yếu tố nhóm C, D, E còn `missing` (và G7 khi chưa đặt mức lệch) (hoặc vắng), ưu tiên cao trước, tối đa 8 câu.
  * `skip`: yếu tố không được hỏi chủ, vì chưa đọc được (lượt tìm lỗi) hoặc vì đó là số liệu công ty niêm yết đã công bố.
+ * `listed`: công ty niêm yết thì bỏ các câu về tiền dùng được, nợ vay, cam kết và điều kiện vay: báo cáo tài chính đã công bố các số đó.
  */
-export function buildOpenQuestions(items: readonly aop.DossierItem[], skip: ReadonlySet<ElementId> = new Set()): aop.OpenQuestion[] {
+export function buildOpenQuestions(items: readonly aop.DossierItem[], skip: ReadonlySet<ElementId> = new Set(), listed = false): aop.OpenQuestion[] {
   const byId = new Map(items.map((i) => [i.elementId, i]));
   const open = TEMPLATES.filter((t) => {
-    if (skip.has(t.elementId)) return false;
+    if (skip.has(t.elementId) || (listed && t.public)) return false;
     const item = byId.get(t.elementId);
     const status = item?.status ?? 'missing';
     if (t.ask === 'watch') return Boolean(item) && status !== 'owner' && status !== 'missing' && (item?.figures?.length ?? 0) > 0;

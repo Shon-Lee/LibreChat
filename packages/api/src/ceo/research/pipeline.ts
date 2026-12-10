@@ -893,7 +893,7 @@ export function assemble(job: ResearchJob, state: Pick<RunState, 'seed' | 'compa
     },
     createdAt: new Date(job.createdAt || now.getTime()).toISOString(),
     items,
-    openQuestions: buildOpenQuestions(items, skip),
+    openQuestions: buildOpenQuestions(items, skip, listed),
     failures: job.failures,
     cached: job.cached,
   };
