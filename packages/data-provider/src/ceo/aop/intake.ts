@@ -916,6 +916,76 @@ export function inferIntakeFromFreeText(cleanedRaw: string): {
   };
 }
 
+const GENERIC_TITLE_SEGMENT =
+  /^(?:trang\s*chủ|trang\s*chu|home(?:\s*page)?|welcome|chào\s*mừng|index|official\s*site|website\s*chính\s*thức)$/i;
+const NAV_NOISE =
+  /(?:skip to (?:main )?content|chuyển đến nội dung|bỏ qua nội dung|search for:?|tìm kiếm|menu|đăng nhập|đăng ký)/gi;
+
+function cleanHtmlText(value: string): string {
+  return value
+    .replace(/\[đã lược[^\]]*\]/g, '')
+    .replace(/&amp;/gi, '&')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&#0*39;|&apos;/gi, "'")
+    .replace(/&quot;/gi, '"')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function stripNavNoise(text: string): string {
+  return text.replace(NAV_NOISE, ' ').replace(/\s+/g, ' ').trim();
+}
+
+/** "Trang chủ - TVP Food - Công ty sản xuất nhân bánh mì" → thương hiệu "TVP Food", phần còn lại là lời mô tả. */
+function splitSiteTitle(title: string): { brand: string; rest: string } {
+  const parts = title
+    .split(/\s+[|\-–—•·]\s+|\s*[|•·]\s*|\s+[-–—]$/)
+    .map((x) => x.replace(/[-–—|\s]+$/g, '').trim())
+    .filter((x) => x && !GENERIC_TITLE_SEGMENT.test(x));
+  return { brand: parts[0] ?? '', rest: parts.slice(1).join(', ') };
+}
+
+function jsonLdNodes(raw: unknown, out: Array<Record<string, unknown>>): void {
+  if (Array.isArray(raw)) {
+    raw.forEach((x) => jsonLdNodes(x, out));
+  } else if (raw && typeof raw === 'object') {
+    out.push(raw as Record<string, unknown>);
+    jsonLdNodes((raw as Record<string, unknown>)['@graph'], out);
+  }
+}
+
+function readJsonLdOrganization(html: string): { name?: string; description?: string } {
+  const blocks = html.matchAll(/<script[^>]+application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi);
+  for (const block of blocks) {
+    const nodes: Array<Record<string, unknown>> = [];
+    try {
+      jsonLdNodes(JSON.parse(block[1].trim()), nodes);
+    } catch {
+      continue;
+    }
+    const orgNode = nodes.find((n) => {
+      const type = ([] as unknown[]).concat(n['@type'] ?? []).join(' ');
+      return /Organization|Corporation|LocalBusiness|Store|Restaurant|School|Company/i.test(type) && typeof n.name === 'string';
+    });
+    if (orgNode) {
+      return {
+        name: orgNode.name as string,
+        description: typeof orgNode.description === 'string' ? orgNode.description : undefined,
+      };
+    }
+  }
+  return {};
+}
+
+/** Sản phẩm chỉ lấy từ câu giới thiệu "sản xuất và cung cấp X", dừng ở dấu câu; không lấy từ menu hay đuôi tiêu đề. */
+function productsFromPitch(pitch: string): string {
+  const m = /(?:sản xuất|cung cấp|kinh doanh|bán|phân phối|chuyên)(?:\s+và\s+(?:cung cấp|phân phối|kinh doanh|bán))?\s+([^
+,.;:|]{2,45})/i.exec(
+    stripNavNoise(pitch),
+  );
+  return m ? capFirst(m[1].replace(/\s+(?:ở|tại|cho|với)\s+.*$/i, '').trim()) : '';
+}
+
 /**
  * Rút trích thông tin doanh nghiệp công khai từ HTML trang web sau khi đã lọc đủ 4 nhóm dữ liệu cá nhân.
  * Tuyệt đối không tự gán số liệu tài chính không có nguồn công khai.
@@ -938,6 +1008,10 @@ export function inferIntakeFromWebsiteHtml(
     /<meta[^>]+name=["']description["'][^>]+content=["']([^"']{1,320})["']/i.exec(piiCleanedHtml) ??
     /<meta[^>]+content=["']([^"']{1,320})["'][^>]+name=["']description["']/i.exec(piiCleanedHtml);
   const h1Match = /<h1[^>]*>([\s\S]{1,160}?)<\/h1>/i.exec(piiCleanedHtml);
+  const siteNameMatch =
+    /<meta[^>]+property=["']og:site_name["'][^>]+content=["']([^"']{1,160})["']/i.exec(rawHtml) ??
+    /<meta[^>]+content=["']([^"']{1,160})["'][^>]+property=["']og:site_name["']/i.exec(rawHtml);
+  const org = readJsonLdOrganization(String(rawHtml || ''));
 
   const plainBody = piiCleanedHtml
     .replace(/<[^>]+>/g, ' ')
@@ -947,19 +1021,26 @@ export function inferIntakeFromWebsiteHtml(
     .trim()
     .slice(0, 1500);
 
-  const rawTitle = (titleMatch?.[1] ?? h1Match?.[1]?.replace(/<[^>]+>/g, '') ?? '')
-    .replace(/\[đã lược[^\]]*\]/g, '')
-    .split(/[|\-–•]/)[0]
-    ?.trim();
-  const rawDesc = (metaDescMatch?.[1] ?? plainBody.slice(0, 220))
-    .replace(/\[đã lược[^\]]*\]/g, '')
-    .trim();
-
   const host = extractUrlHostname(rawUrl) ?? rawUrl.replace(/^https?:\/\//i, '').split(/[/?#]/)[0];
-  const combinedText = `${rawTitle} ${rawDesc} ${plainBody.slice(0, 600)}`.trim();
-  const inferred = inferIntakeFromFreeText(combinedText || host);
+  // Tên: JSON-LD Organization, rồi og:site_name, rồi tiêu đề trang đã bỏ các đoạn chung chung (Trang chủ, Home...).
+  const nameSources = [
+    org.name,
+    siteNameMatch?.[1],
+    titleMatch?.[1],
+    h1Match?.[1]?.replace(/<[^>]+>/g, ''),
+  ].map((v) => splitSiteTitle(cleanHtmlText(v ?? '')));
+  const picked = nameSources.find((p) => p.brand.length >= 2);
+  const finalName = picked ? picked.brand.slice(0, 80) : host;
+  const descriptor = picked?.rest ?? '';
 
-  const finalName = rawTitle && rawTitle.length >= 2 ? rawTitle.slice(0, 80) : host;
+  const rawDesc = cleanHtmlText(metaDescMatch?.[1] ?? org.description ?? '');
+  // Phần mô tả dùng để đoán ngành: câu giới thiệu của chính trang, không lấy thanh menu ("Skip to content...").
+  const pitch = [descriptor, rawDesc, descriptor || rawDesc ? '' : stripNavNoise(plainBody).slice(0, 400)]
+    .filter(Boolean)
+    .join('. ');
+  const inferred = inferIntakeFromFreeText(`${finalName === host ? '' : finalName}. ${pitch}`.trim() || host);
+  const products = productsFromPitch(`${descriptor}. ${rawDesc}`);
+
   const facts = makeEmptyFacts(inferred.profile.wcLabel, inferred.profile.unitName);
   facts.name = {
     label: 'Tên doanh nghiệp',
@@ -975,9 +1056,10 @@ export function inferIntakeFromWebsiteHtml(
       isSimulatedWebsite: false,
       unreachableUrl: false,
       name: finalName,
+      products,
       industry:
-        inferred.profile.industry === UNKNOWN_INDUSTRY && rawDesc
-          ? rawDesc.slice(0, 140)
+        inferred.profile.industry === UNKNOWN_INDUSTRY && (descriptor || rawDesc)
+          ? (descriptor || rawDesc).slice(0, 140)
           : inferred.profile.industry,
     },
     facts,
@@ -2363,10 +2445,30 @@ export function buildMonthSpanShockCompany(
     }
   }
 
+  // Mỗi mặt hàng đã tách thành phần trong và ngoài khoảng tháng; tổng theo kênh phải cộng cả hai phần.
+  const splitKeys = new Map<string, string[]>();
+  for (const it of newItems) {
+    const origin = itemKey(it.id.replace(/_[NS]$/, ''));
+    splitKeys.set(origin, [...(splitKeys.get(origin) ?? []), itemKey(it.id)]);
+  }
+  const derived = company.derived.map((node) =>
+    node.op !== 'sum'
+      ? node
+      : {
+          ...node,
+          args: node.args.flatMap((arg) => {
+            const m = /^item\.([^.]+)\.(.+)$/.exec(arg);
+            const parts = m ? splitKeys.get(m[1]) : undefined;
+            return m && parts ? parts.map((k) => `item.${k}.${m[2]}`) : [arg];
+          }),
+        },
+  );
+
   return {
     evalCompany: {
       ...company,
       items: newItems,
+      derived,
       capacity: { ...company.capacity, usagePerUnit: newUsage },
     },
     evalOpts: {
