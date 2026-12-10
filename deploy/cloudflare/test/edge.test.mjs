@@ -99,7 +99,9 @@ test('overview + docs contain a locked plan', async () => {
   assert.ok(planId);
 });
 
-test('multi-topic chat returns visualBlocks', async () => {
+// Each advisor reply goes through the model (about 8 s each), so the whole run takes minutes: give the slow tests room.
+const SLOW = { timeout: 300_000 };
+test('multi-topic chat returns visualBlocks', SLOW, async () => {
   const t = await call('POST', `/api/ceo/companies/${companyId}/threads`, {});
   assert.equal(t.res.status, 201, JSON.stringify(t.data).slice(0, 200));
   threadId = t.data.id ?? t.data.thread?.id;
@@ -121,7 +123,7 @@ test('multi-topic chat returns visualBlocks', async () => {
   assert.ok(blocks > 0, 'expected visualBlocks in at least one advisor turn');
 });
 
-test('SSE stream is text/event-stream', async () => {
+test('SSE stream is text/event-stream', SLOW, async () => {
   const res = await fetch(`${BASE}/api/ceo/companies/${companyId}/threads/${threadId}/messages/stream`, {
     method: 'POST', headers: auth(), body: JSON.stringify({ text: 'Tóm tắt rủi ro tiền mặt' }),
   });
@@ -179,7 +181,7 @@ test('dossier share: public GET without auth returns 6 chapters and appendices',
   }
 });
 
-test('dossier chat retrieval cites a rejected Ch3 option', async () => {
+test('dossier chat retrieval cites a rejected Ch3 option', SLOW, async () => {
   const { res, data } = await call('POST', `/api/ceo/companies/${companyId}/threads/${threadId}/messages`, {
     text: 'Vì sao phương án bị loại ở phễu sàng lọc không được chọn?',
   });
@@ -310,4 +312,31 @@ test('annual plan: chat intake progress is saved and read back from /aop', { ski
   assert.equal(again.res.status, 200);
   const kept = await call('GET', `/api/ceo/companies/${companyId}/aop`);
   assert.deepEqual(kept.data.intakeV2, intakeV2);
+});
+
+// Rules answer first, the model replaces them: both endpoints must answer within their 60 s budget, from the model or the fallback.
+test('aop/understand reads the owner message into updates the text states', { ...SLOW, skip: process.env.EDGE_SKIP_AI === '1' }, async () => {
+  const text = 'thật ra bên anh có 45 người, doanh thu năm ngoái tầm 28 tỷ, bán chủ yếu cho tiệm bánh mì';
+  const entry = (label, value = null, unit = '') => ({ label, value, unit, source: '' });
+  const profile = { archetype: 'manufacturing_b2b', sourceInput: '', isSimulatedWebsite: false, unreachableUrl: false, name: 'Công ty bánh mì', industry: 'Sản xuất bánh mì', products: '', channels: '', customers: '', location: '', unitName: 'cái', wcLabel: 'Công nợ khách chưa thu' };
+  const facts = Object.fromEntries(['name', 'revenue', 'grossMargin', 'fixedCost', 'cash', 'wc', 'staff', 'volume'].map((k) => [k, entry(k)]));
+  const { res, data } = await call('POST', `/api/ceo/companies/${companyId}/aop/understand`, { text, profile, facts });
+  assert.equal(res.status, 200, JSON.stringify(data).slice(0, 300));
+  assert.ok(['ai', 'rules'].includes(data.source));
+  assert.equal(data.updates.find((u) => u.key === 'staff')?.value, 45);
+  assert.equal(data.updates.find((u) => u.key === 'revenue')?.value, 28);
+  const bad = await call('POST', `/api/ceo/companies/${companyId}/aop/understand`, { text: '' });
+  assert.equal(bad.res.status, 400);
+});
+
+test('aop/advise answers from the given numbers only', { ...SLOW, skip: process.env.EDGE_SKIP_AI === '1' }, async () => {
+  const { res, data } = await call('POST', `/api/ceo/companies/${companyId}/aop/advise`, {
+    question: 'Vì sao tiền mặt thấp vào tháng 9?',
+    context: { numbers: [{ label: 'Tiền mặt thấp nhất', text: '0,3 tỷ vào tháng 9' }, { label: 'Công nợ chưa thu', text: '2,4 tỷ' }], trace: ['Khách trả chậm hơn kế hoạch'], sources: ['Anh/chị nhập'] },
+  });
+  assert.equal(res.status, 200, JSON.stringify(data).slice(0, 300));
+  assert.ok(data.answer && data.answer.length > 20);
+  assert.ok(['ai', 'template'].includes(data.source));
+  const digits = (data.answer.match(/\d+(?:[.,]\d+)?/g) ?? []).map((d) => d.replace(',', '.'));
+  for (const d of digits) assert.ok(['0.3', '9', '2.4'].includes(d), `number ${d} is not in the context`);
 });

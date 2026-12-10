@@ -5,6 +5,7 @@ import { CeoAiError } from './types';
 export const ADVISE_AI_TIMEOUT_MS = 60_000;
 
 const SYSTEM = `Bạn là quân sư cho chủ một doanh nghiệp nhỏ ở Việt Nam. Trả lời câu hỏi của chủ bằng tiếng Việt thường, ngắn gọn (tối đa 120 từ), xưng "tôi", gọi "anh/chị".
+Việc đầu tiên: đối chiếu điều câu hỏi cho là đúng (ví dụ "vì sao lỗ") với BỘ SỐ. Nếu bộ số cho thấy điều đó sai, câu đầu tiên của câu trả lời phải nói rõ là sai, kèm số (ví dụ "Kế hoạch hiện không lỗ: lãi ròng 631,2 triệu"), rồi mới giải thích.
 Cấu trúc: một câu nói câu hỏi này nhằm mục đích gì; 2 hoặc 3 hướng làm, mỗi hướng một dòng bắt đầu bằng dấu gạch ngang; một câu cuối nói nên xem tiếp điều gì.
 Quy tắc cứng:
 - CHỈ được dùng các con số có trong BỘ SỐ bên dưới, viết đúng như trong đó. Không tự tính thêm, không làm tròn, không thêm số mới, không nêu năm.
@@ -18,6 +19,20 @@ export interface AdviseOutcome {
 }
 
 const ACRONYM = /\b(?:KPI|OKR|ROI|SWOT)\b/;
+const ASKS_WHY_LOSS = /(?:vì sao|tại sao|sao|do đâu)[^?]*(?:(?<![\p{L}])lỗ(?![\p{L}])|thua lỗ|(?<![\p{L}])âm(?![\p{L}]))/iu;
+const PROFIT_LABEL = /lãi ròng|lợi nhuận/iu;
+
+/**
+ * A question like "Vì sao năm kế hoạch lại lỗ?" can rest on a premise the numbers contradict. When the context
+ * carries a net profit that is not negative, returns the sentence the answer must open with.
+ */
+export function falsePremiseSentence(question: string, ctx: aop.AiAdviseContext): string | null {
+  if (!ASKS_WHY_LOSS.test(question)) return null;
+  const profit = ctx.numbers.find((n) => PROFIT_LABEL.test(n.label));
+  if (!profit || /^\s*[-\u2212]|(?<![\p{L}])(?:âm|lỗ)(?![\p{L}])/iu.test(profit.text)) return null;
+  const label = profit.label.charAt(0).toLowerCase() + profit.label.slice(1);
+  return `Kế hoạch hiện không lỗ: ${label} ${profit.text}.`;
+}
 
 function contextText(ctx: aop.AiAdviseContext): string {
   return [
@@ -50,7 +65,8 @@ export async function adviseGrounded(
   template: () => string,
   timeoutMs = ADVISE_AI_TIMEOUT_MS,
 ): Promise<AdviseOutcome> {
-  const fallback = (): AdviseOutcome => ({ answer: template(), source: 'template' });
+  const premise = falsePremiseSentence(req.question, req.context);
+  const fallback = (): AdviseOutcome => ({ answer: premise ? `${premise} ${template()}` : template(), source: 'template' });
   if (!ai) return fallback();
   const allowed = [
     req.question,
@@ -59,7 +75,9 @@ export async function adviseGrounded(
     ...req.context.sources,
   ];
   const deadline = Date.now() + timeoutMs;
-  let note = '';
+  let note = premise
+    ? `\n\nKIỂM TIỀN ĐỀ: câu hỏi cho rằng kế hoạch lỗ, nhưng bộ số ghi ${premise.replace(/^Kế hoạch hiện không lỗ: /, '').replace(/\.$/, '')}. Mở đầu câu trả lời đúng bằng: "${premise}" rồi mới giải thích.`
+    : '';
   for (let attempt = 0; attempt < 2; attempt++) {
     const left = deadline - Date.now();
     if (left < 3000) break;
@@ -73,10 +91,11 @@ export async function adviseGrounded(
       });
       const answer = run.value.trim();
       const bad = answer ? aop.ungroundedNumbers(answer, allowed) : [0];
-      if (answer && !bad.length && !ACRONYM.test(answer)) {
+      const missesPremise = Boolean(premise) && !/không lỗ|không phải lỗ|chưa lỗ|không âm/iu.test(answer.slice(0, 160));
+      if (answer && !bad.length && !ACRONYM.test(answer) && !missesPremise) {
         return { answer, source: 'ai', model: run.model };
       }
-      note = `\n\nLần trước bạn nêu số không có trong bộ số (${bad.slice(0, 4).join(', ')}) hoặc dùng chữ viết tắt. Viết lại, chỉ dùng số trong BỘ SỐ.`;
+      note = `\n\nLần trước bạn nêu số không có trong bộ số (${bad.slice(0, 4).join(', ')}), dùng chữ viết tắt${missesPremise ? ' hoặc chưa nói tiền đề của câu hỏi là sai' : ''}. Viết lại, chỉ dùng số trong BỘ SỐ${premise ? ` và mở đầu bằng "${premise}"` : ''}.`;
     } catch (error) {
       if (!(error instanceof CeoAiError)) throw error;
       break;

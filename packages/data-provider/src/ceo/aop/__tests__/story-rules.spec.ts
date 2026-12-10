@@ -53,4 +53,31 @@ describe('rules reader: monthly sales and role nouns', () => {
     expect(out.facts.staff.value).toBe(15);
     expect(parseCorrection('doanh thu năm ngoái 28 tỷ', { profile: base.profile, facts: makeEmptyFacts() }).facts.revenue.value).toBe(28);
   });
+  it('reads spelled-out numbers and keeps money and customer clauses out of the industry', () => {
+    const base = inferIntakeFromFreeText('Công ty cơ khí ở Bình Dương');
+    const state = { profile: base.profile, facts: makeEmptyFacts() };
+    const out = parseCorrection('Bán được tầm hai mươi tám tỷ, khách chính là các nhà máy ô tô', state);
+    expect(out.facts.revenue.value).toBe(28);
+    expect(out.profile.industry).toBe(base.profile.industry);
+    expect(out.profile.customers.toLowerCase()).toContain('nhà máy ô tô');
+    expect(parseCorrection('có tám chục người', state).facts.staff.value).toBe(80);
+    expect(inferIntakeFromFreeText('xưởng may có tám chục người, doanh thu hai mươi tám tỷ').facts.staff.value).toBe(80);
+    expect(parseCorrection('mỗi tháng bán được ba trăm triệu', state).facts.revenue.value).toBeCloseTo(3.6, 3);
+  });
+
+  it('grounding accepts a spelled-out amount the owner said', () => {
+    const text = 'Bán được tầm hai mươi tám tỷ, có tám chục người';
+    const g = groundUnderstanding(
+      {
+        intent: 'correction',
+        updates: [
+          { key: 'revenue', value: 28, quote: 'Bán được tầm hai mươi tám tỷ' },
+          { key: 'staff', value: 80, quote: 'có tám chục người' },
+          { key: 'cash', value: 5, quote: 'Bán được tầm hai mươi tám tỷ' },
+        ],
+      },
+      text,
+    );
+    expect(g?.updates.map((u) => u.key).sort()).toEqual(['revenue', 'staff']);
+  });
 });

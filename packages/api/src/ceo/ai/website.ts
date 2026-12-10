@@ -74,7 +74,7 @@ ${SECTOR_LIST}
 - industry: what the business does, as a short plain Vietnamese phrase of at most 12 words, for example "sản xuất bánh mì và bột mì".
 - products: up to 8 main products or services, short Vietnamese phrases as the page names them.
 - channels: how it sells (shops, distributors, online, direct orders), plain Vietnamese. customers: who buys, plain Vietnamese. location: city or province of the head office or main site.
-- scaleHints: only counts the page states about staff, branches, factories, stores or years in operation. "value" is the number as written; floor is true when the page says "130+" or "hơn 130". Each needs its own quote containing that number.
+- scaleHints: only counts the page states about staff, branches, factories, stores or years in operation. "value" is the number as written; floor is true when the page says "130+" or "hơn 130". Each needs its own quote containing that number and its label. A staff count must be labelled nhân sự, nhân viên, công nhân or similar; "600+ đối tác" or "50+ công trình" is not staff.
 Write the answer values in Vietnamese. Reply with one JSON object only.`;
 
 /** Titles, descriptions and the readable text of up to three pages, capped at 12k characters. */

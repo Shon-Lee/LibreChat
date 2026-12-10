@@ -5,6 +5,9 @@ import type { SectorId } from './sector';
 import { SECTOR_IDS } from './sector';
 import { ARCHETYPES } from './schema';
 import { parseVietnameseNumber } from './intake';
+import { COUNT_UNITS, UNIT_RE, WORD_RUN_RE, vietnameseWordsToNumber } from './spoken';
+
+export { vietnameseWordsToNumber };
 
 /**
  * Kiểm "có căn cứ" cho mọi thứ mô hình trả: trích dẫn phải là chuỗi con nguyên văn của chữ nguồn, con số
@@ -34,64 +37,7 @@ const MONEY_UNIT: Record<string, QuantityUnit> = {
   nghìn: 'nghin',
   ngàn: 'nghin',
 };
-const COUNT_UNITS =
-  'người|nhân viên|nhân sự|công nhân|lao động|chi nhánh|cửa hàng|xưởng|nhà máy|điểm bán|cơ sở|quán|nhà hàng|showroom|kho|xe';
-const UNIT_RE = new RegExp(
-  String.raw`^\s*(\+)?\s*(tỷ|tỉ|triệu|tr|nghìn|ngàn|%|phần trăm|${COUNT_UNITS})(?![\p{L}])(\s*rưỡi)?`,
-  'iu',
-);
 const FLOOR_BEFORE = /(?:hơn|trên|ít nhất|tối thiểu|over|more than)\s*$/iu;
-
-const DIGIT_WORDS: Record<string, number> = {
-  một: 1,
-  mốt: 1,
-  hai: 2,
-  ba: 3,
-  bốn: 4,
-  tư: 4,
-  năm: 5,
-  lăm: 5,
-  sáu: 6,
-  bảy: 7,
-  tám: 8,
-  chín: 9,
-};
-const WORD_ALT = 'một|mốt|hai|ba|bốn|tư|năm|sáu|bảy|tám|chín|mười|mươi|chục|trăm|nghìn|ngàn|lẻ|linh|lăm';
-const WORD_RUN_RE = new RegExp(
-  String.raw`(?<![\p{L}])((?:${WORD_ALT})(?:\s+(?:${WORD_ALT}))*)(?![\p{L}])`,
-  'giu',
-);
-
-/** "tám chục" 80, "hai mươi lăm" 25, "một trăm hai mươi" 120; null khi không phải số. */
-export function vietnameseWordsToNumber(words: string): number | null {
-  let total = 0;
-  let group = 0;
-  let pending = 0;
-  let seen = false;
-  for (const w of words.toLowerCase().split(/\s+/).filter(Boolean)) {
-    seen = true;
-    if (w in DIGIT_WORDS) {
-      pending = DIGIT_WORDS[w];
-    } else if (w === 'trăm') {
-      group += (pending || 1) * 100;
-      pending = 0;
-    } else if (w === 'chục' || w === 'mươi') {
-      group += (pending || 1) * 10;
-      pending = 0;
-    } else if (w === 'mười') {
-      group += 10;
-      pending = 0;
-    } else if (w === 'nghìn' || w === 'ngàn') {
-      total += (group + pending || 1) * 1000;
-      group = 0;
-      pending = 0;
-    } else if (w !== 'lẻ' && w !== 'linh') {
-      return null;
-    }
-  }
-  const out = total + group + pending;
-  return seen && out > 0 ? out : null;
-}
 
 function makeQuantity(
   value: number,
@@ -202,6 +148,16 @@ export interface GroundedWebsite {
 }
 
 const SCALE_KINDS = ['staff', 'branches', 'factories', 'stores', 'years'];
+const STAFF_WORD = /(?<![\p{L}])(?:nhân sự|nhân viên|cán bộ|công nhân|lao động|chuyên gia|kỹ sư|thành viên|staff|employees?|people|team members?)(?![\p{L}])/iu;
+const NOT_STAFF_WORD = /(?<![\p{L}])(?:đối tác|khách hàng|công trình|dự án|cửa hàng|chi nhánh|nhà máy|năm kinh nghiệm|partners?|customers?|clients?|projects?)(?![\p{L}])/iu;
+/** A staff count is only believed when its own label names people; "600+ đối tác" is not staff. */
+function labelsStaff(quote: string, value: number): boolean {
+  const labelled = quote.match(/\d[\d.,]*\s*\+?\s*([^\d]{0,40})/gu) ?? [];
+  const near = labelled.find((m) => approx(readQuantities(m)[0]?.value ?? NaN, value)) ?? quote;
+  const after = near.replace(/^\d[\d.,]*\s*\+?\s*/u, '');
+  if (NOT_STAFF_WORD.test(after.slice(0, 30)) && !STAFF_WORD.test(after.slice(0, 30))) return false;
+  return STAFF_WORD.test(quote) || /\d\s*\+?\s*người/iu.test(quote);
+}
 const FLOOR_RE = /\d\s*\+|(?:hơn|trên|ít nhất|tối thiểu|over|more than)\s*\d/iu;
 
 /**
@@ -255,6 +211,7 @@ export function groundWebsiteExtraction(raw: unknown, pageText: string): Grounde
     if (!isVerbatim(pageText, quote)) continue;
     const inQuote = readQuantities(quote);
     if (!inQuote.some((q) => approx(q.value, hint.value as number))) continue;
+    if (hint.kind === 'staff' && !labelsStaff(quote, hint.value as number)) continue;
     scaleHints.push({
       kind: hint.kind as AiScaleHint['kind'],
       value: Math.round(hint.value),

@@ -1,7 +1,7 @@
 import { aop } from 'librechat-data-provider';
 import type { CeoAiClient } from '../types';
 import { CeoAiError } from '../types';
-import { adviseGrounded } from '../advise';
+import { adviseGrounded, falsePremiseSentence } from '../advise';
 import { understandMessage } from '../chat';
 
 const emptyFacts = aop.makeEmptyFacts();
@@ -100,5 +100,43 @@ describe('adviseGrounded', () => {
     expect(await adviseGrounded(failing, req, () => 'mẫu')).toEqual({ answer: 'mẫu', source: 'template' });
     expect(await adviseGrounded(undefined, req, () => 'mẫu')).toEqual({ answer: 'mẫu', source: 'template' });
     expect(await adviseGrounded(textAi('Theo KPI thì 3,2 tháng'), req, () => 'mẫu')).toMatchObject({ source: 'template' });
+  });
+  describe('a question with a false premise', () => {
+    const planContext = {
+      numbers: [{ label: 'Lãi ròng', text: '631,2 triệu' }, { label: 'Doanh thu', text: '12 tỷ' }],
+      trace: ['Lãi ròng là doanh thu trừ chi phí'],
+      sources: ['anh/chị đã nói'],
+    };
+    const lossReq = { question: 'Vì sao năm kế hoạch lại lỗ?', context: planContext };
+    const opens = 'Kế hoạch hiện không lỗ: lãi ròng 631,2 triệu.';
+
+    it('detects a loss question against a positive net profit, and not against a negative one', () => {
+      expect(falsePremiseSentence(lossReq.question, planContext)).toBe(opens);
+      const negative = { ...planContext, numbers: [{ label: 'Lãi ròng', text: '-200 triệu' }] };
+      expect(falsePremiseSentence(lossReq.question, negative)).toBeNull();
+      expect(falsePremiseSentence('Vì sao doanh thu tăng?', planContext)).toBeNull();
+    });
+
+    it('sends the premise check to the model and retries an answer that explains the profit without correcting it', async () => {
+      const prompts: string[] = [];
+      let i = 0;
+      const answers = ['Lãi ròng 631,2 triệu nhờ doanh thu 12 tỷ.\n- Giữ chi phí', `${opens}\n- Giữ chi phí\n- Xem doanh thu 12 tỷ`];
+      const ai: CeoAiClient = {
+        json: async () => ({ value: {}, model: 'm' }),
+        text: async (o) => {
+          prompts.push(o.user);
+          return { value: answers[i++], model: 'm' };
+        },
+      };
+      const out = await adviseGrounded(ai, lossReq, () => 'mẫu');
+      expect(prompts[0]).toContain('KIỂM TIỀN ĐỀ');
+      expect(out.source).toBe('ai');
+      expect(out.answer.startsWith(opens)).toBe(true);
+    });
+
+    it('opens the template answer with the correction too', async () => {
+      const out = await adviseGrounded(undefined, lossReq, () => 'mẫu');
+      expect(out).toEqual({ answer: `${opens} mẫu`, source: 'template' });
+    });
   });
 });

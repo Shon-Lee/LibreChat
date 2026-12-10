@@ -6,7 +6,7 @@
     "sync": "node sync-assets.mjs",
     "types": "wrangler types",
     "typecheck": "tsc --noEmit",
-    "test": "node --test test/edge.test.mjs",
+    "test": "node --test --test-timeout=600000 test/edge.test.mjs",
     "deploy": "node sync-assets.mjs && wrangler deploy"
   },
   "dependencies": {

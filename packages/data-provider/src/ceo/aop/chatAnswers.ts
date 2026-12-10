@@ -5,6 +5,7 @@ import { detectIndustryFromText, parseMoneyBillions, parseVietnameseNumber } fro
 import { capFirst, fmtMoney, fmtMonths, fmtNumber, fmtPct } from './format';
 import { DEFAULT_COMPANY_NAME, extractCompanyName } from './chatName';
 import { itemKey } from './core';
+import { spokenToDigits } from './spoken';
 
 /** Nhãn nguồn của mọi số do anh/chị gõ đính chính trong lúc trò chuyện. */
 export const CORRECTION_SOURCE = 'Anh/chị sửa';
@@ -378,6 +379,18 @@ function extractChannels(text: string, customers: string | null): string | null 
   return null;
 }
 
+/** Câu nói về tiền ("bán được tầm 28 tỷ") hay về khách ("khách chính là ...") không phải là ngành nghề. */
+const NOT_INDUSTRY = new RegExp(
+  String.raw`${MONEY}|\d[\d.,]*\s*%|khách(?:\s+hàng)?\s+(?:chính|chủ yếu|là|của)|chủ yếu\s+cho|doanh thu|doanh số`,
+  'iu',
+);
+function industryClauses(body: string): string {
+  return body
+    .split(/(?<=[,;.])\s+/u)
+    .filter((c) => !NOT_INDUSTRY.test(c))
+    .join(' ');
+}
+
 /** Phần nói về việc công ty làm: từ động từ hoạt động đầu tiên đến trước "cho ...", nơi chốn hoặc hết câu. */
 function industryText(text: string): string {
   const body = text.replace(CUE_PREFIX, '').replace(/\s+/g, ' ').trim();
@@ -433,7 +446,7 @@ export function parseCorrection(
   options: CorrectionOptions = {},
 ): CorrectionResult {
   const whole = options.whole === true;
-  const text = String(rawText ?? '').replace(/\s+/g, ' ').trim();
+  const text = spokenToDigits(String(rawText ?? '')).replace(/\s+/g, ' ').trim();
   const profile: IntakeCompanyProfile = { ...current.profile };
   const facts: Record<FactKey, FactEntry> = { ...current.facts };
   const changes: CorrectionChange[] = [];
@@ -463,16 +476,19 @@ export function parseCorrection(
   if (staff !== null && staff >= 0 && staff < 1e6) {
     setFact('staff', 'staff', staff);
   }
+  // "mỗi tháng bán 300 triệu" là số theo tháng: đọc trước, vì "bán được 300 triệu" đứng một mình là doanh thu cả năm.
+  const monthlySales = extractMonthlySales(body);
   const revenue =
-    extractMoney(body, 'doanh thu', 40) ??
-    (() => {
-      const m = new RegExp(String.raw`${MONEY}\s*doanh thu`, 'iu').exec(body);
-      return m ? moneyFrom(m, 1) : null;
-    })();
+    monthlySales !== null
+      ? null
+      : (extractMoney(body, 'doanh thu|doanh số|bán được|bán ra', 40) ??
+        (() => {
+          const m = new RegExp(String.raw`${MONEY}\s*doanh thu`, 'iu').exec(body);
+          return m ? moneyFrom(m, 1) : null;
+        })());
   if (revenue !== null && revenue > 0) {
     setFact('revenue', 'revenue', revenue);
   }
-  const monthlySales = revenue === null ? extractMonthlySales(body) : null;
   if (monthlySales !== null) {
     setFact('revenue', 'revenue', Math.round(monthlySales * 12 * 1000) / 1000);
     facts.revenue = {
@@ -540,7 +556,7 @@ export function parseCorrection(
   const nextIndustry = explicitIndustry
     ? capFirst(explicitIndustry)
     : describing || (whole && fieldsHit === 0 && changes.length === 0)
-      ? industryText(body)
+      ? industryText(industryClauses(body))
       : '';
   if (nextIndustry && nextIndustry !== profile.industry.trim()) {
     changes.push({

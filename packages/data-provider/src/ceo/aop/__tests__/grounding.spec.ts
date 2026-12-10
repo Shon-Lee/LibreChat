@@ -130,4 +130,17 @@ describe('ungroundedNumbers', () => {
   it('flags numbers that are not in the context', () => {
     expect(aop.ungroundedNumbers('Nên thu về 5 tỷ trong 2 tháng', ctx)).toEqual([5, 2]);
   });
+
+  it('does not accept a partner or customer count as staff', () => {
+    const page = '10 + NĂM KINH NGHIỆM 50 + CÔNG TRÌNH 600 + ĐỐI TÁC & KHÁCH HÀNG 50 + NHÂN SỰ';
+    const hints = [
+      { kind: 'staff', value: 600, floor: true, quote: '600 + ĐỐI TÁC & KHÁCH HÀNG' },
+      { kind: 'staff', value: 50, floor: true, quote: '50 + NHÂN SỰ' },
+    ];
+    const g = aop.groundWebsiteExtraction(
+      { name: null, sectorId: null, industry: 'xây dựng', products: [], evidence: [{ field: 'industry', quote: 'CÔNG TRÌNH' }], scaleHints: hints },
+      page,
+    );
+    expect(g?.scaleHints).toEqual([{ kind: 'staff', value: 50, floor: true, quote: '50 + NHÂN SỰ' }]);
+  });
 });

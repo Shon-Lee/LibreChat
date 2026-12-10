@@ -11,6 +11,7 @@ import { capFirst, fmtByUnit, fmtDateVN, fmtMoney, fmtMonths, fmtNumber } from '
 import { MONTHS, itemKey, monthCum, monthId, quarterId } from './core';
 import { Archetype, Company, SCENARIO_IDS } from './schema';
 import { goalForward, goalSeek } from './goalseek';
+import { spokenToDigits } from './spoken';
 import { DEFAULT_COMPANY_NAME, extractCompanyName } from './chatName';
 import { withThresholdLimit } from './adapters';
 import { genericStarter, withEstimateTag, withoutEstimateTag } from './generic';
@@ -773,7 +774,7 @@ export function inferIntakeFromFreeText(cleanedRaw: string): {
   profile: IntakeCompanyProfile;
   facts: Record<FactKey, FactEntry>;
 } {
-  const cleaned = cleanedRaw.replace(/\[đã lược[^\]]*\]/g, '').replace(/\s{2,}/g, ' ').trim();
+  const cleaned = spokenToDigits(cleanedRaw).replace(/\[đã lược[^\]]*\]/g, '').replace(/\s{2,}/g, ' ').trim();
   const lower = cleaned.toLowerCase();
   const detected = detectIndustryFromText(lower);
   const { archetype, unitName, wcLabel } = detected;
@@ -955,8 +956,8 @@ function stripNavNoise(text: string): string {
 /** "Trang chủ - TVP Food - Công ty sản xuất nhân bánh mì" → thương hiệu "TVP Food", phần còn lại là lời mô tả. */
 function splitSiteTitle(title: string): { brand: string; rest: string } {
   const parts = title
-    .split(/\s+[|\-–—•·]\s+|\s*[|•·]\s*|\s+[-–—]$/)
-    .map((x) => x.replace(/[-–—|\s]+$/g, '').trim())
+    .split(/\s+[|\-\u2013\u2014•·]\s+|\s*[|•·]\s*|\s+[-\u2013\u2014]$/)
+    .map((x) => x.replace(/[-\u2013\u2014|\s]+$/g, '').trim())
     .filter((x) => x && !GENERIC_TITLE_SEGMENT.test(x));
   return { brand: parts[0] ?? '', rest: parts.slice(1).join(', ') };
 }
