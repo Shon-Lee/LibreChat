@@ -15,7 +15,7 @@ function cleanQuery(raw: string): string | null {
 }
 
 /** Tên tệp cuối đường dẫn đọc được như một nhan đề: "bao-cao-thuong-nien-2025.pdf" thành "bao cao thuong nien 2025". */
-function titleOf(pathname: string): string | undefined {
+export function titleOf(pathname: string): string | undefined {
   const last = pathname.split('/').filter(Boolean).pop();
   if (!last) return undefined;
   let name = last;

@@ -1,5 +1,5 @@
 /**
- * Opt-in live run of the studio chat on the saved PNJ and BMP dossiers, at most 8 provider calls in all:
+ * Opt-in live run of the studio chat on the saved PNJ and BMP dossiers, at most 4 provider calls in all (follow-up 1: three questions):
  * `LIVE_CHAT=1 npx jest src/ceo/chat/__tests__/live.spec.ts`.
  * Provider settings come from deploy/cloudflare/.dev.vars (never printed). Answers and token counts go to .audit/chat/live.json.
  */
@@ -9,14 +9,16 @@ import type { aop } from 'librechat-data-provider';
 import type { ResearchClient } from '../../research/client';
 import type { CeoAiClient } from '../../ai/types';
 import { createResearchClientFromEnv } from '../../research/client';
+import { createCitedReader, createTitleReader } from '../pages';
 import { createCeoAiClientFromEnv } from '../../ai/client';
 import { fetchPages } from '../../research/pages';
-import { createCitedReader } from '../pages';
+import { CeoAiError } from '../../ai/types';
 import { parseChatRequest } from '../parse';
+import { pnjCash } from './kit.helper';
 import { adviseChat } from '../run';
 
 const root = path.resolve(__dirname, '../../../../../..');
-const MAX_CALLS = 8;
+const MAX_CALLS = 4;
 
 function readVars(): Record<string, string> {
   const out: Record<string, string> = {};
@@ -29,18 +31,16 @@ function readVars(): Record<string, string> {
   return out;
 }
 
-const load = (name: string): aop.Dossier => JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', `${name}.json`), 'utf8'));
+const load = (name: string): aop.Dossier => (name === 'pnj' ? pnjCash() : JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', `${name}.json`), 'utf8')));
 
 const CASES: ReadonlyArray<{ company: 'pnj' | 'bmp'; question: string; facts?: string[] }> = [
-  { company: 'pnj', question: 'Tại sao hướng Xuất khẩu chưa được chọn?' },
-  { company: 'pnj', question: 'Nếu tôi mở thêm 10 cửa hàng, mỗi cửa hàng khoảng 15 tỷ, thì tiền có đủ không?' },
-  { company: 'pnj', question: 'Giá vàng miếng SJC hôm nay thế nào?' },
-  { company: 'bmp', question: 'Giá nhựa PVC tháng này thế nào?' },
   { company: 'bmp', question: 'Đối thủ Tiền Phong đang làm gì?' },
+  { company: 'pnj', question: 'Nếu tôi mở thêm 10 cửa hàng, mỗi cửa hàng khoảng 15 tỷ, thì tiền có đủ không?' },
+  { company: 'pnj', question: 'Nên làm gì trước trong 3 tháng tới?' },
 ];
 
 (process.env.LIVE_CHAT ? describe : describe.skip)('live chat', () => {
-  it('answers five questions within the call budget', async () => {
+  it('answers three questions within the call budget', async () => {
     const env = { ...readVars(), ...(process.env as Record<string, string>) };
     const realAi = createCeoAiClientFromEnv(env);
     const realWeb = createResearchClientFromEnv(env);
@@ -49,7 +49,10 @@ const CASES: ReadonlyArray<{ company: 'pnj' | 'bmp'; question: string; facts?: s
     let used = 0;
     const guard = (): void => {
       used += 1;
-      if (used > MAX_CALLS) throw new Error('call budget exceeded');
+      if (used > MAX_CALLS) {
+        calls.push('refused: call budget reached');
+        throw new CeoAiError('CEO_AI_UNAVAILABLE', 'call budget reached');
+      }
     };
     const ai: CeoAiClient = {
       json: (o) => realAi.json(o),
@@ -77,7 +80,7 @@ const CASES: ReadonlyArray<{ company: 'pnj' | 'bmp'; question: string; facts?: s
       const steps: string[] = [];
       let done: aop.AiChatEvent | undefined;
       const before = calls.length;
-      await adviseChat({ ai, research, dossier: load(c.company), readPage: createCitedReader(fetchPages()) }, input, (e) => {
+      await adviseChat({ ai, research, dossier: load(c.company), readPage: createCitedReader(fetchPages()), readTitle: createTitleReader() }, input, (e) => {
         if (e.type === 'step') steps.push(e.label);
         else done = e;
       });

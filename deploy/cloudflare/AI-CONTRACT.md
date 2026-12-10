@@ -100,13 +100,15 @@ Phản hồi là luồng SSE `text/event-stream` (cùng dạng và cùng dòng `
   asks: { question: string; unit?: string }[];          // số còn thiếu mà chỉ chủ biết, mỗi số một câu hỏi
   computed: { label: string; text: string }[];          // phép tính do code làm (trần tiền dùng được, số cửa hàng x chi phí, chênh lệch)
   ownerFacts: string[];                                 // câu chủ nói trong lượt này (có số, về chính công ty): máy khách giữ và gửi lại ở `facts`
-  checks: string[];                                     // mã kiểm làm rơi hay đổi câu: sourced_or_asked, latest, own_scale, unit, style, web_urls, page_unread, web_failed
+  checks: string[];                                     // mã kiểm làm rơi hay đổi câu: sourced_or_asked, latest, own_scale, scope, unit, style, web_urls, page_unread, web_failed, debt_beside, no_implication
   usage?: { input: number; output: number; calls: number } }
 { type: 'error'; code: string }                         // chỉ mã ổn định (`CEO_CHAT_FAILED`); không bao giờ có nội dung lỗi
 ```
 
 Mỗi luồng kết thúc bằng đúng một `done` (mô hình hay web lỗi thì rơi về `source: 'template'`, 200), hoặc một `error`. Thứ tự: `step` "đối chiếu hồ sơ" và các yếu tố tìm thấy
 (`phase: 'dossier'`), `step` tính (`compute`), rồi nếu cần web thì `Đang tìm: ...` (`search`) và `Đang đọc: ...` (`read`) theo từng lần mô hình tìm hay mở trang, rồi `check`, rồi `done`.
+
+Hình dạng câu trả lời (code giữ, không chỉ lời nhắc): câu đầu là câu trả lời (câu mở đầu chỉ nói việc sắp làm bị bỏ); câu hỏi về đối thủ, giá, thị trường có số của họ đặt cạnh số của chính công ty (B10 với C6, chỉ so thẳng khi cùng kỳ và cùng phạm vi hợp nhất); câu hỏi về tiền có vay ngắn hạn đặt cạnh tiền dùng được, kèm ngày đến hạn khi hồ sơ có; dòng cuối luôn là "Với <công ty>, điều này nghĩa là ..., nên <bước tiếp theo>" (thiếu thì code gọi mô hình một lần nữa để viết đúng dòng đó, vẫn thiếu thì mã `no_implication`). Trích dẫn web trong chữ chỉ có một dạng "(tên miền, ngày)"; đường dẫn đầy đủ chỉ nằm ở `citations`. Các lần `Đang đọc` cùng một tên miền gộp thành một bước có số trang, tiêu đề lấy từ thẻ title của trang (không có thì đoạn cuối của đường dẫn viết lại cho dễ đọc).
 
 Cách chọn đường: câu hỏi cần tin mới ("hôm nay", "tháng này", "mới nhất", "đang làm gì") hay hồ sơ không có yếu tố nào liên quan thì đi thẳng ra web; còn lại mô hình đọc các yếu tố liên quan (khoảng 8 trong 87)
 và trả lời, hay nói `CẦN WEB: <câu tìm>`. `route: 'owner'` là câu hỏi về số của chính công ty mà hồ sơ chưa có và chủ chưa nói: không gọi mô hình, chỉ có `asks`.

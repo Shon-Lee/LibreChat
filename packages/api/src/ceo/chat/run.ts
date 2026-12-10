@@ -1,18 +1,20 @@
 import { aop, foldVietnamese } from 'librechat-data-provider';
 import type { ResearchClient } from '../research/client';
+import type { CitedReader, TitleReader } from './pages';
 import type { CeoAiClient } from '../ai/types';
 import type { Digest, Hit } from './dossier';
-import type { CitedReader } from './pages';
 import type { ChatInput } from './parse';
 import type { Sources } from './check';
 import type { Calc } from './calc';
+import { implicationOf, shortCite, shortName, stripFiller } from './style';
+import { closingPrompt, dossierPrompt, webPrompt } from './prompts';
 import { canonUrl, ObservedUrls } from '../research/normalize';
 import { digestOf, latestFigures, retrieve } from './dossier';
 import { enforce, hasDate, ownerFactsIn } from './check';
-import { describeProgress } from '../research/progress';
-import { dossierPrompt, webPrompt } from './prompts';
 import { citedUrls } from '../research/verify';
 import { CeoAiError } from '../ai/types';
+import { compareFor } from './compare';
+import { createSteps } from './steps';
 import { readCited } from './pages';
 import { calcFor } from './calc';
 
@@ -27,9 +29,11 @@ export interface ChatDeps {
   /** Cùng bộ tìm web của bộ nghiên cứu. Vắng thì không tìm web. */
   research?: ResearchClient;
   /** Hồ sơ mới nhất của công ty; null khi chưa có. */
-  dossier: Pick<aop.Dossier, 'items' | 'openQuestions'> | null;
+  dossier: (Pick<aop.Dossier, 'items' | 'openQuestions'> & { companyName?: string }) | null;
   /** Đọc chữ trang đã trích để kiểm số; vắng thì số lấy từ web không kiểm được và câu trả lời nói rõ điều đó. */
   readPage?: CitedReader;
+  /** Nhan đề `<title>` của trang đang đọc, để dòng "Đang đọc" có tên; vắng thì dùng đoạn cuối đường dẫn. */
+  readTitle?: TitleReader;
   now?: () => Date;
   dossierTimeoutMs?: number;
   webTimeoutMs?: number;
@@ -140,6 +144,13 @@ export async function adviseChat(deps: ChatDeps, input: ChatInput, emit: ChatEmi
   const digest = digestOf(hits);
   if (hits.length) step(`Hồ sơ có ${hits.length} yếu tố liên quan: ${hits.map((h) => h.item.elementId).join(', ')}`, 'dossier');
   const calc = calcFor(input.question, items, facts, open);
+  // Đối thủ, giá, thị trường: số của họ đặt cạnh số của chính công ty; thiếu số của công ty thì hỏi.
+  const compare = compareFor(input.question, items, open);
+  if (compare) {
+    calc.computed.push(...compare.computed);
+    calc.texts.push(...compare.own);
+    for (const a of compare.asks) if (!calc.asks.some((x) => x.question === a.question)) calc.asks.push(a);
+  }
   if (calc.computed.length || calc.asks.length) step(calc.computed.length ? 'Đang tính bằng số có nguồn trong hồ sơ' : 'Còn thiếu một số để tính', 'compute');
 
   const done = (answer: string, source: 'ai' | 'template', route: aop.AiChatRoute, extra: { citations?: aop.AiChatCitation[]; model?: string; checks?: string[] } = {}): void => {
@@ -169,17 +180,49 @@ export async function adviseChat(deps: ChatDeps, input: ChatInput, emit: ChatEmi
   const ownQuestion = OWN.test(fold(input.question));
   const sources = (extra: readonly string[] = []): Sources => ({
     grounded: [input.question, ...facts, ...history.filter((t) => t.role === 'owner').map((t) => t.text), ...calc.texts, ...digest.company, ...extra],
-    market: digest.market,
+    market: [...digest.market, ...(compare?.market ?? [])],
     stale: digest.stale,
     rivals: digest.rivals,
     ownQuestion,
   });
-  const base = { question: input.question, digest: digest.text, calc, facts, history, today: now.toISOString().slice(0, 10) };
+  const company = shortName(deps.dossier?.companyName);
+  const base = { question: input.question, digest: digest.text, calc, facts, history, today: now.toISOString().slice(0, 10), company, ...(compare ? { compare: compare.lines } : {}) };
   const fresh = FRESH.test(fold(input.question));
-  const finish = (text: string, route: aop.AiChatRoute, model: string | undefined, checks: string[], citations: aop.AiChatCitation[]): void => {
-    const asks = calc.asks.filter((a) => !text.includes(a.question));
-    const answer = [text, ...asks.map(askLine)].join('\n').trim();
-    done(answer, 'ai', route, { citations, checks, ...(model ? { model } : {}) });
+  /** Dòng cuối "Với <công ty>, điều này nghĩa là ..., nên ...": mô hình quên thì xin đúng dòng đó một lần, và số trong dòng phải qua cùng kiểm. */
+  const closing = async (text: string, src: Sources, codes: string[]): Promise<string | undefined> => {
+    if (!deps.ai) return undefined;
+    try {
+      const prompt = closingPrompt(base, text);
+      const run = await deps.ai.text({ system: prompt.system, user: prompt.user, maxTokens: 300, timeoutMs: deps.dossierTimeoutMs ?? DOSSIER_AI_MS, effort: 'low' });
+      usage.input += run.usage?.input ?? 0;
+      usage.output += run.usage?.output ?? 0;
+      usage.calls += 1;
+      const line = stripFiller(run.value.trim()).split(/\r?\n/).filter(Boolean).pop() ?? '';
+      const checked = enforce(line, src);
+      if (checked.text && implicationOf(checked.text)) return checked.text.replace(/^[-*•]\s*/, '');
+    } catch (error) {
+      if (!(error instanceof CeoAiError)) throw error;
+    }
+    codes.push('no_implication');
+    return undefined;
+  };
+  /**
+   * Hoàn thiện câu trả lời của mô hình: tiền thì nợ vay ngắn hạn (và khoản đến hạn) đứng cạnh, câu hỏi chưa đủ số thì lời mời trả lời,
+   * rồi dòng hệ quả với công ty luôn ở cuối; trích dẫn web rút thành (tên miền, ngày).
+   */
+  const finish = async (text: string, route: aop.AiChatRoute, model: string | undefined, checks: string[], citations: aop.AiChatCitation[], src: Sources = sources(), notes: string[] = []): Promise<void> => {
+    const imp = implicationOf(text);
+    const lines = [imp ? imp.body : text, ...notes];
+    const have = fold(lines.join('\n'));
+    if (calc.cash && calc.debt && !have.includes('vay ngan han')) {
+      lines.push(`- Vay ngắn hạn đặt cạnh: ${calc.debt}.`);
+      checks.push('debt_beside');
+    }
+    if (calc.cash && calc.maturity && !/(den han|dao han)/.test(have)) lines.push(`- ${calc.maturity}.`);
+    lines.push(...calc.asks.filter((a) => !text.includes(a.question)).map(askLine));
+    const draft = lines.join('\n').trim();
+    const tail = imp?.line ?? (await closing(draft, src, checks));
+    done(shortCite([draft, ...(tail ? [tail] : [])].join('\n')), 'ai', route, { citations, checks, ...(model ? { model } : {}) });
   };
   const fallback = (route: aop.AiChatRoute, checks: string[] = []): void => {
     const text = templateAnswer(hits, calc);
@@ -203,9 +246,9 @@ export async function adviseChat(deps: ChatDeps, input: ChatInput, emit: ChatEmi
       } else {
         step('Đang kiểm số trong câu trả lời', 'check');
         const body = head ? raw.split(/\r?\n/).slice(1).join('\n').trim() || head[2] : raw;
-        const checked = enforce(body, sources());
+        const checked = enforce(stripFiller(body), sources());
         if (!checked.text) return fallback('dossier', checked.codes);
-        finish(checked.text, 'dossier', run.model, checked.codes, dossierCitations(digest, checked.text, hits));
+        await finish(checked.text, 'dossier', run.model, checked.codes, dossierCitations(digest, checked.text, hits));
         return;
       }
     } catch (error) {
@@ -222,16 +265,15 @@ export async function adviseChat(deps: ChatDeps, input: ChatInput, emit: ChatEmi
     return fallback('dossier');
   }
   const observed = new ObservedUrls(hits.flatMap((h) => (h.item.sources ?? []).map((s) => s.url)));
+  const steps = createSteps((s) => emit({ type: 'step', ...s }), deps.readTitle);
   try {
     const call = await deps.research.search({
       input: webPrompt(base, aop.stripPersonalInfo(webQuery).cleaned),
       timeoutMs: deps.webTimeoutMs ?? WEB_AI_MS,
       effort: 'low',
-      onProgress: (p) => {
-        const d = describeProgress(p);
-        if (d) emit({ type: 'step', label: d.label, ...(d.phase === 'search' || d.phase === 'read' ? { phase: d.phase } : {}), ...(d.query ? { query: d.query } : {}), ...(d.source ? { source: d.source } : {}) });
-      },
+      onProgress: steps.push,
     });
+    await steps.flush();
     usage.input += call.usage.input;
     usage.output += call.usage.output;
     usage.calls += 1;
@@ -240,20 +282,24 @@ export async function adviseChat(deps: ChatDeps, input: ChatInput, emit: ChatEmi
     step('Đang kiểm số với trang đã trích', 'check');
     const urls = citedUrls(opened.text).filter((u) => observed.has(u));
     const pages = deps.readPage ? await readCited(deps.readPage, urls) : [];
-    for (const p of pages) step(describeProgress({ kind: 'read', url: p.url })?.label ?? 'Đang đọc trang', 'read');
     const trustWeb = pages.length === 0;
-    const checked = enforce(opened.text, { ...sources(pages.map((p) => p.text)), ...(trustWeb ? { trustWeb: true } : {}) });
+    const src: Sources = { ...sources(pages.map((p) => p.text)), ...(trustWeb ? { trustWeb: true } : {}) };
+    const checked = enforce(stripFiller(opened.text), src);
     const codes = [...checked.codes, ...(opened.cut ? ['web_urls'] : [])];
     if (!checked.text) return fallback('web', codes);
-    let text = checked.text;
+    const text = checked.text;
+    const notes: string[] = [];
     if (!hasDate(text)) {
       codes.push('latest');
-      text = `${text}\nChưa thấy ngày của nguồn trên web, anh/chị đối chiếu kỳ của số trước khi dùng.`;
+      notes.push('Chưa thấy ngày của nguồn trên web, anh/chị đối chiếu kỳ của số trước khi dùng.');
     }
-    if (trustWeb && citedUrls(text).length) text = `${text}\nTôi chưa mở lại được trang để kiểm từng số, anh/chị xem ở đường dẫn trên.`;
-    finish(text, 'web', call.model, codes, [...webCitations(text, observed), ...dossierCitations(digest, text, hits).filter((c) => idsIn(text).includes(c.elementId ?? ''))]);
+    if (trustWeb && citedUrls(text).length) notes.push('Tôi chưa mở lại được trang để kiểm từng số, anh/chị đối chiếu ở nguồn đã nêu.');
+    // Đường dẫn đầy đủ chỉ nằm ở `citations`; trong chữ chỉ còn (tên miền, ngày).
+    const citations = [...webCitations(text, observed), ...dossierCitations(digest, text, hits).filter((c) => idsIn(text).includes(c.elementId ?? ''))];
+    await finish(text, 'web', call.model, codes, citations, src, notes);
   } catch (error) {
     if (!(error instanceof CeoAiError)) throw error;
+    await steps.flush();
     step('Chưa tìm được trên web lúc này; tôi trả lời từ hồ sơ', 'search');
     fallback('dossier', ['web_failed']);
   }

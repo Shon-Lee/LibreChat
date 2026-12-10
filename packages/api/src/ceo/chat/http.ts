@@ -2,7 +2,7 @@ import { aop } from 'librechat-data-provider';
 import type { Request, Response } from 'express';
 import type { ResearchDeps, ResearchScope } from '../research';
 import type { ChatDeps } from './run';
-import { createCitedReader } from './pages';
+import { createCitedReader, createTitleReader } from './pages';
 import { normalizeHost } from '../research';
 import { parseChatRequest } from './parse';
 import { adviseChat } from './run';
@@ -57,6 +57,7 @@ export async function chatPost(
         research: ctx.research?.client,
         dossier,
         readPage: createCitedReader(ctx.research?.readPages),
+        readTitle: createTitleReader(),
         now: ctx.now,
       },
       input,

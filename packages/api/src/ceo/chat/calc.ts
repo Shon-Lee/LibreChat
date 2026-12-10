@@ -6,7 +6,7 @@ import { latestFigures } from './dossier';
 
 const fold = (text: string): string => foldVietnamese(text).toLowerCase();
 
-const CASH_INTENT = /\b(du tien|du von|tien co du|von co du|co du .{0,20}(tien|von)|ngan sach|thanh khoan|mo them|mo moi|dau tu|tra no|con bao nhieu tien|tien mat)\b/;
+const CASH_INTENT = /\b(nen lam gi|lam gi truoc|uu tien|du tien|du von|tien co du|von co du|co du .{0,20}(tien|von)|ngan sach|thanh khoan|mo them|mo moi|dau tu|tra no|con bao nhieu tien|tien mat)\b/;
 const KIND = '(cua hang|chi nhanh|diem ban|nha may|xuong|kho|showroom)';
 const KIND_NAME: Record<string, string> = {
   'cua hang': 'cửa hàng',
@@ -30,6 +30,21 @@ export interface Calc {
   texts: string[];
   /** Câu hỏi nói về tiền (đủ vốn, mở thêm, trả nợ). */
   cash: boolean;
+  /** Vay ngắn hạn đặt cạnh tiền (chữ của `e1Ceiling`) và câu nói khoản đến hạn, khi hồ sơ có: câu trả lời về tiền phải nêu cả hai. */
+  debt?: string;
+  maturity?: string;
+}
+
+/** Câu trong tóm tắt của E7/E1 nói khoản vay đến hạn kèm số tiền hay ngày: nguyên văn từ hồ sơ. */
+function maturityOf(items: readonly aop.DossierItem[]): string | undefined {
+  for (const id of ['E7', 'E1', 'C6'] as const) {
+    const item = items.find((i) => i.elementId === id && i.status !== 'missing');
+    for (const s of item?.summary.split(/(?<=[.;])\s+/) ?? []) {
+      const f = fold(s);
+      if (/(den han|dao han)/.test(f) && /\d/.test(f) && /(vay|no)/.test(f) && s.length <= 260) return s.trim().replace(/[.;]$/, '');
+    }
+  }
+  return undefined;
 }
 
 const openQuestionFor = (open: readonly aop.OpenQuestion[], id: aop.ElementId): aop.AiChatAsk | undefined => {
@@ -83,11 +98,19 @@ export function calcFor(question: string, items: readonly aop.DossierItem[], fac
   if (funds) {
     out.computed.push({ label: 'Tiền dùng được', text: funds.text });
     out.texts.push(funds.text);
-    if (owner === undefined && ceiling) {
-      if (ceiling.restricted) out.texts.push(ceiling.restricted);
+    // Vay ngắn hạn luôn đứng cạnh tiền, kể cả khi chủ nói số tiền mặt: tiền mặt một mình dễ làm tưởng là dư.
+    if (ceiling) {
+      if (owner === undefined && ceiling.restricted) out.texts.push(ceiling.restricted);
       if (ceiling.debt) {
         out.computed.push({ label: 'Vay ngắn hạn đặt cạnh', text: ceiling.debt });
         out.texts.push(ceiling.debt);
+        out.debt = ceiling.debt;
+        const due = maturityOf(items);
+        if (due) {
+          out.computed.push({ label: 'Khoản vay đến hạn', text: due });
+          out.texts.push(due);
+          out.maturity = due;
+        }
       }
     }
   } else {

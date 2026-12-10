@@ -17,6 +17,7 @@ const INTENTS: ReadonlyArray<readonly [RegExp, readonly aop.ElementId[]]> = [
   [/\b(doi thu|canh tranh|thi phan|ai dang dan)\b/, ['B10', 'B11', 'B9']],
   [/\bgia\b/, ['B5', 'B6']],
   [/\b(huong|tinh gon|bi bo|vi sao chon|chien luoc|mo rong|phuong an)\b/, ['F4', 'F1']],
+  [/\b(nen lam gi|lam gi truoc|uu tien|viec dau tien|3 thang|ba thang|quy toi)\b/, ['F4', 'F1', 'E1', 'G4', 'C12', 'D1']],
   [/\b(rui ro|nguy co)\b/, ['G4']],
   [/\b(luat|quy dinh|thue|giay phep)\b/, ['A10', 'B14', 'A16']],
   [/\b(ke hoach|muc tieu)\b/, ['C12', 'D1']],

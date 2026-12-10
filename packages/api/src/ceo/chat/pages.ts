@@ -1,7 +1,7 @@
 import type { PageReader } from '../research/sources';
+import { decodeEntities, htmlToText } from '../ai/html';
 import { findBlockedUrlHost } from '../onboard';
 import { fetchPage } from '../ai/fetch';
-import { htmlToText } from '../ai/html';
 
 const MAX_PAGES = 4;
 const READ_MS = 15_000;
@@ -35,4 +35,25 @@ export function createCitedReader(pdf?: PageReader, fetchImpl: typeof fetch = gl
 export async function readCited(read: CitedReader, urls: readonly string[]): Promise<{ url: string; text: string }[]> {
   const got = await Promise.all(urls.slice(0, MAX_PAGES).map(async (url) => ({ url, text: await read(url).catch(() => null) })));
   return got.filter((g): g is { url: string; text: string } => Boolean(g.text));
+}
+
+const TITLE_MS = 3_000;
+const TITLE_TAG = /<title[^>]*>([\s\S]*?)<\/title>/i;
+
+/** Nhan đề trong thẻ `<title>` của một trang HTML; PDF và trang không mở được thì `null`. */
+export type TitleReader = (url: string) => Promise<string | null>;
+
+export function createTitleReader(fetchImpl: typeof fetch = globalThis.fetch): TitleReader {
+  return async (url) => {
+    try {
+      if (/\.pdf$/i.test(new URL(url).pathname)) return null;
+      const got = await fetchPage(url, { fetchImpl, blockedHost: (u) => findBlockedUrlHost(u), deadline: Date.now() + TITLE_MS });
+      if (!got.ok) return null;
+      const raw = TITLE_TAG.exec(got.html)?.[1];
+      const title = raw ? decodeEntities(raw).replace(/\s+/g, ' ').trim() : '';
+      return title.length >= 3 ? title.slice(0, 90) : null;
+    } catch {
+      return null;
+    }
+  };
 }

@@ -1,84 +1,14 @@
-import { join } from 'path';
-import { readFileSync } from 'fs';
 import type { aop } from 'librechat-data-provider';
-import type { ResearchClient, ResearchCallOptions } from '../../research/client';
-import type { AiCallOptions, CeoAiClient } from '../../ai/types';
-import type { ChatDeps } from '../run';
+import { fakes, ask, pnj, bmp, IMPLY } from './kit.helper';
 import { parseChatRequest } from '../parse';
 import { adviseChat } from '../run';
 
-type Done = Extract<aop.AiChatEvent, { type: 'done' }>;
-
-const load = (name: string): aop.Dossier => JSON.parse(readFileSync(join(__dirname, 'fixtures', `${name}.json`), 'utf8'));
-const pnj = load('pnj');
-const bmp = load('bmp');
-
-const NOW = new Date('2026-12-11T08:00:00Z');
-
-interface Fakes {
-  deps: ChatDeps;
-  aiCalls: AiCallOptions[];
-  webCalls: ResearchCallOptions[];
-}
-
-function fakes(opts: {
-  dossier: aop.Dossier | null;
-  ai?: string | ((o: AiCallOptions) => string);
-  web?: { text: string; urls: string[]; progress?: Array<{ kind: 'search'; query: string } | { kind: 'read'; url: string }> };
-  page?: string | null;
-}): Fakes {
-  const aiCalls: AiCallOptions[] = [];
-  const webCalls: ResearchCallOptions[] = [];
-  const ai: CeoAiClient | undefined = opts.ai
-    ? {
-        async text(o) {
-          aiCalls.push(o);
-          const value = typeof opts.ai === 'function' ? opts.ai(o) : (opts.ai as string);
-          return { value, model: 'fake-model', usage: { input: 1000, output: 100 } };
-        },
-        async json() {
-          throw new Error('not used');
-        },
-      }
-    : undefined;
-  const research: ResearchClient | undefined = opts.web
-    ? {
-        async search(o) {
-          webCalls.push(o);
-          for (const p of opts.web?.progress ?? []) o.onProgress?.(p);
-          return { text: opts.web?.text ?? '', observedUrls: opts.web?.urls ?? [], model: 'fake-web', usage: { input: 5000, output: 400 } };
-        },
-      }
-    : undefined;
-  return {
-    aiCalls,
-    webCalls,
-    deps: {
-      ai,
-      research,
-      dossier: opts.dossier,
-      readPage: opts.page === undefined ? undefined : async () => opts.page ?? null,
-      now: () => NOW,
-    },
-  };
-}
-
-async function ask(f: Fakes, question: string, extra: Partial<{ history: aop.AiChatTurn[]; facts: string[] }> = {}): Promise<{ done: Done; steps: aop.AiChatStep[] }> {
-  const input = parseChatRequest({ question, stream: true, history: extra.history ?? [], facts: extra.facts ?? [] });
-  if (!input) throw new Error('invalid request');
-  const events: aop.AiChatEvent[] = [];
-  await adviseChat(f.deps, input, (e) => events.push(e));
-  const done = events.filter((e): e is Done => e.type === 'done');
-  expect(done).toHaveLength(1);
-  expect(events[events.length - 1].type).toBe('done');
-  return { done: done[0], steps: events.filter((e): e is Extract<aop.AiChatEvent, { type: 'step' }> => e.type === 'step') };
-}
 
 describe('chat: câu hỏi hồ sơ trả lời được, không gọi web', () => {
   it('trả lời hướng bị bỏ từ F4, dẫn mã yếu tố và nguồn, không tìm web', async () => {
     const f = fakes({
       dossier: pnj,
-      ai: 'TRẢ LỜI\n- Hướng xuất khẩu chưa được giữ vì còn chờ một số từ anh/chị về doanh thu xuất khẩu (F4).',
+      ai: `TRẢ LỜI\n- Hướng xuất khẩu chưa được giữ vì còn chờ một số từ anh/chị về doanh thu xuất khẩu (F4).\n${IMPLY}`,
       web: { text: 'không được gọi', urls: [] },
     });
     const { done, steps } = await ask(f, 'Tại sao hướng xuất khẩu bị bỏ?');
@@ -97,7 +27,7 @@ describe('chat: câu hỏi hồ sơ trả lời được, không gọi web', () 
 describe('chat: câu hỏi cần web', () => {
   const url = 'https://sjc.com.vn/giavang';
   const web = {
-    text: `Giá vàng miếng SJC niêm yết bán ra 90,5 triệu đồng một lượng, ngày 11/12/2026 (${url}).`,
+    text: `Giá vàng miếng SJC niêm yết bán ra 90,5 triệu đồng một lượng, ngày 11/12/2026 (${url}).\n${IMPLY}`,
     urls: [url],
     progress: [
       { kind: 'search' as const, query: 'giá vàng miếng SJC hôm nay' },
@@ -112,7 +42,8 @@ describe('chat: câu hỏi cần web', () => {
     expect(f.webCalls).toHaveLength(1);
     expect(done.route).toBe('web');
     expect(done.answer).toContain('90,5 triệu');
-    expect(done.answer).toContain(url);
+    expect(done.answer).toContain('(sjc.com.vn, 11/12/2026)');
+    expect(done.answer).not.toContain(url);
     expect(done.citations).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'web', url, publishedAt: '11/12/2026' })]));
     expect(steps.some((s) => s.phase === 'search' && /giá vàng/.test(s.label))).toBe(true);
     expect(steps.some((s) => s.phase === 'read')).toBe(true);
@@ -120,7 +51,7 @@ describe('chat: câu hỏi cần web', () => {
   });
 
   it('hồ sơ nói "cần web" thì lượt hai tìm đúng câu đó', async () => {
-    const f = fakes({ dossier: pnj, ai: 'CẦN WEB: Bảo Tín Minh Châu mở thêm cửa hàng', web: { ...web, text: `Bảo Tín Minh Châu mở thêm cửa hàng, theo tin ngày 10/12/2026 (${url}).` }, page: 'Bảo Tín Minh Châu mở thêm cửa hàng.' });
+    const f = fakes({ dossier: pnj, ai: 'CẦN WEB: Bảo Tín Minh Châu mở thêm cửa hàng', web: { ...web, text: `Bảo Tín Minh Châu mở thêm cửa hàng, theo tin ngày 10/12/2026 (${url}).\n${IMPLY}` }, page: 'Bảo Tín Minh Châu mở thêm cửa hàng.' });
     const { done } = await ask(f, 'Đối thủ Bảo Tín Minh Châu có gì mới về cửa hàng không?');
     expect(f.aiCalls).toHaveLength(1);
     expect(f.webCalls).toHaveLength(1);
@@ -149,7 +80,9 @@ describe('chat: câu hỏi cần web', () => {
     });
     const { done } = await ask(f, 'Giá vàng SJC hiện nay là bao nhiêu?');
     expect(done.answer).not.toContain('](');
-    expect(done.answer.split(url)).toHaveLength(2);
+    expect(done.answer).not.toContain(url);
+    expect(done.answer.match(/sjc\.com\.vn/g)).toHaveLength(1);
+    expect(done.citations.filter((c) => c.url === url)).toHaveLength(1);
   });
 
   it('không có công cụ web thì trả lời từ hồ sơ, nói rõ', async () => {
