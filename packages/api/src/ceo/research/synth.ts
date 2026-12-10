@@ -1,9 +1,10 @@
 import { aop, foldVietnamese } from 'librechat-data-provider';
 import type { NormalizedSection, RejectRule } from './normalize';
-import { numberTokens, numbersGrounded } from './normalize';
+import type { Ceiling } from './cash';
 import { tidyNumbers, viApprox, viNumber, viTidy } from './tidy';
 import { e1Ceiling, liquidityItem, ceilingItem } from './cash';
-import type { Ceiling } from './cash';
+import { numberTokens, numbersGrounded } from './normalize';
+import { revenueScope } from './scope';
 import { periodRank } from './period';
 
 export { e1Ceiling, liquidityItem, ceilingItem };
@@ -363,9 +364,11 @@ function latestYear(items: readonly aop.DossierItem[]): { have?: YearFigures } {
   const years = [...new Set(figs.map((f) => Number(f.period)))].sort((a, b) => b - a);
   const pick = (year: number, re: RegExp): aop.DossierFigure | undefined => figs.find((f) => Number(f.period) === year && re.test(foldedLabel(f)));
   const gross = /^(loi nhuan gop|lai gop)/;
-  const year = years.find((y) => pick(y, TOTAL_REVENUE));
+  const year = years.find((y) => figs.some((f) => Number(f.period) === y && TOTAL_REVENUE.test(foldedLabel(f)) && revenueScope(f.label) !== 'gross'));
   if (year === undefined) return {};
-  const rev = pick(year, TOTAL_REVENUE);
+  // Lãi gộp = doanh thu thuần - giá vốn: chỉ ghép với doanh thu thuần; doanh thu gộp (trước giảm trừ) thì không tính giá vốn.
+  const revs = figs.filter((f) => Number(f.period) === year && TOTAL_REVENUE.test(foldedLabel(f)) && revenueScope(f.label) !== 'gross');
+  const rev = revs.find((f) => revenueScope(f.label) === 'net') ?? revs[0];
   const gp = pick(year, gross);
   return rev && gp && rev.unit === gp.unit ? { have: { year, revenue: rev.value as number, gross: gp.value as number, unit: rev.unit } } : {};
 }

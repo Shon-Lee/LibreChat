@@ -20,6 +20,7 @@ import { askedItems, askedPages } from './asked';
 import { consistentItems } from './consistent';
 import { Book, pagedItems } from './sources';
 import { CeoAiError } from '../ai/types';
+import { scopeMismatch } from './scope';
 import { verifyCited } from './verify';
 import { slicesFor } from './tuning';
 
@@ -640,7 +641,7 @@ async function attempt(
       input = regulationPrompt(now, job.host, seed, industryLabel, ids, lean);
       break;
     default:
-      digest = [digestItems(known), ownerDigest(owner)].filter(Boolean).join('\n\n');
+      digest = [digestItems(known), scopeMismatch(known), ownerDigest(owner)].filter(Boolean).join('\n\n');
       input = synthesisPrompt(now, job.host, seed, digest, lean, ids);
   }
   const synthesis = key === 'synthesis';

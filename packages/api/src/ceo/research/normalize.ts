@@ -1,4 +1,5 @@
 import { aop } from 'librechat-data-provider';
+import { SCOPE_ELEMENTS, unstatedNote, unstatedRevenue } from './scope';
 import { checkSourcePeriods, expiringUrl } from './sources';
 import { lateNote, lateSeries } from './cadence';
 import { parseJsonReply } from '../ai/client';
@@ -385,11 +386,13 @@ export function normalizeSection(rawText: string, options: NormalizeOptions): No
       const aging = aged ? agedFields(summary ?? NO_SOURCE_NOTE, sources, asOf, now) : { status, summary: summary ?? NO_SOURCE_NOTE };
       const late = !aged && figures.length + (asOf ? 1 : 0) > 0 ? lateSeries({ elementId: id, status, summary: '', figures, ...(asOf ? { asOf } : {}) } as aop.DossierItem, now) : undefined;
       if (late) rejected.push({ elementId: id, rule: 'latest' });
+      const unstated = SCOPE_ELEMENTS.includes(id) ? unstatedRevenue(figures) : [];
+      if (unstated.length) rejected.push({ elementId: id, rule: 'scope' });
+      const notes = [late ? lateNote(late) : '', checked.dropped.length ? PERIOD_NOTE(checked.dropped) : '', unstated.length ? unstatedNote(unstated) : ''].filter(Boolean);
       item = {
         ...base,
         ...aging,
-        ...(checked.dropped.length ? { summary: `${PERIOD_NOTE(checked.dropped)} ${aging.summary}`.slice(0, 1200) } : {}),
-        ...(late ? { summary: `${lateNote(late)} ${checked.dropped.length ? PERIOD_NOTE(checked.dropped) + ' ' : ''}${aging.summary}`.slice(0, 1200) } : {}),
+        ...(notes.length ? { summary: `${notes.join(' ')} ${aging.summary}`.slice(0, 1200) } : {}),
         ...(figures.length ? { figures } : {}),
         ...(sources.length ? { sources } : {}),
         ...(status === 'inferred' ? { basis } : {}),
