@@ -1,0 +1,73 @@
+import { createResearchClientFromEnv } from '../vendor/ceo/research';
+import type { ResearchClient, ResearchJob, ResearchStore } from '../vendor/ceo/research';
+
+const parseJob = (payload: string): ResearchJob | null => {
+  try {
+    return JSON.parse(payload) as ResearchJob;
+  } catch {
+    return null;
+  }
+};
+
+/** Research jobs and the shared weekly/industry results in D1. */
+export function createD1ResearchStore(db: D1Database, now: () => number = Date.now): ResearchStore {
+  return {
+    async saveJob(job) {
+      await db
+        .prepare(
+          'INSERT INTO research_jobs (id, user_id, company_id, host, status, payload, lease_until, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ' +
+            'ON CONFLICT(id) DO UPDATE SET status = excluded.status, payload = excluded.payload, lease_until = excluded.lease_until, updated_at = excluded.updated_at',
+        )
+        .bind(job.id, job.userId, job.companyId, job.host, job.status, JSON.stringify(job), job.leaseUntil, job.updatedAt)
+        .run();
+    },
+    async getJob(scope, id) {
+      const row = await db
+        .prepare('SELECT payload FROM research_jobs WHERE id = ? AND user_id = ? AND company_id = ?')
+        .bind(id, scope.userId, scope.companyId)
+        .first<{ payload: string }>();
+      return row ? parseJob(row.payload) : null;
+    },
+    async findActiveJob(scope, host, at) {
+      const row = await db
+        .prepare(
+          "SELECT payload FROM research_jobs WHERE user_id = ? AND company_id = ? AND host = ? AND status = 'running' AND lease_until > ? ORDER BY updated_at DESC LIMIT 1",
+        )
+        .bind(scope.userId, scope.companyId, host, at)
+        .first<{ payload: string }>();
+      return row ? parseJob(row.payload) : null;
+    },
+    async claimJob(scope, id, expectedLeaseUntil, leaseUntil) {
+      const result = await db
+        .prepare(
+          "UPDATE research_jobs SET lease_until = ?, updated_at = ? WHERE id = ? AND user_id = ? AND company_id = ? AND status = 'running' AND lease_until = ?",
+        )
+        .bind(leaseUntil, now(), id, scope.userId, scope.companyId, expectedLeaseUntil)
+        .run();
+      return (result.meta?.changes ?? 0) > 0;
+    },
+    async getCache(key, maxAgeMs) {
+      const row = await db
+        .prepare('SELECT payload, fetched_at FROM research_cache WHERE key = ?')
+        .bind(key)
+        .first<{ payload: string; fetched_at: number }>();
+      if (!row || now() - row.fetched_at > maxAgeMs) return null;
+      try {
+        return JSON.parse(row.payload);
+      } catch {
+        return null;
+      }
+    },
+    async putCache(key, items) {
+      await db
+        .prepare(
+          'INSERT INTO research_cache (key, payload, fetched_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET payload = excluded.payload, fetched_at = excluded.fetched_at',
+        )
+        .bind(key, JSON.stringify(items), now())
+        .run();
+    },
+  };
+}
+
+export const createEdgeResearchClient = (env: Env): ResearchClient | undefined =>
+  createResearchClientFromEnv(env as unknown as Record<string, string | undefined>);

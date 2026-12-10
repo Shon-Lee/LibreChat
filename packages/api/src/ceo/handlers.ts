@@ -41,6 +41,9 @@ import type { CeoScope, CeoMethods, CeoAopBundle } from '@librechat/data-schemas
 import type { AdvisorTurn, CeoAdvisor } from './advisor/types';
 import type { PdfTextExtractor } from './files';
 import type { CeoAiClient, CeoSiteCache } from './ai/types';
+import type { ResearchDeps } from './research';
+import { researchGet, researchPost } from './research';
+import { readSiteSeed } from './research/seed';
 import { adviseGrounded, contextTemplate, understandMessage } from './ai';
 import { assignPlanIds, assignWeeklyIds, planTitle, weeklyTitle } from './content';
 import { checkCeoUpload, parseCeoFile, ceoFilePath, storeCeoFile } from './files';
@@ -103,7 +106,9 @@ export type CeoOperation =
   | 'aopIngest'
   | 'aopOverride'
   | 'aopUnderstand'
-  | 'aopAdvise';
+  | 'aopAdvise'
+  | 'aopResearch'
+  | 'aopResearchGet';
 
 export interface CeoLogger {
   error(message: string, meta?: Record<string, unknown>): void;
@@ -121,6 +126,8 @@ export interface CeoHandlerDependencies {
   ai?: CeoAiClient;
   /** Per-host cache of finished website readings. */
   siteCache?: CeoSiteCache;
+  /** Web research for the 87-element dossier; absent means the research routes answer 503 CEO_RESEARCH_UNAVAILABLE. */
+  research?: Omit<ResearchDeps, 'readSite'>;
 }
 
 /** `req.file` comes from the multer instance the route wiring installs. */
@@ -1834,6 +1841,24 @@ export function createCeoHandlers(
           return answer?.understood ? answer.text : contextTemplate(parsed.data.context);
         };
         res.status(200).json(await adviseGrounded(deps.ai, parsed.data, template));
+        return;
+      }
+      case 'aopResearch':
+      case 'aopResearchGet': {
+        await requireCompany(scope);
+        if (!deps.research) {
+          throw new CeoHttpError(503, 'CEO_RESEARCH_UNAVAILABLE', 'Tính năng nghiên cứu trên web chưa bật.');
+        }
+        const research: ResearchDeps = {
+          ...deps.research,
+          readSite: (url) => readSiteSeed(url, { ai: deps.ai, siteCache: deps.siteCache }),
+        };
+        const outcome =
+          operation === 'aopResearch'
+            ? await researchPost(research, req, res, scope)
+            : await researchGet(research, req, res, scope, String(req.params.jobId ?? ''));
+        if (outcome === 'invalid') throw invalid();
+        if (outcome === 'notfound') throw notFound();
         return;
       }
       case 'aopOverride': {

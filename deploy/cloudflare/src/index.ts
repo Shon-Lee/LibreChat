@@ -60,6 +60,8 @@ const ROUTES: Route[] = [
   ['POST', '/companies/:companyId/aop/override', 'aopOverride'],
   ['POST', '/companies/:companyId/aop/understand', 'aopUnderstand'],
   ['POST', '/companies/:companyId/aop/advise', 'aopAdvise'],
+  ['POST', '/companies/:companyId/aop/research', 'aopResearch'],
+  ['GET', '/companies/:companyId/aop/research/:jobId', 'aopResearchGet'],
   ['GET', '/company/:companyId/graph', 'aopGet'],
   ['POST', '/company/:companyId/ingest', 'aopIngest'],
   ['POST', '/company/:companyId/override', 'aopOverride'],

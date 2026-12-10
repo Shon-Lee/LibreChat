@@ -45,7 +45,7 @@ export type ElementId =
   | `D${Digit | '10'}`
   | `E${Digit | '10'}`
   | `F${Digit | '10' | '11' | '12'}`
-  | `G${Digit}`;
+  | `G${'1' | '2' | '3' | '4' | '5' | '6' | '7'}`;
 
 /** Cả 87 mã, theo thứ tự A1..A16, B1..B19, ... G7. */
 export const ELEMENT_IDS: readonly ElementId[] = buildElementIds() as ElementId[];
@@ -411,4 +411,44 @@ export function countByStatus(dossier: Pick<Dossier, 'items'>, letter: ElementGr
   const map = dossierItemMap(dossier);
   for (const id of elementsOfGroup(letter)) out[map.get(id)?.status ?? 'missing'] += 1;
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// Đường nghiên cứu: POST /api/ceo/companies/:id/aop/research (luồng sự kiện) và GET .../research/:jobId
+// ---------------------------------------------------------------------------
+
+export interface ResearchRequest {
+  /** Địa chỉ website của công ty. Cần `url` hoặc `text`. */
+  url?: string;
+  /** Lời kể về công ty khi chưa có website. */
+  text?: string;
+  /** true: tìm mới phần công ty và quy định, bỏ bộ nhớ đệm 7 ngày theo tên miền. */
+  refresh?: boolean;
+}
+export const ResearchRequestSchema: z.ZodType<ResearchRequest> = z
+  .object({
+    url: z.string().trim().min(1).max(2000).optional(),
+    text: z.string().trim().min(1).max(4000).optional(),
+    refresh: z.boolean().optional(),
+  })
+  .refine((r) => Boolean(r.url || r.text), { message: 'cần url hoặc text' });
+
+/** Các sự kiện của luồng: `job` đi trước để máy khách giữ mã việc mà nối lại khi tải lại trang. */
+export type ResearchStreamEvent =
+  | { type: 'job'; jobId: string }
+  | { type: 'step'; label: string }
+  | { type: 'item'; item: DossierItem }
+  | { type: 'done'; dossier: Dossier }
+  | { type: 'error'; message: string };
+
+/** Phản hồi của GET .../research/:jobId (không kèm luồng). */
+export interface ResearchJobSnapshot {
+  id: string;
+  host: string;
+  status: 'running' | 'done' | 'error';
+  steps: string[];
+  items: DossierItem[];
+  failures: DossierFailure[];
+  dossier?: Dossier;
+  message?: string;
 }

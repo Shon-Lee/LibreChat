@@ -23,7 +23,7 @@ const SKILLS = [
 await rm(out, { recursive: true, force: true });
 await mkdir(path.join(out, 'ceo'), { recursive: true });
 const keep = (name) => !/\.(spec|test)\.ts$|fixtures\.helper|__tests__/.test(name);
-for (const entry of ['advisor', 'ai', 'knowledge', 'math', 'skills', 'aop']) {
+for (const entry of ['advisor', 'ai', 'knowledge', 'math', 'skills', 'aop', 'research']) {
   await cp(path.join(ceo, entry), path.join(out, 'ceo', entry), {
     recursive: true,
     filter: (src) => keep(src),

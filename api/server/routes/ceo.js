@@ -7,6 +7,8 @@ const {
   createCeoHandlers,
   createCeoAdvisor,
   createCeoAiClientFromEnv,
+  createResearchClientFromEnv,
+  createMemoryResearchStore,
   ceoUploadErrorHandler,
   CEO_MAX_UPLOAD_BYTES,
   sanitizeUserForAuthResponse,
@@ -28,6 +30,7 @@ const handlers = createCeoHandlers({
     promptPath: path.join(root, 'config/ceo-os/quan-su-prompt.md'),
   }),
   ai: createCeoAiClientFromEnv(process.env),
+  research: { client: createResearchClientFromEnv(process.env), store: createMemoryResearchStore() },
   uploadDir: process.env.CEO_OS_UPLOAD_DIR || path.join(root, 'uploads/ceo'),
   logger: { error: (message, meta) => logger.error(message, meta) },
 });
@@ -95,6 +98,8 @@ router.post('/companies/:companyId/aop/ingest', handlers('aopIngest'));
 router.post('/companies/:companyId/aop/override', handlers('aopOverride'));
 router.post('/companies/:companyId/aop/understand', handlers('aopUnderstand'));
 router.post('/companies/:companyId/aop/advise', handlers('aopAdvise'));
+router.post('/companies/:companyId/aop/research', handlers('aopResearch'));
+router.get('/companies/:companyId/aop/research/:jobId', handlers('aopResearchGet'));
 router.get('/company/:companyId/graph', handlers('aopGet'));
 router.post('/company/:companyId/ingest', handlers('aopIngest'));
 router.post('/company/:companyId/override', handlers('aopOverride'));

@@ -125,6 +125,25 @@ gains, giveUps, constraintChecks theo mã nhóm E), `segment` (C5: name, revenue
 
 Số gợi ý cho D2 đến D5 do động cơ tính, không do hồ sơ; các mã đó để `missing` trừ khi web có sẵn dữ kiện.
 
+## 5. Chạy nghiên cứu (điền 87 yếu tố)
+
+`POST /api/ceo/companies/:id/aop/research` với `{ url?, text?, refresh? }` (cần `url` hoặc `text`; `refresh: true` bỏ qua bộ nhớ đệm theo công ty).
+Phản hồi là luồng `text/event-stream`, mỗi sự kiện dạng `event: <loại>` rồi `data: <json>`:
+
+| loại | dữ liệu | ý nghĩa |
+|---|---|---|
+| `job` | `{ jobId }` | gửi đầu tiên; giữ để nối lại |
+| `step` | `{ label }` | một dòng tiến độ bằng tiếng Việt thường, ví dụ "Đang tìm điều kiện ngành" |
+| `item` | `{ item: DossierItem }` | một yếu tố vừa có; cùng mã gửi lại nghĩa là bản mới thay bản cũ |
+| `done` | `{ dossier: Dossier }` | cuối cùng, đúng một lần |
+| `error` | `{ message }` | cuối cùng khi không tìm được gì, thay cho `done` |
+
+`GET /api/ceo/companies/:id/aop/research/:jobId` trả ảnh chụp JSON `{ id, status: 'running'|'done'|'error', steps, items, failures, dossier?, errorMessage? }`;
+thêm `?stream=1` thì phát lại các sự kiện đã có rồi nối vào luồng đang chạy. Việc bị bỏ dở (hết hạn giữ chỗ 90 giây) được lần nối lại đầu tiên làm tiếp từ phần còn thiếu.
+
+Thời gian: 1 đến 2,5 phút; macro tuần này và ngành đã tìm trong 7 ngày được dùng lại nên lần sau nhanh hơn. Mỗi lượt tìm lỗi được thử lại một lần,
+rồi ghi vào `failures`; mục đó không bao giờ được điền bằng ước đoán. Mọi nguồn trong hồ sơ là địa chỉ mô hình thực sự đã mở khi tìm.
+
 ## Lỗi
 
 Mã HTTP và mã CEO_* như các đường `aop` khác (400 `CEO_INVALID` khi sai dạng, 404 `CEO_NOT_FOUND`). Mô hình
