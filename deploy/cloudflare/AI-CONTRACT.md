@@ -80,6 +80,51 @@ Câu trả lời có mục đích, 2-3 hướng, và việc nên xem tiếp, b�
 phải khớp một con số trong `context`; không khớp thì thử lại một lần, rồi trả câu mẫu (`source: 'template'`,
 `chatAnswers.answerQuestion` trên bộ số đã lưu). Giao diện hiện `answer` như một lượt của quân sư.
 
+## 4. Hồ sơ nghiên cứu (87 yếu tố)
+
+Kiểu và schema: `packages/data-provider/src/ceo/aop/dossier.ts` (xuất qua `aop.*`). Khung nguồn:
+`docs/superpowers/specs/2026-12-10-ceo-os-khung-chien-luoc-87-yeu-to.md`. Mã yếu tố `A1` đến `G7` (87 mã, `aop.ELEMENT_IDS`)
+là mã chuẩn trong kiểu, dữ liệu và kiểm thử.
+
+```ts
+Dossier = {
+  id; host; companyName; createdAt /* ISO */;
+  industry: { label; archetype /* 1 trong 5 loại hình có sẵn */; vsic? };
+  items: DossierItem[];            // tối đa mỗi mã một dòng; mã vắng nghĩa là chưa tìm
+  openQuestions: OpenQuestion[];   // tối đa 8, đã xếp theo priority
+  failures: { group: 'site'|'macro'|'industry'|'company'|'regulation'|'synthesis'; message }[];
+  cached?: { macro?; industry?; company? };
+}
+DossierItem = {
+  elementId; status: 'sourced'|'inferred'|'owner'|'missing';
+  summary;                         // tiếng Việt thường, 1 đến 3 câu
+  figures?: { label; value?; low?; high?; unit; period /* '2024' | 'Q3/2025' | '11/2025' */; consolidated? }[];
+  sources?: { title; url; page?; publishedAt? }[];
+  basis?: string[];                // mã yếu tố hoặc đường dẫn nguồn, bắt buộc khi inferred
+  affects?: AffectsLine[];         // yếu tố chạm vào công ty qua dòng nào
+  entries?: DossierEntry[];        // yếu tố dạng danh sách, xem dưới
+  asOf?: string; suggested?: boolean;  // suggested: gợi ý của AI chưa được chủ xác nhận
+}
+OpenQuestion = { elementId; question /* một việc */; acceptsRange; unit?; why /* một dòng */; priority: 1|2|3 }
+```
+
+Luật mà `DossierItemSchema` ép:
+- `sourced` có ít nhất một `sources[].url`; `inferred` có `basis`; `missing` không mang số liệu hay nguồn.
+- Số liệu (`figures`) không nguồn chỉ có khi `status = 'owner'`.
+- Khoảng số giữ ở `low` và `high` (cả hai, `low <= high`), không bao giờ gộp thành `value`; `value` và khoảng không đi chung.
+- Công ty niêm yết thuộc tập đoàn: số hợp nhất mang `consolidated: true`.
+
+`AffectsLine` là danh sách cố định mà động cơ ánh xạ sang các dòng của 7 bảng:
+`revenue.volume`, `revenue.price`, `cost.input`, `cost.wage`, `cost.energy`, `cost.rent`, `finance.interest`, `finance.fx`,
+`finance.tax`, `capacity`, `calendar`, `risk`. Ví dụ A3 (lãi suất) chạm `finance.interest`.
+
+`entries` có 5 dạng, phân theo `kind`:
+`competitor` (B10: name, website, revenue, share, difference), `regulation` (B14, B15, B18: number là số hiệu, year, effect),
+`risk` (G4: title, why, likelihood, impact, polarity, sources bắt buộc có url), `option` (F4: direction, option `0`/`A`/`B`,
+gains, giveUps, constraintChecks theo mã nhóm E), `segment` (C5: name, revenue, share).
+
+Số gợi ý cho D2 đến D5 do động cơ tính, không do hồ sơ; các mã đó để `missing` trừ khi web có sẵn dữ kiện.
+
 ## Lỗi
 
 Mã HTTP và mã CEO_* như các đường `aop` khác (400 `CEO_INVALID` khi sai dạng, 404 `CEO_NOT_FOUND`). Mô hình

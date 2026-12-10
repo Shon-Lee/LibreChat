@@ -20,3 +20,4 @@ export * from './generic';
 export * from './ai';
 export * from './grounding';
 export * from './sites';
+export * from './dossier';

@@ -1,0 +1,414 @@
+import { z } from 'zod';
+import { Archetype } from './schema';
+import type { ArchetypeId } from './schema';
+
+/**
+ * Hồ sơ nghiên cứu: kết quả của đợt tìm web cho một công ty, trải trên 87 yếu tố của khung chiến lược
+ * (docs/superpowers/specs/2026-12-10-ceo-os-khung-chien-luoc-87-yeu-to.md). Mã yếu tố A1 đến G7 là mã chuẩn.
+ * Động cơ đọc hồ sơ này để đổ vào 11 tài liệu; chữ trong hồ sơ là tiếng Việt thường.
+ * Ghi chú đầy đủ: deploy/cloudflare/AI-CONTRACT.md mục 4.
+ */
+
+// ---------------------------------------------------------------------------
+// Mã yếu tố
+// ---------------------------------------------------------------------------
+
+/** Số yếu tố của từng nhóm, đúng như khung đã chốt: 16 + 19 + 13 + 10 + 10 + 12 + 7 = 87. */
+export const ELEMENT_GROUP_SIZES = { A: 16, B: 19, C: 13, D: 10, E: 10, F: 12, G: 7 } as const;
+export type ElementGroupLetter = keyof typeof ELEMENT_GROUP_SIZES;
+
+export const ELEMENT_GROUP_NAMES: Readonly<Record<ElementGroupLetter, string>> = {
+  A: 'Vĩ mô chung',
+  B: 'Yếu tố ảnh hưởng ngành',
+  C: 'Bên trong công ty',
+  D: 'Tư thế rủi ro',
+  E: 'Ràng buộc',
+  F: 'Chiến lược',
+  G: 'Thực thi và theo dõi',
+};
+
+function buildElementIds(): string[] {
+  const ids: string[] = [];
+  for (const letter of Object.keys(ELEMENT_GROUP_SIZES) as ElementGroupLetter[]) {
+    for (let n = 1; n <= ELEMENT_GROUP_SIZES[letter]; n += 1) ids.push(`${letter}${n}`);
+  }
+  return ids;
+}
+
+type Digit = '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9';
+type Num16 = Digit | '10' | '11' | '12' | '13' | '14' | '15' | '16';
+type Num19 = Num16 | '17' | '18' | '19';
+export type ElementId =
+  | `A${Num16}`
+  | `B${Num19}`
+  | `C${Digit | '10' | '11' | '12' | '13'}`
+  | `D${Digit | '10'}`
+  | `E${Digit | '10'}`
+  | `F${Digit | '10' | '11' | '12'}`
+  | `G${Digit}`;
+
+/** Cả 87 mã, theo thứ tự A1..A16, B1..B19, ... G7. */
+export const ELEMENT_IDS: readonly ElementId[] = buildElementIds() as ElementId[];
+export const ElementIdSchema: z.ZodType<ElementId> = z.custom<ElementId>(
+  (v) => typeof v === 'string' && (ELEMENT_IDS as readonly string[]).includes(v),
+  { message: 'elementId phải là một trong 87 mã A1..G7' },
+);
+
+export function isElementId(value: unknown): value is ElementId {
+  return typeof value === 'string' && (ELEMENT_IDS as readonly string[]).includes(value);
+}
+
+export function elementGroup(id: ElementId): ElementGroupLetter {
+  return id.charAt(0) as ElementGroupLetter;
+}
+
+/** Các mã của một nhóm, ví dụ `elementsOfGroup('A')` là A1..A16. */
+export function elementsOfGroup(letter: ElementGroupLetter): ElementId[] {
+  return ELEMENT_IDS.filter((id) => id.charAt(0) === letter);
+}
+
+// ---------------------------------------------------------------------------
+// Trạng thái, dòng ảnh hưởng, nguồn, số liệu
+// ---------------------------------------------------------------------------
+
+export const DOSSIER_STATUSES = ['sourced', 'inferred', 'owner', 'missing'] as const;
+export type DossierStatus = (typeof DOSSIER_STATUSES)[number];
+export const DossierStatusSchema: z.ZodType<DossierStatus> = z.enum(DOSSIER_STATUSES);
+
+/**
+ * Yếu tố chạm vào công ty qua dòng nào. Danh sách cố định: động cơ ánh xạ từng mã sang một dòng của 7 bảng.
+ * Ví dụ lãi suất (A3) chạm `finance.interest`, tức chi phí lãi vay ở Bảng 6.
+ */
+export const AFFECTS_LINES = [
+  'revenue.volume',
+  'revenue.price',
+  'cost.input',
+  'cost.wage',
+  'cost.energy',
+  'cost.rent',
+  'finance.interest',
+  'finance.fx',
+  'finance.tax',
+  'capacity',
+  'calendar',
+  'risk',
+] as const;
+export type AffectsLine = (typeof AFFECTS_LINES)[number];
+export const AffectsLineSchema: z.ZodType<AffectsLine> = z.enum(AFFECTS_LINES);
+
+export interface DossierSource {
+  title: string;
+  url: string;
+  /** Trang trong tệp, ví dụ báo cáo thường niên (từ phần `#page=` của đường dẫn). */
+  page?: number;
+  /** Ngày nguồn công bố, dạng YYYY-MM-DD, YYYY-MM hoặc YYYY. */
+  publishedAt?: string;
+}
+export const DossierSourceSchema: z.ZodType<DossierSource> = z.object({
+  title: z.string().min(1).max(300),
+  url: z.string().url().max(2000),
+  page: z.number().int().positive().optional(),
+  publishedAt: z.string().max(32).optional(),
+});
+
+/** Một con số. Khoảng giữ ở `low` và `high`, không bao giờ gộp thành một giá trị. */
+export interface DossierFigure {
+  label: string;
+  value?: number;
+  low?: number;
+  high?: number;
+  /** 'tỷ đồng', 'người', '%', 'USD/VND' ... */
+  unit: string;
+  /** '2024', 'Q3/2025', '11/2025' */
+  period: string;
+  /** true khi là số hợp nhất của tập đoàn; false khi là số riêng của công ty mẹ; vắng khi không áp dụng. */
+  consolidated?: boolean;
+}
+export const DossierFigureSchema: z.ZodType<DossierFigure> = z
+  .object({
+    label: z.string().min(1).max(200),
+    value: z.number().finite().optional(),
+    low: z.number().finite().optional(),
+    high: z.number().finite().optional(),
+    unit: z.string().min(1).max(40),
+    period: z.string().min(1).max(40),
+    consolidated: z.boolean().optional(),
+  })
+  .superRefine((f, ctx) => {
+    const hasRange = f.low !== undefined || f.high !== undefined;
+    if (hasRange && (f.low === undefined || f.high === undefined)) {
+      ctx.addIssue({ code: 'custom', message: 'khoảng số cần cả low và high' });
+    }
+    if (hasRange && f.value !== undefined) {
+      ctx.addIssue({ code: 'custom', message: 'khoảng số giữ ở low và high, không gộp thành value' });
+    }
+    if (!hasRange && f.value === undefined) {
+      ctx.addIssue({ code: 'custom', message: 'số liệu cần value hoặc cặp low và high' });
+    }
+    if (f.low !== undefined && f.high !== undefined && f.low > f.high) {
+      ctx.addIssue({ code: 'custom', message: 'low không được lớn hơn high' });
+    }
+  });
+
+// ---------------------------------------------------------------------------
+// Dòng chi tiết cho yếu tố dạng danh sách
+// ---------------------------------------------------------------------------
+
+export const LEVELS = ['low', 'medium', 'high'] as const;
+export type Level = (typeof LEVELS)[number];
+const LevelSchema: z.ZodType<Level> = z.enum(LEVELS);
+
+export interface CompetitorEntry {
+  kind: 'competitor';
+  name: string;
+  website?: string;
+  /** Doanh thu kèm kỳ, ví dụ "138.855 tỷ đồng năm 2024"; chữ, vì mỗi đối thủ báo một kỳ khác nhau. */
+  revenue?: string;
+  share?: string;
+  /** Khác công ty ở đâu, một câu. */
+  difference?: string;
+  sources?: DossierSource[];
+}
+export interface RegulationEntry {
+  kind: 'regulation';
+  /** Số hiệu văn bản, ví dụ "68/2024/QH15". */
+  number: string;
+  year: number;
+  /** Văn bản làm gì tới công ty, một câu. */
+  effect: string;
+  sources?: DossierSource[];
+}
+export interface RiskEntry {
+  kind: 'risk';
+  title: string;
+  why: string;
+  likelihood: Level;
+  impact: Level;
+  /** 'risk' hay 'opportunity': nhóm G4 gồm cả rủi ro và cơ hội. */
+  polarity: 'risk' | 'opportunity';
+  sources: DossierSource[];
+}
+export interface OptionEntry {
+  kind: 'option';
+  /** Hướng đi mà phương án thuộc về, ví dụ "Mở rộng xuất khẩu". */
+  direction: string;
+  /** '0' giữ nguyên, 'A' và 'B' là hai phương án thay đổi. */
+  option: '0' | 'A' | 'B';
+  summary: string;
+  /** Chấm theo mục tiêu số 1 (D1). */
+  scoreAgainstD1?: string;
+  gains: string[];
+  giveUps: string[];
+  /** Kiểm từng ràng buộc nhóm E theo mã. */
+  constraintChecks: { elementId: ElementId; verdict: 'ok' | 'exceeds' | 'unknown'; note: string }[];
+}
+export interface SegmentEntry {
+  kind: 'segment';
+  name: string;
+  revenue?: string;
+  share?: string;
+  sources?: DossierSource[];
+}
+export type DossierEntry = CompetitorEntry | RegulationEntry | RiskEntry | OptionEntry | SegmentEntry;
+
+const srcList = z.array(DossierSourceSchema).max(8).optional();
+export const DossierEntrySchema: z.ZodType<DossierEntry> = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('competitor'),
+    name: z.string().min(1).max(200),
+    website: z.string().max(300).optional(),
+    revenue: z.string().max(200).optional(),
+    share: z.string().max(100).optional(),
+    difference: z.string().max(500).optional(),
+    sources: srcList,
+  }),
+  z.object({
+    kind: z.literal('regulation'),
+    number: z.string().min(1).max(120),
+    year: z.number().int().min(1990).max(2100),
+    effect: z.string().min(1).max(600),
+    sources: srcList,
+  }),
+  z.object({
+    kind: z.literal('risk'),
+    title: z.string().min(1).max(200),
+    why: z.string().min(1).max(600),
+    likelihood: LevelSchema,
+    impact: LevelSchema,
+    polarity: z.enum(['risk', 'opportunity']),
+    sources: z.array(DossierSourceSchema).min(1).max(8),
+  }),
+  z.object({
+    kind: z.literal('option'),
+    direction: z.string().min(1).max(200),
+    option: z.enum(['0', 'A', 'B']),
+    summary: z.string().min(1).max(800),
+    scoreAgainstD1: z.string().max(400).optional(),
+    gains: z.array(z.string().max(300)).max(6),
+    giveUps: z.array(z.string().max(300)).max(6),
+    constraintChecks: z
+      .array(
+        z.object({
+          elementId: ElementIdSchema,
+          verdict: z.enum(['ok', 'exceeds', 'unknown']),
+          note: z.string().max(300),
+        }),
+      )
+      .max(12),
+  }),
+  z.object({
+    kind: z.literal('segment'),
+    name: z.string().min(1).max(200),
+    revenue: z.string().max(200).optional(),
+    share: z.string().max(100).optional(),
+    sources: srcList,
+  }),
+]) as z.ZodType<DossierEntry>;
+
+// ---------------------------------------------------------------------------
+// Một yếu tố, một câu hỏi mở, cả hồ sơ
+// ---------------------------------------------------------------------------
+
+export interface DossierItem {
+  elementId: ElementId;
+  status: DossierStatus;
+  /** Tiếng Việt thường, 1 đến 3 câu. */
+  summary: string;
+  figures?: DossierFigure[];
+  sources?: DossierSource[];
+  /** Với `inferred`: mã các yếu tố khác hoặc đường dẫn nguồn mà suy ra từ đó. */
+  basis?: string[];
+  affects?: AffectsLine[];
+  entries?: DossierEntry[];
+  /** Ngày của dữ kiện mới nhất trong yếu tố (YYYY-MM-DD, YYYY-MM hoặc YYYY). */
+  asOf?: string;
+  /** true với gợi ý của AI mà chủ chưa xác nhận (nhóm D, nháp tầm nhìn): màn hình ghi rõ "gợi ý". */
+  suggested?: boolean;
+}
+
+export const DossierItemSchema: z.ZodType<DossierItem> = z
+  .object({
+    elementId: ElementIdSchema,
+    status: DossierStatusSchema,
+    summary: z.string().min(1).max(1200),
+    figures: z.array(DossierFigureSchema).max(40).optional(),
+    sources: z.array(DossierSourceSchema).max(12).optional(),
+    basis: z.array(z.string().min(1).max(2000)).max(20).optional(),
+    affects: z.array(AffectsLineSchema).max(AFFECTS_LINES.length).optional(),
+    entries: z.array(DossierEntrySchema).max(40).optional(),
+    asOf: z.string().max(32).optional(),
+    suggested: z.boolean().optional(),
+  })
+  .superRefine((item, ctx) => {
+    const sources = item.sources?.length ?? 0;
+    if (item.status === 'sourced' && sources === 0) {
+      ctx.addIssue({ code: 'custom', path: ['sources'], message: 'yếu tố sourced cần ít nhất một đường dẫn nguồn' });
+    }
+    if (item.status === 'inferred' && !item.basis?.length) {
+      ctx.addIssue({ code: 'custom', path: ['basis'], message: 'yếu tố inferred cần ghi căn cứ' });
+    }
+    if ((item.figures?.length ?? 0) > 0 && item.status !== 'owner' && sources === 0) {
+      ctx.addIssue({ code: 'custom', path: ['figures'], message: 'số liệu không nguồn chỉ được có khi chủ nói (status owner)' });
+    }
+    if (item.status === 'missing' && ((item.figures?.length ?? 0) > 0 || sources > 0)) {
+      ctx.addIssue({ code: 'custom', path: ['status'], message: 'yếu tố missing không mang số liệu hay nguồn' });
+    }
+  });
+
+export interface OpenQuestion {
+  elementId: ElementId;
+  /** Một việc duy nhất, tiếng Việt thường. */
+  question: string;
+  /** true với số tiền: chủ được trả lời bằng khoảng. */
+  acceptsRange: boolean;
+  unit?: string;
+  /** Một dòng: vì sao cần. */
+  why: string;
+  priority: 1 | 2 | 3;
+}
+export const OpenQuestionSchema: z.ZodType<OpenQuestion> = z.object({
+  elementId: ElementIdSchema,
+  question: z.string().min(1).max(400),
+  acceptsRange: z.boolean(),
+  unit: z.string().max(40).optional(),
+  why: z.string().min(1).max(300),
+  priority: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+});
+
+/** Bốn lượt tìm web, lượt tổng hợp, và việc đọc website làm hạt giống. */
+export const DOSSIER_GROUPS = ['site', 'macro', 'industry', 'company', 'regulation', 'synthesis'] as const;
+export type DossierGroup = (typeof DOSSIER_GROUPS)[number];
+export const DossierGroupSchema: z.ZodType<DossierGroup> = z.enum(DOSSIER_GROUPS);
+
+export interface DossierFailure {
+  group: DossierGroup;
+  /** Tiếng Việt thường; không chứa lỗi thô hay khóa. */
+  message: string;
+}
+export const DossierFailureSchema: z.ZodType<DossierFailure> = z.object({
+  group: DossierGroupSchema,
+  message: z.string().min(1).max(400),
+});
+
+export interface DossierIndustry {
+  label: string;
+  /** Một trong 5 loại hình đang có trong động cơ. */
+  archetype: ArchetypeId;
+  /** Mã ngành VSIC nếu tìm được. */
+  vsic?: string;
+}
+
+export interface Dossier {
+  id: string;
+  host: string;
+  companyName: string;
+  industry: DossierIndustry;
+  /** ISO 8601. */
+  createdAt: string;
+  items: DossierItem[];
+  openQuestions: OpenQuestion[];
+  failures: DossierFailure[];
+  /** Phần nào của hồ sơ lấy từ bộ nhớ đệm chung thay vì tìm mới. */
+  cached?: { macro?: boolean; industry?: boolean; company?: boolean };
+}
+
+export const DossierSchema: z.ZodType<Dossier> = z
+  .object({
+    id: z.string().min(1).max(80),
+    host: z.string().min(1).max(253),
+    companyName: z.string().min(1).max(300),
+    industry: z.object({
+      label: z.string().min(1).max(200),
+      archetype: Archetype,
+      vsic: z.string().max(20).optional(),
+    }),
+    createdAt: z.string().min(1).max(40),
+    items: z.array(DossierItemSchema).max(ELEMENT_IDS.length),
+    openQuestions: z.array(OpenQuestionSchema).max(8),
+    failures: z.array(DossierFailureSchema).max(12),
+    cached: z
+      .object({ macro: z.boolean().optional(), industry: z.boolean().optional(), company: z.boolean().optional() })
+      .optional(),
+  })
+  .superRefine((d, ctx) => {
+    const seen = new Set<string>();
+    d.items.forEach((item, i) => {
+      if (seen.has(item.elementId)) {
+        ctx.addIssue({ code: 'custom', path: ['items', i, 'elementId'], message: `trùng yếu tố ${item.elementId}` });
+      }
+      seen.add(item.elementId);
+    });
+  });
+
+/** Mọi yếu tố trong hồ sơ, theo mã; yếu tố chưa có dòng nào thì vắng. */
+export function dossierItemMap(dossier: Pick<Dossier, 'items'>): Map<ElementId, DossierItem> {
+  return new Map(dossier.items.map((item) => [item.elementId, item]));
+}
+
+/** Đếm số dòng theo trạng thái trong một nhóm; yếu tố vắng tính là `missing`. */
+export function countByStatus(dossier: Pick<Dossier, 'items'>, letter: ElementGroupLetter): Record<DossierStatus, number> {
+  const out: Record<DossierStatus, number> = { sourced: 0, inferred: 0, owner: 0, missing: 0 };
+  const map = dossierItemMap(dossier);
+  for (const id of elementsOfGroup(letter)) out[map.get(id)?.status ?? 'missing'] += 1;
+  return out;
+}
