@@ -7,6 +7,11 @@ Nguyên tắc: **động cơ tính giữ mọi con số**. Mô hình chỉ đọ
 mặt trong chữ nguồn; không thì bị bỏ. Mô hình lỗi, quá giờ hay trả sai dạng thì rơi về bộ đọc theo luật cũ,
 nên máy khách luôn nhận được kết quả hợp lệ và không cần xử lý riêng.
 
+**Độ trễ: luật trước, mô hình sau.** Mô hình chính là `gpt-6.2-astra` (AIXING), mỗi lần gọi mất 15 đến 50 giây; Workers AI chỉ là
+dự phòng. Máy chủ giữ các đường này đồng bộ: ingest website chờ mô hình tối đa 75 giây rồi rơi về luật; `/understand` và `/advise`
+chờ tối đa 60 giây rồi rơi về luật/câu mẫu. Giao diện nên tự chạy mã luật tại chỗ (`parseCorrection`, `answerQuestion`,
+`inferIntakeFromFreeText`) để trả lời ngay, gọi endpoint song song, và khi kết quả `source: 'ai'` về thì thay hoặc bổ sung bản vừa hiện.
+
 ## 1. Đọc website (đường cũ, thêm trường tùy chọn)
 
 `POST /api/ceo/companies/:id/aop/ingest` với `{ kind: 'website', url }`
