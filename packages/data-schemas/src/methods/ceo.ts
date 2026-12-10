@@ -759,9 +759,11 @@ export function createCeoMethods(mongoose: typeof import('mongoose')): CeoMethod
     },
 
     async saveCeoAopModel(scope, data) {
-      const validCompany = aop.Company.parse(data.company);
+      const validCompany = aop.sanitizeCompanyPii(aop.Company.parse(data.company));
       const validIntake =
-        data.intakeV2 === undefined ? undefined : aop.IntakeV2SessionSchema.parse(data.intakeV2);
+        data.intakeV2 === undefined
+          ? undefined
+          : aop.sanitizeIntakeV2Session(aop.IntakeV2SessionSchema.parse(data.intakeV2));
       const cleanBatches = (data.batches ?? []).map(toBatch);
       const saved = await CeoAop.findOneAndUpdate(
         scoped(scope),

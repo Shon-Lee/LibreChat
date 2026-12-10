@@ -15,6 +15,14 @@ import { goalForward, goalSeek } from './goalseek';
 import { spokenToDigits } from './spoken';
 import { isSiteCount, readSiteCounts, withSites } from './sites';
 import { DEFAULT_COMPANY_NAME, describeBusinessName, extractCompanyName } from './chatName';
+import {
+  ZERO_COMPANY_DRAFT_ID,
+  isZeroCompanyDraftId,
+  sanitizeAiAdviseRequest,
+  sanitizeCompanyPii,
+  sanitizeIntakeV2Session,
+  stripPersonalInfo,
+} from './pii';
 import { withThresholdLimit } from './adapters';
 import { genericStarter, withEstimateTag, withoutEstimateTag } from './generic';
 import { classifyScale, extendLadder, isLargeKind, ladderNum, staffFloorOf } from './scale';
@@ -395,54 +403,14 @@ export function getNextPendingArtifactId(
   return null;
 }
 
-/**
- * Lược bỏ đủ 4 nhóm dữ liệu cá nhân (hình ảnh cá nhân, email cá nhân, số điện thoại, tên cá nhân)
- * trước khi gửi văn bản sang dịch vụ phân tích hoặc lưu hồ sơ.
- */
-export function stripPersonalInfo(raw: string): { cleaned: string; strippedCategories: string[] } {
-  let text = String(raw || '');
-  const cats: string[] = [];
-
-  const imgTagRe =
-    /<img\b[^>]*>|!\[[^\]]*\]\([^)]+\)|\bhttps?:\/\/\S+\.(?:jpg|jpeg|png|webp|gif|heic)(?:\?\S*)?|\b[\w-]+\.(?:jpg|jpeg|png|webp|heic)\b/gi;
-  if (imgTagRe.test(text)) {
-    cats.push('hình ảnh cá nhân');
-    text = text.replace(imgTagRe, '[đã lược ảnh cá nhân]');
-  }
-
-  const emailRe = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
-  if (emailRe.test(text)) {
-    cats.push('email cá nhân');
-    text = text.replace(emailRe, '[đã lược email]');
-  }
-
-  const phoneRe =
-    /(?:\b(?:sđt|điện thoại|hotline|di động|zalo)\s*:\s*[\d\s.+()-]{7,})|(?<![\d.,])(?:\+84|84|0)(?:[\s.-]*\d){8,10}(?!\d)/gi;
-  if (phoneRe.test(text)) {
-    cats.push('số điện thoại');
-    text = text.replace(phoneRe, '[đã lược số điện thoại]');
-  }
-
-  const labeledNameRe =
-    /\b(?:chủ sở hữu|người đại diện|đại diện pháp luật|giám đốc|quản lý|người liên hệ|liên hệ|họ và tên|họ tên|chủ quán|chủ xưởng)\s*:\s*(?:\[[^\]]+\]|"[^"]+"|'[^']+'|[^,;\n.]+)/gi;
-  const honorificNameRe =
-    /\b(?:liên hệ\s+)?(?:anh|chị|ông|bà)\s+[A-ZÀ-Ỹ][a-zà-ỹ]+(?:\s+[A-ZÀ-Ỹ][a-zà-ỹ]+){0,3}/g;
-
-  let hadName = false;
-  if (labeledNameRe.test(text)) {
-    hadName = true;
-    text = text.replace(labeledNameRe, '[đã lược tên cá nhân]');
-  }
-  if (honorificNameRe.test(text)) {
-    hadName = true;
-    text = text.replace(honorificNameRe, '[đã lược tên cá nhân]');
-  }
-  if (hadName) {
-    cats.push('tên cá nhân');
-  }
-
-  return { cleaned: text.replace(/\s{2,}/g, ' ').trim(), strippedCategories: cats };
-}
+export {
+  ZERO_COMPANY_DRAFT_ID,
+  isZeroCompanyDraftId,
+  sanitizeAiAdviseRequest,
+  sanitizeCompanyPii,
+  sanitizeIntakeV2Session,
+  stripPersonalInfo,
+};
 
 export function parseVietnameseNumber(raw: string): number | null {
   const s = String(raw ?? '').trim().toLowerCase();
@@ -785,7 +753,53 @@ export const DEMO_WEBSITE_PROFILES: Record<
 /** Nhãn nguồn cho mọi con số do hệ thống ước theo ngành: giao diện nhận ra nhãn này để ghi "chưa biết, tạm ước". */
 export const INDUSTRY_ESTIMATE_SOURCE = 'Ước theo ngành';
 
-const UNKNOWN_INDUSTRY = 'Hoạt động kinh doanh theo mô tả của anh/chị';
+export const UNKNOWN_INDUSTRY = 'Hoạt động kinh doanh theo mô tả của anh/chị';
+
+const PLACEHOLDER_NAMES = new Set([
+  DEFAULT_COMPANY_NAME.toLowerCase(),
+  'doanh nghiệp từ tệp báo cáo',
+]);
+
+const PLACEHOLDER_INDUSTRIES = new Set([
+  UNKNOWN_INDUSTRY.toLowerCase(),
+  'đọc từ tệp báo cáo anh/chị đính kèm',
+  'hoạt động kinh doanh của doanh nghiệp',
+]);
+
+const PLACEHOLDER_LOCATIONS = new Set([
+  'chưa rõ khu vực (bấm sửa lại để bổ sung)',
+  'theo hồ sơ doanh nghiệp',
+  'chưa rõ',
+  'chưa có',
+]);
+
+const PLACEHOLDER_PRODUCTS = new Set([
+  'theo mô tả ban đầu của anh/chị',
+  'theo danh mục trong tệp đính kèm',
+  'sản phẩm và dịch vụ chính',
+  'chưa rõ',
+  'chưa có',
+]);
+
+export function isMissingIntakeName(name?: string | null): boolean {
+  const t = (name ?? '').trim().toLowerCase();
+  return !t || PLACEHOLDER_NAMES.has(t);
+}
+
+export function isMissingIntakeIndustry(industry?: string | null): boolean {
+  const t = (industry ?? '').trim().toLowerCase();
+  return !t || PLACEHOLDER_INDUSTRIES.has(t);
+}
+
+export function isMissingIntakeLocation(location?: string | null): boolean {
+  const t = (location ?? '').trim().toLowerCase();
+  return !t || PLACEHOLDER_LOCATIONS.has(t);
+}
+
+export function isMissingIntakeProducts(products?: string | null): boolean {
+  const t = (products ?? '').trim().toLowerCase();
+  return !t || PLACEHOLDER_PRODUCTS.has(t);
+}
 
 /** Kênh bán và nhóm khách hệ thống tự đoán theo loại hình khi chưa nhận ra ngành. */
 const GUESSED_PROFILE_TEXT = new Set([
@@ -3336,8 +3350,9 @@ function askAgain(
 
 export function interpretStudioChatMessage(
   input: StudioTurnMutationInput,
-  userText: string,
+  rawUserText: string,
 ): StudioTurnMutationResult {
+  const userText = stripPersonalInfo(rawUserText).cleaned || '[đã lược dữ liệu cá nhân]';
   const activeId = input.activeArtifactId;
   const meta = getArtifactMeta(activeId);
   const curStatus = input.artifacts[activeId].status;

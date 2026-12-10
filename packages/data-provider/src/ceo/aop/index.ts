@@ -12,6 +12,7 @@ export * from './risk';
 export * from './explain';
 export * from './tabular';
 export * from './preset';
+export * from './pii';
 export * from './intake';
 export * from './chatName';
 export * from './chatAnswers';

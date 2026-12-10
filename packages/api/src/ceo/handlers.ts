@@ -1689,10 +1689,10 @@ export function createCeoHandlers(
               'Trạng thái cửa vào trò chuyện chưa đúng định dạng.',
             );
           }
-          parsedIntake = intakeCheck.data;
+          parsedIntake = aop.sanitizeIntakeV2Session(intakeCheck.data);
         }
         const saved = await writeAopBundle(scope, {
-          company: checked.data,
+          company: aop.sanitizeCompanyPii(checked.data),
           batches: cleanAopBatches(body.batches),
           ...(parsedIntake ? { intakeV2: parsedIntake } : {}),
         });
@@ -1708,10 +1708,11 @@ export function createCeoHandlers(
         return;
       }
       case 'aopIngest': {
-        const hostCompany = await requireCompany(scope);
-        const current = await readAopBundle(scope, hostCompany);
         const body = (req.body ?? {}) as Record<string, unknown>;
         if (body.kind === 'website') {
+          if (!aop.isZeroCompanyDraftId(scope.companyId)) {
+            await requireCompany(scope);
+          }
           const rawUrl = typeof body.url === 'string' ? body.url : '';
           const inspected = await inspectPublicWebsiteForIntake(rawUrl, undefined, {
             ai: deps.ai,
@@ -1724,6 +1725,9 @@ export function createCeoHandlers(
           return;
         }
         if (body.kind === 'intake_xlsx') {
+          if (!aop.isZeroCompanyDraftId(scope.companyId)) {
+            await requireCompany(scope);
+          }
           const rawB64 = typeof body.base64 === 'string' ? body.base64 : '';
           const buf = Buffer.from(rawB64, 'base64');
           const parsed = parseIntakeWorkbookBuffer(
@@ -1738,6 +1742,8 @@ export function createCeoHandlers(
           res.status(200).json(parsed);
           return;
         }
+        const hostCompany = await requireCompany(scope);
+        const current = await readAopBundle(scope, hostCompany);
         if (body.kind === 'xlsx') {
           const rawB64 = typeof body.base64 === 'string' ? body.base64 : '';
           const buf = Buffer.from(rawB64, 'base64');
@@ -1819,7 +1825,7 @@ export function createCeoHandlers(
         } as Record<aop.FactKey, aop.FactEntry>;
         res.status(200).json(
           await understandMessage(deps.ai, {
-            text: parsed.data.text,
+            text: aop.stripPersonalInfo(parsed.data.text).cleaned,
             profile,
             facts,
             lastQuestion: parsed.data.lastQuestion,
@@ -1829,7 +1835,9 @@ export function createCeoHandlers(
       }
       case 'aopAdvise': {
         const hostCompany = await requireCompany(scope);
-        if (wantsChat(req.body)) {
+        const cleanBody = aop.sanitizeAdviseBody(req.body);
+        if (wantsChat(cleanBody)) {
+          req.body = cleanBody;
           const research: ResearchDeps | undefined = deps.research && {
             verifyUrl: fetchProbe(),
             readPages: fetchPages(),
@@ -1839,10 +1847,11 @@ export function createCeoHandlers(
           if ((await chatPost({ ai: deps.ai, research, now: deps.now }, req, res, scope)) === 'invalid') throw invalid();
           return;
         }
-        const parsed = aop.AiAdviseRequestSchema.safeParse(req.body);
-        if (!parsed.success) {
+        const rawParsed = aop.AiAdviseRequestSchema.safeParse(cleanBody);
+        if (!rawParsed.success) {
           throw invalid();
         }
+        const parsed = { data: aop.sanitizeAiAdviseRequest(rawParsed.data) };
         const current = await readAopBundle(scope, hostCompany);
         const template = (): string => {
           const answer = aop.answerQuestion(
