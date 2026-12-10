@@ -224,3 +224,34 @@ describe('a kind waiting for a number only the owner knows', () => {
     expect(out?.kindsConsidered?.some((r) => r.awaiting)).toBe(false);
   });
 });
+
+describe('a kind the model kept but the code did not keep is shown as dropped, with the reason', () => {
+  it('needs_capital and a missing stake appear in kindsConsidered with a sentence in plain Vietnamese', () => {
+    const made = f4({
+      kindsConsidered: [review('defend', true, DEFEND_LINE), review('region', true, 'Đối thủ dẫn đầu miền Bắc với 32,4% thị phần.' + D1_LINK), review('export', true, 'Xuất khẩu rất hứa hẹn.' + D1_LINK), ...dropped(['defend', 'region', 'export'])],
+      entries: [
+        ...direction('Xử lý rủi ro lớn nhất: dự phòng đổi hàng', 'defend'),
+        ...direction('Vùng mới: miền Bắc', 'region', check('unknown', 'Chưa có giá mua.'), 'Mở thêm cửa hàng mới.'),
+        ...direction('Xuất khẩu: Mỹ', 'export'),
+      ],
+    });
+    const { f4: out } = run(made, LOSS);
+    const by = (k: string) => out?.kindsConsidered?.find((r) => r.directionKind === k);
+    expect(by('region')).toMatchObject({ kept: false });
+    expect(by('region')?.line).toMatch(/vốn mới/);
+    expect(by('export')).toMatchObject({ kept: false });
+    expect(by('export')?.line).toMatch(/con số của riêng hướng này/);
+    expect(out?.kindsConsidered).toHaveLength(aop.DIRECTION_KINDS.length);
+    expect(out?.summary).toMatch(/Đã xét và bỏ:.*Vùng mới.*Xuất khẩu/);
+  });
+
+  it('"Tinh gọn" about stock is a direction of its own kind, not a plant tactic', () => {
+    const made = f4({
+      kindsConsidered: [review('streamline', true, 'Giá vốn 2025 = 35410,59 − 7683,85 = 27726,74 tỷ.' + D1_LINK), review('defend', true, DEFEND_LINE), ...dropped(['streamline', 'defend'])],
+      entries: [...direction('Tinh gọn: giảm hàng tồn kho và giá vốn', 'streamline'), ...direction('Xử lý rủi ro lớn nhất: dự phòng đổi hàng', 'defend')],
+    });
+    const { f4: out, rules } = run(made, LOSS);
+    expect(rules).not.toContain('tactic');
+    expect(kinds(out)).toEqual(expect.arrayContaining(['streamline', 'defend']));
+  });
+});

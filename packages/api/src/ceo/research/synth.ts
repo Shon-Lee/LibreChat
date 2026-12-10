@@ -478,6 +478,21 @@ const tidyOption = (o: aop.OptionEntry): aop.OptionEntry => ({
   constraintChecks: o.constraintChecks.map((c) => ({ ...c, note: tidyNumbers(c.note) })),
 });
 
+/** Vì sao một loại mô hình đã giữ lại không được giữ: câu cho người đọc, ghi ở `kindsConsidered` thay cho dòng đã bị loại. */
+const REFUSED: Readonly<Record<string, string>> = {
+  tactic: 'Tên hướng là việc vận hành của xưởng hay bán hàng (vào mục G5), không phải một hướng đi của khung.',
+  unknown_basis: 'Hướng này dựa vào mục không có trong hồ sơ.',
+  missing_option: 'Chưa đủ ba phương án 0, A, B cho hướng này.',
+  no_stake: 'Chưa có con số của riêng hướng này trong hồ sơ để nêu lợi ích.',
+  macro_stake: 'Lợi ích chỉ có số của cả nền kinh tế, chưa có số của công ty.',
+  total_stake: 'Lợi ích chỉ có tổng doanh thu hay tổng tiền của cả công ty, chưa có số của phần hướng này chạm tới.',
+  old_year: 'Dòng dựa vào số của năm cũ trong khi hồ sơ có năm đầy đủ mới hơn.',
+  no_d1_link: 'Chưa nói được hướng này phục vụ mục tiêu số 1 thế nào.',
+  needs_capital: 'Cần vốn mới mà chưa chứng minh vừa trần tiền dùng được (E1), trong khi công ty đang lỗ hay mục tiêu số 1 là giữ tiền.',
+  streamline_cost_only: 'Mới xét giá vốn, chưa xét khoản gây lỗ và số ngày tồn kho.',
+  small: 'Lợi ích nhỏ hơn các hướng đã giữ.',
+};
+
 /**
  * Một hướng đi chỉ nhận khi: thuộc một loại của khung, không phải chiến thuật, có đủ 3 phương án 0, A, B, dựa vào ít nhất một mục có thật,
  * và có dòng "vì sao chọn" nói quy mô lợi ích bằng số có trong hồ sơ. Giữ tối đa ba, theo thứ tự quy mô mà mô hình xếp.
@@ -489,19 +504,25 @@ function groundDirections(result: NormalizedSection, known: ReadonlySet<aop.Elem
   const reviews = item.kindsConsidered ?? [];
   const byDirection = new Map<string, aop.OptionEntry[]>();
   const why = new Set<RejectRule>();
+  const refused = new Map<aop.DirectionKind, string>();
   for (const e of item.entries ?? []) {
     if (e.kind !== 'option') continue;
     if (!e.directionKind || !aop.DIRECTION_KINDS.includes(e.directionKind)) {
       why.add('no_direction_kind');
       continue;
     }
-    if (isTactic(e.direction.split(':').slice(1).join(':') || e.direction)) {
+    // "Tinh gọn" và "Xử lý rủi ro lớn nhất" nói về hàng tồn và công nợ là chính hướng đi, không phải việc vận hành.
+    const named = e.direction.split(':').slice(1).join(':') || e.direction;
+    const working = e.directionKind === 'streamline' || e.directionKind === 'defend' ? named.replace(/t[ồo]n kho|c[ôo]ng n[ợo]|h[ạa]n m[ứu]c/gi, '') : named;
+    if (isTactic(working)) {
       why.add('tactic');
+      if (!refused.has(e.directionKind)) refused.set(e.directionKind, 'tactic');
       continue;
     }
     const grounded = (e.basis ?? []).filter((id) => known.has(id));
     if (grounded.length === 0) {
       why.add('unknown_basis');
+      if (!refused.has(e.directionKind)) refused.set(e.directionKind, 'unknown_basis');
       continue;
     }
     const list = byDirection.get(e.direction) ?? [];
@@ -528,12 +549,14 @@ function groundDirections(result: NormalizedSection, known: ReadonlySet<aop.Elem
     const kind = options[0].directionKind as aop.DirectionKind;
     if (!hasAll(options)) {
       why.add('missing_option');
+      refused.set(kind, 'missing_option');
       continue;
     }
     const line = reviews.find((r) => r.directionKind === kind && r.kept);
     const verdict = line ? judgeStake(line.line, pool, scale, totals) : 'no_stake';
     if (verdict !== 'ok') {
       why.add(verdict);
+      refused.set(kind, verdict);
       continue;
     }
     // Từ đây `line` có thật. Phép tính "Tinh gọn" do code viết (năm đầy đủ mới nhất, số viết gọn); dòng khác mà dựa vào năm cũ khi có năm mới thì bị loại.
@@ -543,20 +566,24 @@ function groundDirections(result: NormalizedSection, known: ReadonlySet<aop.Elem
     const rendered = code && covered ? code : undefined;
     if (!rendered && onOlderYear(said, items)) {
       why.add('old_year');
+      refused.set(kind, 'old_year');
       continue;
     }
     const link = d1Sentence(said);
     if (hasD1 && !link) {
       why.add('no_d1_link');
+      refused.set(kind, 'no_d1_link');
       continue;
     }
     if (pressure) {
       if (needsCapital(kind, options, digest)) {
         why.add('needs_capital');
+        refused.set(kind, 'needs_capital');
         continue;
       }
       if (kind === 'streamline' && !rendered && !lineNumbers(said).some((n) => inPool(n, drivers))) {
         why.add('streamline_cost_only');
+        refused.set(kind, 'streamline_cost_only');
         continue;
       }
     }
@@ -567,7 +594,10 @@ function groundDirections(result: NormalizedSection, known: ReadonlySet<aop.Elem
   const kept: aop.OptionEntry[] = [];
   const keptKinds: aop.DirectionKind[] = [];
   for (const { kind, options } of candidates) {
-    if (keptKinds.length >= MAX_DIRECTIONS) break;
+    if (keptKinds.length >= MAX_DIRECTIONS) {
+      refused.set(kind, 'small');
+      continue;
+    }
     // Một loại hướng đi chỉ một lần: hai hướng "xuất khẩu" là một hướng viết hai lần.
     if (keptKinds.includes(kind)) {
       why.add('duplicate_kind');
@@ -649,6 +679,12 @@ function groundDirections(result: NormalizedSection, known: ReadonlySet<aop.Elem
   // Loại chỉ thiếu một con số mà chủ biết: chưa giữ cũng chưa bỏ, tối đa ba loại, mỗi loại một câu hỏi.
   const waiting = rest.filter((r) => r.awaiting).slice(0, 3);
   const dropped = rest.filter((r) => !waiting.includes(r) && reasonGrounded(r.line, digest));
+  // Loại mô hình giữ mà code không giữ: hiện như loại bỏ, kèm lý do bằng lời (không để loại biến mất khỏi danh sách).
+  const shown = new Set<aop.DirectionKind>([...keptKinds, ...dropped.map((r) => r.directionKind), ...waiting.map((r) => r.directionKind)]);
+  const turned: aop.KindReview[] = [...refused]
+    .filter(([k]) => !shown.has(k))
+    .map(([k, rule]) => ({ directionKind: k, kept: false, line: REFUSED[rule] ?? REFUSED.small, ...(reviews.find((r) => r.directionKind === k)?.basis ? { basis: reviews.find((r) => r.directionKind === k)?.basis } : {}) }));
+  dropped.push(...turned);
   if (keptKinds.length + dropped.length + waiting.length < aop.DIRECTION_KINDS.length) result.rejected.push({ elementId: 'F4', rule: 'kinds_skipped' });
   const label = (k: aop.DirectionKind): string => aop.DIRECTION_KIND_LABELS[k];
   const head = `Giữ ${keptKinds.length} hướng đi: ${keptKinds.map(label).join(', ')}.`;
