@@ -381,7 +381,7 @@ function extractChannels(text: string, customers: string | null): string | null 
 
 /** Câu nói về tiền ("bán được tầm 28 tỷ") hay về khách ("khách chính là ...") không phải là ngành nghề. */
 const NOT_INDUSTRY = new RegExp(
-  String.raw`${MONEY}|\d[\d.,]*\s*%|\d[\d.,]*\s*(?:người|nhân sự|nhân viên|nhân công|lao động|công nhân|cán bộ|giáo viên|thợ|đầu bếp|kỹ sư|tư vấn viên)(?![\p{L}])|khách(?:\s+hàng)?\s+(?:chính|chủ yếu|là|của)|chủ yếu\s+cho|doanh thu|doanh số`,
+  String.raw`${MONEY}|\d[\d.,]*\s*%|khách(?:\s+hàng)?\s+(?:chính|chủ yếu|là|của)|chủ yếu\s+cho|doanh thu|doanh số`,
   'iu',
 );
 function industryClauses(body: string): string {
