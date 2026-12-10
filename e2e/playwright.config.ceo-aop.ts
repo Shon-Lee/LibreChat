@@ -33,7 +33,7 @@ const config: PlaywrightTestConfig = {
     cwd: rootPath,
     url: `http://127.0.0.1:${port}/plan/today`,
     reuseExistingServer: false,
-    timeout: 60_000,
+    timeout: 180_000,
   },
 };
 

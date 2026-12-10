@@ -1,3 +1,4 @@
+import * as XLSX from 'xlsx';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { ceoScreenSpan } from './ceo-layout';
@@ -84,7 +85,7 @@ const confirmButton = (page: Page) => page.getByRole('button', { name: 'Chốt b
 
 test.describe('CEO OS chat-first intake v2', () => {
   test.beforeEach(async ({ page, request }) => {
-    await request.post('/api/ceo/__reset');
+    await request.post('/api/ceo/__reset', { data: { empty: true } });
     await page.goto('/chat');
     await page.evaluate(() => window.localStorage.clear());
     await page.goto('/chat', { waitUntil: 'networkidle' });
@@ -512,4 +513,163 @@ test.describe('CEO OS chat-first intake v2', () => {
       expect(errors).toEqual([]);
     });
   }
+
+  test('zero-company account opens Start directly, creates CeoCompany on first authenticated Excel/Start submit, syncs CompanyForm fields, and restores confirmation in a fresh browser context', async ({
+    page,
+    browser,
+    request,
+  }) => {
+    const errors = watchErrors(page);
+    const beforeState = await (await request.get('/api/ceo/__state')).json();
+    expect(beforeState.companies).toHaveLength(0);
+
+    // Unauthenticated API requests without Bearer token are rejected with 401
+    const unauth = await request.get('/api/ceo/companies');
+    expect(unauth.status()).toBe(401);
+
+    // Attach a 2-column Excel (.xlsx) workbook on Start while still at 0 companies
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.aoa_to_sheet([
+      ['Chỉ tiêu', 'Giá trị'],
+      ['Tên doanh nghiệp', 'Xưởng In Minh Phát'],
+      ['Doanh thu năm trước (tỷ)', 18],
+      ['Nhân sự', 25],
+    ]);
+    XLSX.utils.book_append_sheet(wb, ws, 'TongHop');
+    const xlsxBuf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
+
+    await page.getByLabel('Đính kèm tệp Excel, CSV, TSV hoặc sổ MISA').setInputFiles({
+      name: 'minh-phat.xlsx',
+      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      buffer: xlsxBuf,
+    });
+    await expect(page.locator('.ci-attached-pill')).toContainText('minh-phat.xlsx');
+
+    // Attaching alone still has not created a company record
+    const preSubmitState = await (await request.get('/api/ceo/__state')).json();
+    expect(preSubmitState.companies).toHaveLength(0);
+
+    // Submit Start -> creates CeoCompany on server and opens Studio on Hôm nay
+    await page.getByRole('button', { name: 'Bắt đầu cùng quân sư' }).click();
+    await expect(sidebarOf(page)).toBeVisible();
+    await expect(companyNameOf(page)).toHaveText('Xưởng In Minh Phát');
+
+    // Answer missing cash & monthly spend in Tiền tháng này, and missing industry & location in Understood
+    const month = monthOf(page);
+    await month.getByLabel(/trong tài khoản và két/).fill('1,4 tỷ');
+    await month.getByRole('button', { name: 'Lưu' }).click();
+    await month.getByLabel(/lương, tiền thuê/).fill('220 triệu');
+    await month.getByRole('button', { name: 'Lưu' }).click();
+    await month.getByRole('button', { name: 'Chưa biết' }).click();
+    await month.getByRole('button', { name: 'Chưa biết' }).click();
+
+    const understood = page.getByRole('region', { name: /^App đang hiểu về / });
+    await understood.getByRole('button', { name: 'Xưởng sản xuất, gia công' }).click();
+    await understood.getByRole('button', { name: 'Bình Dương' }).click();
+
+    await answerWith(page, ESTIMATE_CHIP).click();
+    await confirmButton(page).click();
+    await expect(itemOf(page, 'today')).toHaveAttribute('data-status', 'confirmed');
+
+    // Verify all CompanyForm fields synced onto the persisted CeoCompany on server
+    await expect
+      .poll(async () => {
+        const st = await (await request.get('/api/ceo/__state')).json();
+        return st.companies[0];
+      })
+      .toMatchObject({
+        name: 'Xưởng In Minh Phát',
+        industry: 'manufacturing',
+        customIndustry: 'Xưởng sản xuất, gia công',
+        region: 'Bình Dương',
+        headcount: 25,
+        revenueLastYear: 18_000_000_000,
+        cashOnHand: 1_400_000_000,
+        monthlyFixedCost: 220_000_000,
+      });
+
+    // Open a brand-new browser context (empty localStorage) -> confirmation restores purely from server DB!
+    const freshCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const freshPage = await freshCtx.newPage();
+    const freshErrors = watchErrors(freshPage);
+    await freshPage.goto('/chat', { waitUntil: 'networkidle' });
+    await expect(sidebarOf(freshPage)).toBeVisible();
+    await expect(companyNameOf(freshPage)).toHaveText('Xưởng In Minh Phát');
+    await expect(itemOf(freshPage, 'today')).toHaveAttribute('data-status', 'confirmed');
+    await expect(sidebarOf(freshPage)).toContainText('1 đã chốt');
+    expect(freshErrors).toEqual([]);
+    await freshCtx.close();
+    expect(errors).toEqual([]);
+  });
+
+  test('strips all 4 PII categories from post-intake studio chat turns in network saves and localStorage', async ({
+    page,
+  }) => {
+    const errors = watchErrors(page);
+    const savedBodies: string[] = [];
+    page.on('request', (req) => {
+      if (
+        req.method() === 'POST' &&
+        /\/api\/ceo\/companies\/[^/]+\/aop(?:\/(?:understand|advise))?$/.test(req.url())
+      ) {
+        savedBodies.push(req.postData() ?? '');
+      }
+    });
+
+    await startFromSample(page, 'baobiphuan.vn');
+    savedBodies.length = 0;
+
+    const piiMessage =
+      'Đổi giả định thu tiền 45 ngày, gửi báo cáo cho Nguyễn Văn An qua an.nguyen@gmail.com, SĐT 0909123456 kèm chân dung avatar-ceo.jpg';
+    await page
+      .getByLabel('Nhắn quân sư chỉnh số liệu hoặc hỏi dò mục tiêu')
+      .fill(piiMessage);
+    await page.locator('.ci-studio-chat').getByRole('button', { name: 'Gửi' }).click();
+    await expect(page.locator('.ci-studio-chat')).toContainText('45 ngày');
+
+    await expect.poll(() => savedBodies.length).toBeGreaterThan(0);
+    const localDump = await page.evaluate(() =>
+      Object.entries(window.localStorage)
+        .map(([k, v]) => `${k}=${v}`)
+        .join('\n'),
+    );
+    const networkDump = savedBodies.join('\n');
+
+    for (const rawPii of ['Nguyễn Văn An', 'an.nguyen@gmail.com', '0909123456', 'avatar-ceo.jpg']) {
+      expect(networkDump).not.toContain(rawPii);
+      expect(localDump).not.toContain(rawPii);
+    }
+    expect(errors).toEqual([]);
+  });
+
+  test('isolates the 11/11 sample preview so it creates 0 companies, fires 0 /aop saves, and exits cleanly', async ({
+    page,
+    request,
+  }) => {
+    const errors = watchErrors(page);
+    const postUrls: string[] = [];
+    page.on('request', (req) => {
+      if (req.method() === 'POST') {
+        postUrls.push(req.url());
+      }
+    });
+
+    await page.getByRole('button', { name: /^Xem mẫu đã hoàn tất/ }).click();
+    await expect(page.getByText('Phiên mẫu minh họa')).toBeVisible();
+    await expect(page.getByText(/Thanh bên trái giữ trọn bộ 11\/11 tài liệu đã chốt/)).toBeVisible();
+
+    // Open Hôm nay inside the sample preview and verify still 0 server writes
+    await itemOf(page, 'today').click();
+    await expect(sidebarOf(page)).toContainText('Đang xem bộ mẫu minh họa');
+    expect(postUrls).toEqual([]);
+    const stateDuringPreview = await (await request.get('/api/ceo/__state')).json();
+    expect(stateDuringPreview.companies).toHaveLength(0);
+    expect(stateDuringPreview.aopBundles).toHaveLength(0);
+
+    // Exit sample preview -> back on Start with 0 companies
+    await sidebarOf(page).getByRole('button', { name: 'Thoát xem mẫu' }).click();
+    await expect(page.getByLabel(COMPOSER)).toBeVisible();
+    expect(postUrls).toEqual([]);
+    expect(errors).toEqual([]);
+  });
 });

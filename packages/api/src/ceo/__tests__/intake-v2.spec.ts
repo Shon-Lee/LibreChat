@@ -1,6 +1,11 @@
 import * as XLSX from 'xlsx';
+import type { Request, Response } from 'express';
+import type { CeoAopBundle, CeoMethods } from '@librechat/data-schemas';
 import { aop } from 'librechat-data-provider';
 import { ingestEightNumbers, parseIntakeWorkbookBuffer } from '../aop/ingest';
+import { createCeoAdvisor } from '../advisor';
+import { ceoTestCompany } from '../fixtures.helper';
+import { createCeoHandlers } from '../handlers';
 import { inspectPublicWebsiteForIntake } from '../onboard';
 
 describe('CEO OS Chat-First Intake v2 API layer (0-value preservation, SSRF & PII website reader, Excel intake)', () => {
@@ -198,6 +203,182 @@ describe('CEO OS Chat-First Intake v2 API layer (0-value preservation, SSRF & PI
       if (res.ok) {
         expect(res.profile.unreachableUrl).toBe(true);
       }
+    });
+  });
+
+  describe('handler audit fixes (zero-company draft ingest, 4-category PII filter on save/advise/understand)', () => {
+    function makeMockHarness() {
+      const company = ceoTestCompany();
+      let storedBundle: CeoAopBundle | null = null;
+      const seenAdviseQuestions: string[] = [];
+      const seenUnderstandTexts: string[] = [];
+
+      const db: Partial<CeoMethods> = {
+        getCeoCompany: async (scope) => (scope.companyId === company.id ? company : null),
+        getCeoAopModel: async () => storedBundle,
+        saveCeoAopModel: async (_scope, bundle) => {
+          storedBundle = {
+            company: aop.sanitizeCompanyPii(bundle.company),
+            batches: bundle.batches,
+            ...(bundle.intakeV2
+              ? { intakeV2: aop.sanitizeIntakeV2Session(bundle.intakeV2) }
+              : {}),
+            updatedAt: '2026-12-10T00:00:00.000Z',
+          };
+          return storedBundle;
+        },
+      };
+
+      const handlers = createCeoHandlers({
+        db: db as CeoMethods,
+        advisor: createCeoAdvisor({ env: {}, promptPath: 'config/ceo-os/advisor-prompt.md' }),
+        uploadDir: 'uploads/test-ceo',
+        logger: { error: () => undefined },
+        ai: {
+          json: async (args) => {
+            seenUnderstandTexts.push(args.user);
+            return {
+              value: { intent: 'other', updates: [], question: null },
+              model: 'test-model',
+            };
+          },
+          text: async (args) => {
+            seenAdviseQuestions.push(args.user);
+            return {
+              value: 'Nên giữ tiền đủ chi trên hai tháng.',
+              model: 'test-model',
+            };
+          },
+        },
+      });
+
+      const call = async (
+        op: Parameters<typeof handlers>[0],
+        params: Record<string, string>,
+        body: unknown,
+      ) => {
+        let statusCode = 200;
+        let jsonBody: unknown = null;
+        const req = {
+          user: { id: 'u'.repeat(24) },
+          params,
+          query: {},
+          body,
+        } as unknown as Request;
+        const res = {
+          status(code: number) {
+            statusCode = code;
+            return this;
+          },
+          json(payload: unknown) {
+            jsonBody = payload;
+            return this;
+          },
+        } as unknown as Response;
+        await handlers(op)(req, res, () => undefined);
+        return { status: statusCode, body: jsonBody };
+      };
+
+      return { company, call, getStored: () => storedBundle, seenAdviseQuestions, seenUnderstandTexts };
+    }
+
+    it('allows authenticated zero-company draft ID on stateless website & intake_xlsx ingest while rejecting unknown non-draft company IDs', async () => {
+      const { call } = makeMockHarness();
+      const draftWeb = await call(
+        'aopIngest',
+        { companyId: aop.ZERO_COMPANY_DRAFT_ID },
+        { kind: 'website', url: 'https://baobiphuan.vn' },
+      );
+      expect(draftWeb.status).toBe(200);
+      expect((draftWeb.body as { ok?: boolean }).ok).toBe(true);
+
+      const wb = XLSX.utils.book_new();
+      const ws = XLSX.utils.aoa_to_sheet([
+        ['Chỉ tiêu', 'Giá trị'],
+        ['Tên doanh nghiệp', 'Cửa hàng Hải Âu'],
+        ['Doanh thu năm trước (tỷ)', 6.5],
+      ]);
+      XLSX.utils.book_append_sheet(wb, ws, 'Sheet1');
+      const b64 = (XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer).toString('base64');
+
+      const draftXlsx = await call(
+        'aopIngest',
+        { companyId: aop.ZERO_COMPANY_DRAFT_ID },
+        { kind: 'intake_xlsx', sourceName: 'hai-au.xlsx', base64: b64 },
+      );
+      expect(draftXlsx.status).toBe(200);
+
+      const unknownNonDraft = await call(
+        'aopIngest',
+        { companyId: 'b'.repeat(24) },
+        { kind: 'website', url: 'https://baobiphuan.vn' },
+      );
+      expect(unknownNonDraft.status).toBe(404);
+    });
+
+    it('strips all 4 PII categories on aopSave, aopAdvise, and aopUnderstand at handler entry', async () => {
+      const { company, call, getStored, seenAdviseQuestions, seenUnderstandTexts } = makeMockHarness();
+      const preset = { ...aop.buildPreset('phu-an'), id: company.id };
+      const dirtyIntake: aop.IntakeV2SessionState = {
+        ...aop.createInitialIntakeV2State(preset),
+        studioTurns: [
+          {
+            role: 'user',
+            artifactId: 'today',
+            text: 'Gửi cho Nguyễn Văn An qua an.nguyen@gmail.com, SĐT 0909123456 kèm cccd-mat-truoc.jpg',
+          },
+        ],
+      };
+
+      const saved = await call(
+        'aopSave',
+        { companyId: company.id },
+        { company: preset, batches: [], intakeV2: dirtyIntake },
+      );
+      expect(saved.status).toBe(200);
+      const persistedDump = JSON.stringify(getStored());
+      expect(persistedDump).not.toContain('Nguyễn Văn An');
+      expect(persistedDump).not.toContain('an.nguyen@gmail.com');
+      expect(persistedDump).not.toContain('0909123456');
+      expect(persistedDump).not.toContain('cccd-mat-truoc.jpg');
+
+      const adviseRes = await call(
+        'aopAdvise',
+        { companyId: company.id },
+        {
+          question:
+            'Có nên mở rộng không, liên hệ Trần Thị Bích 0912888999 bich.tran@yahoo.com hinh-anh.png?',
+          context: {
+            numbers: [{ label: 'Tiền đủ chi thấp nhất', text: '2,2 tháng' }],
+            trace: ['Theo ghi chú anh Hùng'],
+            sources: ['file-ca-nhan.jpeg'],
+          },
+        },
+      );
+      expect(adviseRes.status).toBe(200);
+      const advisePromptDump = JSON.stringify(seenAdviseQuestions);
+      expect(advisePromptDump).not.toContain('Trần Thị Bích');
+      expect(advisePromptDump).not.toContain('0912888999');
+      expect(advisePromptDump).not.toContain('bich.tran@yahoo.com');
+      expect(advisePromptDump).not.toContain('hinh-anh.png');
+      expect(advisePromptDump).not.toContain('anh Hùng');
+      expect(advisePromptDump).not.toContain('file-ca-nhan.jpeg');
+
+      const understandRes = await call(
+        'aopUnderstand',
+        { companyId: company.id },
+        {
+          text: 'Xưởng có 35 người, gặp Lê Quốc Bảo 0987654321 bao@shop.vn photo.webp',
+          profile: dirtyIntake.profile,
+          facts: dirtyIntake.facts,
+        },
+      );
+      expect(understandRes.status).toBe(200);
+      const understandPromptDump = JSON.stringify(seenUnderstandTexts);
+      expect(understandPromptDump).not.toContain('Lê Quốc Bảo');
+      expect(understandPromptDump).not.toContain('0987654321');
+      expect(understandPromptDump).not.toContain('bao@shop.vn');
+      expect(understandPromptDump).not.toContain('photo.webp');
     });
   });
 });
