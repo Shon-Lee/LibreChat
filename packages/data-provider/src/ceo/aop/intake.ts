@@ -7,12 +7,12 @@ import {
   parseDelimitedAopText,
   parseTabularAopMatrix,
 } from './tabular';
-import { capFirst, fmtByUnit, fmtDateVN, fmtMoney, fmtMonths, fmtNumber } from './format';
+import { capFirst, describeCashRunway, fmtByUnit, fmtDateVN, fmtMoney, fmtMonths, fmtNumber } from './format';
 import { MONTHS, itemKey, monthCum, monthId, quarterId } from './core';
 import { Archetype, Company, SCENARIO_IDS } from './schema';
 import { goalForward, goalSeek } from './goalseek';
 import { spokenToDigits } from './spoken';
-import { DEFAULT_COMPANY_NAME, extractCompanyName } from './chatName';
+import { DEFAULT_COMPANY_NAME, describeBusinessName, extractCompanyName } from './chatName';
 import { withThresholdLimit } from './adapters';
 import { genericStarter, withEstimateTag, withoutEstimateTag } from './generic';
 import { detectSector, getSector, parseStoryGrowth, sectorForProfile } from './sector';
@@ -795,7 +795,7 @@ export function inferIntakeFromFreeText(cleanedRaw: string): {
   let products = 'Theo mô tả ban đầu của anh/chị';
   let compName = '';
 
-  const namedCompany = extractCompanyName(cleaned);
+  const namedCompany = extractCompanyName(cleaned) ?? describeBusinessName(cleaned);
   if (namedCompany) {
     compName = namedCompany;
   }
@@ -1129,7 +1129,7 @@ export function mergeStoryIntoIntake(
   const domainNamed =
     base.facts.name.source === 'Từ địa chỉ web' &&
     told.facts.name.value !== null &&
-    extractCompanyName(text) !== null;
+    (extractCompanyName(text) ?? describeBusinessName(text)) !== null;
   if (facts.name.value === null || facts.name.value === '' || domainNamed) {
     facts.name = { ...facts.name, ...told.facts.name };
   }
@@ -3491,8 +3491,8 @@ export function interpretStudioChatMessage(
 
   const verdict =
     breached.length > 0
-      ? `doanh thu đạt ${fmtMoney(rev)}, lãi ròng ${fmtMoney(net)}, tiền mặt đủ chi thấp nhất hiện còn ${fmtMonths(minRunway)} (cuối năm ${fmtMoney(endCash)}), đang vi phạm ${breached.length} ngưỡng an toàn (${breached.map((b) => b.label).join(', ')}).`
-      : `doanh thu đạt ${fmtMoney(rev)}, lãi ròng ${fmtMoney(net)}, tiền mặt đủ chi thấp nhất là ${fmtMonths(minRunway)} (cuối năm còn ${fmtMoney(endCash)}) và đạt đủ ${nextCompany.thresholds.length}/${nextCompany.thresholds.length} ngưỡng an toàn.`;
+      ? `doanh thu đạt ${fmtMoney(rev)}, lãi ròng ${fmtMoney(net)}, ${describeCashRunway(minRunway, result.get('cash.firstShortMonth'), endCash, 'mặt đủ chi thấp nhất hiện còn')}, đang vi phạm ${breached.length} ngưỡng an toàn (${breached.map((b) => b.label).join(', ')}).`
+      : `doanh thu đạt ${fmtMoney(rev)}, lãi ròng ${fmtMoney(net)}, ${describeCashRunway(minRunway, result.get('cash.firstShortMonth'), endCash, 'mặt đủ chi thấp nhất là')} và đạt đủ ${nextCompany.thresholds.length}/${nextCompany.thresholds.length} ngưỡng an toàn.`;
 
   return {
     company: nextCompany,

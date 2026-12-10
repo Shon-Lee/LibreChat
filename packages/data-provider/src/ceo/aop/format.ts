@@ -42,6 +42,35 @@ export function fmtMonths(months: number, digits = 1): string {
   return fmtNumber(months, digits) + ' tháng';
 }
 
+/**
+ * Số tháng tiền đủ chi, khi là một số tháng thật. Số dư âm không phải là số tháng nên không in
+ * "-0,2 tháng": nói thẳng là đã hết tiền.
+ */
+export function fmtRunway(months: number, digits = 1): string {
+  return months < 0 ? 'Hết tiền' : fmtMonths(months, digits);
+}
+
+/** Cụm từ về thời gian tiền đủ chi và tiền cuối năm, viết thường, không dấu chấm cuối. */
+export function describeCashRunway(
+  runwayMonths: number,
+  firstShortMonth: number,
+  endCash: number,
+  lowestWord = 'đủ chi thấp nhất',
+): string {
+  const end = endCash < 0 ? `cuối năm thiếu ${fmtMoney(-endCash)}` : `cuối năm còn ${fmtMoney(endCash)}`;
+  if (runwayMonths >= 0) {
+    return `tiền ${lowestWord} ${fmtMonths(runwayMonths)}, ${end}`;
+  }
+  return `${describeCashShort(firstShortMonth)}, ${end}`;
+}
+
+/** Tiền xuống dưới 0 từ tháng nào, viết thường, không dấu chấm cuối. */
+export function describeCashShort(firstShortMonth: number): string {
+  return firstShortMonth <= 1
+    ? 'kế hoạch đã thiếu tiền ngay từ tháng 1'
+    : `tiền hết ở tháng ${firstShortMonth}`;
+}
+
 /** Tỷ lệ 0 đến 1 hiển thị phần trăm. */
 export function fmtPct(ratio: number, digits = 1, signed = false): string {
   return fmtNumber(ratio * 100, digits, signed) + '%';

@@ -122,3 +122,63 @@ describe('document advisor', () => {
     ).toBe('Khách trả trong 41 ngày.');
   });
 });
+
+describe('one verdict on cash, never two', () => {
+  const company = aop.buildPreset('phu-an');
+  const ctxWith = (
+    overrides: Record<string, number>,
+    facts: DocContext['facts'] = aop.makeEmptyFacts('x', 'y'),
+  ): DocContext => ({
+    company,
+    result: aop.evaluateCompany(company, { overrides }),
+    adapter: aop.getAdapter(company.archetype),
+    scenarioId: 'base',
+    impacts: aop.riskImpacts(company),
+    facts,
+  });
+  const STRESS = { dso_days: 46, input_cost_delta: 0.15, cold_customers: 3, 'capex.coating_cluster.month': 1 };
+  const allText = (ctx: DocContext): string =>
+    aop.ARTIFACT_IDS.flatMap((id) => {
+      const advice = adviseDoc(id, ctx);
+      return [...advice.notes, advice.next?.reason ?? ''];
+    }).join(' | ');
+  const estimated = (): DocContext['facts'] => {
+    const facts = aop.makeEmptyFacts('x', 'y');
+    facts.revenue = { ...facts.revenue, value: 2, source: 'Ước theo ngành' };
+    return facts;
+  };
+
+  it('runs out of cash: says in which month, never a negative number of months', () => {
+    const ctx = ctxWith({ opening_cash: 0, dso_days: 90 });
+    const first = ctx.result.get('cash.firstShortMonth');
+    expect(ctx.result.get('cash.minRunwayMonths')).toBeLessThan(0);
+    const today = adviseDoc('today', ctx);
+    const cash = adviseDoc('sheet-6', ctx);
+    const text = allText(ctx);
+    expect(text).not.toMatch(/-\d+(?:,\d+)? tháng/);
+    expect(cash.notes[0]).toMatch(first <= 1 ? /ngay từ tháng 1/ : new RegExp(`tiền hết ở tháng ${first}`));
+    expect(cash.notes.join(' ')).toMatch(/Cuối năm thiếu/);
+    expect(cash.notes.join(' ')).not.toMatch(/Cuối năm còn -|còn -/);
+    expect(today.next?.reason).toMatch(first <= 1 ? /ngay từ tháng 1/ : new RegExp(`tiền hết ở tháng ${first}`));
+  });
+
+  it('below the limit: the note and the next-step line both say "dưới ngưỡng", neither says "sát ngưỡng"', () => {
+    const ctx = ctxWith(STRESS);
+    expect(ctx.result.get('cash.minRunwayMonths')).toBeLessThan(2);
+    expect(ctx.result.get('cash.minRunwayMonths')).toBeGreaterThan(0);
+    const today = adviseDoc('today', ctx);
+    expect(today.notes.join(' ')).toMatch(/dưới ngưỡng/);
+    expect(today.next?.reason).toMatch(/dưới ngưỡng/);
+    expect(`${today.notes.join(' ')} ${today.next?.reason}`).not.toMatch(/sát ngưỡng/);
+  });
+
+  it('estimates: no verdict anywhere, the same as the thresholds say', () => {
+    const ctx = ctxWith(STRESS, estimated());
+    expect(adviseDoc('today', ctx).notes[0]).toMatch(/Chưa đủ số để kết luận/);
+    const text = allText(ctx);
+    expect(text).not.toMatch(/dưới ngưỡng|sát ngưỡng|vừa đúng ngưỡng|trên ngưỡng|hụt ngưỡng|đang vượt/);
+    expect(adviseDoc('today', ctx).tone).toBe('neutral');
+    expect(adviseDoc('sheet-6', ctx).tone).toBe('neutral');
+    expect(adviseDoc('sheet-6', ctx).next?.reason).not.toMatch(/Tiền đang đủ/);
+  });
+});

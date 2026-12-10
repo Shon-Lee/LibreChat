@@ -293,6 +293,9 @@ export function formatNodeValue(value: number, unit: string, signed = false): st
     return aop.fmtMoney(value, { signed });
   }
   if (unit === 'months' || unit === 'month' || unit === 'tháng') {
+    if (!signed && value < 0) {
+      return aop.fmtRunway(value);
+    }
     const prefix = signed && value > 0 ? '+' : '';
     return prefix + aop.fmtMonths(value, 1);
   }

@@ -164,8 +164,13 @@ export default function DecisionView({
   const breachedThresholds = company.thresholds.filter((t) => result.get(`thr.${t.id}.ok`) !== 1);
   const runwayText = formatNodeValue(result.get('cash.minRunwayMonths'), 'months');
 
-  const nextQuestion =
-    breachedThresholds.length > 0
+  const cashShort = result.get('cash.minRunwayMonths') < 0;
+  const cashShortText = aop.describeCashShort(result.get('cash.firstShortMonth'));
+  const runwayClause = cashShort ? cashShortText : `tiền mặt đủ chi thấp nhất là ${runwayText}`;
+
+  const nextQuestion = cashShort
+    ? `Khi ${cashShortText}, cần vay hay giãn chi những khoản nào trước khi chốt bản kế hoạch đầu năm ${company.fiscalYear}?`
+    : breachedThresholds.length > 0
       ? `Cần chỉnh giả định nào để đưa "${breachedThresholds[0].label}" về vùng an toàn mà không hụt lãi ròng?`
       : result.get('capacity.breach') === 1
         ? `Nên đầu tư mở thêm ${company.capacity.resourceName} từ tháng mấy để không lỡ ${aop.fmtNumber(result.get('capacity.blockedUnits'))} ${adapter.vocabulary.outputUnit}?`
@@ -213,8 +218,8 @@ export default function DecisionView({
             >
               <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                 <strong style={{ fontSize: 13.5 }}>
-                  {guessed.length > 0 ? 'Với bộ số đang ước' : 'Với bộ số hiện tại'}, tiền mặt đủ
-                  chi thấp nhất là {runwayText}
+                  {guessed.length > 0 ? 'Với bộ số đang ước' : 'Với bộ số hiện tại'},{' '}
+                  {runwayClause}
                   {worstRisk
                     ? `, rủi ro lớn nhất cần canh là "${worstRisk.title}" (${aop.fmtMoney(worstRisk.netImpact, { signed: true })}).`
                     : '.'}
@@ -278,7 +283,11 @@ export default function DecisionView({
           <KpiTile
             label="Tiền mặt đủ chi thấp nhất"
             nodeId="cash.minRunwayMonths"
-            subtitle={`Cuối năm còn ${aop.fmtMoney(result.get('cash.end'))}`}
+            subtitle={
+              result.get('cash.end') < 0
+                ? `Cuối năm thiếu ${aop.fmtMoney(-result.get('cash.end'))}`
+                : `Cuối năm còn ${aop.fmtMoney(result.get('cash.end'))}`
+            }
           />
         </div>
 

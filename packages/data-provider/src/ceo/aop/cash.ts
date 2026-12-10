@@ -456,6 +456,18 @@ export function buildCash(ctx: BuildCtx): void {
   const balIds = monthIds('cash.balance');
   add({ id: 'cash.minBalance', label: 'Số dư tiền thấp nhất', unit: 'dong', tier: 6, deps: balIds, integer: true, compute: (g) => Math.min(...balIds.map((id) => g(id))) });
   add({
+    id: 'cash.firstShortMonth',
+    label: 'Tháng đầu tiên tiền xuống dưới 0',
+    unit: 'count',
+    tier: 6,
+    deps: balIds,
+    integer: true,
+    compute: (g) => {
+      const i = balIds.findIndex((id) => g(id) < 0);
+      return i < 0 ? 0 : i + 1;
+    },
+  });
+  add({
     id: 'cash.monthlyBurn',
     label: 'Chi tiền mỗi tháng',
     unit: 'dong',

@@ -85,10 +85,12 @@ export default function Returning() {
             <div className="ci-kpi">
               <span className="ci-kpi-lbl">Tiền mặt đủ chi thấp nhất</span>
               <span className="ci-kpi-val ci-num">
-                {aop.fmtMonths(result.get('cash.minRunwayMonths'))}
+                {aop.fmtRunway(result.get('cash.minRunwayMonths'))}
               </span>
               <span className="ci-kpi-sub">
-                Cuối năm còn {aop.fmtMoney(result.get('cash.end'))}
+                {result.get('cash.end') < 0
+                  ? `Cuối năm thiếu ${aop.fmtMoney(-result.get('cash.end'))}`
+                  : `Cuối năm còn ${aop.fmtMoney(result.get('cash.end'))}`}
               </span>
             </div>
             <div className="ci-kpi">

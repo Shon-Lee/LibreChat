@@ -113,7 +113,72 @@ export function extractCompanyName(text: string): string | null {
   return nameAfterHeadNoun(t) ?? nameFromLeadingSegment(t);
 }
 
-/** Tên cho hồ sơ: tên riêng trong lời kể, rồi tên đọc từ website, rồi tên miền; không có thì tên mặc định. */
+const TYPE_NOUNS =
+  'quán|tiệm|cửa hàng|nhà hàng|xưởng|phòng khám|trung tâm|cơ sở|bếp|đại lý|trang trại|nhà máy|spa|salon';
+const OWNING_VERBS = 'mở|có|làm|điều hành|chủ|kinh doanh|là|hiện có|mới mở|đang mở';
+const ACTIVITY_VERBS = 'bán|sản xuất|gia công|kinh doanh|dạy|cung cấp|phân phối|nuôi|trồng|may';
+/** Chỗ một cụm mô tả dừng lại: nơi chốn, số liệu, hoặc từ nối sang ý khác. */
+const PHRASE_STOP = String.raw`(?=\s+(?:ở|tại|khu vực|cho|có|với|gồm|khoảng|doanh thu|và|nhưng|để)(?![\p{L}])|\s+\d|[,.;:!?\n]|$)`;
+const ENTITY_OWNED = new RegExp(
+  String.raw`(?<![\p{L}])(công ty|doanh nghiệp|xưởng|cửa hàng|tiệm|quán)\s+(?:của\s+)?(?:tôi|mình|em|chúng tôi|nhà)(?![\p{L}])`,
+  'iu',
+);
+const PLACE_PHRASE = new RegExp(
+  String.raw`(?<![\p{L}])(?:ở|tại|khu vực)\s+([\p{L}\p{N}][\p{L}\p{N} ]{1,27}?)${PHRASE_STOP}`,
+  'iu',
+);
+/** Quán, tiệm... đứng sau một động từ sở hữu hoặc đầu câu: "mở quán cơm văn phòng". */
+const TYPED_BUSINESS = new RegExp(
+  String.raw`(?:^|(?<![\p{L}])(?:${OWNING_VERBS})\s+(?:một\s+|vài\s+|\d+\s+)?)(${TYPE_NOUNS})\s+(?!(?:ở|tại|có|với|và|cho|khoảng)(?![\p{L}]))([\p{L} ]{2,40}?)${PHRASE_STOP}`,
+  'iu',
+);
+const ACTIVITY_BUSINESS = new RegExp(
+  String.raw`(?<![\p{L}])(${ACTIVITY_VERBS})\s+([\p{L} ]{2,40}?)${PHRASE_STOP}`,
+  'iu',
+);
+
+const titleWords = (s: string): string =>
+  s
+    .split(' ')
+    .map((w) => (w === w.toLowerCase() ? `${w.charAt(0).toUpperCase()}${w.slice(1)}` : w))
+    .join(' ');
+
+const upperFirst = (s: string): string => `${s.charAt(0).toUpperCase()}${s.slice(1)}`;
+
+/**
+ * Tên mô tả khi lời kể không nêu tên riêng, dựng từ nghề và nơi đã kể: "Quán cơm văn phòng (Hà Nội)".
+ * Chỉ trả về khi có loại hình (quán, tiệm...) hoặc một việc làm kèm nơi chốn; không bịa tên riêng.
+ */
+export function describeBusinessName(text: string): string | null {
+  const t = String(text ?? '').replace(/\s+/g, ' ').trim();
+  if (!t) {
+    return null;
+  }
+  const placeRaw = PLACE_PHRASE.exec(t)?.[1]?.trim();
+  const place = placeRaw ? (placeRaw === placeRaw.toLowerCase() ? titleWords(placeRaw) : placeRaw) : null;
+  const typed = TYPED_BUSINESS.exec(t);
+  let business: string | null = null;
+  if (typed && !PRONOUNS.has(typed[2].trim().split(' ')[0].toLowerCase())) {
+    business = `${typed[1]} ${typed[2].trim()}`.toLowerCase();
+  } else {
+    // Một việc làm không kèm nơi chốn ("công ty tôi bán tiêu") chỉ là một đoạn câu kể, không đủ làm tên.
+    const activity = place ? ACTIVITY_BUSINESS.exec(t) : null;
+    if (activity) {
+      const owner = ENTITY_OWNED.exec(t)?.[1];
+      business = `${owner ? `${owner.toLowerCase()} ` : ''}${activity[1]} ${activity[2].trim()}`.toLowerCase();
+    }
+  }
+  if (!business || business.split(' ').length > 8) {
+    return null;
+  }
+  const named = cleanName(upperFirst(business));
+  return named && (place ? `${named} (${place})` : named);
+}
+
+/**
+ * Tên cho hồ sơ: tên riêng trong lời kể, rồi tên đọc từ website, rồi tên mô tả dựng từ nghề và nơi đã kể,
+ * rồi tên miền; không có thì tên mặc định.
+ */
 export function deriveCompanyName(sources: {
   story?: string;
   websiteName?: string;
@@ -126,6 +191,10 @@ export function deriveCompanyName(sources: {
   const site = sources.websiteName?.trim();
   if (site) {
     return { name: site, known: true };
+  }
+  const described = sources.story ? describeBusinessName(sources.story) : null;
+  if (described) {
+    return { name: described, known: true };
   }
   const domain = sources.domain?.trim();
   if (domain) {

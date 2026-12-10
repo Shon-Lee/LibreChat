@@ -1,4 +1,4 @@
-import { capFirst, fmtMoney, fmtMonths, fmtNumber, fmtPct } from './format';
+import { capFirst, describeCashRunway, fmtMoney, fmtMonths, fmtNumber, fmtPct } from './format';
 import { BRIDGE_COMPONENTS, bridgeLabel } from './bridge';
 import { companyVocabulary, getAdapter } from './adapters';
 import { getSector } from './sector';
@@ -97,7 +97,7 @@ export function explain(r: CompanyResult, versus?: CompanyResult): string[] {
   }
 
   const runway = r.get('cash.minRunwayMonths');
-  lines.push(`Tiền đủ chi thấp nhất ${fmtMonths(runway)}, cuối năm còn ${money(r.get('cash.end'))}.`);
+  lines.push(`${capFirst(describeCashRunway(runway, r.get('cash.firstShortMonth'), r.get('cash.end')))}.`);
   const bad = r.company.thresholds.filter((t) => r.get(`thr.${t.id}.ok`) !== 1);
   lines.push(bad.length === 0 ? 'Mọi ngưỡng đều đạt.' : `Ngưỡng vi phạm: ${bad.map((t) => t.label).join(', ')}.`);
 

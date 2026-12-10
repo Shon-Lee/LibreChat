@@ -2,7 +2,7 @@ import type { FactEntry, FactKey, IntakeCompanyProfile } from './intake';
 import type { CompanyResult } from './graph';
 import type { CompanyT } from './schema';
 import { detectIndustryFromText, parseMoneyBillions, parseVietnameseNumber } from './intake';
-import { capFirst, fmtMoney, fmtMonths, fmtNumber, fmtPct } from './format';
+import { capFirst, describeCashShort, fmtMoney, fmtMonths, fmtNumber, fmtPct } from './format';
 import { DEFAULT_COMPANY_NAME, extractCompanyName } from './chatName';
 import { itemKey } from './core';
 import { spokenToDigits } from './spoken';
@@ -808,7 +808,7 @@ function answerCash(company: CompanyT, result: CompanyResult, facts?: Record<Fac
   const end = result.has('cash.end') ? result.get('cash.end') : 0;
   const net = result.has('cash.netAnnual') ? result.get('cash.netAnnual') : 0;
   const run = result.has('cash.minRunwayMonths') ? result.get('cash.minRunwayMonths') : 0;
-  return `Tiền mặt cuối năm ${dongText(end)} bằng tiền đầu năm ${dongText(open ? open.value : 0)} (${describeSource(facts?.cash.source)}) cộng dòng tiền ròng cả năm ${dongText(net)}. Tháng thấp nhất tiền chỉ đủ chi ${fmtMonths(run)}.`;
+  return `Tiền mặt cuối năm ${end < 0 ? `thiếu ${dongText(-end)}` : dongText(end)} bằng tiền đầu năm ${dongText(open ? open.value : 0)} (${describeSource(facts?.cash.source)}) cộng dòng tiền ròng cả năm ${dongText(net)}. ${run >= 0 ? `Tháng thấp nhất tiền chỉ đủ chi ${fmtMonths(run)}.` : `${capFirst(describeCashShort(result.has('cash.firstShortMonth') ? result.get('cash.firstShortMonth') : 0))}.`}`;
 }
 
 function answerTax(company: CompanyT, result: CompanyResult): string {

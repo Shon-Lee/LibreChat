@@ -36,11 +36,12 @@ describe('mục 2: tên công ty', () => {
     expect(aop.extractCompanyName(P08_FIRST)).toBeNull();
     expect(aop.extractCompanyName(P08_FIX)).toBeNull();
     const profile = stateFrom(P08_FIRST).profile;
-    expect(profile.name).toBe(aop.DEFAULT_COMPANY_NAME);
+    expect(profile.name).toBe('Công ty phân phối hàng tiêu dùng (TP HCM)');
     expect(profile.name).not.toMatch(/cửa h$/u);
+    expect(stateFrom('xin chào anh').profile.name).toBe(aop.DEFAULT_COMPANY_NAME);
   });
 
-  it('thứ tự ưu tiên: tên trong lời kể, rồi tên website, rồi tên miền, rồi mặc định', () => {
+  it('thứ tự ưu tiên: tên trong lời kể, rồi tên website, rồi tên mô tả, rồi tên miền, rồi mặc định', () => {
     expect(aop.deriveCompanyName({ story: P03_STORY, websiteName: 'Trang A', domain: 'a.vn' })).toEqual({
       name: 'SBS HOUSE',
       known: true,
@@ -50,10 +51,14 @@ describe('mục 2: tên công ty', () => {
       known: true,
     });
     expect(aop.deriveCompanyName({ story: P08_FIRST, domain: 'sbshouse.vn' })).toEqual({
+      name: 'Công ty phân phối hàng tiêu dùng (TP HCM)',
+      known: true,
+    });
+    expect(aop.deriveCompanyName({ story: 'xin chào anh', domain: 'sbshouse.vn' })).toEqual({
       name: 'sbshouse.vn',
       known: true,
     });
-    expect(aop.deriveCompanyName({ story: P08_FIRST })).toEqual({
+    expect(aop.deriveCompanyName({ story: 'xin chào anh' })).toEqual({
       name: aop.DEFAULT_COMPANY_NAME,
       known: false,
     });

@@ -144,6 +144,8 @@ interface CashView {
   lowMonth: number;
   monthsBelow: number;
   end: number;
+  /** First month the balance goes under zero; 0 when it never does. */
+  firstShort: number;
 }
 
 function cashView(company: CompanyT, r: CompanyResult): CashView {
@@ -171,11 +173,49 @@ function cashView(company: CompanyT, r: CompanyResult): CashView {
     lowMonth,
     monthsBelow,
     end: get(r, 'cash.end'),
+    firstShort: get(r, 'cash.firstShortMonth'),
   };
 }
 
-/** Còn dư dưới nửa tháng so với ngưỡng thì coi là sát. */
-const isTight = (c: CashView): boolean => c.limit != null && c.runway < c.limit + 0.5;
+/**
+ * The one verdict on cash, read by the note and by the "what next" line so they never disagree.
+ * `short`: a balance goes under zero (plain arithmetic). `unsure`: the money facts are guesses, so
+ * no verdict, the same rule `thresholdVerdict` applies to the thresholds.
+ */
+type CashState = 'short' | 'unsure' | 'open' | 'below' | 'tight' | 'ok';
+
+function cashState(c: CashView, ev: Evidence): CashState {
+  if (c.runway < 0) {
+    return 'short';
+  }
+  if (guessedMoneyFacts(ev.facts).length > 0) {
+    return 'unsure';
+  }
+  if (c.limit == null) {
+    return 'open';
+  }
+  if (c.runway < c.limit) {
+    return 'below';
+  }
+  /** Còn dư dưới nửa tháng so với ngưỡng thì coi là sát. */
+  return c.runway < c.limit + 0.5 ? 'tight' : 'ok';
+}
+
+/** A state that calls for action on cash; an estimate gives no such verdict. */
+const needsCash = (s: CashState): boolean => s === 'short' || s === 'below' || s === 'tight';
+
+/** Why to open the 12-month cash sheet, in the same words the cash note uses for the same state. */
+function cashNextReason(c: CashView, state: CashState): string {
+  if (state === 'short') {
+    return `${aop.capFirst(aop.describeCashShort(c.firstShort))}, nên xem Tiền mặt 12 tháng để biết cần vay hay giãn chi.`;
+  }
+  const where = state === 'below' ? 'đang dưới ngưỡng' : 'đang sát ngưỡng';
+  return `Tiền tháng ${c.lowMonth} ${where}, nên xem Tiền mặt 12 tháng để biết cần vay hay giãn chi.`;
+}
+
+/** "còn 120 triệu" or "thiếu 403,9 triệu": a negative balance is a shortfall, not a figure to show signed. */
+const cashLeft = (end: number, approx = false): string =>
+  `${end < 0 ? 'thiếu' : 'còn'}${approx ? ' khoảng' : ''} ${money(Math.abs(end))}`;
 
 function breachedThresholds(company: CompanyT, r: CompanyResult): ThresholdT[] {
   return company.thresholds.filter((t) => r.has(`thr.${t.id}.ok`) && r.get(`thr.${t.id}.ok`) !== 1);
@@ -251,13 +291,16 @@ const ASK_GOAL_SEEK: DocAction = {
 };
 
 function cashNote(c: CashView, ev: Evidence): string {
-  const note = cashRunwayNote(c, ev);
+  const note = cashRunwayNote(c, ev, cashState(c, ev));
   return guessedMoneyFacts(ev.facts).length > 0 ? `${note.slice(0, -1)} (tính từ số ước).` : note;
 }
 
-function cashRunwayNote(c: CashView, ev: Evidence): string {
-  if (c.limit == null) {
-    return `Tháng ${c.lowMonth} tiền xuống thấp nhất, vẫn đủ chi ${aop.fmtMonths(c.runway)}.`;
+function cashRunwayNote(c: CashView, ev: Evidence, state: CashState): string {
+  if (state === 'short') {
+    return `${aop.capFirst(aop.describeCashShort(c.firstShort))}, thấp nhất vào tháng ${c.lowMonth}.`;
+  }
+  if (state === 'unsure' || c.limit == null) {
+    return `Tháng ${c.lowMonth} tiền xuống thấp nhất, đủ chi ${aop.fmtMonths(c.runway)}.`;
   }
   const limit = aop.fmtMonths(c.limit);
   const rounded = aop.fmtMonths(c.runway) === limit;
@@ -267,7 +310,7 @@ function cashRunwayNote(c: CashView, ev: Evidence): string {
       ? `Tháng ${c.lowMonth} tiền đủ chi gần ${limit}, hụt ngưỡng ${owner} một chút.`
       : `Tháng ${c.lowMonth} tiền chỉ còn đủ chi ${aop.fmtMonths(c.runway)}, dưới ngưỡng ${limit} ${owner}.`;
   }
-  if (isTight(c)) {
+  if (state === 'tight') {
     return rounded
       ? `Tháng ${c.lowMonth} tiền xuống thấp nhất, đủ chi vừa đúng ngưỡng ${limit}.`
       : `Tháng ${c.lowMonth} tiền xuống thấp nhất, đủ chi ${aop.fmtMonths(c.runway)}, chỉ dư ${aop.fmtMonths(c.runway - c.limit)} so với ngưỡng.`;
@@ -304,6 +347,8 @@ function adviseToday(ctx: DocContext): DocAdvice {
     notes.push(`Cả ${total}/${total} ngưỡng an toàn đang đạt.`);
   }
   notes.push(cashNote(cash, ctx));
+  const state = cashState(cash, ctx);
+  const tightCash = needsCash(state);
   const actions: DocAction[] = [];
   const fixable = operatingThresholds(company, result)
     .filter((x) => !x.ok)
@@ -312,7 +357,7 @@ function adviseToday(ctx: DocContext): DocAdvice {
   if (fixable) {
     actions.push(fixable);
   }
-  if (isTight(cash)) {
+  if (tightCash) {
     const faster = shortenCollection(company);
     if (faster) {
       actions.push(faster);
@@ -320,27 +365,29 @@ function adviseToday(ctx: DocContext): DocAdvice {
   }
   actions.push({ kind: 'open', label: 'Xem tháng nào kẹt tiền', artifactId: 'sheet-6' });
   actions.push({ kind: 'open', label: 'Xem rủi ro nào làm vượt ngưỡng', artifactId: 'sheet-7' });
-  let tone: DocTone = breached.length > 0 || isTight(cash) ? 'watch' : 'good';
+  let tone: DocTone = breached.length > 0 || tightCash ? 'watch' : 'good';
   if (guessed.length > 0) {
     tone = 'neutral';
   }
-  const next: DocNext = isTight(cash)
-    ? {
-        id: 'sheet-6',
-        reason: `Tiền tháng ${cash.lowMonth} đang sát ngưỡng, nên xem Tiền mặt 12 tháng để biết cần vay hay giãn chi.`,
-      }
-    : breached.length > 0 && guessed.length === 0
+  const next: DocNext = tightCash
+    ? { id: 'sheet-6', reason: cashNextReason(cash, state) }
+    : state === 'unsure'
       ? {
-          id: 'leaks',
-          reason: `Đang vượt ngưỡng ${breached[0].label.toLowerCase()}, nên xem Rò rỉ lợi nhuận.`,
+          id: 'sheet-6',
+          reason: 'Nên xem Tiền mặt 12 tháng để biết tháng nào tiền xuống thấp nhất.',
         }
-      : {
-          id: 'growth',
-          reason:
-            guessed.length > 0
-              ? 'Nên xem doanh thu năm tới đến từ đâu.'
-              : 'Các ngưỡng đang ổn, nên xem doanh thu năm tới đến từ đâu.',
-        };
+      : breached.length > 0 && guessed.length === 0
+        ? {
+            id: 'leaks',
+            reason: `Đang vượt ngưỡng ${breached[0].label.toLowerCase()}, nên xem Rò rỉ lợi nhuận.`,
+          }
+        : {
+            id: 'growth',
+            reason:
+              guessed.length > 0
+                ? 'Nên xem doanh thu năm tới đến từ đâu.'
+                : 'Các ngưỡng đang ổn, nên xem doanh thu năm tới đến từ đâu.',
+          };
   return { tone, notes, actions, next };
 }
 
@@ -737,17 +784,18 @@ function adviseCosts(ctx: DocContext): DocAdvice {
 function adviseCash(ctx: DocContext): DocAdvice {
   const { company, result } = ctx;
   const cash = cashView(company, result);
+  const state = cashState(cash, ctx);
   const notes: string[] = [cashNote(cash, ctx)];
-  if (cash.limit != null && cash.monthsBelow > 0) {
+  if (cash.limit != null && cash.monthsBelow > 0 && (state === 'below' || state === 'tight')) {
     notes.push(`${cash.monthsBelow}/12 tháng tiền xuống dưới ngưỡng ${aop.fmtMonths(cash.limit)}.`);
   }
   const guessed = guessedMoneyFacts(ctx.facts);
   notes.push(
     guessed.length > 0
-      ? `Cuối năm còn khoảng ${money(cash.end)}, lãi ròng cả năm ước ${money(get(result, 'pl.net'))}, vì ${joinFactNames(guessed)} đang là số ước.`
-      : `Cuối năm còn ${money(cash.end)}, lãi ròng cả năm ${money(get(result, 'pl.net'))}.`,
+      ? `Cuối năm ${cashLeft(cash.end, true)}, lãi ròng cả năm ước ${money(get(result, 'pl.net'))}, vì ${joinFactNames(guessed)} đang là số ước.`
+      : `Cuối năm ${cashLeft(cash.end)}, lãi ròng cả năm ${money(get(result, 'pl.net'))}.`,
   );
-  const tight = isTight(cash) || cash.monthsBelow > 0;
+  const tight = needsCash(state) || (state !== 'unsure' && cash.monthsBelow > 0);
   const days = collectionDays(company);
   const actions: DocAction[] = [];
   const faster = tight ? shortenCollection(company) : null;
@@ -760,7 +808,7 @@ function adviseCash(ctx: DocContext): DocAdvice {
   actions.push({ kind: 'open', label: 'Thử rủi ro nặng nhất', artifactId: 'sheet-7' });
   actions.push({ kind: 'open', label: 'Xem chi phí có thể giãn', artifactId: 'sheet-5' });
   return {
-    tone: tight ? 'watch' : 'good',
+    tone: tight ? 'watch' : state === 'unsure' ? 'neutral' : 'good',
     notes,
     actions,
     next: tight
@@ -773,7 +821,13 @@ function adviseCash(ctx: DocContext): DocAdvice {
             id: 'sheet-5',
             reason: `Giãn chi là cách đỡ tháng ${cash.lowMonth}, nên xem Chi phí và nhân sự.`,
           }
-      : { id: 'sheet-7', reason: 'Tiền đang đủ, nên thử xem rủi ro nào có thể làm kẹt.' },
+      : {
+          id: 'sheet-7',
+          reason:
+            state === 'unsure'
+              ? 'Nên thử xem rủi ro nào có thể làm kẹt tiền.'
+              : 'Tiền đang đủ, nên thử xem rủi ro nào có thể làm kẹt.',
+        },
   };
 }
 
