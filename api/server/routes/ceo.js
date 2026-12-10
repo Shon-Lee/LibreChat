@@ -8,6 +8,7 @@ const {
   createCeoAdvisor,
   createCeoAiClientFromEnv,
   createResearchClientFromEnv,
+  researchTuningFromEnv,
   createMemoryResearchStore,
   ceoUploadErrorHandler,
   CEO_MAX_UPLOAD_BYTES,
@@ -30,7 +31,11 @@ const handlers = createCeoHandlers({
     promptPath: path.join(root, 'config/ceo-os/quan-su-prompt.md'),
   }),
   ai: createCeoAiClientFromEnv(process.env),
-  research: { client: createResearchClientFromEnv(process.env), store: createMemoryResearchStore() },
+  research: {
+    client: createResearchClientFromEnv(process.env),
+    store: createMemoryResearchStore(),
+    tuning: researchTuningFromEnv(process.env),
+  },
   uploadDir: process.env.CEO_OS_UPLOAD_DIR || path.join(root, 'uploads/ceo'),
   logger: { error: (message, meta) => logger.error(message, meta) },
 });

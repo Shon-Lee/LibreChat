@@ -152,6 +152,8 @@ export interface NormalizeStats {
 
 export interface NormalizedSection {
   items: aop.DossierItem[];
+  /** Yếu tố thuộc lượt này mà mô hình trả về sai dạng nên bị bỏ: chưa đọc được, không phải không tìm thấy. */
+  invalid: aop.ElementId[];
   stats: NormalizeStats;
   /** Phần ngoài `items` mô hình trả về (ví dụ thông tin công ty), nguyên dạng chưa tin. */
   extra: Record<string, unknown>;
@@ -177,6 +179,7 @@ export function normalizeSection(rawText: string, options: NormalizeOptions): No
   const allowed = new Set<string>(options.allowed);
   const seen = new Set<string>();
   const items: aop.DossierItem[] = [];
+  const invalid: aop.ElementId[] = [];
   const stats: NormalizeStats = { accepted: 0, dropped: 0, downgraded: 0 };
   for (const entry of list) {
     const r = asRecord(entry);
@@ -225,13 +228,14 @@ export function normalizeSection(rawText: string, options: NormalizeOptions): No
     }
     if (!aop.DossierItemSchema.safeParse(item).success) {
       stats.dropped += 1;
+      invalid.push(id);
       continue;
     }
     seen.add(id);
     items.push(item);
     stats.accepted += 1;
   }
-  return { items, stats, extra };
+  return { items, invalid, stats, extra };
 }
 
 export class SectionShapeError extends Error {

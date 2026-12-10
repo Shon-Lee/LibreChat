@@ -27,6 +27,10 @@ export interface ResponsesClientOptions {
   apiKey: string;
   model: string;
   fetchImpl?: typeof fetch;
+  /** Lượng trang web công cụ tìm được đưa cho mô hình đọc mỗi lần (`search_context_size`); nhỏ hơn thì ít token vào hơn. */
+  searchContextSize?: 'low' | 'medium' | 'high';
+  /** Số lần gọi công cụ tối đa mỗi lượt (`max_tool_calls`). */
+  maxToolCalls?: number;
 }
 
 interface ResponsesBody {
@@ -101,7 +105,8 @@ export function createResponsesClient(options: ResponsesClientOptions): Research
           body: JSON.stringify({
             model: options.model,
             reasoning: { effort: o.effort ?? 'low' },
-            tools: [{ type: 'web_search' }],
+            tools: [{ type: 'web_search', ...(options.searchContextSize ? { search_context_size: options.searchContextSize } : {}) }],
+            ...(options.maxToolCalls ? { max_tool_calls: options.maxToolCalls } : {}),
             include: ['web_search_call.action.sources'],
             input: o.input,
             stream: true,
@@ -150,5 +155,13 @@ export function createResearchClientFromEnv(env: Record<string, string | undefin
   const baseUrl = env.AIXING_BASE_URL || env.CEO_OS_BASE_URL;
   const apiKey = env.AIXING_API_KEY || env.CEO_OS_API_KEY;
   if (!baseUrl || !apiKey) return undefined;
-  return createResponsesClient({ baseUrl, apiKey, model: env.CEO_OS_MODEL || 'gpt-6.2-astra' });
+  const context = (env.CEO_OS_RESEARCH_CONTEXT ?? '').trim().toLowerCase();
+  const calls = /^\d{1,2}$/.test((env.CEO_OS_RESEARCH_MAX_TOOL_CALLS ?? '').trim()) ? Number(env.CEO_OS_RESEARCH_MAX_TOOL_CALLS) : 0;
+  return createResponsesClient({
+    baseUrl,
+    apiKey,
+    model: env.CEO_OS_MODEL || 'gpt-6.2-astra',
+    ...(context === 'low' || context === 'medium' || context === 'high' ? { searchContextSize: context } : {}),
+    ...(calls >= 1 ? { maxToolCalls: calls } : {}),
+  });
 }

@@ -13,8 +13,16 @@ function monthsBefore(date: Date, months: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+/** Bản ngắn của luật chung: cùng điều bắt buộc, ít chữ hơn nên ít token vào mỗi lượt. */
+function leanRules(now: Date): string {
+  return `Today is ${now.toISOString().slice(0, 10)}. Fill a Vietnamese company-strategy framework using web search on real pages. Reply with ONE JSON object only, no markdown, no prose.
+Shape: {"items":[{"elementId":"A1","status":"sourced","summary":"","asOf":"2025-11","figures":[{"label":"","value":1.5,"unit":"%","period":"Q3/2025","consolidated":false}],"sources":[{"title":"","url":"","page":12,"publishedAt":""}],"basis":[],"affects":[],"entries":[]}]}
+Rules: 1. One item per element id asked, no other ids. 2. "sourced" = a fact from a page you opened, its exact URL in "sources" (PDF page as #page=N plus "page"); "inferred" = your reasoning, "basis" lists element ids or URLs, no figures; "missing" = searched, nothing public, say so in "summary", no figures or sources. 3. Never guess or estimate any figure: a number needs a source you opened. 4. "summary": plain Vietnamese for a business owner, 1 to 3 sentences, name the period, no jargon (TOGAF, ADR, ROI, KPI, OKR, SWOT), no emoji. 5. Money in "tỷ đồng" (keep decimals), people "người", ratios "%", rates "VND/USD"; "period" is "2024", "Q3/2025" or "11/2025"; a range is "low" and "high" without "value"; a group uses consolidated figures with "consolidated": true. 6. "asOf" = date of the newest fact (YYYY-MM-DD, YYYY-MM or YYYY). 7. "affects" only from: ${AFFECTS}; omit when none. 8. Prefer official statistics, central bank, ministries, audited statements and annual reports, stock-exchange filings, the company site.`;
+}
+
 /** Luật chung cho mọi lượt tìm: hình dạng JSON, nguồn, số liệu, giọng chữ. */
-function rules(now: Date): string {
+function rules(now: Date, lean = false): string {
+  if (lean) return leanRules(now);
   return `Today is ${now.toISOString().slice(0, 10)}. You are a research analyst filling a Vietnamese company-strategy framework. Use web search and open the real pages. Reply with ONE JSON object and nothing else (no markdown fence, no prose).
 
 Shape: {"items":[{"elementId":"A1","status":"sourced","summary":"...","asOf":"2025-11","figures":[{"label":"...","value":1.5,"unit":"%","period":"Q3/2025","consolidated":false}],"sources":[{"title":"...","url":"https://...","page":12,"publishedAt":"2025-11"}],"basis":[],"affects":["finance.interest"],"entries":[]}]}
@@ -42,9 +50,9 @@ function seedBlock(seed: SiteSeed | undefined, host: string, text: string | unde
   return lines.join('\n');
 }
 
-export function macroPrompt(now: Date, ids: readonly ElementId[] = SECTION_ELEMENTS.macro): string {
+export function macroPrompt(now: Date, ids: readonly ElementId[] = SECTION_ELEMENTS.macro, lean = false): string {
   const since = monthsBefore(now, 6);
-  return `${rules(now)}
+  return `${rules(now, lean)}
 
 SECTION: general Vietnam macro picture. It does not depend on any one company, so do not tailor it to an industry.
 Cite recent official sources only: Cục Thống kê (gso.gov.vn), Ngân hàng Nhà nước (sbv.gov.vn), Bộ Tài chính, Tổng cục Hải quan, Bộ Công Thương, Cổng thông tin Chính phủ (chinhphu.vn), World Bank, IMF. Every item names its date in "asOf" and in "summary". Use data published on or after ${since}; if only older data exists, say so in the summary and give its real date.
@@ -52,8 +60,8 @@ Elements:
 ${briefLines(ids)}`;
 }
 
-export function industryPrompt(now: Date, industryLabel: string, archetype: aop.ArchetypeId, ids: readonly ElementId[] = SECTION_ELEMENTS.industry): string {
-  return `${rules(now)}
+export function industryPrompt(now: Date, industryLabel: string, archetype: aop.ArchetypeId, ids: readonly ElementId[] = SECTION_ELEMENTS.industry, lean = false): string {
+  return `${rules(now, lean)}
 
 SECTION: the industry factors for the Vietnamese industry "${industryLabel}" (model type ${archetype}). Use the common template only: answer the elements below, add no extra industry-specific questions. Research Vietnam and the markets this industry sells to. Do not write about any single company.
 For B4 read the quarterly reports of listed companies in this industry. For B10 return "entries" of kind "competitor": {"kind":"competitor","name":"","website":"","revenue":"138.855 tỷ đồng năm 2024","share":"","difference":"","url":""}, 3 to 7 of them; for a listed competitor take revenue from its financial statements. For B19 put in "figures" the median or range of gross margin (%), inventory days, receivable days, revenue per person and debt to equity of listed peers, from their financial statements, and name the peers in "summary".
@@ -61,8 +69,8 @@ Elements:
 ${briefLines(ids)}`;
 }
 
-export function companyPrompt(now: Date, host: string, seed: SiteSeed | undefined, text: string | undefined, ids: readonly ElementId[] = SECTION_ELEMENTS.company): string {
-  return `${rules(now)}
+export function companyPrompt(now: Date, host: string, seed: SiteSeed | undefined, text: string | undefined, ids: readonly ElementId[] = SECTION_ELEMENTS.company, lean = false): string {
+  return `${rules(now, lean)}
 
 SECTION: the company itself.
 ${seedBlock(seed, host, text)}
@@ -71,13 +79,13 @@ Find who this company is from its website and the web: the annual report (báo c
 - If the company or its group is listed, take every figure from its annual report or financial statements, the newest year and the two before. A group uses consolidated (hợp nhất) figures; say so and set "consolidated": true. Segments come from the segment note: C5 gets one "entries" item of kind "segment" per segment: {"kind":"segment","name":"","revenue":"... tỷ đồng năm 2024","share":"..%"}. Give the page of the report in "sources".
 - If the company is private and nothing public exists, C3 and C6 (and anything else not public) are "missing" and the summary says plainly that no public financial statements or staff count were found. Do not estimate staff or revenue from the industry or the size of the site.
 - A staff count from the company's own site is allowed only when the site states one; keep "130+" as 130 and say it is a floor.
-Also add a top-level key "company": {"name":"full legal name or brand","industryLabel":"what it does, at most 8 Vietnamese words","archetype":"manufacturing_b2b|trade_retail|service_education|project_agency|saas","vsic":"VSIC code if you found one, else empty","listed":true,"ticker":""} next to "items".
+Also add a top-level key "company": {"name":"full legal name or brand","industryLabel":"what it does, at most 8 Vietnamese words","archetype":"manufacturing_b2b|trade_retail|service_education|project_agency|saas","vsic":"VSIC code if you found one, else empty","listed":true or false (true when the company or its parent group is listed on HOSE, HNX or UPCoM),"ticker":"stock code if listed, else empty"} next to "items".
 Elements:
 ${briefLines(ids)}`;
 }
 
-export function regulationPrompt(now: Date, host: string, seed: SiteSeed | undefined, industryLabel: string, ids: readonly ElementId[] = SECTION_ELEMENTS.regulation): string {
-  return `${rules(now)}
+export function regulationPrompt(now: Date, host: string, seed: SiteSeed | undefined, industryLabel: string, ids: readonly ElementId[] = SECTION_ELEMENTS.regulation, lean = false): string {
+  return `${rules(now, lean)}
 
 SECTION: regulation, risk and public constraints for this company.
 ${seedBlock(seed, host, undefined)}
@@ -110,8 +118,8 @@ export function digestItems(items: readonly aop.DossierItem[]): string {
     .join('\n');
 }
 
-export function synthesisPrompt(now: Date, host: string, seed: SiteSeed | undefined, digest: string): string {
-  return `${rules(now)}
+export function synthesisPrompt(now: Date, host: string, seed: SiteSeed | undefined, digest: string, lean = false): string {
+  return `${rules(now, lean)}
 
 SECTION: synthesis. Use the findings below as your main input; web search is allowed only to check recent news.
 ${seedBlock(seed, host, undefined)}

@@ -2,10 +2,12 @@ import { aop } from 'librechat-data-provider';
 import type { ResearchDeps, ResearchEvent } from '../pipeline';
 import type { ResearchCall, ResearchClient } from '../client';
 import type { SiteSeed } from '../store';
-import { attachResearch, executeJob, industryKey, isoWeekKey, startResearch } from '../pipeline';
+import { attachResearch, executeJob, industryKey, isListedCompany, isoWeekKey, startResearch } from '../pipeline';
 import { SECTION_ELEMENTS, SECTION_SLICES } from '../elements';
 import { ObservedUrls, normalizeSection } from '../normalize';
+import { researchTuningFromEnv, slicesFor } from '../tuning';
 import { createMemoryResearchStore } from '../store';
+import { buildOpenQuestions } from '../questions';
 import { CeoAiError } from '../../ai/types';
 
 const URL_A = 'https://example.gov.vn/bao-cao-2025.pdf';
@@ -57,6 +59,28 @@ function fakeClient(over: Partial<Record<string, () => string | Error>> = {}): F
           extra: key === 'company' ? { company: { name: 'Công ty Mẫu', industryLabel: 'sản xuất thép', archetype: 'manufacturing_b2b', vsic: '2410' } } : {},
         });
       return { text, observedUrls: [URL_A], model: 'fake', usage: { input: 10, output: 5 } };
+    },
+  };
+}
+
+type SliceRule = (key: string, asked: string[]) => string | Error | undefined;
+
+/** Như fakeClient nhưng quyết định theo từng lát (các mã được hỏi), để cho một lát lỗi mà lát khác vẫn chạy. */
+function sliceClient(rule: SliceRule, companyMeta: Record<string, unknown> = { name: 'Công ty Mẫu', industryLabel: 'sản xuất thép', archetype: 'manufacturing_b2b' }): Fake {
+  const calls: string[] = [];
+  return {
+    calls,
+    async search({ input }): Promise<ResearchCall> {
+      const key = (['macro', 'industry', 'company', 'regulation'] as const).find((k) =>
+        input.includes(
+          { macro: 'SECTION: general Vietnam macro', industry: 'SECTION: the industry factors', company: 'SECTION: the company itself', regulation: 'SECTION: regulation' }[k],
+        ),
+      ) ?? 'synthesis';
+      const asked = SECTION_ELEMENTS[key].filter((id) => input.includes(`- ${id} `));
+      calls.push(`${key}:${asked.join(',')}`);
+      const made = rule(key, asked);
+      if (made instanceof Error) throw made;
+      return { text: made ?? reply(asked, { extra: key === 'company' ? { company: companyMeta } : {} }), observedUrls: [URL_A], model: 'fake', usage: { input: 10, output: 5 } };
     },
   };
 }
@@ -390,5 +414,243 @@ describe('resume', () => {
     await startResearch({ ...d }, SCOPE, { url: 'https://mau.vn' }, (e) => events.push(e));
     expect(events[0]).toMatchObject({ type: 'job', jobId: live.id });
     expect(client.calls).toEqual([]);
+  });
+});
+
+const LISTED_META = { name: 'Tập đoàn Hòa Phát', industryLabel: 'sản xuất thép', archetype: 'manufacturing_b2b', listed: true, ticker: 'HPG' };
+const PRIVATE_META = { name: 'Công ty Nhỏ', industryLabel: 'sản xuất thép', archetype: 'manufacturing_b2b', listed: false };
+const FINANCIALS_LINE = 'Chưa đọc được báo cáo tài chính lần này, thử lại.';
+const down = (): Error => new CeoAiError('CEO_AI_UNAVAILABLE', 'http 503');
+/** Dependencies for a second run over the same store: its own job ids so nothing collides with the first run. */
+const later = (client: ResearchClient | undefined, store: ReturnType<typeof createMemoryResearchStore>, tag = 'later'): ResearchDeps => {
+  let n = 0;
+  return { ...deps(client, store), newId: () => `${tag}${++n}` };
+};
+const doneOf = (events: ResearchEvent[]): aop.Dossier => {
+  const last = events[events.length - 1];
+  if (last.type !== 'done') throw new Error(`expected done, got ${last.type}`);
+  return last.dossier;
+};
+const OWNER_FIGURES = ['C3', 'C5', 'C6'];
+
+describe('a failed read is not "not public"', () => {
+  it('listed company, the slice that carries the financial statements fails: no question for C3, C5, C6, a retry line instead', async () => {
+    const client = sliceClient((key, asked) => (key === 'company' && asked.includes('C6') ? down() : undefined), LISTED_META);
+    const dossier = doneOf(await run(deps(client), 'https://hoaphat.com.vn'));
+    expect(dossier.openQuestions.filter((q) => OWNER_FIGURES.includes(q.elementId))).toEqual([]);
+    const failure = dossier.failures.find((f) => f.group === 'company');
+    expect(failure).toMatchObject({ message: FINANCIALS_LINE });
+    expect(failure?.elementIds).toEqual(expect.arrayContaining(['C6', 'C7', 'C8', 'C9']));
+    expect(failure?.elementIds).not.toContain('C1');
+    // Chưa đọc: yếu tố vắng, không phải một dòng "chưa tìm thấy".
+    expect(aop.dossierItemMap(dossier).has('C6')).toBe(false);
+    expect(aop.dossierItemMap(dossier).get('C3')?.status).toBe('sourced');
+  });
+
+  it('company slice fails everywhere and nothing says the company is listed: still no question about public figures', async () => {
+    const client = sliceClient((key) => (key === 'company' ? down() : undefined));
+    const dossier = doneOf(await run(deps(client), 'https://hoaphat.com.vn'));
+    expect(dossier.openQuestions.filter((q) => OWNER_FIGURES.includes(q.elementId))).toEqual([]);
+    expect(dossier.failures.find((f) => f.group === 'company')).toMatchObject({ message: FINANCIALS_LINE });
+    for (const id of ['C1', 'C2', 'C3', 'C6', 'C13']) expect(aop.dossierItemMap(dossier).has(id as aop.ElementId)).toBe(false);
+  });
+
+  it('listed company, financial statements read but C6 not found: no question, and the line says where it looked', async () => {
+    const client = sliceClient(
+      (key, asked) =>
+        key === 'company'
+          ? reply(asked, { missing: ['C3', 'C5', 'C6'], extra: { company: LISTED_META } })
+          : undefined,
+      LISTED_META,
+    );
+    const dossier = doneOf(await run(deps(client), 'https://hoaphat.com.vn'));
+    expect(dossier.openQuestions.filter((q) => OWNER_FIGURES.includes(q.elementId))).toEqual([]);
+    const c6 = aop.dossierItemMap(dossier).get('C6');
+    expect(c6?.status).toBe('missing');
+    expect(c6?.summary).toMatch(/báo cáo thường niên/);
+    expect(dossier.failures.filter((f) => f.group === 'company')).toEqual([]);
+  });
+
+  it('knows a listed company from its C2 line when the company key is missing', async () => {
+    const item = (summary: string): aop.DossierItem => ({ elementId: 'C2', status: 'sourced', summary, sources: [{ title: 'x', url: URL_A }] });
+    expect(isListedCompany(undefined, [item('Tập đoàn niêm yết trên HOSE, mã HPG.')])).toBe(true);
+    expect(isListedCompany(undefined, [item('Công ty chưa niêm yết, do hai cổ đông sở hữu.')])).toBe(false);
+    expect(isListedCompany({ listed: false }, [])).toBe(false);
+    expect(isListedCompany({ ticker: 'VNM' }, [])).toBe(true);
+  });
+
+  it('private company, company slices all read and nothing found: still asks the owner', async () => {
+    const client = sliceClient((key, asked) => (key === 'company' ? reply(asked, { missing: asked, extra: { company: PRIVATE_META } }) : undefined), PRIVATE_META);
+    const dossier = doneOf(await run(deps(client), 'https://congtynho.vn'));
+    const ids = dossier.openQuestions.map((q) => q.elementId);
+    expect(ids).toEqual(expect.arrayContaining(['C3', 'C6']));
+    expect(dossier.openQuestions.filter((q) => q.elementId === 'C6')).toHaveLength(3);
+    expect(dossier.failures.filter((f) => f.group === 'company')).toEqual([]);
+    expect(aop.dossierItemMap(dossier).get('C6')?.summary).not.toMatch(/báo cáo thường niên/);
+  });
+
+  it('the question builder skips what it is told to skip and keeps the rest', () => {
+    const asked = buildOpenQuestions([], new Set<aop.ElementId>(['C3', 'C6'])).map((q) => q.elementId);
+    expect(asked).not.toContain('C3');
+    expect(asked).not.toContain('C6');
+    expect(asked).toContain('D2');
+  });
+
+  it('an old failure with no element list covers the whole group', async () => {
+    const store = createMemoryResearchStore();
+    const client = sliceClient((key) => (key === 'company' ? down() : undefined));
+    await run(deps(client, store), 'https://mau.vn');
+    const job = [...store.jobs.values()][0];
+    job.failures = job.failures.map(({ group, message }) => ({ group, message }));
+    const { assemble } = await import('../pipeline');
+    const dossier = assemble(job, {}, new Date());
+    expect(aop.dossierItemMap(dossier).has('C6')).toBe(false);
+    expect(dossier.openQuestions.filter((q) => OWNER_FIGURES.includes(q.elementId))).toEqual([]);
+  });
+});
+
+describe('partial retry', () => {
+  const failC6 = (key: string, asked: string[]): Error | undefined => (key === 'company' && asked.includes('C6') ? down() : undefined);
+
+  it('reruns only the named group, and only the slice that failed, keeping everything else', async () => {
+    const store = createMemoryResearchStore();
+    const first = sliceClient(failC6, LISTED_META);
+    const firstEvents = await run(deps(first, store), 'https://hoaphat.com.vn');
+    const firstDossier = doneOf(firstEvents);
+    expect(aop.dossierItemMap(firstDossier).has('C6')).toBe(false);
+
+    const second = sliceClient(() => undefined, LISTED_META);
+    const events: ResearchEvent[] = [];
+    await startResearch(later(second, store), SCOPE, { url: 'https://hoaphat.com.vn', retry: ['company'] }, (e) => events.push(e));
+    // Một lượt gọi duy nhất: lát có C6; không đụng vĩ mô, ngành, quy định, tổng hợp.
+    expect(second.calls).toHaveLength(1);
+    expect(second.calls[0]).toMatch(/^company:C6,C7,C8,C9$/);
+
+    const dossier = doneOf(events);
+    const map = aop.dossierItemMap(dossier);
+    expect(map.get('C6')?.status).toBe('sourced');
+    expect(map.get('A1')).toEqual(aop.dossierItemMap(firstDossier).get('A1'));
+    expect(map.get('F1')).toEqual(aop.dossierItemMap(firstDossier).get('F1'));
+    expect(dossier.failures.filter((f) => f.group === 'company')).toEqual([]);
+    expect(dossier.openQuestions.filter((q) => OWNER_FIGURES.includes(q.elementId))).toEqual([]);
+    expect(events[0]).toMatchObject({ type: 'job' });
+    expect((events[0] as { jobId: string }).jobId).not.toBe(firstDossier.id);
+  });
+
+  it('keeps the failures of the groups that were not retried', async () => {
+    const store = createMemoryResearchStore();
+    const first = sliceClient((key, asked) => (key === 'industry' ? down() : failC6(key, asked)), LISTED_META);
+    const firstDossier = doneOf(await run(deps(first, store), 'https://hoaphat.com.vn'));
+    expect(firstDossier.failures.map((f) => f.group)).toEqual(expect.arrayContaining(['industry', 'company']));
+
+    const second = sliceClient(() => undefined, LISTED_META);
+    const events: ResearchEvent[] = [];
+    await startResearch(later(second, store), SCOPE, { retry: ['company'], jobId: firstDossier.id }, (e) => events.push(e));
+    expect(second.calls.every((c) => c.startsWith('company:'))).toBe(true);
+    const dossier = doneOf(events);
+    expect(dossier.failures.map((f) => f.group)).toContain('industry');
+    expect(dossier.failures.map((f) => f.group)).not.toContain('company');
+  });
+
+  it('rerunning a group with nothing unread refreshes every slice of it', async () => {
+    const store = createMemoryResearchStore();
+    await run(deps(sliceClient(() => undefined, LISTED_META), store), 'https://hoaphat.com.vn');
+    const again = sliceClient(() => undefined, LISTED_META);
+    await startResearch(later(again, store), SCOPE, { url: 'https://hoaphat.com.vn', retry: ['company'] }, () => undefined);
+    expect(again.calls).toHaveLength(SECTION_SLICES.company.length);
+    expect(again.calls.every((c) => c.startsWith('company:'))).toBe(true);
+  });
+
+  it('runs the whole thing when there is no earlier job to build on', async () => {
+    const client = sliceClient(() => undefined, LISTED_META);
+    const events: ResearchEvent[] = [];
+    await startResearch(deps(client), SCOPE, { url: 'https://moi.vn', retry: ['company'] }, (e) => events.push(e));
+    expect(new Set(client.calls.map((c) => c.split(':')[0]))).toEqual(new Set(['macro', 'industry', 'company', 'regulation', 'synthesis']));
+    expect(doneOf(events).items.length).toBeGreaterThan(40);
+  });
+
+  it('a job id from another owner gives no base and no leak', async () => {
+    const store = createMemoryResearchStore();
+    const firstDossier = doneOf(await run(deps(sliceClient(failC6, LISTED_META), store), 'https://hoaphat.com.vn'));
+    const client = sliceClient(() => undefined, LISTED_META);
+    const events: ResearchEvent[] = [];
+    await startResearch(later(client, store), { userId: 'u2', companyId: 'c2' }, { url: 'https://hoaphat.com.vn', retry: ['company'], jobId: firstDossier.id }, (e) => events.push(e));
+    // Không dựa được vào việc của người khác: nhóm công ty chạy đủ cả ba lát (macro, ngành, quy định lấy từ bộ nhớ chung).
+    expect(client.calls.filter((c) => c.startsWith('company:'))).toHaveLength(SECTION_SLICES.company.length);
+    expect(events.some((e) => e.type === 'done')).toBe(true);
+  });
+
+  it('a retry job saves like any job: the page can reattach and read the same result', async () => {
+    const store = createMemoryResearchStore();
+    await run(deps(sliceClient(failC6, LISTED_META), store), 'https://hoaphat.com.vn');
+    const events: ResearchEvent[] = [];
+    await startResearch(later(sliceClient(() => undefined, LISTED_META), store), SCOPE, { url: 'https://hoaphat.com.vn', retry: ['company'] }, (e) => events.push(e));
+    const jobId = (events[0] as { jobId: string }).jobId;
+    const saved = await store.getJob(SCOPE, jobId);
+    expect(saved).toMatchObject({ status: 'done', request: { retry: ['company'] } });
+    const replay: ResearchEvent[] = [];
+    await attachResearch(deps(undefined, store), SCOPE, jobId, (e) => replay.push(e), () => false, 1);
+    expect(doneOf(replay)).toEqual(doneOf(events));
+  });
+
+  it('takes over a retry job whose lease ran out and only runs the groups still owed', async () => {
+    const store = createMemoryResearchStore();
+    const base = doneOf(await run(deps(sliceClient(failC6, LISTED_META), store), 'https://hoaphat.com.vn'));
+    const { createJob } = await import('../pipeline');
+    const d = deps(sliceClient(() => undefined, LISTED_META), store);
+    const created = createJob(d, SCOPE, { url: 'https://hoaphat.com.vn', retry: ['company'], jobId: base.id });
+    if (!created.ok) throw new Error('job');
+    // Chưa chạy gì mà đã bị bỏ dở: người nối vào nhận làm tiếp đúng nhóm được yêu cầu.
+    const baseJob = (await store.getJob(SCOPE, base.id))!;
+    created.job.seed = baseJob.seed;
+    created.job.items = structuredClone(baseJob.items);
+    created.job.failures = baseJob.failures.filter((f) => f.group !== 'company');
+    created.job.sectionsDone = ['macro', 'industry', 'regulation', 'synthesis'];
+    created.job.leaseUntil = Date.now() - 1_000;
+    await store.saveJob(created.job);
+    const events: ResearchEvent[] = [];
+    await attachResearch(d, SCOPE, created.job.id, (e) => events.push(e), () => false, 1);
+    expect(doneOf(events).failures.filter((f) => f.group === 'company')).toEqual([]);
+    expect(aop.dossierItemMap(doneOf(events)).get('C6')?.status).toBe('sourced');
+  });
+});
+
+describe('token levers', () => {
+  it('reads tuning from the environment and ignores nonsense', () => {
+    expect(researchTuningFromEnv({})).toEqual({});
+    expect(researchTuningFromEnv({ CEO_OS_RESEARCH_SLICE: '8', CEO_OS_RESEARCH_LEAN: 'true' })).toEqual({ sliceSize: 8, lean: true });
+    expect(researchTuningFromEnv({ CEO_OS_RESEARCH_SLICE: '1', CEO_OS_RESEARCH_LEAN: 'maybe' })).toEqual({});
+    expect(researchTuningFromEnv({ CEO_OS_RESEARCH_SLICE: 'x9' })).toEqual({});
+  });
+
+  it('regroups a section into slices of the asked size without losing or repeating an element', () => {
+    for (const key of ['macro', 'industry', 'company', 'regulation'] as const) {
+      const out = slicesFor(key, { sliceSize: 6 });
+      expect(out.every((ids) => ids.length <= 6)).toBe(true);
+      expect(out.flat()).toEqual(SECTION_SLICES[key].flat());
+    }
+    expect(slicesFor('company')).toBe(SECTION_SLICES.company);
+    expect(slicesFor('synthesis', { sliceSize: 2 })).toBe(SECTION_SLICES.synthesis);
+  });
+
+  it('bigger slices mean fewer calls, and the lean prompt is shorter but keeps the rules that stop invention', async () => {
+    const inputs: string[] = [];
+    const watch = (client: Fake): Fake => ({
+      calls: client.calls,
+      search: async (o) => {
+        inputs.push(o.input);
+        return client.search(o);
+      },
+    });
+    const plain = watch(fakeClient());
+    await run(deps(plain), 'https://mau.vn');
+    const plainBytes = inputs.reduce((n, i) => n + i.length, 0);
+    inputs.length = 0;
+    const lean = watch(fakeClient());
+    await run({ ...deps(lean), tuning: { sliceSize: 100, lean: true } }, 'https://mau.vn');
+    expect(lean.calls.length).toBeLessThan(plain.calls.length);
+    expect(lean.calls.length).toBe(5);
+    expect(inputs.reduce((n, i) => n + i.length, 0)).toBeLessThan(plainBytes * 0.7);
+    expect(inputs.every((i) => /Never guess/i.test(i) && /exact URL/.test(i) && /plain Vietnamese/.test(i))).toBe(true);
   });
 });

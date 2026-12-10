@@ -1,4 +1,4 @@
-import { createResponsesClient } from '../client';
+import { createResearchClientFromEnv, createResponsesClient } from '../client';
 import { CeoAiError } from '../../ai/types';
 
 const completed = {
@@ -45,5 +45,50 @@ describe('responses client', () => {
   it('does not leak the key or the provider message in the error', async () => {
     const err = await make(async () => new Response('secret k body', { status: 500 })).search(call).catch((e: Error) => e);
     expect(String(err.message)).not.toMatch(/secret|\bk\b/);
+  });
+});
+
+describe('token levers on the request', () => {
+  const bodyOf = async (options: Partial<Parameters<typeof createResponsesClient>[0]>): Promise<Record<string, unknown>> => {
+    let sent: Record<string, unknown> = {};
+    const fetchImpl = (async (_url: unknown, init?: RequestInit) => {
+      sent = JSON.parse(String(init?.body));
+      return Response.json(completed);
+    }) as typeof fetch;
+    await createResponsesClient({ baseUrl: 'https://api.test/v1', apiKey: 'k', model: 'astra', fetchImpl, ...options }).search(call);
+    return sent;
+  };
+
+  it('sends nothing extra by default', async () => {
+    const sent = await bodyOf({});
+    expect(sent.tools).toEqual([{ type: 'web_search' }]);
+    expect(sent).not.toHaveProperty('max_tool_calls');
+  });
+
+  it('sends the search context size and the tool-call cap when set', async () => {
+    const sent = await bodyOf({ searchContextSize: 'low', maxToolCalls: 4 });
+    expect(sent.tools).toEqual([{ type: 'web_search', search_context_size: 'low' }]);
+    expect(sent.max_tool_calls).toBe(4);
+  });
+
+  it('reads both from the environment and ignores bad values', async () => {
+    const env = { AIXING_BASE_URL: 'https://api.test/v1', AIXING_API_KEY: 'k' };
+    expect(createResearchClientFromEnv({ ...env, CEO_OS_RESEARCH_CONTEXT: 'LOW', CEO_OS_RESEARCH_MAX_TOOL_CALLS: '3' })).toBeDefined();
+    let sent: Record<string, unknown> = {};
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+      sent = JSON.parse(String(init?.body));
+      return Response.json(completed);
+    }) as typeof fetch;
+    try {
+      await createResearchClientFromEnv({ ...env, CEO_OS_RESEARCH_CONTEXT: 'LOW', CEO_OS_RESEARCH_MAX_TOOL_CALLS: '3' })!.search(call);
+      expect(sent.tools).toEqual([{ type: 'web_search', search_context_size: 'low' }]);
+      expect(sent.max_tool_calls).toBe(3);
+      await createResearchClientFromEnv({ ...env, CEO_OS_RESEARCH_CONTEXT: 'huge', CEO_OS_RESEARCH_MAX_TOOL_CALLS: '0' })!.search(call);
+      expect(sent.tools).toEqual([{ type: 'web_search' }]);
+      expect(sent).not.toHaveProperty('max_tool_calls');
+    } finally {
+      globalThis.fetch = real;
+    }
   });
 });

@@ -1,6 +1,7 @@
 import { aop, foldVietnamese } from 'librechat-data-provider';
-import type { ResearchJob, ResearchStore, SiteSeed } from './store';
+import type { CompanyMeta, ResearchJob, ResearchStore, SiteSeed } from './store';
 import type { NormalizedSection } from './normalize';
+import type { ResearchTuning } from './tuning';
 import type { ResearchClient } from './client';
 import type { SectionKey } from './elements';
 import { SECTION_LABELS, companyPrompt, digestItems, industryPrompt, macroPrompt, regulationPrompt, synthesisPrompt } from './prompts';
@@ -8,6 +9,7 @@ import { ObservedUrls, mergeAddendum, normalizeSection, numbersGrounded } from '
 import { ADDENDUM_ELEMENTS, SECTION_SLICES } from './elements';
 import { buildOpenQuestions } from './questions';
 import { CeoAiError } from '../ai/types';
+import { slicesFor } from './tuning';
 
 export const WEEK_MS = 7 * 24 * 3_600_000;
 const LEASE_MS = 90_000;
@@ -30,6 +32,8 @@ export interface ResearchDeps {
   newId?: () => string;
   callTimeoutMs?: number;
   totalBudgetMs?: number;
+  /** Núm giảm token: cỡ lát và lời nhắc ngắn. Vắng thì chạy như mặc định. */
+  tuning?: ResearchTuning;
 }
 
 export interface ResearchScope {
@@ -39,13 +43,27 @@ export interface ResearchScope {
 
 const NOTHING_FOUND = 'Chưa tìm thấy dữ kiện công khai cho mục này.';
 const ALL_FAILED = 'Chưa tìm kiếm được trên web lúc này nên hồ sơ chưa có dòng nào đáng tin. Anh/chị thử lại sau ít phút.';
+/** Lượt tìm lỗi không phải "không công khai": dòng này nói đúng việc đó và mời thử lại. */
 const SECTION_FAILED: Record<SectionKey, string> = {
-  macro: 'Chưa tìm được số liệu kinh tế vĩ mô; phần này để trống.',
-  industry: 'Chưa tìm được thông tin ngành; phần này để trống.',
-  company: 'Chưa tìm được thông tin công ty; phần này để trống.',
-  regulation: 'Chưa tìm được quy định và rủi ro; phần này để trống.',
-  synthesis: 'Chưa soạn được tầm nhìn và hướng đi; phần này để trống.',
+  macro: 'Chưa đọc được số liệu kinh tế vĩ mô lần này, thử lại.',
+  industry: 'Chưa đọc được thông tin ngành lần này, thử lại.',
+  company: 'Chưa đọc được thông tin công ty lần này, thử lại.',
+  regulation: 'Chưa đọc được quy định và rủi ro lần này, thử lại.',
+  synthesis: 'Chưa soạn được tầm nhìn và hướng đi lần này, thử lại.',
 };
+const FINANCIALS_FAILED = 'Chưa đọc được báo cáo tài chính lần này, thử lại.';
+const LISTED_LOOKED = 'Đã tìm trong báo cáo thường niên, báo cáo tài chính và trang sở giao dịch chứng khoán nhưng chưa thấy mục này.';
+/** Số người, cơ cấu doanh thu, số liệu tài chính: công ty niêm yết đã công bố nên không hỏi chủ. */
+const PUBLIC_FIGURES: readonly aop.ElementId[] = ['C3', 'C5', 'C6'];
+
+function failureFor(key: SectionKey, ids: readonly aop.ElementId[]): aop.DossierFailure {
+  const financial = key === 'company' && ids.some((id) => PUBLIC_FIGURES.includes(id));
+  return { group: key, message: financial ? FINANCIALS_FAILED : SECTION_FAILED[key], elementIds: [...ids] };
+}
+
+function groupIds(key: SectionKey): aop.ElementId[] {
+  return SECTION_SLICES[key].flat().filter((id) => !(key === 'regulation' && ADDENDUM_ELEMENTS.includes(id)));
+}
 
 /** Tuần ISO của một ngày, dạng "2026-W50": khóa bộ nhớ chung cho phần vĩ mô. */
 export function isoWeekKey(date: Date): string {
@@ -86,11 +104,17 @@ function newJobId(): string {
 
 export type StartOutcome = { ok: true; job: ResearchJob } | { ok: false; code: 'CEO_INVALID' };
 
+function requestHost(request: aop.ResearchRequest): string | null {
+  const url = request.url?.trim();
+  const text = request.text?.trim();
+  return url ? normalizeHost(url) : text ? textHost(text) : null;
+}
+
 /** Tạo việc mới cho một yêu cầu; chưa chạy. */
 export function createJob(deps: ResearchDeps, scope: ResearchScope, request: aop.ResearchRequest): StartOutcome {
   const url = request.url?.trim();
   const text = request.text?.trim();
-  const host = url ? normalizeHost(url) : text ? textHost(text) : null;
+  const host = requestHost(request);
   if (!host) return { ok: false, code: 'CEO_INVALID' };
   const now = (deps.now ?? (() => new Date()))().getTime();
   return {
@@ -101,7 +125,13 @@ export function createJob(deps: ResearchDeps, scope: ResearchScope, request: aop
       companyId: scope.companyId,
       host,
       status: 'running',
-      request: { ...(url ? { url } : {}), ...(text ? { text } : {}), ...(request.refresh ? { refresh: true } : {}) },
+      request: {
+        ...(url ? { url } : {}),
+        ...(text ? { text } : {}),
+        ...(request.refresh ? { refresh: true } : {}),
+        ...(request.retry?.length ? { retry: [...request.retry] } : {}),
+        ...(request.jobId ? { jobId: request.jobId } : {}),
+      },
       steps: [],
       items: [],
       failures: [],
@@ -118,7 +148,7 @@ interface RunState {
   job: ResearchJob;
   emit: ResearchEmit;
   seed?: SiteSeed;
-  company?: { name?: string; industryLabel?: string; archetype?: aop.ArchetypeId; vsic?: string };
+  company?: CompanyMeta;
   addenda: Map<aop.ElementId, aop.DossierItem>;
   deadline: number;
 }
@@ -182,7 +212,7 @@ export async function executeJob(deps: ResearchDeps, job: ResearchJob, emit: Res
     if (!job.sectionsDone.includes('synthesis')) {
       const haveBase = job.items.some((i) => i.status !== 'missing' && (i.elementId.startsWith('C') || i.elementId.startsWith('B')));
       if (haveBase) await runSection(deps, state, 'synthesis', now(), step, land);
-      else job.failures.push({ group: 'synthesis', message: 'Chưa đủ dữ kiện về công ty và ngành để soạn tầm nhìn và hướng đi.' });
+      else job.failures.push({ group: 'synthesis', message: 'Chưa đủ dữ kiện về công ty và ngành để soạn tầm nhìn và hướng đi.', elementIds: groupIds('synthesis') });
     }
     await finishDone(job, state, emit, commit, now());
   } catch (error) {
@@ -237,7 +267,9 @@ async function runSection(
   const cacheKey = sectionCacheKey(key, state, now);
   // Lượt ngành không có nhãn ngành thì không dùng chung được: khóa theo tên miền.
   const useKey = key === 'industry' && cacheKey === 'industry:chua ro' ? `industry:host:${job.host}` : cacheKey;
-  if (useKey && !(job.request.refresh && key !== 'macro' && key !== 'industry')) {
+  const retrying = job.request.retry?.includes(key) ?? false;
+  const fresh = retrying || (job.request.refresh && key !== 'macro' && key !== 'industry');
+  if (useKey && !fresh) {
     const hit = await deps.store.getCache(useKey, WEEK_MS).catch(() => null);
     if (hit?.length) {
       if (key === 'macro' || key === 'industry' || key === 'company') job.cached[key] = true;
@@ -249,24 +281,36 @@ async function runSection(
     }
   }
   if (!deps.client) {
-    job.failures.push({ group: key, message: 'Dịch vụ tìm kiếm trên web chưa được cấu hình.' });
+    job.failures.push(failureFor(key, groupIds(key)));
     return;
   }
   await step(SECTION_LABELS[key]);
-  const slices = SECTION_SLICES[key];
+  const all = slicesFor(key, deps.tuning);
+  // Làm lại một nhóm: chỉ chạy các lát còn dòng vắng; không có dòng vắng thì làm mới cả nhóm.
+  const have = new Set(job.items.map((i) => i.elementId));
+  const pending = retrying ? all.filter((ids) => ids.some((id) => !have.has(id))) : all;
+  const slices = pending.length ? pending : all;
+  const partial = slices.length < all.length;
   const results = await Promise.all(slices.map((ids) => attempt(deps, state, key, now, ids)));
   const items: aop.DossierItem[] = [];
+  const unread: aop.ElementId[] = [];
+  const meta: CompanyMeta = {};
   results.forEach((result, at) => {
-    if (!result) return;
-    if (key === 'company' && !state.company) readCompanyMeta(state, result.extra);
-    const filled = key === 'synthesis' ? result.items : fillMissing(result.items, slices[at], key === 'regulation' ? ADDENDUM_ELEMENTS : []);
-    items.push(...filled);
+    const skipId = (id: aop.ElementId): boolean => key === 'regulation' && ADDENDUM_ELEMENTS.includes(id);
+    if (!result) {
+      unread.push(...slices[at].filter((id) => !skipId(id)));
+      return;
+    }
+    if (key === 'company') Object.assign(meta, { ...parseCompanyMeta(result.extra), ...meta });
+    unread.push(...result.invalid.filter((id) => !skipId(id)));
+    const hold = [...(key === 'regulation' ? ADDENDUM_ELEMENTS : []), ...result.invalid];
+    items.push(...(key === 'synthesis' ? result.items : fillMissing(result.items, slices[at], hold)));
   });
-  const failed = results.filter((r) => !r).length;
-  if (failed > 0) job.failures.push({ group: key, message: SECTION_FAILED[key] });
-  if (failed === results.length) return;
+  if (Object.keys(meta).length) state.job.companyMeta = state.company = { ...state.company, ...meta };
+  if (unread.length) job.failures.push(failureFor(key, unread));
+  if (results.every((r) => !r)) return;
   items.sort(elementOrder);
-  const allOk = failed === 0 && results.every((r) => r && r.stats.accepted > 0);
+  const allOk = unread.length === 0 && !partial;
   if (useKey && allOk && key !== 'synthesis') await deps.store.putCache(useKey, items).catch(() => undefined);
   await accept(state, key, items, land);
 }
@@ -286,18 +330,35 @@ function fillMissing(items: aop.DossierItem[], ids: readonly aop.ElementId[], sk
   return [...items, ...filler].sort(elementOrder);
 }
 
-function readCompanyMeta(state: RunState, extra: Record<string, unknown>): void {
+function parseCompanyMeta(extra: Record<string, unknown>): CompanyMeta {
   const c = extra.company && typeof extra.company === 'object' ? (extra.company as Record<string, unknown>) : null;
-  if (!c) return;
+  if (!c) return {};
   const str = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined);
   const archetype = aop.Archetype.safeParse(c.archetype);
-  state.company = {
+  const tickerRaw = str(c.ticker, 12)?.toUpperCase();
+  const ticker = tickerRaw && /^[A-Z0-9]{2,10}$/.test(tickerRaw) ? tickerRaw : undefined;
+  const listed = typeof c.listed === 'boolean' ? c.listed : ticker ? true : undefined;
+  const meta: CompanyMeta = {
     name: str(c.name, 300),
     industryLabel: str(c.industryLabel, 200),
     ...(archetype.success ? { archetype: archetype.data } : {}),
     vsic: str(c.vsic, 20),
+    ...(listed === undefined ? {} : { listed }),
+    ticker,
   };
-  state.job.companyMeta = state.company;
+  return Object.fromEntries(Object.entries(meta).filter(([, v]) => v !== undefined)) as CompanyMeta;
+}
+
+const LISTED_TEXT = /niem yet|ma chung khoan|\b(hose|hnx|upcom)\b/;
+const NOT_LISTED_TEXT = /(chua|khong|phi) (duoc )?niem yet|chua len san/;
+
+/** Công ty (hay tập đoàn mẹ) niêm yết: theo lượt tìm công ty, hoặc theo dòng C2 khi lượt đó không nêu rõ. */
+export function isListedCompany(company: CompanyMeta | undefined, items: readonly aop.DossierItem[]): boolean {
+  if (company?.listed === true || company?.ticker) return true;
+  const c2 = items.find((i) => i.elementId === 'C2');
+  if (!c2 || c2.status === 'missing') return false;
+  const text = foldVietnamese(c2.summary).toLowerCase();
+  return LISTED_TEXT.test(text) && !NOT_LISTED_TEXT.test(text);
 }
 
 /** Một lượt gọi, thử lại một lần nếu còn đủ thời gian; thất bại thì trả null. */
@@ -308,24 +369,25 @@ async function attempt(deps: ResearchDeps, state: RunState, key: SectionKey, now
   const seed = state.seed;
   const industryLabel = state.company?.industryLabel ?? seed?.industryLabel ?? '';
   const archetype = state.company?.archetype ?? seed?.archetype ?? 'trade_retail';
+  const lean = deps.tuning?.lean === true;
   let input: string;
   let digest = '';
   switch (key) {
     case 'macro':
-      input = macroPrompt(now, ids);
+      input = macroPrompt(now, ids, lean);
       break;
     case 'industry':
-      input = industryPrompt(now, industryLabel || 'ngành của công ty có tên miền ' + job.host, archetype, ids);
+      input = industryPrompt(now, industryLabel || 'ngành của công ty có tên miền ' + job.host, archetype, ids, lean);
       break;
     case 'company':
-      input = companyPrompt(now, job.host, seed, job.request.text, ids);
+      input = companyPrompt(now, job.host, seed, job.request.text, ids, lean);
       break;
     case 'regulation':
-      input = regulationPrompt(now, job.host, seed, industryLabel, ids);
+      input = regulationPrompt(now, job.host, seed, industryLabel, ids, lean);
       break;
     default:
       digest = digestItems(job.items);
-      input = synthesisPrompt(now, job.host, seed, digest);
+      input = synthesisPrompt(now, job.host, seed, digest, lean);
   }
   const callMs = deps.callTimeoutMs ?? DEFAULT_CALL_MS;
   for (let tryNo = 0; tryNo < 2; tryNo++) {
@@ -387,15 +449,36 @@ async function finishDone(job: ResearchJob, state: RunState, emit: ResearchEmit,
   emit({ type: 'done', dossier: job.dossier });
 }
 
-/** Ráp hồ sơ từ các dòng đã có; yếu tố nào chưa ai trả lời thì ghi `missing` rõ ràng để màn hình không phải đoán. */
+/**
+ * Các yếu tố chưa đọc được: lượt tìm của nhóm đó lỗi nên chúng vắng trong hồ sơ, không phải "không tìm thấy".
+ * Dòng lỗi từ bản cũ không ghi yếu tố thì coi cả nhóm là chưa đọc.
+ */
+function unreadIds(failures: readonly aop.DossierFailure[]): Set<aop.ElementId> {
+  const out = new Set<aop.ElementId>();
+  for (const f of failures) {
+    if (f.elementIds) f.elementIds.forEach((id) => out.add(id));
+    else if (f.group in SECTION_SLICES) groupIds(f.group as SectionKey).forEach((id) => out.add(id));
+  }
+  return out;
+}
+
+/** Ráp hồ sơ từ các dòng đã có. Yếu tố chưa đọc được thì để vắng; yếu tố đã tìm mà không thấy thì ghi `missing` rõ ràng. */
 export function assemble(job: ResearchJob, state: Pick<RunState, 'seed' | 'company'>, now: Date): aop.Dossier {
   const have = new Map(job.items.map((i) => [i.elementId, i]));
-  const failedGroups = new Set(job.failures.map((f) => f.group));
+  const unread = unreadIds(job.failures);
+  const listed = isListedCompany(state.company ?? job.companyMeta, job.items);
   const items = aop.ELEMENT_IDS.flatMap((id): aop.DossierItem[] => {
     const hit = have.get(id);
-    if (hit) return [hit];
-    return failedGroups.size === 0 || id.startsWith('C') ? [{ elementId: id, status: 'missing', summary: NOTHING_FOUND }] : [];
+    const publicFigure = listed && PUBLIC_FIGURES.includes(id);
+    if (hit) {
+      if (publicFigure && hit.status === 'missing' && !hit.summary.includes(LISTED_LOOKED)) return [{ ...hit, summary: `${hit.summary} ${LISTED_LOOKED}`.slice(0, 1200) }];
+      return [hit];
+    }
+    if (unread.has(id)) return [];
+    return [{ elementId: id, status: 'missing', summary: publicFigure ? LISTED_LOOKED : NOTHING_FOUND }];
   });
+  const skip = new Set(unread);
+  if (listed || unread.has('C2')) for (const id of PUBLIC_FIGURES) skip.add(id);
   const company = state.company ?? job.companyMeta;
   const seed = state.seed ?? job.seed;
   return {
@@ -409,16 +492,39 @@ export function assemble(job: ResearchJob, state: Pick<RunState, 'seed' | 'compa
     },
     createdAt: new Date(job.createdAt || now.getTime()).toISOString(),
     items,
-    openQuestions: buildOpenQuestions(items),
+    openQuestions: buildOpenQuestions(items, skip),
     failures: job.failures,
     cached: job.cached,
   };
 }
 
+/** Việc trước làm nền cho `retry`: theo `jobId`, hoặc việc đã kết thúc gần nhất của công ty và tên miền này. */
+async function retryBase(deps: ResearchDeps, scope: ResearchScope, request: aop.ResearchRequest): Promise<ResearchJob | null> {
+  const wanted = request.jobId ? await deps.store.getJob(scope, request.jobId).catch(() => null) : null;
+  if (request.jobId) return wanted && wanted.status !== 'running' ? wanted : null;
+  const host = requestHost(request);
+  return host ? deps.store.findLatestJob(scope, host).catch(() => null) : null;
+}
+
+/** Việc làm lại: giữ nguyên dòng, hạt giống và lỗi của các nhóm không làm lại; chỉ các nhóm được nêu còn phải chạy. */
+function inheritFrom(job: ResearchJob, base: ResearchJob, retry: readonly aop.ResearchRetryGroup[]): void {
+  job.seed = base.seed;
+  job.companyMeta = base.companyMeta;
+  job.items = structuredClone(base.items);
+  job.failures = base.failures.filter((f) => f.group !== 'site' && !retry.includes(f.group as aop.ResearchRetryGroup));
+  job.cached = Object.fromEntries(Object.entries(base.cached).filter(([k]) => !retry.includes(k as aop.ResearchRetryGroup)));
+  job.sectionsDone = aop.RESEARCH_RETRY_GROUPS.filter((k) => !retry.includes(k));
+}
+
 /** Chạy một yêu cầu mới từ đầu; nếu cùng công ty đang có việc cùng tên miền còn chạy thì nối vào đó. */
 export async function startResearch(deps: ResearchDeps, scope: ResearchScope, request: aop.ResearchRequest, emit: ResearchEmit): Promise<'started' | 'attached' | 'invalid'> {
-  const created = createJob(deps, scope, request);
+  const retry = request.retry?.length ? request.retry : undefined;
+  const base = retry ? await retryBase(deps, scope, request) : null;
+  // Chỉ có `jobId` và `retry`: địa chỉ lấy từ việc trước.
+  const effective: aop.ResearchRequest = base && !request.url && !request.text ? { ...request, url: base.request.url, text: base.request.text } : request;
+  const created = createJob(deps, scope, effective);
   if (!created.ok) return 'invalid';
+  if (retry && base && base.host === created.job.host) inheritFrom(created.job, base, retry);
   const now = (deps.now ?? (() => new Date()))().getTime();
   const active = request.refresh ? null : await deps.store.findActiveJob(scope, created.job.host, now).catch(() => null);
   if (active) {

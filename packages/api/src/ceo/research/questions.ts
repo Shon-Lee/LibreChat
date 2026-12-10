@@ -30,10 +30,14 @@ const TEMPLATES: readonly Template[] = [
 
 export const MAX_OPEN_QUESTIONS = 8;
 
-/** Hỏi những yếu tố nhóm C, D, E còn `missing` (hoặc vắng), ưu tiên cao trước, tối đa 8 câu. */
-export function buildOpenQuestions(items: readonly aop.DossierItem[]): aop.OpenQuestion[] {
+/**
+ * Hỏi những yếu tố nhóm C, D, E còn `missing` (hoặc vắng), ưu tiên cao trước, tối đa 8 câu.
+ * `skip`: yếu tố không được hỏi chủ, vì chưa đọc được (lượt tìm lỗi) hoặc vì đó là số liệu công ty niêm yết đã công bố.
+ */
+export function buildOpenQuestions(items: readonly aop.DossierItem[], skip: ReadonlySet<ElementId> = new Set()): aop.OpenQuestion[] {
   const byId = new Map(items.map((i) => [i.elementId, i]));
   const open = TEMPLATES.filter((t) => {
+    if (skip.has(t.elementId)) return false;
     const status = byId.get(t.elementId)?.status ?? 'missing';
     return status === 'missing';
   });

@@ -127,7 +127,7 @@ Số gợi ý cho D2 đến D5 do động cơ tính, không do hồ sơ; các m�
 
 ## 5. Chạy nghiên cứu (điền 87 yếu tố)
 
-`POST /api/ceo/companies/:id/aop/research` với `{ url?, text?, refresh? }` (cần `url` hoặc `text`; `refresh: true` bỏ qua bộ nhớ đệm theo công ty).
+`POST /api/ceo/companies/:id/aop/research` với `{ url?, text?, refresh?, retry?, jobId? }` (cần `url` hoặc `text`, hoặc `jobId` cùng `retry`; `refresh: true` bỏ qua bộ nhớ đệm theo công ty).
 Phản hồi là luồng `text/event-stream`, mỗi sự kiện dạng `event: <loại>` rồi `data: <json>`:
 
 | loại | dữ liệu | ý nghĩa |
@@ -141,6 +141,17 @@ Phản hồi là luồng `text/event-stream`, mỗi sự kiện dạng `event: <
 `GET /api/ceo/companies/:id/aop/research/:jobId` trả ảnh chụp JSON `{ id, status: 'running'|'done'|'error', steps, items, failures, dossier?, errorMessage? }`;
 thêm `?stream=1` thì phát lại các sự kiện đã có rồi nối vào luồng đang chạy. Việc bị bỏ dở (hết hạn giữ chỗ 90 giây) được lần nối lại đầu tiên làm tiếp từ phần còn thiếu.
 
+**Lượt tìm lỗi khác với "không công khai".** Mỗi dòng của `failures` là `{ group, message, elementIds? }`: `elementIds` là các yếu tố lượt đó
+chưa đọc được (lượt tìm lỗi, hết giờ, hoặc trả về sai dạng). Chúng **vắng** trong `dossier.items`, không phải dòng `missing`, và không bao giờ thành câu hỏi
+cho chủ. Màn hình hiện `message` (ví dụ "Chưa đọc được báo cáo tài chính lần này, thử lại.") kèm nút thử lại gửi `retry: [group]`. Yếu tố đã tìm mà không thấy
+mới là `missing` (và mới được hỏi chủ). Công ty niêm yết (lượt công ty nêu `listed`/mã chứng khoán, hoặc dòng C2 nói niêm yết) không bị hỏi số người, cơ cấu doanh thu,
+doanh thu, tiền, lãi gộp (C3, C5, C6); nếu không thấy thì dòng `missing` ghi rõ đã tìm ở báo cáo thường niên, báo cáo tài chính và trang sở giao dịch.
+
+**Thử lại một phần.** `retry: ['macro'|'industry'|'company'|'regulation'|'synthesis', ...]` làm lại đúng các nhóm đó trên một việc mới (có `jobId` mới ở sự kiện `job`)
+và giữ nguyên các dòng, hạt giống và lỗi của việc trước (`jobId` nêu việc nền; không nêu thì lấy việc đã kết thúc gần nhất của công ty và tên miền này).
+Nhóm nào còn yếu tố vắng thì chỉ chạy lại các lát chứa chúng; không còn thì làm mới cả nhóm, bỏ bộ nhớ đệm. Không có việc trước thì chạy đầy đủ.
+Luồng sự kiện, lưu từng lượt và nối lại sau khi tải trang giống mọi việc khác.
+
 Thời gian: 1 đến 2,5 phút; macro tuần này và ngành đã tìm trong 7 ngày được dùng lại nên lần sau nhanh hơn. Mỗi lượt tìm lỗi được thử lại một lần,
 rồi ghi vào `failures`; mục đó không bao giờ được điền bằng ước đoán. Mọi nguồn trong hồ sơ là địa chỉ mô hình thực sự đã mở khi tìm.
 
@@ -150,5 +161,9 @@ Mã HTTP và mã CEO_* như các đường `aop` khác (400 `CEO_INVALID` khi sa
 lỗi **không** thành lỗi HTTP: kết quả rơi về `source: 'rules'` / `'template'` với mã 200.
 
 ## Cấu hình
+
+Núm giảm token của bộ nghiên cứu (mặc định không đặt thì chạy như cũ): `CEO_OS_RESEARCH_CONTEXT` = `low|medium|high` (`search_context_size` của công cụ tìm web),
+`CEO_OS_RESEARCH_MAX_TOOL_CALLS` = số lần gọi công cụ tối đa mỗi lượt, `CEO_OS_RESEARCH_SLICE` = số yếu tố tối đa mỗi lượt tìm (2 đến 16; lát to thì ít lượt hơn),
+`CEO_OS_RESEARCH_LEAN` = `1` dùng luật chung ngắn hơn.
 
 `CEO_OS_WORKERS_AI_MODEL` đổi mô hình Workers AI. Đường AIXING/`CEO_OS_API_KEY` của quân sư giữ nguyên.

@@ -100,3 +100,20 @@ describe('DossierSchema', () => {
     expect(counts).toEqual({ sourced: 1, inferred: 0, owner: 0, missing: 12 });
   });
 });
+
+describe('failures and partial retry', () => {
+  it('a failure may list the element ids it could not read, and only real ids', () => {
+    const ok = { group: 'company', message: 'Chưa đọc được báo cáo tài chính lần này, thử lại.', elementIds: ['C3', 'C6'] };
+    expect(aop.DossierFailureSchema.safeParse(ok).success).toBe(true);
+    expect(aop.DossierFailureSchema.safeParse({ group: 'company', message: 'x' }).success).toBe(true);
+    expect(aop.DossierFailureSchema.safeParse({ ...ok, elementIds: ['Z9'] }).success).toBe(false);
+  });
+  it('a research request may name the groups to retry and the job to build on', () => {
+    expect(aop.ResearchRequestSchema.safeParse({ url: 'hoaphat.com.vn', retry: ['company'], jobId: 'rs_1' }).success).toBe(true);
+    expect(aop.ResearchRequestSchema.safeParse({ url: 'hoaphat.com.vn', retry: [] }).success).toBe(false);
+    expect(aop.ResearchRequestSchema.safeParse({ url: 'hoaphat.com.vn', retry: ['site'] }).success).toBe(false);
+    expect(aop.ResearchRequestSchema.safeParse({ retry: ['company'], jobId: 'rs_1' }).success).toBe(true);
+    expect(aop.ResearchRequestSchema.safeParse({ retry: ['company'] }).success).toBe(false);
+  });
+});
+

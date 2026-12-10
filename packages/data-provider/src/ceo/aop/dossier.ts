@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { Archetype } from './schema';
 import type { ArchetypeId } from './schema';
+import { Archetype } from './schema';
 
 /**
  * Hồ sơ nghiên cứu: kết quả của đợt tìm web cho một công ty, trải trên 87 yếu tố của khung chiến lược
@@ -344,10 +344,16 @@ export interface DossierFailure {
   group: DossierGroup;
   /** Tiếng Việt thường; không chứa lỗi thô hay khóa. */
   message: string;
+  /**
+   * Các yếu tố lượt này chưa đọc được (lượt tìm lỗi, hết giờ, hoặc trả về sai dạng). Chúng vắng trong `items`,
+   * không phải "không tìm thấy": màn hình hiện dòng thử lại thay vì hỏi chủ, và gửi `retry: [group]` để làm lại.
+   */
+  elementIds?: ElementId[];
 }
 export const DossierFailureSchema: z.ZodType<DossierFailure> = z.object({
   group: DossierGroupSchema,
   message: z.string().min(1).max(400),
+  elementIds: z.array(ElementIdSchema).max(ELEMENT_IDS.length).optional(),
 });
 
 export interface DossierIndustry {
@@ -418,20 +424,31 @@ export function countByStatus(dossier: Pick<Dossier, 'items'>, letter: ElementGr
 // ---------------------------------------------------------------------------
 
 export interface ResearchRequest {
-  /** Địa chỉ website của công ty. Cần `url` hoặc `text`. */
+  /** Địa chỉ website của công ty. Cần `url` hoặc `text` (hoặc `jobId` cùng `retry`, khi địa chỉ lấy từ việc trước). */
   url?: string;
   /** Lời kể về công ty khi chưa có website. */
   text?: string;
   /** true: tìm mới phần công ty và quy định, bỏ bộ nhớ đệm 7 ngày theo tên miền. */
   refresh?: boolean;
+  /**
+   * Chỉ làm lại các nhóm này và giữ nguyên phần còn lại của hồ sơ trước. Nhóm nào còn dòng vắng thì chỉ chạy lại
+   * các lát chứa dòng đó. Không có hồ sơ trước cho tên miền này thì chạy đầy đủ.
+   */
+  retry?: ResearchRetryGroup[];
+  /** Việc trước cần dựa vào khi `retry`; không nêu thì lấy việc xong gần nhất của công ty và tên miền này. */
+  jobId?: string;
 }
+export const RESEARCH_RETRY_GROUPS = ['macro', 'industry', 'company', 'regulation', 'synthesis'] as const;
+export type ResearchRetryGroup = (typeof RESEARCH_RETRY_GROUPS)[number];
 export const ResearchRequestSchema: z.ZodType<ResearchRequest> = z
   .object({
     url: z.string().trim().min(1).max(2000).optional(),
     text: z.string().trim().min(1).max(4000).optional(),
     refresh: z.boolean().optional(),
+    retry: z.array(z.enum(RESEARCH_RETRY_GROUPS)).min(1).max(RESEARCH_RETRY_GROUPS.length).optional(),
+    jobId: z.string().trim().min(1).max(80).optional(),
   })
-  .refine((r) => Boolean(r.url || r.text), { message: 'cần url hoặc text' });
+  .refine((r) => Boolean(r.url || r.text || (r.jobId && r.retry?.length)), { message: 'cần url hoặc text, hoặc jobId cùng retry' });
 
 /** Các sự kiện của luồng: `job` đi trước để máy khách giữ mã việc mà nối lại khi tải lại trang. */
 export type ResearchStreamEvent =

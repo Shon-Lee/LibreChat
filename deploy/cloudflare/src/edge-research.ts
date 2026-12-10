@@ -1,5 +1,5 @@
-import { createResearchClientFromEnv } from '../vendor/ceo/research';
-import type { ResearchClient, ResearchJob, ResearchStore } from '../vendor/ceo/research';
+import { createResearchClientFromEnv, researchTuningFromEnv } from '../vendor/ceo/research';
+import type { ResearchClient, ResearchJob, ResearchStore, ResearchTuning } from '../vendor/ceo/research';
 
 const parseJob = (payload: string): ResearchJob | null => {
   try {
@@ -37,6 +37,15 @@ export function createD1ResearchStore(db: D1Database, now: () => number = Date.n
         .first<{ payload: string }>();
       return row ? parseJob(row.payload) : null;
     },
+    async findLatestJob(scope, host) {
+      const row = await db
+        .prepare(
+          "SELECT payload FROM research_jobs WHERE user_id = ? AND company_id = ? AND host = ? AND status != 'running' ORDER BY updated_at DESC LIMIT 1",
+        )
+        .bind(scope.userId, scope.companyId, host)
+        .first<{ payload: string }>();
+      return row ? parseJob(row.payload) : null;
+    },
     async claimJob(scope, id, expectedLeaseUntil, leaseUntil) {
       const result = await db
         .prepare(
@@ -71,3 +80,6 @@ export function createD1ResearchStore(db: D1Database, now: () => number = Date.n
 
 export const createEdgeResearchClient = (env: Env): ResearchClient | undefined =>
   createResearchClientFromEnv(env as unknown as Record<string, string | undefined>);
+
+export const createEdgeResearchTuning = (env: Env): ResearchTuning =>
+  researchTuningFromEnv(env as unknown as Record<string, string | undefined>);

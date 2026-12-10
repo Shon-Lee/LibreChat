@@ -12,6 +12,16 @@ export interface SiteSeed {
   summary: string;
 }
 
+/** Điều lượt tìm công ty rút ra về chính công ty. `listed` và `ticker` quyết định có được hỏi chủ số liệu đã công bố hay không. */
+export interface CompanyMeta {
+  name?: string;
+  industryLabel?: string;
+  archetype?: aop.ArchetypeId;
+  vsic?: string;
+  listed?: boolean;
+  ticker?: string;
+}
+
 export type ResearchJobStatus = 'running' | 'done' | 'error';
 
 /** Một việc nghiên cứu và phần hồ sơ đã có, lưu sau mỗi lượt để tải lại trang vẫn nối tiếp được. */
@@ -29,7 +39,7 @@ export interface ResearchJob {
   sectionsDone: SectionKey[];
   cached: { macro?: boolean; industry?: boolean; company?: boolean };
   /** Điều công ty cho biết về chính nó trong lượt tìm công ty: tên, ngành, loại hình. */
-  companyMeta?: { name?: string; industryLabel?: string; archetype?: aop.ArchetypeId; vsic?: string };
+  companyMeta?: CompanyMeta;
   dossier?: aop.Dossier;
   errorMessage?: string;
   createdAt: number;
@@ -43,6 +53,8 @@ export interface ResearchStore {
   getJob(scope: { userId: string; companyId: string }, id: string): Promise<ResearchJob | null>;
   /** Việc cùng công ty và cùng tên miền đang chạy và chưa hết hạn giữ chỗ, nếu có. */
   findActiveJob(scope: { userId: string; companyId: string }, host: string, now: number): Promise<ResearchJob | null>;
+  /** Việc đã kết thúc (xong hoặc lỗi) gần nhất của công ty và tên miền này; nền cho `retry`. */
+  findLatestJob(scope: { userId: string; companyId: string }, host: string): Promise<ResearchJob | null>;
   /** Nhận làm tiếp một việc bị bỏ dở: chỉ một người thắng, người đó được giữ chỗ tới `leaseUntil`. */
   claimJob(scope: { userId: string; companyId: string }, id: string, expectedLeaseUntil: number, leaseUntil: number): Promise<boolean>;
   /** Kết quả dùng chung đã lưu, nếu còn trong hạn `maxAgeMs`. */
@@ -74,6 +86,14 @@ export function createMemoryResearchStore(now: () => number = Date.now): Researc
         }
       }
       return null;
+    },
+    async findLatestJob(scope, host) {
+      let best: ResearchJob | null = null;
+      for (const job of jobs.values()) {
+        if (job.userId !== scope.userId || job.companyId !== scope.companyId || job.host !== host || job.status === 'running') continue;
+        if (!best || job.updatedAt >= best.updatedAt) best = job;
+      }
+      return best ? structuredClone(best) : null;
     },
     async claimJob(scope, id, expectedLeaseUntil, leaseUntil) {
       const job = jobs.get(id);
