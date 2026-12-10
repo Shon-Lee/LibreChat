@@ -63,7 +63,7 @@ export async function adviseGrounded(
   ai: CeoAiClient | undefined,
   req: aop.AiAdviseRequest,
   template: () => string,
-  timeoutMs = ADVISE_AI_TIMEOUT_MS,
+  timeoutMs: number = ADVISE_AI_TIMEOUT_MS,
 ): Promise<AdviseOutcome> {
   const premise = falsePremiseSentence(req.question, req.context);
   const fallback = (): AdviseOutcome => ({ answer: premise ? `${premise} ${template()}` : template(), source: 'template' });

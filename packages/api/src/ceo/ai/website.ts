@@ -24,7 +24,7 @@ export type WebsiteOutcome = ({ kind: 'ok' } & WebsiteReading) | { kind: 'blocke
 const SECTOR_LIST = aop.SECTOR_IDS.map((id) => `${id}: ${aop.SECTORS[id].industry}`).join('\n');
 
 const str = { type: ['string', 'null'] };
-export const WEBSITE_SCHEMA = {
+export const WEBSITE_SCHEMA: Record<string, unknown> = {
   type: 'object',
   additionalProperties: false,
   required: ['name', 'sectorId', 'archetype', 'industry', 'products', 'channels', 'customers', 'location', 'scaleHints', 'evidence'],

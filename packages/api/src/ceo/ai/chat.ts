@@ -6,7 +6,7 @@ export const UNDERSTAND_AI_TIMEOUT_MS = 60_000;
 
 type Facts = Record<aop.FactKey, aop.FactEntry>;
 
-export const UNDERSTAND_SCHEMA = {
+export const UNDERSTAND_SCHEMA: Record<string, unknown> = {
   type: 'object',
   additionalProperties: false,
   required: ['intent', 'updates', 'question'],
@@ -119,7 +119,7 @@ export function understandByRules(
 export async function understandMessage(
   ai: CeoAiClient | undefined,
   req: aop.AiUnderstandRequest,
-  timeoutMs = UNDERSTAND_AI_TIMEOUT_MS,
+  timeoutMs: number = UNDERSTAND_AI_TIMEOUT_MS,
 ): Promise<aop.AiUnderstandResponse> {
   const rules = () => understandByRules(req.text, req.profile, req.facts, req.lastQuestion?.factKey);
   if (!ai) return rules();
