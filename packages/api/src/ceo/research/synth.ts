@@ -60,43 +60,152 @@ export const isTactic = (name: string): boolean => TACTIC.test(foldVietnamese(na
 const UNIT_AFTER = /^\s*(tỷ|ty|triệu|trieu|nghìn|nghin|tấn|tan|người|nguoi|%|đồng|dong|USD|VND|m3|m2|km|ha|kg)/i;
 const isYear = (n: string): boolean => /^(199\d|20[0-3]\d|2040)$/.test(n);
 
-/** Các con số trong dòng, trừ năm. */
-function figureTokens(line: string): string[] {
-  const out: string[] = [];
+/** Một con số trong dòng: chữ số đã bỏ dấu phân cách (để so chữ), giá trị đọc theo cách viết Việt, số chữ số thập phân đã viết. */
+interface Num {
+  token: string;
+  value: number;
+  decimals: number;
+}
+
+/** "5.509,58" là 5509,58; "2.970" là 2970; "55,1" là 55,1; "24" là 24. Không đọc được thì NaN. */
+function viValue(raw: string): number {
+  if (raw.includes(',')) {
+    const [whole, ...rest] = raw.split(',');
+    return rest.length === 1 ? Number(`${whole.replace(/\./g, '')}.${rest[0]}`) : Number(raw.replace(/[.,]/g, ''));
+  }
+  if (/^\d{1,3}(\.\d{3})+$/.test(raw)) return Number(raw.replace(/\./g, ''));
+  return Number(raw);
+}
+
+/** Số chữ số thập phân đã viết: "5.509,58" là 2, "2.970" là 0 (dấu chấm ngăn nghìn), "24,5" là 1. */
+function decimalsOf(raw: string): number {
+  const at = raw.lastIndexOf(',');
+  if (at >= 0) return raw.length - at - 1;
+  return /^\d{1,3}(\.\d{3})+$/.test(raw) ? 0 : (raw.split('.')[1]?.length ?? 0);
+}
+
+/** Các con số trong dòng, trừ năm đứng một mình và số một chữ số. */
+function lineNumbers(line: string): Num[] {
+  const out: Num[] = [];
   for (const m of line.matchAll(/\d[\d.,]*/g)) {
     const raw = m[0].replace(/[.,]+$/, '');
-    const n = raw.replace(/[.,]/g, '');
+    const token = raw.replace(/[.,]/g, '');
     const after = line.slice((m.index ?? 0) + raw.length);
-    if (n.length < 2 || (isYear(n) && raw === n && !UNIT_AFTER.test(after))) continue;
-    out.push(n);
+    if (token.length < 2 || (isYear(token) && raw === token && !UNIT_AFTER.test(after))) continue;
+    const value = viValue(raw);
+    if (!Number.isFinite(value)) continue;
+    out.push({ token, value, decimals: decimalsOf(raw) });
   }
   return out;
 }
 
-/** Dòng nói bằng số: có ít nhất một con số và mọi con số đều có trong các dòng đã tìm (năm thì bỏ qua). */
-function stakeGrounded(line: string, digest: string): boolean {
-  const tokens = figureTokens(line);
-  return tokens.length > 0 && numbersGrounded(tokens.join(' '), digest);
+/** Các con số trong dòng, trừ năm. */
+const figureTokens = (line: string): string[] => lineNumbers(line).map((n) => n.token);
+
+/** Hai số coi là một khi chỉ khác nhau do làm tròn: trong nửa đơn vị của số chữ số đã viết, hoặc, với số từ 1000 trở lên, dưới 0,2%. */
+const sameNumber = (n: Num, v: number): boolean => Math.abs(n.value - v) <= Math.max(0.5 * 10 ** -n.decimals, Math.abs(v) >= 1000 ? Math.abs(v) * 0.002 : 0);
+
+/** Các con số của một đoạn chữ, giữ cả chữ số lẫn giá trị để so cả khi viết khác cách (5.509,58 và 5509.577971). */
+interface Pool {
+  tokens: Set<string>;
+  values: number[];
 }
+function poolOf(text: string, values: readonly number[] = []): Pool {
+  const nums = lineNumbers(text);
+  return { tokens: new Set(numberTokens(text)), values: [...nums.map((n) => n.value), ...values] };
+}
+const inPool = (n: Num, p: Pool): boolean => p.tokens.has(n.token) || p.values.some((v) => sameNumber(n, v));
 
 /**
  * Số ở tầm công ty: có trong một yếu tố không thuộc nhóm A (kinh tế vĩ mô) nào, tức doanh thu và cơ cấu, thị phần, quy mô thị trường của sản phẩm hay vùng, tiền.
  * Một con số chỉ có ở nhóm A (tổng vốn đầu tư công cả nước, GDP, tín dụng cả nước) nói cả nền kinh tế, không nói công ty giành được bao nhiêu.
  */
-function companyScaleTokens(items: readonly aop.DossierItem[]): Set<string> {
-  const out = new Set<string>();
-  for (const i of items) {
-    if (i.status === 'missing' || i.elementId.startsWith('A')) continue;
-    for (const n of numberTokens(`${i.summary} ${JSON.stringify(i.figures ?? [])} ${JSON.stringify(i.entries ?? [])}`)) out.add(n);
-  }
-  return out;
+function companyScale(items: readonly aop.DossierItem[]): Pool {
+  const live = items.filter((i) => i.status !== 'missing' && !i.elementId.startsWith('A'));
+  const text = live.map((i) => `${i.summary} ${JSON.stringify(i.figures ?? [])} ${JSON.stringify(i.entries ?? [])}`).join(' ');
+  const values = live.flatMap((i) => (i.figures ?? []).flatMap((f) => [f.value, f.low, f.high].filter((x): x is number => typeof x === 'number')));
+  return poolOf(text, values);
 }
 
-/** Dòng "vì sao chọn" mà mọi con số đều chỉ là số vĩ mô: không đủ làm lợi ích của công ty. */
-const macroOnly = (line: string, scale: ReadonlySet<string>): boolean => {
-  const tokens = figureTokens(line);
-  return tokens.length > 0 && !tokens.some((n) => scale.has(n));
-};
+/** Doanh thu cả công ty (không phải một mảng, một khách, một thị trường) và tiền. */
+const TOTAL_REVENUE = /^(tong )?doanh thu(?!.*(theo|tung|mang|co cau|khu vuc|san pham|nganh|khach|thi truong|xuat khau|noi dia|tang|giam|bien))/;
+const CASH_LABEL = /^(tong )?(tien|thanh khoan)\b/;
+
+/**
+ * Các số là tổng của cả công ty: doanh thu cả năm, tiền và tiền gửi, tổng hai khoản tiền cùng kỳ và trần E1.
+ * Đứng một mình chúng không phải lợi ích của một hướng đi: hướng nào cũng chạm vào doanh thu và tiền.
+ */
+function companyTotals(items: readonly aop.DossierItem[]): number[] {
+  const out: number[] = [];
+  const cashByPeriod = new Map<string, number>();
+  for (const i of items) {
+    if (i.status === 'missing' || i.elementId.startsWith('A')) continue;
+    for (const f of i.figures ?? []) {
+      if (f.value === undefined) continue;
+      const label = foldVietnamese(f.label).toLowerCase().trim();
+      if (TOTAL_REVENUE.test(label)) out.push(f.value);
+      else if (f.key === 'cash' || f.key === 'term_deposits' || CASH_LABEL.test(label)) {
+        out.push(f.value);
+        cashByPeriod.set(f.period, (cashByPeriod.get(f.period) ?? 0) + f.value);
+      }
+    }
+  }
+  const ceiling = e1Ceiling(items);
+  return [...out, ...cashByPeriod.values(), ...(ceiling ? [ceiling.total] : [])];
+}
+
+interface Derived {
+  num: Num;
+  from: Num[];
+}
+
+/** Cách ra số: hiệu, tổng, tích, thương của hai số đã có, hay một phần trăm của một số. Dòng phải viết sẵn phép tính để người đọc kiểm được. */
+function derive(n: Num, have: readonly Num[]): Num[] | undefined {
+  const hit = (r: number): boolean => Math.abs(n.value - r) <= Math.max(0.5 * 10 ** -n.decimals, Math.abs(r) * 0.01);
+  for (const x of have) if (hit(x.value / 100)) return [x];
+  for (let a = 0; a < have.length; a++) {
+    for (let b = a + 1; b < have.length; b++) {
+      const x = have[a].value;
+      const y = have[b].value;
+      if ([x - y, y - x, x + y, x * y, (x * y) / 100, y !== 0 ? x / y : NaN, x !== 0 ? y / x : NaN].some((r) => Number.isFinite(r) && hit(r))) return [have[a], have[b]];
+    }
+  }
+  return undefined;
+}
+
+type StakeVerdict = 'ok' | 'no_stake' | 'macro_stake' | 'total_stake';
+
+/**
+ * Dòng "vì sao chọn" của một hướng giữ lại phải nói lợi ích bằng số của phần mà hướng đó chạm tới. Mỗi con số trong dòng phải có trong các dòng đã tìm,
+ * hoặc là kết quả của một phép tính hai số như vậy (a - b, a x b, một phần trăm của a). Rồi:
+ * chỉ có số vĩ mô (nhóm A) thì `macro_stake`; chỉ có tổng doanh thu hay tổng tiền của cả công ty, kể cả số suy ra chỉ từ chúng, thì `total_stake`.
+ */
+function judgeStake(line: string, known: Pool, scale: Pool, totals: readonly number[]): StakeVerdict {
+  const nums = lineNumbers(line);
+  if (nums.length === 0) return 'no_stake';
+  const grounded = nums.filter((n) => inPool(n, known));
+  let have: Num[] = grounded;
+  const derived: Derived[] = [];
+  let loose = nums.filter((n) => !inPool(n, known));
+  // Hai lượt: số suy ra ở lượt một có thể là đầu vào của lượt hai ("giá vốn ... thì 1% của nó là ...").
+  for (let pass = 0; pass < 2 && loose.length > 0; pass++) {
+    const found = loose.flatMap((n) => {
+      const from = derive(n, have);
+      return from ? [{ num: n, from }] : [];
+    });
+    if (found.length === 0) break;
+    derived.push(...found);
+    have = [...have, ...found.map((d) => d.num)];
+    loose = loose.filter((n) => !found.some((d) => d.num === n));
+  }
+  if (loose.length > 0) return 'no_stake';
+  const isTotal = (n: Num): boolean => totals.some((v) => v !== 0 && Math.abs(n.value - v) <= Math.abs(v) * 0.005);
+  const ofCompany = (n: Num): boolean => inPool(n, scale);
+  const grade = new Set<Num>(grounded.filter((n) => ofCompany(n) && !isTotal(n)));
+  for (const d of derived) if (!isTotal(d.num) && d.from.some((f) => grade.has(f))) grade.add(d.num);
+  if (grade.size > 0) return 'ok';
+  return grounded.some(ofCompany) || derived.length > 0 ? 'total_stake' : 'macro_stake';
+}
 
 /** Lý do bỏ một loại có thể không có số; nếu có số thì phải có trong các dòng đã tìm. */
 const reasonGrounded = (line: string, digest: string): boolean => numbersGrounded(figureTokens(line).join(' '), digest);
@@ -181,6 +290,15 @@ function priceReason(note: string): string {
   return kept.length ? kept.join(' ') : 'Chưa có giá nguồn cho phương án này.';
 }
 
+/** Số hiện có của một yếu tố E để ghi vào dòng kiểm: tối đa hai số, mỗi số kèm nhãn, đơn vị và kỳ. Không có số thì rỗng. */
+function figureText(items: readonly aop.DossierItem[], id: aop.ElementId): string {
+  return (items.find((i) => i.elementId === id)?.figures ?? [])
+    .filter((f) => f.value !== undefined || f.low !== undefined)
+    .slice(0, 2)
+    .map((f) => `${f.label} ${f.value !== undefined ? viNumber(f.value) : `${viNumber(f.low as number)} đến ${viNumber(f.high as number)}`} ${f.unit} (${f.period})`)
+    .join('; ');
+}
+
 /** Các ràng buộc E1, E2 có số trong hồ sơ: ở đó kiểm tra không được để "chưa rõ". */
 function constrainedByFigures(items: readonly aop.DossierItem[]): aop.ElementId[] {
   return (['E1', 'E2'] as const).filter((id) => (items.find((i) => i.elementId === id)?.figures ?? []).some((f) => f.value !== undefined || f.low !== undefined));
@@ -191,6 +309,38 @@ function clip(text: string, max: number): string {
   if (text.length <= max) return text;
   const cut = text.slice(0, max - 1);
   return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), max / 2))}…`;
+}
+
+const OPTIONS = ['0', 'A', 'B'] as const;
+const hasAll = (list: readonly aop.OptionEntry[]): boolean => OPTIONS.every((o) => list.some((x) => x.option === o));
+
+/**
+ * Sửa ở code chỗ thiếu phương án mà không cần hỏi lại. Với mỗi loại hướng đi: nếu đã có một hướng đủ 0, A, B thì các mảnh còn lại của loại đó là thừa;
+ * nếu chưa có, gộp các mảnh (mô hình viết tên hướng lệch nhau giữa các phương án) dưới tên đầu tiên; còn thiếu đúng phương án 0 thì thêm dòng "giữ nguyên",
+ * vì giữ nguyên không có nội dung riêng. Thiếu A hay B thì để nguyên cho lần hỏi lại: đó là việc của mô hình.
+ */
+function mendOptions(groups: ReadonlyMap<string, aop.OptionEntry[]>): Map<string, aop.OptionEntry[]> {
+  const byKind = new Map<string, [string, aop.OptionEntry[]][]>();
+  for (const g of groups) byKind.set(g[1][0].directionKind as string, [...(byKind.get(g[1][0].directionKind as string) ?? []), g]);
+  const out = new Map<string, aop.OptionEntry[]>();
+  for (const parts of byKind.values()) {
+    const whole = parts.filter(([, list]) => hasAll(list));
+    if (whole.length > 0) {
+      for (const [name, list] of whole) out.set(name, list);
+      continue;
+    }
+    const name = parts[0][0];
+    const all = parts.flatMap(([, list]) => list);
+    const merged = OPTIONS.flatMap((o) => {
+      const one = all.find((x) => x.option === o);
+      return one ? [{ ...one, direction: name }] : [];
+    });
+    const second = merged.find((x) => x.option === 'A') ?? merged[0];
+    const needsBaseline = !merged.some((x) => x.option === '0') && merged.some((x) => x.option === 'A') && merged.some((x) => x.option === 'B');
+    const baseline: aop.OptionEntry = { kind: 'option', direction: name, directionKind: second.directionKind, basis: second.basis, option: '0', summary: 'Giữ nguyên như hiện nay, chưa làm gì thêm.', gains: [], giveUps: [], constraintChecks: [] };
+    out.set(name, needsBaseline ? [baseline, ...merged] : merged);
+  }
+  return out;
 }
 
 /**
@@ -223,26 +373,25 @@ function groundDirections(result: NormalizedSection, known: ReadonlySet<aop.Elem
     list.push({ ...e, basis: grounded });
     byDirection.set(e.direction, list);
   }
+  const mended = mendOptions(byDirection);
   const rank = (kind: string): number => {
     const at = reviews.findIndex((r) => r.directionKind === kind);
     return at < 0 ? reviews.length : at;
   };
-  const scale = companyScaleTokens(items);
+  const pool = poolOf(digest);
+  const scale = companyScale(items);
+  const totals = companyTotals(items);
   const candidates: { kind: aop.DirectionKind; options: aop.OptionEntry[] }[] = [];
-  for (const options of byDirection.values()) {
-    const have = new Set(options.map((o) => o.option));
+  for (const options of mended.values()) {
     const kind = options[0].directionKind as aop.DirectionKind;
-    if (!(['0', 'A', 'B'] as const).every((o) => have.has(o))) {
+    if (!hasAll(options)) {
       why.add('missing_option');
       continue;
     }
     const line = reviews.find((r) => r.directionKind === kind && r.kept);
-    if (!line || !stakeGrounded(line.line, digest)) {
-      why.add('no_stake');
-      continue;
-    }
-    if (macroOnly(line.line, scale)) {
-      why.add('macro_stake');
+    const verdict = line ? judgeStake(line.line, pool, scale, totals) : 'no_stake';
+    if (verdict !== 'ok') {
+      why.add(verdict);
       continue;
     }
     candidates.push({ kind, options });
@@ -277,6 +426,15 @@ function groundDirections(result: NormalizedSection, known: ReadonlySet<aop.Elem
   }
   const checked = constrainedByFigures(items);
   const ceiling = e1Ceiling(items);
+  const have = new Map<aop.ElementId, string>(checked.map((id) => [id, figureText(items, id)]));
+  const tailed = (note: string, tail: string): string => `${note.slice(0, Math.max(0, 300 - tail.length - 1)).trim()} ${tail}`.trim();
+  const unpriced = (reason: string): { verdict: 'unknown'; note: string } | undefined =>
+    ceiling && { verdict: 'unknown', note: `${reason} Trần tiền dùng được khoảng ${ceiling.text}, ${ceiling.restricted ? `${ceiling.restricted}, chưa trừ vốn vận hành` : 'chưa trừ vốn vận hành'}.`.slice(0, 300) };
+  /** Dòng kiểm cho phương án 0 (giữ nguyên): không thêm cam kết nào, nên không vượt giới hạn nào; con số hiện có do code ghi. */
+  const keepAsIs = (id: aop.ElementId): { verdict: 'ok'; note: string } => ({
+    verdict: 'ok',
+    note: id === 'E1' && ceiling ? `Giữ nguyên, không cần vốn thêm; tiền dùng được ${ceiling.text}.`.slice(0, 300) : `Giữ nguyên, không thêm cam kết mới; ${have.get(id) ?? ''}.`.slice(0, 300),
+  });
   let flat = false;
   let firstStep = false;
   const judged = kept.map((o) => {
@@ -286,20 +444,31 @@ function groundDirections(result: NormalizedSection, known: ReadonlySet<aop.Elem
       if (c.elementId === 'E1' && ceiling) {
         // Phương án phải được đo ở mức cam kết đầy đủ (thiết bị, nhà máy, giá mua), không phải bước đầu rẻ.
         // Số trần là của code (tiền cộng tiền gửi, cùng kỳ), không phải số mô hình chọn. Code sửa chứ không hỏi lại: đỡ một lượt gọi.
-        const tail = ceiling.restricted ? `${ceiling.restricted}, chưa trừ vốn vận hành` : 'chưa trừ vốn vận hành';
-        const unpriced = (reason: string) => ({ ...c, verdict: 'unknown' as const, note: `${reason} Trần tiền dùng được khoảng ${ceiling.text}, ${tail}.`.slice(0, 300) });
-        if (o.option === '0' && c.verdict === 'ok') return { ...c, note: `Giữ nguyên, không cần vốn thêm; tiền dùng được ${ceiling.text}.`.slice(0, 300) };
+        if (o.option === '0' && c.verdict === 'ok') return { ...c, ...keepAsIs('E1') };
         if (heavy && c.verdict === 'ok' && !costSourced(c.note, digest)) {
           firstStep = true;
-          return unpriced('Chưa có giá nguồn cho phương án này.');
+          return { ...c, ...unpriced('Chưa có giá nguồn cho phương án này.') };
         }
         // Phương án A/B mà E1 là "chưa rõ" vẫn là một khoản cam kết chưa có giá: code ghi trần, không để mô hình tự chọn một con số làm trần.
-        if (o.option !== '0' && c.verdict === 'unknown') return unpriced(priceReason(c.note));
+        if (o.option !== '0' && c.verdict === 'unknown') return { ...c, ...unpriced(priceReason(c.note)) };
       }
-      if (c.verdict === 'unknown') flat = true;
-      return c;
+      if (c.verdict !== 'unknown') return c;
+      // "Chưa rõ" trong khi hồ sơ có số: phương án 0 không đòi thêm gì nên là "ok"; A và B vẫn "chưa rõ" nhưng ghi số hiện có do code lấy.
+      const now = have.get(c.elementId);
+      if (!now) {
+        flat = true;
+        return c;
+      }
+      if (o.option === '0') return { ...c, ...keepAsIs(c.elementId) };
+      return groundedFigures(c.note, digest).length > 0 ? c : { ...c, note: tailed(c.note, `Số hiện có: ${now}.`) };
     });
-    if (checked.some((id) => !constraintChecks.some((c) => c.elementId === id))) flat = true;
+    // Mô hình bỏ sót một ràng buộc có số: code ghi dòng kiểm thay vì hỏi lại.
+    for (const id of checked) {
+      if (constraintChecks.some((c) => c.elementId === id)) continue;
+      const now = have.get(id) ?? '';
+      if (o.option === '0') constraintChecks.push({ elementId: id, ...keepAsIs(id) });
+      else constraintChecks.push({ elementId: id, ...((id === 'E1' && unpriced('Chưa có giá nguồn cho phương án này.')) || { verdict: 'unknown', note: `Chưa rõ phương án cần bao nhiêu; số hiện có: ${now}.`.slice(0, 300) }) });
+    }
     return { ...o, constraintChecks };
   });
   if (flat) result.rejected.push({ elementId: 'F4', rule: 'unknown_with_figure' });

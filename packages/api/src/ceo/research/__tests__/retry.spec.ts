@@ -202,16 +202,16 @@ describe('synthesis retry when F1 or F4 is rejected', () => {
     expect(d.failures.find((x) => x.group === 'synthesis')?.elementIds).toEqual(['F4']);
   });
 
-  it('an option that says "unknown" against an E1 figure that exists is asked again with the rule', async () => {
+  it('an option that says "unknown" against an E1 figure that exists is repaired in code with the ceiling, with no extra call', async () => {
     const unknown = direction('Vùng mới: miền Trung', 'region').map((o) => ({ ...o, constraintChecks: [{ elementId: 'E1', verdict: 'unknown', note: 'Chưa rõ.' }] }));
     const c = client((_a, attempt) => (attempt === 1 ? JSON.stringify({ items: [item('F1'), good(unknown)] }) : undefined));
     const d = await run(deps(c));
-    expect(logged()).toContainEqual(expect.objectContaining({ elementId: 'F4', rule: 'unknown_with_figure', attempt: 1 }));
-    const retry = c.inputs.find((i) => i.includes('was rejected')) ?? '';
-    expect(retry).toMatch(/- F4: E1 or E2 has figures/);
-    const checks = (f(d, 'F4')?.entries ?? []).flatMap((e) => (e.kind === 'option' ? e.constraintChecks : []));
-    expect(checks.length).toBeGreaterThan(0);
-    expect(checks.every((x) => x.verdict !== 'unknown')).toBe(true);
+    expect(logged()).not.toContainEqual(expect.objectContaining({ rule: 'unknown_with_figure' }));
+    expect(c.inputs.some((i) => i.includes('was rejected'))).toBe(false);
+    const entries = (f(d, 'F4')?.entries ?? []).flatMap((e) => (e.kind === 'option' ? [e] : []));
+    expect(entries.length).toBeGreaterThan(0);
+    expect(entries.filter((e) => e.option === '0').every((e) => e.constraintChecks.every((x) => x.verdict === 'ok'))).toBe(true);
+    expect(entries.filter((e) => e.option !== '0').flatMap((e) => e.constraintChecks.filter((x) => x.elementId === 'E1')).every((x) => /Trần tiền dùng được/.test(x.note))).toBe(true);
   });
 
   it('an option that needs new equipment, marked "ok" on E1 from its first step, is repaired in code and logged, with no extra call', async () => {

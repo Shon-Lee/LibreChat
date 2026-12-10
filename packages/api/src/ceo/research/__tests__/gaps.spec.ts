@@ -121,13 +121,13 @@ describe('freshness and source order', () => {
 });
 
 describe('synthesis: directions, rules and numbers to watch', () => {
-  const digest = 'C6 Tài chính [sourced]: Tiền và tương đương tiền: 297 tỷ đồng (2025) | Tiền gửi có kỳ hạn: 1435,6 tỷ đồng (Q3/2026)\nA4 Tỷ giá [sourced]: Tỷ giá trung tâm: 25692 đồng (12/2026)';
+  const digest = 'C6 Tài chính [sourced]: Tiền và tương đương tiền: 297 tỷ đồng (2025) | Tiền gửi có kỳ hạn: 1435,6 tỷ đồng (Q3/2026); Doanh thu mảng ống: 3200 tỷ đồng (2025)\nA4 Tỷ giá [sourced]: Tỷ giá trung tâm: 25692 đồng (12/2026)';
   const known: aop.DossierItem[] = (['C6', 'A4', 'B13', 'G4', 'D1'] as const).map((id) => ({
     elementId: id,
     status: 'sourced',
     summary: id,
     sources: [{ title: 'x', url: OWN }],
-    ...(id === 'C6' ? { figures: [{ label: 'Tiền gửi có kỳ hạn', value: 1435.6, unit: 'tỷ đồng', period: 'Q3/2026' }] } : {}),
+    ...(id === 'C6' ? { figures: [{ label: 'Tiền gửi có kỳ hạn', value: 1435.6, unit: 'tỷ đồng', period: 'Q3/2026' }, { label: 'Doanh thu mảng ống', value: 3200, unit: 'tỷ đồng', period: '2025' }] } : {}),
     ...(id === 'A4' ? { figures: [{ label: 'Tỷ giá trung tâm', value: 25692, unit: 'VND/USD', period: '11/2026' }] } : {}),
   }));
   const section = (items: aop.DossierItem[]): NormalizedSection =>
@@ -138,7 +138,7 @@ describe('synthesis: directions, rules and numbers to watch', () => {
   const direction = (name: string, kind: string, basis: string[]) => (['0', 'A', 'B'] as const).map((o) => option(name, kind, o, basis));
 
   const reviews = (kept: string[]): aop.KindReview[] =>
-    aop.DIRECTION_KINDS.map((k) => ({ directionKind: k, kept: kept.includes(k), line: kept.includes(k) ? 'Vì sao chọn: tỷ giá 25692 đồng ở A4 và tiền 1435,6 tỷ.' : 'Hồ sơ không có dữ kiện cho loại này.', basis: ['C6'] }));
+    aop.DIRECTION_KINDS.map((k) => ({ directionKind: k, kept: kept.includes(k), line: kept.includes(k) ? 'Vì sao chọn: tỷ giá 25692 đồng ở A4, mảng ống 3200 tỷ và tiền 1435,6 tỷ.' : 'Hồ sơ không có dữ kiện cho loại này.', basis: ['C6'] }));
 
   it('F4 keeps up to three directions, each one of the framework kinds, each resting on real items', () => {
     const f4: aop.DossierItem = {

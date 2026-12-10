@@ -20,14 +20,19 @@ const sourced = (elementId: aop.ElementId, summary: string, figures: aop.Dossier
 /** Một công ty lớn, ít nợ, đứng đầu miền Nam, còn đối thủ dẫn đầu miền Bắc với phần lớn thị phần. */
 const FINDINGS: aop.DossierItem[] = [
   sourced('C5', 'Doanh thu 5.509 tỷ.', [fig('Doanh thu', 5509, 'tỷ đồng', '2025')]),
-  sourced('C6', 'Tiền và tiền gửi.', [fig('Tiền và tương đương tiền', 297, 'tỷ đồng', 'Q3/2026'), fig('Tiền gửi có kỳ hạn', 1760, 'tỷ đồng', 'Q3/2026')]),
+  sourced('C6', 'Tiền và tiền gửi; lãi gộp 2025.', [
+    fig('Doanh thu thuần', 5509, 'tỷ đồng', '2025'),
+    fig('Lãi gộp', 2539, 'tỷ đồng', '2025'),
+    fig('Tiền và tương đương tiền', 297, 'tỷ đồng', 'Q3/2026'),
+    fig('Tiền gửi có kỳ hạn', 1760, 'tỷ đồng', 'Q3/2026'),
+  ]),
   sourced('B10', 'Tiền Phong dẫn đầu miền Bắc với 32,4% thị phần; công ty đứng thứ hai cả nước.', [fig('Thị phần Tiền Phong', 32.4, '%', '2025')]),
   sourced('C7', 'Nhà máy Hưng Yên ở miền Bắc.'),
   sourced('C1', 'Pháp nhân.'),
   sourced('E1', 'Vốn dùng được.', [fig('Tiền dùng được', 2057, 'tỷ đồng', 'Q3/2026')]),
   sourced('E2', 'Công suất.', [fig('Công suất', 150000, 'tấn', '2025')]),
-  sourced('F12', 'Doanh nghiệp cùng ngành mua nhà máy.'),
-  sourced('B13', 'Xuất khẩu.'),
+  sourced('F12', 'Doanh nghiệp cùng ngành mua nhà máy; một nhà máy công suất 60000 tấn đang rao bán ở miền Bắc.', [fig('Công suất nhà máy rao bán', 60000, 'tấn', '2026')]),
+  sourced('B13', 'Ống HDPE lớn: thị trường 120000 tấn mỗi năm.', [fig('Nhu cầu ống HDPE lớn', 120000, 'tấn', '2025')]),
   sourced('G4', 'Rủi ro giá hạt nhựa.'),
   sourced('D1', 'Giữ biên lãi.'),
   sourced('A7', 'Đầu tư công cả nước.', [fig('Vốn đầu tư công giải ngân', 809390, 'tỷ đồng', '11 tháng 2026')]),
@@ -66,8 +71,8 @@ const directionsOf = (item?: aop.DossierItem): string[] => [...new Set((item?.en
 describe('F4: a big company gets big directions, with the reasoning shown', () => {
   const stake = {
     region: review('region', true, 'Tiền Phong dẫn đầu miền Bắc với 32,4% thị phần, còn công ty có nhà máy Hưng Yên: chênh lệch thị phần là phần lợi ích lớn nhất.', ['B10', 'C7']),
-    acquire: review('acquire', true, 'Tiền mặt cộng tiền gửi 2057 tỷ cho phép mua lại một nhà máy; cùng ngành đã có một thương vụ.', ['C6', 'E1', 'F12']),
-    product: review('product', true, 'Doanh thu 5509 tỷ, mở thêm ống dẫn nước lớn là phần nhỏ hơn.', ['C5']),
+    acquire: review('acquire', true, 'Một nhà máy công suất 60000 tấn đang rao bán ở miền Bắc; tiền mặt cộng tiền gửi 2057 tỷ là nguồn mua.', ['C6', 'E1', 'F12']),
+    product: review('product', true, 'Thị trường ống HDPE lớn 120000 tấn mỗi năm (B13), công ty mới chiếm một phần nhỏ.', ['B13']),
   };
   const good = f4({
     kindsConsidered: [stake.region, stake.acquire, stake.product, ...ALL_DROPPED(['region', 'acquire', 'product'])],
@@ -85,7 +90,7 @@ describe('F4: a big company gets big directions, with the reasoning shown', () =
     const lines = kept?.kindsConsidered?.filter((k) => k.kept) ?? [];
     expect(lines.map((k) => k.directionKind)).toEqual(['region', 'acquire', 'product']);
     expect(lines[0].line).toContain('32,4%');
-    expect(lines[1].line).toContain('2057');
+    expect(lines[1].line).toContain('60000');
     expect(rules).not.toContain('no_stake');
   });
 
@@ -111,8 +116,8 @@ describe('F4: a big company gets big directions, with the reasoning shown', () =
     const made = f4({
       kindsConsidered: [
         review('region', true, long.slice(0, 480)),
-        review('acquire', true, 'Tiền gửi 1760 tỷ và tiền dùng được 2057 tỷ. ' + long.slice(0, 400), ['C6']),
-        review('product', true, 'Doanh thu 5509 tỷ. ' + long.slice(0, 400), ['C5']),
+        review('acquire', true, 'Nhà máy rao bán 60000 tấn, tiền gửi 1760 tỷ. ' + long.slice(0, 400), ['C6']),
+        review('product', true, 'Thị trường 120000 tấn. ' + long.slice(0, 400), ['B13']),
         ...kinds.map((k) => review(k, false, 'Hồ sơ không có dữ kiện cho loại này, thiếu cả số đơn hàng lẫn giá bán đến nơi. '.repeat(4).slice(0, 300))),
       ],
       entries: [...direction('Vùng mới: miền Bắc', 'region'), ...direction('Mua lại: nhà máy', 'acquire', ['C6']), ...direction('Mở rộng sản phẩm: ống', 'product', ['C5'])],
@@ -144,7 +149,7 @@ describe('F4: a big company gets big directions, with the reasoning shown', () =
 
   it('a kept direction whose stake line has a number that is not in the findings is dropped', () => {
     const made = f4({
-      kindsConsidered: [review('region', true, 'Thị trường miền Bắc trị giá 9999 tỷ.'), stake.acquire, review('product', true, 'Doanh thu 5509 tỷ.', ['C5']), ...ALL_DROPPED(['region', 'acquire', 'product'])],
+      kindsConsidered: [review('region', true, 'Thị trường miền Bắc trị giá 9999 tỷ.'), stake.acquire, stake.product, ...ALL_DROPPED(['region', 'acquire', 'product'])],
       entries: [...direction('Vùng mới: miền Bắc', 'region'), ...direction('Mua lại: nhà máy', 'acquire', ['C6']), ...direction('Mở rộng sản phẩm: ống', 'product', ['C5'])],
     });
     const { f4: kept, rules } = ground(made);
@@ -196,9 +201,30 @@ describe('F4: constraint checks use the E figures when they exist', () => {
   const one = (checks: { elementId: string; verdict: string; note: string }[]) =>
     ground(f4({ kindsConsidered: [real, ...ALL_DROPPED(['region'])], entries: direction('Vùng mới: miền Bắc', 'region', ['B10'], checks) }));
 
-  it('"unknown" against an E1 that has a figure is flagged, with the rule that the retry will name', () => {
-    expect(one([{ elementId: 'E1', verdict: 'unknown', note: 'Chưa rõ.' }]).rules).toContain('unknown_with_figure');
-    expect(one([{ elementId: 'E2', verdict: 'ok', note: 'Còn công suất.' }]).rules).toContain('unknown_with_figure');
+  const checksOf = (item?: aop.DossierItem, o = '0', id = 'E1') =>
+    (item?.entries ?? []).flatMap((e) => (e.kind === 'option' && e.option === o ? e.constraintChecks.filter((c) => c.elementId === id) : []));
+
+  it('"unknown" against an E1 that has a figure is repaired in code, not sent back: option 0 is "ok", A and B keep "unknown" with the code ceiling', () => {
+    const r = one([{ elementId: 'E1', verdict: 'unknown', note: 'Chưa rõ.' }]);
+    expect(r.rules).not.toContain('unknown_with_figure');
+    expect(checksOf(r.f4, '0')[0]).toMatchObject({ verdict: 'ok' });
+    expect(checksOf(r.f4, 'A')[0].note).toContain('2.057 tỷ đồng');
+  });
+
+  it('a constraint that has figures but was left out is added by code: option 0 "ok", A and B "unknown" with the figure', () => {
+    const r = one([{ elementId: 'E1', verdict: 'ok', note: 'Trong 2057 tỷ.' }]);
+    expect(r.rules).not.toContain('unknown_with_figure');
+    expect(checksOf(r.f4, '0', 'E2')[0]).toMatchObject({ verdict: 'ok' });
+    expect(checksOf(r.f4, 'A', 'E2')[0]).toMatchObject({ verdict: 'unknown' });
+    expect(checksOf(r.f4, 'A', 'E2')[0].note).toContain('150.000');
+  });
+
+  it('"unknown" on E2 gets the capacity figure appended by code; on option 0 it becomes "ok"', () => {
+    const r = one([{ elementId: 'E1', verdict: 'ok', note: 'Trong 2057 tỷ.' }, { elementId: 'E2', verdict: 'unknown', note: 'Chưa rõ mức tăng công suất cần.' }]);
+    expect(r.rules).not.toContain('unknown_with_figure');
+    expect(checksOf(r.f4, 'A', 'E2')[0]).toMatchObject({ verdict: 'unknown' });
+    expect(checksOf(r.f4, 'A', 'E2')[0].note).toMatch(/Chưa rõ mức tăng công suất cần\. Số hiện có: Công suất 150\.000 tấn \(2025\)/);
+    expect(checksOf(r.f4, '0', 'E2')[0].verdict).toBe('ok');
   });
 
   it('a real verdict that quotes the figure passes', () => {
@@ -277,7 +303,7 @@ describe('F4: constraint checks judge the whole option, not its first step', () 
 
   it('an acquisition option is judged at the purchase price even when its text says nothing about equipment', () => {
     const entries = direction('Mua lại: một nhà máy', 'acquire', ['C6', 'E1']).map((o) => ({ ...o, summary: 'Sàng lọc mục tiêu trước.', constraintChecks: [{ elementId: 'E1', verdict: 'ok', note: 'Mới sàng lọc.' }, { elementId: 'E2', verdict: 'ok', note: 'Công suất 150000 tấn.' }] }));
-    const r = ground(f4({ kindsConsidered: [review('acquire', true, 'Tiền gửi 1760 tỷ.', ['C6']), ...ALL_DROPPED(['acquire'])], entries }));
+    const r = ground(f4({ kindsConsidered: [review('acquire', true, 'Nhà máy công suất 60000 tấn đang rao bán.', ['F12']), ...ALL_DROPPED(['acquire'])], entries }));
     expect(e1(r.f4, 'A')?.verdict).toBe('unknown');
     expect(e1(r.f4, '0')?.verdict).toBe('ok');
     expect(r.rules).toContain('ok_on_first_step');
@@ -317,11 +343,14 @@ describe('F4: constraint checks judge the whole option, not its first step', () 
     expect(r.rules).not.toContain('unknown_with_figure');
   });
 
-  it('"unknown" on option 0 has no price to wait for and is still flagged', () => {
+  it('"unknown" on option 0 has no price to wait for: it is repaired to "ok" (nothing new is committed), not sent back', () => {
     const entries = direction('Vùng mới: miền Bắc', 'region', ['B10']).map((o) =>
       o.option === '0' ? { ...o, constraintChecks: [{ elementId: 'E1', verdict: 'unknown', note: 'Chưa rõ.' }, { elementId: 'E2', verdict: 'ok', note: 'Công suất 150000 tấn còn dư.' }] } : o,
     );
-    expect(ground(f4({ kindsConsidered: [real, ...ALL_DROPPED(['region'])], entries })).rules).toContain('unknown_with_figure');
+    const r = ground(f4({ kindsConsidered: [real, ...ALL_DROPPED(['region'])], entries }));
+    expect(r.rules).not.toContain('unknown_with_figure');
+    expect(e1(r.f4, '0')).toMatchObject({ verdict: 'ok' });
+    expect(e1(r.f4, '0')?.note).toMatch(/Giữ nguyên, không cần vốn thêm/);
   });
 
   it('an option that needs no big commitment keeps "ok" on a cheap move', () => {
@@ -397,7 +426,7 @@ describe('F4: a national total is not a stake', () => {
 
   it('a kind whose only stake figure is a national total is not kept, and the rule is named', () => {
     const made = f4({
-      kindsConsidered: [macro, own, review('acquire', true, 'Tiền gửi 1760 tỷ.', ['C6']), ...ALL_DROPPED(['alliance', 'region', 'acquire'])],
+      kindsConsidered: [macro, own, review('acquire', true, 'Nhà máy công suất 60000 tấn đang rao bán.', ['F12']), ...ALL_DROPPED(['alliance', 'region', 'acquire'])],
       entries: [...direction('Liên minh: nhà phân phối', 'alliance', ['A7']), ...direction('Vùng mới: miền Bắc', 'region'), ...direction('Mua lại: nhà máy', 'acquire', ['C6'])],
     });
     const { f4: kept } = ground(made);
@@ -424,5 +453,102 @@ describe('F4: a national total is not a stake', () => {
     expect(text).toMatch(/STEP TWO, only after all 8 stakes are written: keep the 2 or 3/);
     expect(text).toMatch(/whole-economy total/);
     expect(text.indexOf('STEP ONE')).toBeLessThan(text.indexOf('STEP TWO'));
+  });
+});
+
+describe('F4: the stake is the part a direction moves, never total revenue or total cash alone', () => {
+  const own = review('region', true, 'Tiền Phong dẫn đầu miền Bắc với 32,4% thị phần.', ['B10']);
+  const rest = (kinds: string[]) => ALL_DROPPED(kinds);
+  const both = (line: string, kind = 'streamline') =>
+    f4({
+      kindsConsidered: [own, review(kind, true, line, ['C6']), ...rest(['region', kind])],
+      entries: [...direction('Vùng mới: miền Bắc', 'region'), ...direction(`${aop.DIRECTION_KIND_LABELS[kind as aop.DirectionKind]}: x`, kind, ['C6'])],
+    });
+  const keptKinds = (item: aop.DossierItem): string[] => [...new Set((ground(item).f4?.entries ?? []).flatMap((e) => (e.kind === 'option' ? [e.directionKind as string] : [])))];
+
+  it('a streamline line that cites only the total revenue is not kept, and the rule is total_stake', () => {
+    const made = both('Doanh thu thuần 5509 tỷ, tinh gọn giúp giữ biên lãi.');
+    const r = ground(made);
+    expect(keptKinds(made)).toEqual(['region']);
+    expect(r.rules).toContain('total_stake');
+    expect(r.f4?.kindsConsidered?.some((k) => k.directionKind === 'streamline' && k.kept)).toBe(false);
+  });
+
+  it('a streamline line that shows cost of goods = revenue - gross profit, from dossier figures, is kept', () => {
+    const made = both('Giá vốn 2025 = 5509 - 2539 = 2970 tỷ; mỗi 1% của nó là 29,7 tỷ.');
+    expect(keptKinds(made)).toEqual(['region', 'streamline']);
+    expect(ground(made).rules).not.toContain('total_stake');
+  });
+
+  it('written the Vietnamese way (dot for thousands, comma for decimals) the same arithmetic still checks', () => {
+    expect(keptKinds(both('Giá vốn = 5.509 - 2.539 = 2.970 tỷ, 1% là 29,7 tỷ.'))).toContain('streamline');
+  });
+
+  it('arithmetic on the totals alone is still a total: revenue minus cash is not a stake', () => {
+    const made = both('Doanh thu 5509 trừ tiền 1760 còn 3749 tỷ.');
+    expect(keptKinds(made)).not.toContain('streamline');
+    expect(ground(made).rules).toContain('total_stake');
+  });
+
+  it('a derived number whose input is not in the findings is not accepted', () => {
+    const made = both('Giá vốn = 5509 - 1111 = 4398 tỷ.');
+    expect(keptKinds(made)).not.toContain('streamline');
+    expect(ground(made).rules).toContain('no_stake');
+  });
+
+  it('a purchase backed only by the cash pile is not kept; what would be bought makes it kept, with the cash beside it', () => {
+    const cashOnly = both('Tiền gửi 1760 tỷ và tiền dùng được 2057 tỷ cho phép mua lại.', 'acquire');
+    expect(keptKinds(cashOnly)).not.toContain('acquire');
+    expect(ground(cashOnly).rules).toContain('total_stake');
+    const bought = both('Một nhà máy công suất 60000 tấn đang rao bán; tiền dùng được 2057 tỷ là nguồn mua.', 'acquire');
+    expect(keptKinds(bought)).toContain('acquire');
+  });
+
+  it('when only total-revenue kinds are left the item is rejected with total_stake', () => {
+    const made = f4({ kindsConsidered: [review('streamline', true, 'Doanh thu thuần 5509 tỷ.', ['C6']), ...rest(['streamline'])], entries: direction('Tinh gọn: x', 'streamline', ['C6']) });
+    const r = ground(made);
+    expect(r.f4).toBeUndefined();
+    expect(r.rules).toContain('total_stake');
+  });
+
+  it('the prompt names the stake of each kind and says cash is the means of a purchase, not its stake', () => {
+    const text = synthesisPrompt(NOW, 'binhminhplastic.com.vn', undefined, digest, false, ['F4', 'F1']);
+    expect(text).toMatch(/total revenue and its total cash are NOT stakes/);
+    expect(text).toMatch(/streamline.*cost line it cuts/);
+    expect(text).toMatch(/Cash is the means, not the stake/);
+  });
+});
+
+describe('F4: missing options are mended in code where nothing has to be invented', () => {
+  const own = review('region', true, 'Tiền Phong dẫn đầu miền Bắc với 32,4% thị phần.', ['B10']);
+  const one = (entries: unknown[]) => ground(f4({ kindsConsidered: [own, ...ALL_DROPPED(['region'])], entries }));
+  const optionsOf = (item?: aop.DossierItem) => (item?.entries ?? []).flatMap((e) => (e.kind === 'option' ? [`${e.option}|${e.direction}`] : []));
+
+  it('options of one kind whose direction text differs between rows are merged under the first name', () => {
+    const rows = direction('Vùng mới: miền Bắc', 'region').map((o) => (o.option === 'B' ? { ...o, direction: 'Vùng mới: mở ở miền Bắc' } : o));
+    const r = one(rows);
+    expect(optionsOf(r.f4)).toEqual(['0|Vùng mới: miền Bắc', 'A|Vùng mới: miền Bắc', 'B|Vùng mới: miền Bắc']);
+    expect(r.rules).not.toContain('missing_option');
+  });
+
+  it('a fragment of a kind that already has a complete direction is dropped, not counted as a missing option', () => {
+    const r = one([...direction('Vùng mới: miền Bắc', 'region'), ...direction('Vùng mới: miền Trung', 'region').slice(0, 1)]);
+    expect(optionsOf(r.f4)).toEqual(['0|Vùng mới: miền Bắc', 'A|Vùng mới: miền Bắc', 'B|Vùng mới: miền Bắc']);
+    expect(r.rules).not.toContain('missing_option');
+  });
+
+  it('a missing option 0 is a plain "keep as is" row, with the constraint rows written by code', () => {
+    const r = one(direction('Vùng mới: miền Bắc', 'region').filter((o) => o.option !== '0'));
+    expect(optionsOf(r.f4)).toEqual(['0|Vùng mới: miền Bắc', 'A|Vùng mới: miền Bắc', 'B|Vùng mới: miền Bắc']);
+    const zero = (r.f4?.entries ?? []).find((e) => e.kind === 'option' && e.option === '0');
+    expect(zero && zero.kind === 'option' && zero.constraintChecks.map((c) => `${c.elementId}:${c.verdict}`)).toEqual(['E1:ok', 'E2:ok']);
+    expect(aop.DossierItemSchema.safeParse(r.f4).success).toBe(true);
+    expect(r.rules).not.toContain('missing_option');
+  });
+
+  it('a missing option A or B is the model\'s to write: the item is sent back with missing_option', () => {
+    const r = one(direction('Vùng mới: miền Bắc', 'region').filter((o) => o.option !== 'B'));
+    expect(r.f4).toBeUndefined();
+    expect(r.rules).toContain('missing_option');
   });
 });
