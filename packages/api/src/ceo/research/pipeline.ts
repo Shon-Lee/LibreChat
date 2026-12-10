@@ -21,6 +21,7 @@ import { consistentItems } from './consistent';
 import { Book, pagedItems } from './sources';
 import { CeoAiError } from '../ai/types';
 import { scopeMismatch } from './scope';
+import { listingHint } from './listing';
 import { verifyCited } from './verify';
 import { slicesFor } from './tuning';
 
@@ -635,10 +636,10 @@ async function attempt(
       input = industryPrompt(now, industryLabel || 'ngành của công ty có tên miền ' + job.host, archetype, ids, lean, rival);
       break;
     case 'company':
-      input = companyPrompt(now, job.host, seed, job.request.text, ids, lean);
+      input = companyPrompt(now, job.host, seed, job.request.text, ids, lean, listingHint(state.company ?? job.companyMeta, seed, job.request.text));
       break;
     case 'regulation':
-      input = regulationPrompt(now, job.host, seed, industryLabel, ids, lean);
+      input = regulationPrompt(now, job.host, seed, industryLabel, ids, lean, listingHint(state.company ?? job.companyMeta, seed, job.request.text));
       break;
     default:
       digest = [digestItems(known), scopeMismatch(known), ownerDigest(owner)].filter(Boolean).join('\n\n');

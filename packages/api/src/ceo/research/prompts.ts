@@ -80,15 +80,33 @@ function pick(ids: readonly ElementId[], wanted: readonly ElementId[], line: str
   return wanted.some((id) => ids.includes(id)) ? line : '';
 }
 
-export function companyPrompt(now: Date, host: string, seed: SiteSeed | undefined, text: string | undefined, ids: readonly ElementId[] = SECTION_ELEMENTS.company, lean = false): string {
+/**
+ * Công ty chưa niêm yết (hay chưa biết): các nguồn công khai riêng của loại này, đúng thứ tự, theo yếu tố mà lát đang hỏi.
+ * Mỗi nguồn thường chỉ cho một phần; phần còn thiếu ở C6, E1, D4 là câu hỏi cho chủ, không bao giờ là số đoán.
+ */
+function unlistedSources(ids: readonly ElementId[]): string {
+  return [
+    pick(ids, ['C1', 'C2', 'C13', 'F12'], `- Registered company (no annual report): the business registration data (dangkykinhdoanh.gov.vn, masothue.com, the national business registry) gives C1 and C2 (legal name, tax code, founding year, charter capital, legal representative, members and owners), and a change of legal representative or of capital members is C13 or F12.`),
+    pick(ids, ['C6', 'C2', 'C12'], `- Bond issuer: when the company or its parent issued bonds, the disclosures on the corporate bond market of HNX (hnx.vn) carry audited statements, debt, loan terms, security and the use of the proceeds: read them for C6, C2 and C12.`),
+    pick(ids, ['C3', 'C7', 'C1'], `- Plants: the environmental impact assessment (ĐTM), the environmental permit (giấy phép môi trường) and the investment-policy decision of a provincial people's committee or an industrial zone give capacity, area, investment capital and sometimes staff of a plant: read them for C7 and C3 (plant staff), cite the decision number and date.`),
+    pick(ids, ['C1', 'C3', 'C4', 'C5'], `- The company's own site: about, products, dealer or store network, careers. A staff count is taken from it only when the site states one.`),
+    pick(ids, ['C3', 'C6', 'C12', 'F1'], `- Leadership interviews: one press article often gives revenue, staff, targets and markets. Take each such figure with the article as the source, say "theo báo <name>, <date of the article>" in "summary", and never treat it as audited.`),
+    `- A source for a private company covers only a part. What stays unfound is "missing" and "summary" says which of these sources you searched; never fill a gap by estimating.`,
+  ]
+    .filter(Boolean)
+    .join(String.fromCharCode(10));
+}
+
+export function companyPrompt(now: Date, host: string, seed: SiteSeed | undefined, text: string | undefined, ids: readonly ElementId[] = SECTION_ELEMENTS.company, lean = false, listed?: boolean): string {
   return `${rules(now, lean)}
 
 SECTION: the company itself.
 ${seedBlock(seed, host, text)}
 
 Find who this company is from its website and the web: the annual report (báo cáo thường niên), audited financial statements (báo cáo tài chính), shareholder-meeting resolutions, stock-exchange filings.
-- If the company or its group is listed, take every figure from its annual report or financial statements, the newest year and the two before, and the newest quarter published (period "Q3/2026" form). A group uses consolidated (hợp nhất) figures; say so and set "consolidated": true. Segments come from the segment note: C5 gets one "entries" item of kind "segment" per segment: {"kind":"segment","name":"","revenue":"... tỷ đồng năm 2024","share":"..%"}. Give the page of the report in "sources".
-${pick(ids, ['C3', 'C6'], `- If the company is private and nothing public exists, C3 and C6 (and anything else not public) are "missing" and the summary says plainly that no public financial statements or staff count were found. Do not estimate staff or revenue from the industry or the size of the site.`)}
+${listed === false ? '- The company looks private. If its parent group is listed, take the group figures from the group statements, say so, and set "consolidated": true.' : `- If the company or its group is listed, take every figure from its annual report or financial statements, the newest year and the two before, and the newest quarter published (period "Q3/2026" form). A group uses consolidated (hợp nhất) figures; say so and set "consolidated": true. Segments come from the segment note: C5 gets one "entries" item of kind "segment" per segment: {"kind":"segment","name":"","revenue":"... tỷ đồng năm 2024","share":"..%"}. Give the page of the report in "sources".`}
+${listed === true ? '' : unlistedSources(ids)}
+${listed === true ? '' : pick(ids, ['C3', 'C6'], `- If the company is private and nothing public exists, C3 and C6 (and anything else not public) are "missing" and the summary says plainly that no public financial statements or staff count were found. Do not estimate staff or revenue from the industry or the size of the site.`)}
 ${pick(ids, ['C3'], `- A staff count from the company's own site is allowed only when the site states one; keep "130+" as 130 and say it is a floor.`)}
 ${pick(ids, ['C5', 'C6'], `- Take the financial statements from the company's own site (investor or shareholder section) first; use a mirror only when the official file is not there.`)}
 ${pick(ids, ['C6'], `- The cash in the statements (C6): report TWO separate figures each year. "Tiền và tương đương tiền" (key "cash") and "Tiền gửi có kỳ hạn và đầu tư ngắn hạn giữ đến đáo hạn" held as short-term investments (key "term_deposits"; 0 when none). Never fold the second into the first, and say in "summary" the sum of both as the money the company holds. For each of the 3 years and for the newest quarter also give consolidated revenue, gross profit and profit after tax (negative for a loss), each with its own period.`)}
@@ -101,7 +119,7 @@ Elements:
 ${briefLines(ids)}`;
 }
 
-export function regulationPrompt(now: Date, host: string, seed: SiteSeed | undefined, industryLabel: string, ids: readonly ElementId[] = SECTION_ELEMENTS.regulation, lean = false): string {
+export function regulationPrompt(now: Date, host: string, seed: SiteSeed | undefined, industryLabel: string, ids: readonly ElementId[] = SECTION_ELEMENTS.regulation, lean = false, listed?: boolean): string {
   return `${rules(now, lean)}
 
 SECTION: regulation, risk and public constraints for this company.
@@ -112,6 +130,7 @@ ${pick(ids, ['B14', 'B15', 'B18'], `- B14, B15, B18: "entries" of kind "regulati
 ${pick(ids, ['A15', 'A16'], `- A15 and A16: only the part that matters to this company (carbon border tax on its exports, new laws in force next year that touch its business). Write the company-specific part only; the general picture is filled elsewhere.`)}
 ${pick(ids, ['G4'], `- G4: at least 5 risks and opportunities, "entries" of kind "risk": {"kind":"risk","title":"","why":"","likelihood":"low|medium|high","impact":"low|medium|high","polarity":"risk|opportunity","mitigation":"one sentence: a way to reduce the risk or capture the opportunity, written as a suggestion","url":"https://..."}. Every one has a URL you opened and a "mitigation". Do not name who holds it: the owner chooses. Include trade defence, input prices, exchange rate, legal cases, supply, demand.`)}
 ${pick(ids, ['D4', 'D5', 'D6', 'D8', 'E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'E7', 'E8'], `- D4, D5, D6, D8, E1, E2, E4, E5, E6, E7, E3, E8: what is public (financial-statement notes, annual report). D4: total and short-term borrowings and equity from the balance sheet and the borrowings note. D5: the largest customers in the receivables note (a share of receivables, not of revenue). E6: operating-lease and capital commitments, guarantees. E7: each lender with rate, due date and security, dividends declared, shareholder-meeting resolutions. D8: every financial statement has a note on financial risk management (exchange rate, interest rate, commodity price); read it and say what exposure the company states and whether it hedges or leaves it floating; a statement that it uses no hedging instrument is a fact, status "sourced". E8: the largest supplier (the related-party note names one), plants and warehouses, the distribution system the company publishes. E3: the staff count is in C3 and the market wage level in A11; add any hiring or cutting plan the company published. End each of D8, E8 and E3 with a sentence starting "Còn lại cho chủ:" naming what is not public (for example "mức đã khóa tỷ giá thực tế", "thời gian giao hàng thật", "kỹ năng đang thiếu"). If nothing at all is public the item is "missing".`)}
+${listed === true ? '' : pick(ids, ['D4', 'D5', 'D6', 'E1', 'E2', 'E3', 'E4', 'E6', 'E7', 'E8'], `- Company that is not listed (it has no annual report): D4, E1, E6, E7 come from the bond-issue disclosures on HNX (hnx.vn: audited statements attached to the issue, loan terms, security, covenants) when the company or its parent issued bonds; E2 and E4 (capacity, plants, permits, waste limits) from the environmental impact assessment or environmental permit and the investment-policy decision; E3 and E8 from the company's own site (careers, dealer network, plants) and from interviews with its leaders in the press ("theo báo <name>, <date>"). If none exists the element is "missing", "summary" names the sources searched, and the owner is asked: never estimate a debt, a commitment or a capacity.`)}
 ${pick(ids, ['E5'], `- E5: only a source from the last 2 years can show current seasons and deadlines; an older annual report is "inferred" with its year named, or "missing".`)}
 Elements:
 ${briefLines(ids)}`;
