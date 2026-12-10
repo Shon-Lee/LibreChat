@@ -135,7 +135,9 @@ export function readWebsiteMeta(raw: unknown): aop.AiWebsiteMeta | null {
     ),
     pagesRead: r.pagesRead.filter((p): p is string => typeof p === 'string'),
     ...(r.sectorId !== undefined ? { sectorId: r.sectorId } : {}),
-    ...(Array.isArray(r.products) ? { products: r.products.filter((p) => typeof p === 'string') } : {}),
+    ...(Array.isArray(r.products)
+      ? { products: r.products.filter((p) => typeof p === 'string') }
+      : {}),
     ...(Array.isArray(r.scaleHints)
       ? {
           scaleHints: r.scaleHints.filter(
@@ -185,8 +187,14 @@ export interface AiMerge {
   ownerProfileFields: aop.OwnerProfileField[];
   /** Short phrases: "45 người", "doanh thu năm trước 28 tỷ", "khách chính là tiệm bánh mì". */
   phrases: string[];
-  before: { profile: Partial<aop.IntakeCompanyProfile>; facts: Partial<Record<aop.FactKey, aop.FactEntry>> };
-  after: { profile: Partial<aop.IntakeCompanyProfile>; facts: Partial<Record<aop.FactKey, aop.FactEntry>> };
+  before: {
+    profile: Partial<aop.IntakeCompanyProfile>;
+    facts: Partial<Record<aop.FactKey, aop.FactEntry>>;
+  };
+  after: {
+    profile: Partial<aop.IntakeCompanyProfile>;
+    facts: Partial<Record<aop.FactKey, aop.FactEntry>>;
+  };
   ownerFieldsBefore: aop.OwnerProfileField[];
 }
 
@@ -259,7 +267,8 @@ export function mergeAiUpdates(
   for (const upd of understood.updates) {
     const key = upd.key;
     if (key === 'sectorId') {
-      const sector = typeof upd.value === 'string' ? aop.SECTORS[upd.value as aop.SectorId] : undefined;
+      const sector =
+        typeof upd.value === 'string' ? aop.SECTORS[upd.value as aop.SectorId] : undefined;
       if (!sector || hasIndustry || aop.sectorForProfile(profile).id === sector.id) {
         continue;
       }
@@ -317,11 +326,14 @@ export function aiUnderstoodLine(phrases: readonly string[]): string {
   if (phrases.length === 0) {
     return '';
   }
-  const list =
-    phrases.length === 1
-      ? phrases[0]
-      : `${phrases.slice(0, -1).join(', ')} và ${phrases[phrases.length - 1]}`;
-  return `Đã hiểu thêm: ${list}.`;
+  return `Đã hiểu thêm: ${joinPhrases(phrases)}.`;
+}
+
+/** "a", "a và b", "a, b và c". */
+function joinPhrases(phrases: readonly string[]): string {
+  return phrases.length === 1
+    ? phrases[0]
+    : `${phrases.slice(0, -1).join(', ')} và ${phrases[phrases.length - 1]}`;
 }
 
 /**
@@ -353,6 +365,149 @@ export function undoAiMerge(state: AiState, merge: AiMerge): AiState & { restore
   );
   const ownerProfileFields = (state.ownerProfileFields ?? []).filter((f) => !added.has(f));
   return { profile, facts, ownerProfileFields, restored };
+}
+
+/** Profile fields a typed line can move; the last three follow the industry. */
+const TURN_PROFILE_FIELDS: ReadonlyArray<keyof aop.IntakeCompanyProfile> = [
+  ...PROFILE_TEXT,
+  'archetype',
+  'unitName',
+  'wcLabel',
+];
+const TURN_FACTS: readonly aop.FactKey[] = ['name', ...NUMBER_FACTS];
+
+const sameProfileValue = (a: unknown, b: unknown): boolean =>
+  typeof a === 'string' && typeof b === 'string' ? sameText(a, b) : a === b;
+
+const sameFactValue = (a: aop.FactEntry | undefined, b: aop.FactEntry | undefined): boolean =>
+  a?.value === b?.value ||
+  (typeof a?.value === 'number' && typeof b?.value === 'number' && sameNumber(a.value, b.value));
+
+const isOwnerField = (field: string): field is aop.OwnerProfileField =>
+  (aop.OWNER_PROFILE_FIELDS as readonly string[]).includes(field);
+
+/** What one typed line did once the model has read it: the state to keep and how to take it back. */
+export interface TurnReading {
+  state: Required<AiState>;
+  /** Before = the state before the line, after = what the line now leaves; for the one undo. */
+  merge: AiMerge;
+  /** The line that replaces the rules' reply. */
+  line: string;
+}
+
+/**
+ * The rules' reading of a typed line is provisional: when the model reads the same line, every
+ * field the rules changed that the model does not confirm with the same value goes back to what it
+ * was before the line, and the model's quoted updates apply. A field changed again since the line
+ * keeps the newer value. Returns null when the model and the rules agree, so nothing is said.
+ */
+export function reconcileRulesTurn(input: {
+  pre: AiState;
+  rules: AiState;
+  latest: AiState;
+  understood: Pick<aop.AiUnderstandResponse, 'intent' | 'updates'>;
+}): TurnReading | null {
+  const { pre, rules, latest, understood } = input;
+  const target = mergeAiUpdates(pre, understood);
+  const preOwner = pre.ownerProfileFields ?? [];
+  const profile: aop.IntakeCompanyProfile = { ...latest.profile };
+  const facts: Record<aop.FactKey, aop.FactEntry> = { ...latest.facts };
+  const owner = new Set<aop.OwnerProfileField>(latest.ownerProfileFields ?? []);
+  let changed = false;
+
+  for (const field of TURN_PROFILE_FIELDS) {
+    const ruled = rules.profile[field];
+    const wanted = target.profile[field];
+    if (latest.profile[field] !== ruled || sameProfileValue(wanted, ruled)) {
+      continue;
+    }
+    (profile as unknown as Record<string, unknown>)[field] = wanted;
+    changed = true;
+    if (isOwnerField(field)) {
+      if (target.ownerProfileFields.includes(field)) {
+        owner.add(field);
+      } else if (!preOwner.includes(field)) {
+        owner.delete(field);
+      }
+    }
+  }
+  for (const key of TURN_FACTS) {
+    const ruled = rules.facts[key];
+    const now = latest.facts[key];
+    const wanted = target.facts[key];
+    if (
+      !sameFactValue(now, ruled) ||
+      now?.source !== ruled?.source ||
+      sameFactValue(wanted, ruled)
+    ) {
+      continue;
+    }
+    // An estimate that moved with another field is derived, not something the line said.
+    if (ruled && wanted && isGuessedFact(ruled) && isGuessedFact(wanted)) {
+      continue;
+    }
+    facts[key] = wanted;
+    changed = true;
+  }
+  if (!changed) {
+    return null;
+  }
+
+  // What the line really changed, measured from before the line, in the order the model read it.
+  const order = (key: string): number => {
+    const i = understood.updates.findIndex((u) => u.key === key);
+    return i < 0 ? understood.updates.length : i;
+  };
+  const before: AiMerge['before'] = { profile: {}, facts: {} };
+  const after: AiMerge['after'] = { profile: {}, facts: {} };
+  const ranked: Array<{ rank: number; text: string }> = [];
+  for (const field of TURN_PROFILE_FIELDS) {
+    if (profile[field] === pre.profile[field]) {
+      continue;
+    }
+    (before.profile as Record<string, unknown>)[field] = pre.profile[field];
+    (after.profile as Record<string, unknown>)[field] = profile[field];
+    if ((PROFILE_TEXT as readonly string[]).includes(field)) {
+      const kept = String(profile[field] ?? '').trim();
+      const read = String(target.profile[field] ?? '').trim();
+      // Name it the way the model wrote it when the two only differ in case.
+      const text = read && sameText(read, kept) ? read : kept;
+      if (text && !sameText(text, String(pre.profile[field] ?? ''))) {
+        ranked.push({ rank: order(field), text: PROFILE_PHRASE[field as ProfileText](text) });
+      }
+    }
+  }
+  for (const key of TURN_FACTS) {
+    if (
+      sameFactValue(facts[key], pre.facts[key]) &&
+      facts[key]?.source === pre.facts[key]?.source
+    ) {
+      continue;
+    }
+    before.facts[key] = pre.facts[key];
+    after.facts[key] = facts[key];
+    const value = facts[key]?.value;
+    if (key !== 'name' && typeof value === 'number' && !sameFactValue(facts[key], pre.facts[key])) {
+      ranked.push({ rank: order(key), text: factPhrase(key, pre.facts[key], value) });
+    }
+  }
+  const phrases = ranked.sort((a, b) => a.rank - b.rank).map((p) => p.text);
+  const ownerProfileFields = Array.from(owner);
+  return {
+    state: { profile, facts, ownerProfileFields },
+    merge: {
+      profile,
+      facts,
+      ownerProfileFields,
+      phrases,
+      before,
+      after,
+      ownerFieldsBefore: preOwner,
+    },
+    line: phrases.length
+      ? `Đã hiểu: ${joinPhrases(phrases)}.`
+      : 'Đọc kỹ lại thì câu này không đổi thông tin nào, nên giữ như trước.',
+  };
 }
 
 // ---------------------------------------------------------------------------

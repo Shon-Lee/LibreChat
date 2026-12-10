@@ -12,6 +12,7 @@ import {
   mergeAiUpdates,
   fetchWithDeadline,
   aiUnderstoodLine,
+  reconcileRulesTurn,
   readingStepIndex,
   buildAdviseContext,
 } from '../aop/ai';
@@ -216,13 +217,98 @@ describe('AI update merge (rules first, AI later, undo)', () => {
     });
     const later = {
       ...merged,
-      facts: { ...merged.facts, staff: { ...merged.facts.staff, value: 50, source: 'Anh/chị nhập' } },
+      facts: {
+        ...merged.facts,
+        staff: { ...merged.facts.staff, value: 50, source: 'Anh/chị nhập' },
+      },
     };
     const back = undoAiMerge(later, merged);
     expect(back.profile.customers).toBe('Đại lý');
     expect(back.facts.staff.value).toBe(50);
     expect(back.ownerProfileFields).not.toContain('customers');
     expect(back.restored).toBe(1);
+  });
+});
+
+describe('a typed line read by the rules, then by the model', () => {
+  const SENTENCE =
+    'Sửa lại: xưởng 45 người, năm rồi bán được tầm hai mươi tám tỷ, khách chính là các nhà máy ô tô';
+  const before = () => {
+    const facts = aop.makeEmptyFacts('Công nợ khách chưa thu', 'chi tiết');
+    facts.name = { ...facts.name, value: 'Cơ khí Minh Hùng', source: 'Anh/chị kể' };
+    facts.staff = { ...facts.staff, value: 30, source: 'Anh/chị kể' };
+    facts.revenue = { ...facts.revenue, value: 9, source: aop.INDUSTRY_ESTIMATE_SOURCE };
+    const profile = {
+      ...tvpIngest(null).profile,
+      name: 'Cơ khí Minh Hùng',
+      industry: 'Cơ khí',
+      products: 'Gia công chi tiết máy',
+      customers: '',
+      location: 'Hải Phòng',
+    } as aop.IntakeCompanyProfile;
+    return { profile, facts, ownerProfileFields: [] as aop.OwnerProfileField[] };
+  };
+  const READ: Pick<aop.AiUnderstandResponse, 'intent' | 'updates'> = {
+    intent: 'correction',
+    updates: [
+      { key: 'staff', value: 45, quote: 'xưởng 45 người' },
+      { key: 'revenue', value: 28, quote: 'hai mươi tám tỷ' },
+      { key: 'customers', value: 'các nhà máy ô tô', quote: 'các nhà máy ô tô' },
+    ],
+  };
+
+  it('puts back what only the rules read and names only what really changed', () => {
+    const pre = before();
+    const rules = { ...aop.parseCorrection(SENTENCE, pre), ownerProfileFields: [] };
+    const reading = reconcileRulesTurn({ pre, rules, latest: rules, understood: READ });
+    expect(reading).not.toBeNull();
+    const { state, line, merge } = reading as NonNullable<typeof reading>;
+    expect(state.profile.industry).toBe('Cơ khí');
+    expect(state.profile.customers?.toLowerCase()).toBe('các nhà máy ô tô');
+    expect(state.facts.staff.value).toBe(45);
+    expect(state.facts.revenue).toMatchObject({ value: 28, source: aop.CORRECTION_SOURCE });
+    // The rules already had the customers right, so they keep the chip the rules gave them.
+    expect(state.ownerProfileFields).toEqual([]);
+    expect(line).toBe(
+      'Đã hiểu: 45 người, doanh thu năm trước 28 tỷ và khách chính là các nhà máy ô tô.',
+    );
+
+    // One undo goes back to before the line, not to what the rules left.
+    const back = undoAiMerge(state, merge);
+    expect(back.profile).toEqual(pre.profile);
+    expect(back.facts.staff.value).toBe(30);
+    expect(back.facts.revenue).toEqual(pre.facts.revenue);
+    expect(back.ownerProfileFields).toEqual([]);
+  });
+
+  it('returns nothing when the model reads the line the way the rules did', () => {
+    const pre = before();
+    const rules = {
+      ...aop.parseCorrection('Sửa lại: xưởng 45 người', pre),
+      ownerProfileFields: [],
+    };
+    expect(rules.facts.staff.value).toBe(45);
+    const reading = reconcileRulesTurn({
+      pre,
+      rules,
+      latest: rules,
+      understood: {
+        intent: 'correction',
+        updates: [{ key: 'staff', value: 45, quote: '45 người' }],
+      },
+    });
+    expect(reading).toBeNull();
+  });
+
+  it('keeps a field the owner changed again after the line', () => {
+    const pre = before();
+    const rules = { ...aop.parseCorrection(SENTENCE, pre), ownerProfileFields: [] };
+    const latest = {
+      ...rules,
+      profile: { ...rules.profile, industry: 'Gia công cơ khí chính xác' },
+    };
+    const reading = reconcileRulesTurn({ pre, rules, latest, understood: READ });
+    expect(reading?.state.profile.industry).toBe('Gia công cơ khí chính xác');
   });
 });
 
@@ -348,40 +434,96 @@ describe('the client with the model behind it', () => {
     expect(screen.queryByText(/Đang đọc trang chủ/)).not.toBeInTheDocument();
   });
 
-  it('applies the rules at once, then adds what the model read with an undo', async () => {
+  /** Story first, its own model call settling with nothing new; returns the next understand call. */
+  async function storyThenNextUnderstand() {
     const understand = deferred<unknown>();
     const calls = mockServer({ '/aop/understand': () => understand.promise });
     renderApp();
     sendFrontDoor('Cơ khí Minh Hùng ở Hải Phòng, gia công chi tiết máy. Xưởng khoảng 30 người.');
     await screen.findByLabelText(STUDIO_INPUT);
     await waitFor(() => expect(calls.some((c) => c.url.endsWith('/aop/understand'))).toBe(true));
-    // The story's own understanding call resolves with nothing new.
     await act(async () => {
       understand.resolve({ intent: 'story', updates: [], source: 'ai' });
     });
+    const next = deferred<unknown>();
+    mockServer({ '/aop/understand': () => next.promise });
+    return next;
+  }
 
-    const second = deferred<unknown>();
-    mockServer({ '/aop/understand': () => second.promise });
-    typeInStudio('Sửa lại: xưởng 45 người, khách chính là các nhà máy ô tô');
-    expect(await screen.findByText(/Đã đổi số nhân sự (từ .+ )?thành 45 người/)).toBeInTheDocument();
+  const CORRECTION =
+    'Sửa lại: xưởng 45 người, năm rồi bán được tầm hai mươi tám tỷ, khách chính là các nhà máy ô tô';
+
+  it('replaces what the rules misread with the model reading, in the same bubble, with one undo', async () => {
+    const second = await storyThenNextUnderstand();
+    typeInStudio(CORRECTION);
+    // The rules answer at once, and misread the middle of the line as the industry.
+    const rulesReply = await screen.findByText(/Bán được tầm hai mươi tám tỷ/, {
+      selector: '.ci-turn-card',
+    });
+    const advisorTurns = () => document.querySelectorAll('.ci-msg-advisor').length;
+    const turnsBefore = advisorTurns();
 
     await act(async () => {
       second.resolve({
         intent: 'correction',
         updates: [
           { key: 'staff', value: 45, quote: 'xưởng 45 người' },
+          { key: 'revenue', value: 28, quote: 'hai mươi tám tỷ' },
           { key: 'customers', value: 'các nhà máy ô tô', quote: 'các nhà máy ô tô' },
-          { key: 'revenue', value: 28, quote: '28 tỷ' },
         ],
         source: 'ai',
       });
     });
-    // Staff and customers were already applied by the rules, so only the new figure is named.
-    expect(await screen.findByText('Đã hiểu thêm: doanh thu năm trước 28 tỷ.')).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        'Đã hiểu: 45 người, doanh thu năm trước 28 tỷ và khách chính là các nhà máy ô tô.',
+      ),
+    ).toBeInTheDocument();
+    // The rules' bubble itself now carries the model's line.
+    expect(rulesReply).toHaveTextContent(/^Đã hiểu: 45 người/);
+    expect(screen.queryByText(/Bán được tầm hai mươi tám tỷ/)).toBeNull();
+    expect(screen.queryByText(/^Đã hiểu thêm/)).toBeNull();
+    expect(advisorTurns()).toBe(turnsBefore);
+    const industry = document.querySelector('[data-item="industry"]') as HTMLElement;
+    expect(industry).toHaveTextContent('Cơ khí');
+    expect(industry).toHaveTextContent('đoán từ lời anh/chị kể');
+    expect(industry).not.toHaveTextContent('Bán được');
 
     fireEvent.click(screen.getByRole('button', { name: 'Hoàn tác phần hiểu thêm này' }));
     expect(await screen.findByText(/^Đã hoàn tác, giữ như trước/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Hoàn tác phần hiểu thêm này' })).toBeNull();
+    expect(screen.queryByText(/^Đã hiểu: /)).toBeNull();
+  });
+
+  it('when the model reads the line the way the rules did, the rules reply stays alone', async () => {
+    const second = await storyThenNextUnderstand();
+    typeInStudio('Sửa lại: xưởng 45 người');
+    const reply = await screen.findByText(/Đã đổi số nhân sự (từ .+ )?thành 45 người/);
+    await act(async () => {
+      second.resolve({
+        intent: 'correction',
+        updates: [{ key: 'staff', value: 45, quote: 'xưởng 45 người' }],
+        source: 'ai',
+      });
+    });
+    expect(reply).toBeInTheDocument();
+    expect(screen.queryByText(/^Đã hiểu/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Hoàn tác phần hiểu thêm này' })).toBeNull();
+  });
+
+  it('when the model is not there, the rules reading stays as it is', async () => {
+    const second = await storyThenNextUnderstand();
+    typeInStudio(CORRECTION);
+    const reply = await screen.findByText(/Đã đổi số nhân sự (từ .+ )?thành 45 người/);
+    await act(async () => {
+      second.resolve({
+        intent: 'correction',
+        updates: [{ key: 'staff', value: 50, quote: '50 người' }],
+        source: 'rules',
+      });
+    });
+    expect(reply).toBeInTheDocument();
+    expect(screen.queryByText(/^Đã hiểu/)).toBeNull();
   });
 
   it('shows the template answer to a why question at once and replaces it with the model answer', async () => {
@@ -395,13 +537,12 @@ describe('the client with the model behind it', () => {
     expect(await screen.findByText(/gồm khấu hao tài sản hiện có/)).toBeInTheDocument();
     const sent = calls.find((c) => c.url.endsWith('/aop/advise'));
     expect(sent?.body.question).toBe('Khấu hao và lãi vay lấy từ đâu ra?');
-    expect(
-      aop.AiAdviseRequestSchema.safeParse(sent?.body).success,
-    ).toBe(true);
+    expect(aop.AiAdviseRequestSchema.safeParse(sent?.body).success).toBe(true);
 
     await act(async () => {
       advise.resolve({
-        answer: 'Khấu hao lấy theo tài sản đang có; lãi vay theo dư nợ. Nên xem tiếp bảng dòng tiền.',
+        answer:
+          'Khấu hao lấy theo tài sản đang có; lãi vay theo dư nợ. Nên xem tiếp bảng dòng tiền.',
         source: 'ai',
       });
     });
@@ -421,7 +562,10 @@ describe('the client with the model behind it', () => {
     expect(screen.queryByText(/Tôi chưa hiểu câu hỏi này/)).not.toBeInTheDocument();
 
     await act(async () => {
-      advise.resolve({ answer: 'Chưa nên, tiền đủ chi còn mỏng. Nên xem tiếp bảng dòng tiền.', source: 'ai' });
+      advise.resolve({
+        answer: 'Chưa nên, tiền đủ chi còn mỏng. Nên xem tiếp bảng dòng tiền.',
+        source: 'ai',
+      });
     });
     expect(await screen.findByText(/Chưa nên, tiền đủ chi còn mỏng/)).toBeInTheDocument();
     expect(screen.queryByText(THINKING_TEXT)).not.toBeInTheDocument();

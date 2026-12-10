@@ -18,10 +18,9 @@ import type {
   EightNumbersInput,
   ScenarioId,
 } from './companyBridge';
-import type { AiMerge, WebsiteRead } from './ai';
+import type { AiMerge, AiState, WebsiteRead } from './ai';
 import {
   ADVISE_TIMEOUT_MS,
-  THINKING_TEXT,
   UNDERSTAND_TIMEOUT_MS,
   WEBSITE_READ_TIMEOUT_MS,
   aiUrl,
@@ -31,6 +30,7 @@ import {
   canReachServer,
   mergeAiUpdates,
   readWebsiteMeta,
+  reconcileRulesTurn,
   fetchWithDeadline,
   aiUnderstoodLine,
   readUnderstanding,
@@ -695,16 +695,19 @@ export function AopGraphProvider({
   }, []);
 
   /**
-   * Asks the model what a typed line says, after the rules already applied what they read. Only
-   * fields the model quotes and reads differently are changed, with one "Đã hiểu thêm" line that
-   * can be undone; when the model and the rules agree nothing is posted.
+   * Asks the model what a typed line says, after the rules already applied what they read. When
+   * the rules answered the line with their own reply (`turn`), that reading is provisional: the
+   * model's reading replaces it field by field and the reply becomes one line naming what really
+   * changed, with one undo back to before the line. Otherwise only fields the model quotes and
+   * reads differently are added, with one "Đã hiểu thêm" line. When the two agree nothing is posted.
    */
   const understandInBackground = useCallback(
     (
       text: string,
-      pre: Pick<aop.IntakeV2SessionState, 'profile' | 'facts'>,
+      pre: Pick<aop.IntakeV2SessionState, 'profile' | 'facts' | 'ownerProfileFields'>,
       artifactId: aop.ArtifactId,
       lastQuestion?: string,
+      turn?: { rules: AiState; replyIdx: number; replyText: string },
     ) => {
       if (!canReachServer() || !text.trim()) {
         return;
@@ -729,14 +732,46 @@ export function AopGraphProvider({
           }
           const latest = bundleRef.current;
           const intake = latest.intakeV2;
-          const merge = mergeAiUpdates(intake, understood);
-          if (merge.phrases.length === 0) {
-            return;
+          let merge: AiMerge;
+          let turns: aop.StudioChatTurn[];
+          let turnIdx: number;
+          if (turn) {
+            const reading = reconcileRulesTurn({
+              pre,
+              rules: turn.rules,
+              latest: intake,
+              understood,
+            });
+            if (!reading) {
+              return;
+            }
+            merge = reading.merge;
+            const reply = intake.studioTurns[turn.replyIdx];
+            if (reply?.role === 'advisor' && reply.text === turn.replyText) {
+              turnIdx = turn.replyIdx;
+              // The reply is rewritten on the new numbers, so it takes their basis afresh.
+              turns = intake.studioTurns.map((t, i) => {
+                if (i !== turnIdx) {
+                  return t;
+                }
+                const { basis: _basis, ...rest } = t;
+                return { ...rest, text: reading.line };
+              });
+            } else {
+              turns = [...intake.studioTurns, { role: 'advisor', artifactId, text: reading.line }];
+              turnIdx = turns.length - 1;
+            }
+          } else {
+            merge = mergeAiUpdates(intake, understood);
+            if (merge.phrases.length === 0) {
+              return;
+            }
+            turns = [
+              ...intake.studioTurns,
+              { role: 'advisor', artifactId, text: aiUnderstoodLine(merge.phrases) },
+            ];
+            turnIdx = turns.length - 1;
           }
-          const turns: aop.StudioChatTurn[] = [
-            ...intake.studioTurns,
-            { role: 'advisor', artifactId, text: aiUnderstoodLine(merge.phrases) },
-          ];
           const nextCompany = aop.buildCompanyFromIntakeFacts(
             merge.profile,
             merge.facts,
@@ -757,7 +792,9 @@ export function AopGraphProvider({
             intake.scenarioId,
             true,
           );
-          setAiUndo({ turnIdx: turns.length - 1, merge });
+          if (merge.phrases.length > 0) {
+            setAiUndo({ turnIdx, merge });
+          }
         },
       );
     },
@@ -839,11 +876,13 @@ export function AopGraphProvider({
     const latest = bundleRef.current;
     const intake = latest.intakeV2;
     const back = undoAiMerge(intake, note.merge);
-    const turns = intake.studioTurns.map((t, i) =>
-      i === note.turnIdx
-        ? { ...t, text: `Đã hoàn tác, giữ như trước: bỏ ${note.merge.phrases.join(', ')}.` }
-        : t,
-    );
+    const turns = intake.studioTurns.map((t, i) => {
+      if (i !== note.turnIdx) {
+        return t;
+      }
+      const { basis: _basis, ...rest } = t;
+      return { ...rest, text: `Đã hoàn tác, giữ như trước: bỏ ${note.merge.phrases.join(', ')}.` };
+    });
     const nextCompany = aop.buildCompanyFromIntakeFacts(
       back.profile,
       back.facts,
@@ -2224,7 +2263,18 @@ export function AopGraphProvider({
           scenarioId,
           true,
         );
-        understandInBackground(trimmed, pre, artifactId, openQuestion);
+        const owners = baseIntake.ownerProfileFields ?? [];
+        understandInBackground(
+          trimmed,
+          { ...pre, ownerProfileFields: owners },
+          artifactId,
+          openQuestion,
+          {
+            rules: { profile: fix.profile, facts: fix.facts, ownerProfileFields: owners },
+            replyIdx: turnsWith(fix.reply).length - 1,
+            replyText: fix.reply,
+          },
+        );
         return;
       }
       const asked = aop.answerQuestion(trimmed, company, evaluated, baseIntake.facts);
@@ -2250,9 +2300,7 @@ export function AopGraphProvider({
             ...baseIntake,
             stage: 'studio',
             isUserSaved: true,
-            studioTurns: aiOn
-              ? [...baseIntake.studioTurns, userTurn]
-              : turnsWith(asked.text),
+            studioTurns: aiOn ? [...baseIntake.studioTurns, userTurn] : turnsWith(asked.text),
           },
           scenarioId,
         );
