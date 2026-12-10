@@ -28,6 +28,8 @@
   --ci-bad-soft: color-mix(in srgb, var(--red, #dc2626) 7%, var(--ci-card));
   --ci-bad-line: color-mix(in srgb, var(--red, #dc2626) 30%, transparent);
   --ci-shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 10px 28px rgb(0 0 0 / 0.05);
+  /* One easing for every studio motion; motion.ts uses the same curve. */
+  --ci-ease: cubic-bezier(0.2, 0, 0, 1);
 }
 
 .cos .ci-root {
@@ -891,20 +893,110 @@
 
 /* ---------- Screens 05..07: studio (chat + standalone artifact) ---------- */
 .cos .ci-studio-workspace {
+  /* The chat width the viewer dragged to (--ci-chat-w, set by Split.tsx) or the default, held
+   * between 280px and 640px and never leaving the document less than 440px. */
+  --ci-chat-default: 312px;
   flex: 1 1 auto;
   min-height: 0;
   display: grid;
-  grid-template-columns: 312px minmax(0, 1fr);
+  grid-template-columns:
+    clamp(
+      280px,
+      var(--ci-chat-w, var(--ci-chat-default)),
+      max(280px, min(640px, calc(100% - 440px)))
+    )
+    0 minmax(0, 1fr);
   overflow: hidden;
 }
 
 .cos .ci-studio-chat {
+  position: relative;
   border-right: 1px solid var(--ci-line);
   background: var(--ci-page);
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+}
+
+/* The line between chat and document: a 12px grip centred on the chat's border, in a 0px track. */
+.cos .ci-split-handle {
+  position: relative;
+  z-index: 3;
+  width: 12px;
+  margin-left: -6px;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+}
+
+.cos .ci-split-handle::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 5px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--ci-ink);
+  opacity: 0;
+  transform: scaleY(0.6);
+  transition:
+    opacity 0.16s var(--ci-ease),
+    transform 0.2s var(--ci-ease);
+}
+
+.cos .ci-split-handle:hover::after {
+  opacity: 0.28;
+  transform: none;
+}
+
+.cos .ci-split-handle:focus-visible::after,
+.cos .ci-split-handle[data-dragging='true']::after {
+  opacity: 0.7;
+  transform: none;
+}
+
+.cos .ci-split-handle:focus-visible {
+  outline: 2px solid var(--ci-ink);
+  outline-offset: -2px;
+}
+
+/* While dragging the page neither selects text nor flickers between cursors. */
+.cos .ci-studio-workspace:has(.ci-split-handle[data-dragging='true']) {
+  cursor: col-resize;
+  user-select: none;
+}
+
+.cos .ci-studio-chat-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Shown when a message arrives below while the reader has scrolled up. */
+.cos .ci-chat-unseen {
+  position: absolute;
+  left: 0;
+  right: 0;
+  width: max-content;
+  margin: 0 auto;
+  bottom: 66px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--ci-line-strong);
+  background: var(--ci-card);
+  color: var(--ci-ink);
+  box-shadow: var(--ci-shadow);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  animation: ci-rise 0.2s var(--ci-ease) backwards;
 }
 
 .cos .ci-studio-chat-hd {
@@ -1274,6 +1366,58 @@
   align-items: center;
   justify-content: space-between;
   gap: 6px;
+}
+
+.cos .ci-sb-brand-row .ci-brand-btn {
+  margin-right: auto;
+}
+
+/* Collapsed (desktop only): a 60px rail of status icons; each title stays for screen readers and
+ * the button's tooltip, and the toggle at the top opens the list again. */
+@media (min-width: 961px) {
+  .cos .ci-art-sidebar[data-collapsed='true'] {
+    width: 60px;
+    flex-basis: 60px;
+  }
+  .cos .ci-art-sidebar[data-collapsed='true'] .ci-sb-top {
+    padding: 12px 8px;
+    align-items: center;
+  }
+  .cos
+    .ci-art-sidebar[data-collapsed='true']
+    :is(
+      .ci-brand-btn,
+      .ci-sb-brand-row > .ci-icon-btn:not(.ci-sb-collapse),
+      .ci-sb-company-box,
+      .ci-sb-group-hd,
+      .ci-sb-tags,
+      .ci-sb-foot
+    ) {
+    display: none;
+  }
+  .cos .ci-art-sidebar[data-collapsed='true'] .ci-sb-scroll {
+    padding: 10px 8px;
+    gap: 10px;
+  }
+  .cos .ci-art-sidebar[data-collapsed='true'] .ci-sb-group + .ci-sb-group {
+    padding-top: 10px;
+    border-top: 1px solid var(--ci-line);
+  }
+  .cos .ci-art-sidebar[data-collapsed='true'] .ci-sb-item {
+    justify-content: center;
+    padding: 7px 0;
+  }
+  .cos .ci-art-sidebar[data-collapsed='true'] .ci-sb-item-main {
+    flex: 0 0 auto;
+  }
+  .cos .ci-art-sidebar[data-collapsed='true'] .ci-sb-item-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
 }
 
 .cos .ci-sb-company-box {
@@ -1739,7 +1883,7 @@
     flex-basis: 232px;
   }
   .cos .ci-studio-workspace {
-    grid-template-columns: 296px minmax(0, 1fr);
+    --ci-chat-default: 296px;
   }
   .cos .ci-intake-workspace {
     grid-template-columns: minmax(0, 1fr) 320px;
@@ -1756,6 +1900,10 @@
   .cos .ci-studio-workspace {
     grid-template-columns: 1fr;
   }
+  .cos .ci-split-handle,
+  .cos .ci-sb-collapse {
+    display: none;
+  }
   .cos .ci-kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1768,6 +1916,183 @@
   .cos .ci-btn,
   .cos .ci-rail-seg {
     transition: none;
+  }
+}
+
+/* ---------- Motion: 120..260 ms, transform and opacity only ---------- */
+@keyframes ci-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes ci-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes ci-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes ci-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+/* A figure the last change of numbers moved: a tint that comes and fades, longer than the
+ * entrances so the eye can find it, still opacity only. */
+@keyframes ci-flash {
+  0% {
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* A screen of the flow (front door, questions, studio) arrives with a short fade. */
+.cos .ci-root {
+  animation: ci-fade 0.22s var(--ci-ease) backwards;
+}
+
+/* Messages and the question box enter with a fade and a 6px rise when they mount. */
+.cos
+  .ci-studio-chat-list
+  > :is(
+    .ci-msg-advisor,
+    .ci-msg-user,
+    .ci-question-box,
+    .ci-next,
+    .ci-chot,
+    .ci-chot-note,
+    .ci-change-answer,
+    .rs-progress
+  ) {
+  animation: ci-rise 0.22s var(--ci-ease) backwards;
+}
+
+/* The model's answer replacing the rule answer: the card fades back in, its blocks one by one. */
+.cos .ci-turn-card[data-reveal='true'] {
+  animation: ci-fade 0.18s var(--ci-ease) backwards;
+}
+
+.cos .ci-turn-card[data-reveal='true'] .ci-answer > * {
+  animation: ci-rise 0.22s var(--ci-ease) backwards;
+}
+
+.cos .ci-turn-card[data-reveal='true'] .ci-answer > :nth-child(2) {
+  animation-delay: 60ms;
+}
+
+.cos .ci-turn-card[data-reveal='true'] .ci-answer > :nth-child(3) {
+  animation-delay: 120ms;
+}
+
+.cos .ci-turn-card[data-reveal='true'] .ci-answer > :nth-child(n + 4) {
+  animation-delay: 180ms;
+}
+
+/* An answer on numbers that have since changed dims in step with the figures lighting up. */
+.cos .ci-msg-advisor .ci-turn-card {
+  transition: opacity 0.24s var(--ci-ease);
+}
+
+/* While the model thinks, three bars about the height of an answer hold its place. */
+.cos .ci-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 10px;
+}
+
+.cos .ci-skeleton > span {
+  display: block;
+  height: 9px;
+  border-radius: 5px;
+  background: var(--ci-well);
+  animation: ci-pulse 1.2s ease-in-out infinite;
+}
+
+.cos .ci-skeleton > span:nth-child(2) {
+  width: 86%;
+  animation-delay: 0.15s;
+}
+
+.cos .ci-skeleton > span:nth-child(3) {
+  width: 58%;
+  animation-delay: 0.3s;
+}
+
+.cos .ci-stage-body [data-flash] {
+  position: relative;
+}
+
+.cos .ci-stage-body [data-flash]::after {
+  content: '';
+  position: absolute;
+  inset: -2px -4px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--amber, #d97706) 22%, transparent);
+  pointer-events: none;
+  animation: ci-flash 0.9s var(--ci-ease) forwards;
+}
+
+/* Press feedback: a small scale on the press, back on release. */
+.cos :is(.ci-btn, .ci-chip-btn, .ci-seg-btn, .ci-sb-item, .ci-sb-foot-btn, .ci-icon-btn) {
+  transition-property: background, border-color, color, transform;
+  transition-duration: 0.12s;
+  transition-timing-function: var(--ci-ease);
+}
+
+.cos :is(.ci-btn, .ci-chip-btn, .ci-seg-btn, .ci-sb-foot-btn):active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.cos :is(.ci-sb-item, .ci-icon-btn):active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+/* A step or a document that turns done draws its check with a short pop. */
+.cos .rs-checklist li[data-state='done'] .rs-check-icon,
+.cos .ci-sb-ico-done {
+  animation: ci-pop 0.24s var(--ci-ease) backwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cos .ci-root,
+  .cos .ci-root *,
+  .cos .ci-art-sidebar,
+  .cos .ci-art-sidebar * {
+    animation: none !important;
+    transition-duration: 0s !important;
+  }
+  .cos :is(.ci-btn, .ci-chip-btn, .ci-seg-btn, .ci-sb-item, .ci-sb-foot-btn, .ci-icon-btn):active {
+    transform: none;
   }
 }
 

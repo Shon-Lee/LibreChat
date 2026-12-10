@@ -276,6 +276,31 @@ describe('CEO OS Chat-First Intake v2 & 11 Standalone Artifacts Studio (Client)'
     expect(sidebar.querySelector('[data-status="confirmed"]')).toBeNull();
   });
 
+  it('collapses the document list to icons and keeps it so, with a resizable line between chat and document', async () => {
+    const { unmount } = renderIntakeApp();
+    fireEvent.click(screen.getByRole('button', { name: /^baobiphuan\.vn$/i }));
+    const sidebar = await screen.findByLabelText(SIDEBAR);
+    expect(sidebar).not.toHaveAttribute('data-collapsed');
+
+    const collapse = screen.getByRole('button', { name: 'Thu gọn danh sách tài liệu' });
+    expect(collapse).toHaveAttribute('aria-expanded', 'true');
+    expect(collapse).toHaveAttribute('aria-controls', sidebar.id);
+    fireEvent.click(collapse);
+    expect(sidebar).toHaveAttribute('data-collapsed', 'true');
+    const expand = screen.getByRole('button', { name: 'Mở rộng danh sách tài liệu' });
+    expect(expand).toHaveAttribute('aria-expanded', 'false');
+    // Every document stays one click away while collapsed
+    expect(within(sidebar).getByRole('button', { name: /6\. Tiền mặt và lãi lỗ/i })).toBeVisible();
+
+    const handle = screen.getByRole('separator', { name: 'Độ rộng khung Quân sư' });
+    expect(handle).toHaveAttribute('aria-controls', 'ci-studio-chat');
+    expect(document.getElementById('ci-studio-chat')).toHaveClass('ci-studio-chat');
+
+    unmount();
+    renderIntakeApp();
+    expect(await screen.findByLabelText(SIDEBAR)).toHaveAttribute('data-collapsed', 'true');
+  });
+
   it('does not send the front door while Telex is still composing, only on a plain Enter', async () => {
     renderIntakeApp();
     const composer = screen.getByLabelText('Dán website, gửi file, hoặc kể về công ty anh/chị');

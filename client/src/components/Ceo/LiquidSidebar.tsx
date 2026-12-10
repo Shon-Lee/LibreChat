@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useAtom } from 'jotai';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { foldVietnamese, resolveCeoCompanyFinancials, aop } from 'librechat-data-provider';
 import {
@@ -30,6 +31,8 @@ import { ESTIMATE_CHIP_LABEL, adviseDoc, countEstimatedFacts } from './intake/do
 import { useCeoDocsQuery, useCeoThreadsQuery } from '~/data-provider';
 import { CEO_PRODUCT_NAME, chatPath, PLAN_PATHS } from './paths';
 import { INDUSTRY_SHORT, formatDate } from './format';
+import { studioNavCollapsedAtom } from './intake/layout';
+import { enter } from './intake/motion';
 import { useResetGuard } from './intake/ResetGuard';
 import { useOptionalAopGraph } from './aop';
 import { useLocalize } from '~/hooks';
@@ -137,6 +140,9 @@ function ArtifactProgressSidebar({
     previousVersion,
   } = aopCtx;
   const reset = useResetGuard({ companyName: aopCompany.name, intakeV2, previousVersion });
+  const [collapsed, setCollapsed] = useAtom(studioNavCollapsedAtom);
+  const asideRef = useRef<HTMLElement>(null);
+  const navLabel = collapsed ? 'Mở rộng danh sách tài liệu' : 'Thu gọn danh sách tài liệu';
   const doneCount = aop.countConfirmedArtifacts(intakeV2.artifacts);
   const estimatedFacts = countEstimatedFacts(intakeV2.facts);
 
@@ -233,11 +239,33 @@ function ArtifactProgressSidebar({
 
   return (
     <aside
+      id="ci-art-sidebar"
+      ref={asideRef}
       className="ci-art-sidebar"
+      data-collapsed={collapsed ? 'true' : undefined}
       aria-label={`Danh sách ${aop.TOTAL_ARTIFACTS} tài liệu, mở tài liệu nào cũng được`}
     >
       <div className="ci-sb-top">
         <div className="ci-sb-brand-row">
+          <button
+            type="button"
+            className="ci-icon-btn ci-sb-collapse"
+            data-nav-collapse=""
+            aria-expanded={!collapsed}
+            aria-controls="ci-art-sidebar"
+            aria-label={navLabel}
+            title={navLabel}
+            onClick={() => {
+              setCollapsed(!collapsed);
+              enter(asideRef.current, { y: 0, from: 0.35, duration: 180 });
+            }}
+          >
+            {collapsed ? (
+              <PanelLeftOpen size={15} aria-hidden="true" />
+            ) : (
+              <PanelLeftClose size={15} aria-hidden="true" />
+            )}
+          </button>
           <button type="button" className="ci-brand-btn" onClick={() => openReturningHome(false)}>
             <span className="ci-brand-mark">S</span>
             <span>{CEO_PRODUCT_NAME}</span>
