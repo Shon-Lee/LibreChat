@@ -1,4 +1,9 @@
 /**
+ * Opt-in live retry of one group on a saved dossier, no full run (about 40k tokens for synthesis):
+ * `LIVE_RESEARCH_URL=https://binhminhplastic.com.vn LIVE_RETRY=synthesis npx jest src/ceo/research/__tests__/live.spec.ts`.
+ * Loads .audit/research/<host>.json, seeds a finished job from it and runs only that group through the real partial-retry path.
+ * The result goes to .audit/research/<host>.retry-<group>.json; the saved dossier is not overwritten.
+ *
  * Opt-in live run against the real provider: `LIVE_RESEARCH_URL=https://hoaphat.com.vn npx jest src/ceo/research/__tests__/live.spec.ts`.
  * Reads the provider settings from deploy/cloudflare/.dev.vars (never printed) and writes the dossier to .audit/research/<host>.json.
  */
@@ -14,6 +19,7 @@ import { createMemoryResearchStore } from '../store';
 import { readSiteSeed } from '../seed';
 
 const target = process.env.LIVE_RESEARCH_URL;
+const retryGroup = aop.RESEARCH_RETRY_GROUPS.find((g) => g === process.env.LIVE_RETRY);
 const root = path.resolve(__dirname, '../../../../../..');
 
 function readVars(): Record<string, string> {
@@ -27,7 +33,7 @@ function readVars(): Record<string, string> {
   return out;
 }
 
-(target ? describe : describe.skip)('live research', () => {
+(target && !retryGroup ? describe : describe.skip)('live research', () => {
   it(`researches ${target}`, async () => {
     const env = { ...readVars(), ...(process.env as Record<string, string>) };
     const real = createResearchClientFromEnv(env);
@@ -69,4 +75,80 @@ function readVars(): Record<string, string> {
     console.log(JSON.stringify({ host, wall, last: last?.type, stats, perGroup, failures: dossier?.failures, openQuestions: dossier?.openQuestions.length }, null, 1));
     expect(last?.type).toBe('done');
   }, 340_000);
+});
+
+(target && retryGroup ? describe : describe.skip)('live retry', () => {
+  it(`reruns ${retryGroup} for ${target} from the saved dossier`, async () => {
+    const env = { ...readVars(), ...(process.env as Record<string, string>) };
+    const real = createResearchClientFromEnv(env);
+    if (!real) throw new Error('no provider configured');
+    const host = normalizeHost(target as string);
+    const file = path.join(root, '.audit/research', `${host}.json`);
+    const saved = JSON.parse(fs.readFileSync(file, 'utf8')) as { dossier: aop.Dossier | null };
+    const dossier = saved.dossier;
+    if (!dossier) throw new Error('saved file has no dossier');
+
+    const stats = { calls: 0, failed: 0, input: 0, output: 0, byCall: [] as string[] };
+    const client: ResearchClient = {
+      async search(o) {
+        const t0 = Date.now();
+        const label = o.input.match(/SECTION: ([a-z ]+)/)?.[1]?.trim().slice(0, 24) ?? 'synthesis';
+        try {
+          const r = await real.search(o);
+          stats.calls += 1;
+          stats.input += r.usage?.input ?? 0;
+          stats.output += r.usage?.output ?? 0;
+          stats.byCall.push(`${label} ${((Date.now() - t0) / 1000).toFixed(0)}s in=${r.usage?.input ?? 0} out=${r.usage?.output ?? 0} urls=${r.observedUrls.length}`);
+          return r;
+        } catch (e) {
+          stats.failed += 1;
+          stats.byCall.push(`${label} FAILED ${((Date.now() - t0) / 1000).toFixed(0)}s ${(e as Error).name}`);
+          throw e;
+        }
+      },
+    };
+    const scope = { userId: 'live', companyId: 'live' };
+    const store = createMemoryResearchStore();
+    const now = Date.now();
+    await store.saveJob({
+      id: 'saved-run',
+      ...scope,
+      host,
+      status: 'done',
+      request: { url: target as string },
+      seed: { companyName: dossier.companyName, industryLabel: dossier.industry.label, archetype: dossier.industry.archetype, products: [], pagesRead: [], summary: '' },
+      steps: [],
+      items: structuredClone(dossier.items),
+      failures: structuredClone(dossier.failures),
+      sectionsDone: [...aop.RESEARCH_RETRY_GROUPS],
+      cached: { ...dossier.cached },
+      companyMeta: { name: dossier.companyName, industryLabel: dossier.industry.label, archetype: dossier.industry.archetype },
+      dossier,
+      createdAt: now - 60_000,
+      updatedAt: now - 60_000,
+      leaseUntil: 0,
+    });
+    const events: ResearchEvent[] = [];
+    const t0 = Date.now();
+    await startResearch({ client, store }, scope, { url: target as string, retry: [retryGroup as aop.ResearchRetryGroup] }, (e) => events.push(e));
+    const wall = (Date.now() - t0) / 1000;
+    const last = events.at(-1);
+    const after = last?.type === 'done' ? last.dossier : null;
+    fs.writeFileSync(path.join(root, '.audit/research', `${host}.retry-${retryGroup}.json`), JSON.stringify({ wallSeconds: wall, stats, last, dossier: after }, null, 2));
+    const pick = (id: string) => after?.items.find((i) => i.elementId === id);
+    const f4 = pick('F4');
+    const summary = {
+      host,
+      group: retryGroup,
+      wall,
+      stats,
+      failures: after?.failures,
+      F1: { status: pick('F1')?.status, basis: pick('F1')?.basis },
+      F4: (f4?.entries ?? [])
+        .filter((e): e is aop.OptionEntry => e.kind === 'option')
+        .map((e) => ({ direction: e.direction, directionKind: e.directionKind, option: e.option, basis: e.basis })),
+    };
+    console.log(JSON.stringify(summary, null, 1));
+    expect(last?.type).toBe('done');
+  }, 400_000);
 });

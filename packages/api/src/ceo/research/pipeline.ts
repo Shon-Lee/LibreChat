@@ -1,10 +1,10 @@
 import { aop, foldVietnamese } from 'librechat-data-provider';
 import type { CompanyMeta, ResearchJob, ResearchStore, SiteSeed } from './store';
-import type { NormalizedSection } from './normalize';
+import type { NormalizedSection, RejectRule, Rejection } from './normalize';
 import type { ResearchTuning } from './tuning';
 import type { ResearchClient, ResearchProgress } from './client';
 import type { SectionKey } from './elements';
-import { SECTION_LABELS, companyPrompt, digestItems, industryPrompt, macroPrompt, regulationPrompt, synthesisPrompt } from './prompts';
+import { SECTION_LABELS, companyPrompt, digestItems, industryPrompt, macroPrompt, regulationPrompt, rejectionNote, synthesisPrompt } from './prompts';
 import { ObservedUrls, mergeAddendum, normalizeSection } from './normalize';
 import { ADDENDUM_ELEMENTS, SECTION_SLICES } from './elements';
 import type { SelfIdentity } from './compete';
@@ -21,6 +21,8 @@ const HEARTBEAT_MS = 20_000;
 const DEFAULT_CALL_MS = 170_000;
 const DEFAULT_TOTAL_MS = 300_000;
 const MIN_RETRY_MS = 25_000;
+/** Thời gian chừa riêng cho lượt tổng hợp: các lượt tìm trước dùng hết ngân sách thì tổng hợp vẫn có một lượt đầy đủ và một lần thử lại. */
+const SYNTHESIS_RESERVE_MS = 240_000;
 /** Danh sách đối thủ B10 cần ít nhất ngần này tên khác công ty; thiếu thì chạy thêm một lượt theo công ty. */
 const MIN_COMPETITORS = 3;
 
@@ -282,7 +284,10 @@ export async function executeJob(deps: ResearchDeps, job: ResearchJob, emit: Res
     }
     if (!job.sectionsDone.includes('synthesis')) {
       const haveBase = job.items.some((i) => i.status !== 'missing' && (i.elementId.startsWith('C') || i.elementId.startsWith('B')));
-      if (haveBase) await runSection(deps, state, 'synthesis', now(), step, land);
+      if (haveBase) {
+        state.deadline = Math.max(state.deadline, Date.now() + SYNTHESIS_RESERVE_MS);
+        await runSection(deps, state, 'synthesis', now(), step, land);
+      }
       else {
         const message = 'Chưa đủ dữ kiện về công ty và ngành để soạn tầm nhìn và hướng đi.';
         job.failures.push({ group: 'synthesis', message, elementIds: groupIds('synthesis') });
@@ -516,39 +521,120 @@ async function attempt(
       input = synthesisPrompt(now, job.host, seed, digest, lean, ids);
   }
   const callMs = deps.callTimeoutMs ?? DEFAULT_CALL_MS;
+  const synthesis = key === 'synthesis';
+  // Lượt tổng hợp mà F1 hay F4 bị loại: giữ kết quả lần đầu để ghép với lần thử lại, và nếu lần hai hỏng thì vẫn còn phần đã đạt.
+  let first: NormalizedSection | null = null;
+  let askIds = ids;
   for (let tryNo = 0; tryNo < 2; tryNo++) {
     const left = state.deadline - Date.now();
-    if (tryNo > 0 && left < MIN_RETRY_MS) return null;
+    if (tryNo > 0 && left < MIN_RETRY_MS) return first ? settleRetry(first) : null;
     try {
       const call = await client.search({
         input,
         timeoutMs: Math.max(5_000, Math.min(callMs, left)),
-        effort: key === 'synthesis' ? 'medium' : 'low',
+        effort: synthesis ? 'medium' : 'low',
         onProgress: (progress) => state.live(key, progress),
       });
       const observed = new ObservedUrls(call.observedUrls);
-      if (key === 'synthesis') observed.add(job.items.flatMap((i) => (i.sources ?? []).map((s) => s.url)));
+      if (synthesis) observed.add(job.items.flatMap((i) => (i.sources ?? []).map((s) => s.url)));
       const result = normalizeSection(call.text, {
-        allowed: ids,
+        allowed: askIds,
         observed,
-        suggestOnly: key === 'synthesis' ? ['D1', 'F1'] : [],
+        suggestOnly: synthesis ? ['D1', 'F1'] : [],
         now,
         host: job.host,
       });
-      if (key === 'synthesis') groundSynthesis(result, digest, job.items);
-      if (result.stats.accepted === 0) throw new CeoAiError('CEO_AI_INVALID', 'no usable item');
-      return result;
+      if (synthesis) {
+        groundSynthesis(result, digest, job.items);
+        noteAbsent(result, askIds);
+      }
+      logRejected(key, result, tryNo + 1);
+      if (result.stats.accepted === 0 && !first) throw new CeoAiError('CEO_AI_INVALID', 'no usable item');
+      const merged = first ? mergeRetry(first, result, askIds) : result;
+      const bad = synthesis ? retryIdsOf(merged, ids) : [];
+      if (!bad.length || tryNo > 0) return synthesis ? settleRetry(merged) : merged;
+      // Bị loại vì quy tắc, không phải vì lỗi mạng: hỏi lại một lần, nêu rõ quy tắc nào hỏng.
+      first = merged;
+      askIds = bad;
+      input = synthesisPrompt(now, job.host, seed, digest, lean, bad, rejectionNote(merged.rejected.filter((r) => bad.includes(r.elementId))));
     } catch (error) {
-      if (!(error instanceof Error)) return null;
+      if (!(error instanceof Error)) return first ? settleRetry(first) : null;
       if (/http (400|401|402|403|404)/.test(error.message)) {
         // Lỗi khóa, hạn mức hay yêu cầu sai: thử lại lần hai cũng cho kết quả đó.
         console.error(JSON.stringify({ level: 'warn', msg: 'research section refused', section: key, detail: error.message.slice(0, 80) }));
-        return null;
+        return first ? settleRetry(first) : null;
       }
       console.error(JSON.stringify({ level: 'warn', msg: 'research section failed', section: key, attempt: tryNo + 1, name: error.name, code: (error as CeoAiError).code, detail: error instanceof CeoAiError ? error.message.slice(0, 80) : undefined }));
+      if (first) return settleRetry(first);
     }
   }
   return null;
+}
+
+/** Mục tổng hợp mà mất thì phần tầm nhìn và hướng đi không còn dùng được. */
+const RETRY_ON_REJECT: readonly aop.ElementId[] = ['F4', 'F1'];
+
+/** Mục mô hình không trả về cũng là một lần bị loại: ghi `absent` để hỏi lại. */
+function noteAbsent(result: NormalizedSection, asked: readonly aop.ElementId[]): void {
+  for (const id of asked) {
+    if (!RETRY_ON_REJECT.includes(id)) continue;
+    const there = result.items.some((i) => i.elementId === id);
+    if (!there && !result.invalid.includes(id) && !result.rejected.some((r) => r.elementId === id)) result.rejected.push({ elementId: id, rule: 'absent' });
+  }
+}
+
+/** Chỉ ghi nhật ký, không loại mục: F4 còn một hướng dùng được thì giữ, không tốn thêm một lượt gọi. */
+const SOFT_RULES: readonly RejectRule[] = ['too_few_directions'];
+const hard = (r: Rejection): boolean => !SOFT_RULES.includes(r.rule);
+
+/** F1 hay F4 của lượt này bị loại vì một quy tắc cứng. */
+function retryIdsOf(result: NormalizedSection, ids: readonly aop.ElementId[]): aop.ElementId[] {
+  return RETRY_ON_REJECT.filter((id) => ids.includes(id) && result.rejected.some((r) => r.elementId === id && hard(r)));
+}
+
+/** Ghép lần thử lại vào lần đầu: với mỗi mục hỏi lại, lấy bản lần hai nếu dùng được và không kém bản lần đầu. */
+function mergeRetry(first: NormalizedSection, second: NormalizedSection, asked: readonly aop.ElementId[]): NormalizedSection {
+  const items = first.items.filter((i) => !asked.includes(i.elementId));
+  const invalid = first.invalid.filter((id) => !asked.includes(id));
+  const rejected = first.rejected.filter((r) => !asked.includes(r.elementId));
+  for (const id of asked) {
+    const before = first.items.find((i) => i.elementId === id);
+    const after = second.items.find((i) => i.elementId === id);
+    const usable = (i: aop.DossierItem | undefined): i is aop.DossierItem => !!i && i.status !== 'missing';
+    const afterClean = !second.rejected.some((r) => r.elementId === id && hard(r));
+    const pickAfter = usable(after) && afterClean && (!usable(before) || (after.entries?.length ?? 0) >= (before.entries?.length ?? 0));
+    const chosen = pickAfter ? after : usable(before) ? before : (after ?? before);
+    if (chosen) items.push(chosen);
+    const why = second.rejected.filter((r) => r.elementId === id);
+    if (pickAfter) rejected.push(...why.filter((r) => !hard(r)));
+    else rejected.push(...(why.length ? why : first.rejected.filter((r) => r.elementId === id)));
+    if (!usable(chosen) && (second.invalid.includes(id) || first.invalid.includes(id) || !chosen)) invalid.push(id);
+  }
+  items.sort(elementOrder);
+  return { ...first, items, invalid: [...new Set(invalid)], rejected, stats: { ...first.stats, accepted: items.length } };
+}
+
+/**
+ * Lần cuối, F1 hay F4 vẫn bị loại: không đặt gì thay vào. Dòng đã hạ thành `missing` được bỏ để hồ sơ ghi
+ * "chưa đọc được, thử lại"; F4 còn một hướng dùng được thì giữ.
+ */
+function settleRetry(result: NormalizedSection): NormalizedSection {
+  const items = [...result.items];
+  const invalid = [...result.invalid];
+  for (const id of RETRY_ON_REJECT) {
+    const hit = result.rejected.filter((r) => r.elementId === id && hard(r));
+    if (!hit.length) continue;
+    const at = items.findIndex((i) => i.elementId === id);
+    const dead = at < 0 || items[at].status === 'missing';
+    if (at >= 0 && dead) items.splice(at, 1);
+    if (dead && !invalid.includes(id)) invalid.push(id);
+  }
+  return { ...result, items, invalid, stats: { ...result.stats, accepted: items.length } };
+}
+
+/** Một dòng nhật ký cho mỗi mục bị loại: mã mục, quy tắc, lần thử; không có chữ hay số của mục. */
+function logRejected(section: SectionKey, result: NormalizedSection, attempt: number): void {
+  for (const r of result.rejected) console.error(JSON.stringify({ level: 'warn', msg: 'research item rejected', section, elementId: r.elementId, rule: r.rule, attempt }));
 }
 
 async function finishError(

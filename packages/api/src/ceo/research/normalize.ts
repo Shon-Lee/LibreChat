@@ -210,8 +210,32 @@ export interface NormalizeStats {
   downgraded: number;
 }
 
+/** Quy tắc đã loại một mục; mã ổn định để ghi nhật ký và để nhắc mô hình ở lần thử lại, không chứa nội dung. */
+export const REJECT_RULES = [
+  'shape',
+  'no_source',
+  'no_basis',
+  'no_mitigation',
+  'no_direction_kind',
+  'unknown_basis',
+  'missing_option',
+  'duplicate_kind',
+  'too_few_directions',
+  'too_few_rules',
+  'no_watch_figure',
+  'absent',
+] as const;
+export type RejectRule = (typeof REJECT_RULES)[number];
+
+export interface Rejection {
+  elementId: aop.ElementId;
+  rule: RejectRule;
+}
+
 export interface NormalizedSection {
   items: aop.DossierItem[];
+  /** Mục bị loại hay hạ xuống `missing`, kèm quy tắc; để ghi nhật ký và thử lại có lý do. */
+  rejected: Rejection[];
   /** Yếu tố thuộc lượt này mà mô hình trả về sai dạng nên bị bỏ: chưa đọc được, không phải không tìm thấy. */
   invalid: aop.ElementId[];
   stats: NormalizeStats;
@@ -244,6 +268,7 @@ export function normalizeSection(rawText: string, options: NormalizeOptions): No
   const seen = new Set<string>();
   const items: aop.DossierItem[] = [];
   const invalid: aop.ElementId[] = [];
+  const rejected: Rejection[] = [];
   const stats: NormalizeStats = { accepted: 0, aged: 0, noMitigation: 0, dropped: 0, downgraded: 0 };
   const now = options.now ?? new Date();
   for (const entry of list) {
@@ -265,6 +290,7 @@ export function normalizeSection(rawText: string, options: NormalizeOptions): No
       if (before > 0 && entries.length === 0) {
         stats.dropped += 1;
         invalid.push(id);
+        rejected.push({ elementId: id, rule: 'no_mitigation' });
         continue;
       }
     }
@@ -278,9 +304,11 @@ export function normalizeSection(rawText: string, options: NormalizeOptions): No
     if (status === 'sourced' && sources.length === 0) {
       // Tự nhận có nguồn mà không đối chiếu được: không giữ lại chữ hay số nào của dòng đó.
       stats.downgraded += 1;
+      rejected.push({ elementId: id, rule: 'no_source' });
       item = { ...base, status: 'missing', summary: NO_SOURCE_NOTE };
     } else if (status === 'inferred' && basis.length === 0) {
       stats.downgraded += 1;
+      rejected.push({ elementId: id, rule: 'no_basis' });
       item = { ...base, status: 'missing', summary: NO_SOURCE_NOTE };
     } else if (status === 'missing') {
       item = { ...base, status: 'missing' };
@@ -307,13 +335,14 @@ export function normalizeSection(rawText: string, options: NormalizeOptions): No
     if (!aop.DossierItemSchema.safeParse(item).success) {
       stats.dropped += 1;
       invalid.push(id);
+      rejected.push({ elementId: id, rule: 'shape' });
       continue;
     }
     seen.add(id);
     items.push(item);
     stats.accepted += 1;
   }
-  return { items, invalid, stats, extra };
+  return { items, rejected, invalid, stats, extra };
 }
 
 export class SectionShapeError extends Error {

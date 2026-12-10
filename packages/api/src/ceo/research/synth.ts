@@ -1,5 +1,5 @@
 import { aop } from 'librechat-data-provider';
-import type { NormalizedSection } from './normalize';
+import type { NormalizedSection, RejectRule } from './normalize';
 import { numbersGrounded } from './normalize';
 
 export const MIN_RULES = 5;
@@ -17,7 +17,8 @@ export function numberedRules(text: string): string[] {
     .filter((l) => /^\d{1,2}\s*[.)]\s*\S/.test(l));
 }
 
-function replaceItem(result: NormalizedSection, id: aop.ElementId, next: aop.DossierItem | null): void {
+function replaceItem(result: NormalizedSection, id: aop.ElementId, next: aop.DossierItem | null, rule?: RejectRule): void {
+  if (rule) result.rejected.push({ elementId: id, rule });
   const at = result.items.findIndex((i) => i.elementId === id);
   if (at < 0) return;
   if (next) {
@@ -39,7 +40,7 @@ function groundRules(result: NormalizedSection): void {
   if (!item || item.status === 'missing') return;
   const rules = numberedRules(item.summary);
   if (rules.length < MIN_RULES) {
-    replaceItem(result, 'G5', null);
+    replaceItem(result, 'G5', null, 'too_few_rules');
     return;
   }
   if (rules.length <= MAX_RULES) return;
@@ -53,10 +54,18 @@ function groundDirections(result: NormalizedSection, known: ReadonlySet<aop.Elem
   const item = result.items.find((i) => i.elementId === 'F4');
   if (!item || item.status === 'missing') return;
   const byDirection = new Map<string, aop.OptionEntry[]>();
+  const why = new Set<RejectRule>();
   for (const e of item.entries ?? []) {
-    if (e.kind !== 'option' || !e.directionKind || !aop.DIRECTION_KINDS.includes(e.directionKind)) continue;
+    if (e.kind !== 'option') continue;
+    if (!e.directionKind || !aop.DIRECTION_KINDS.includes(e.directionKind)) {
+      why.add('no_direction_kind');
+      continue;
+    }
     const grounded = (e.basis ?? []).filter((id) => known.has(id));
-    if (grounded.length === 0) continue;
+    if (grounded.length === 0) {
+      why.add('unknown_basis');
+      continue;
+    }
     const list = byDirection.get(e.direction) ?? [];
     list.push({ ...e, basis: grounded });
     byDirection.set(e.direction, list);
@@ -67,9 +76,16 @@ function groundDirections(result: NormalizedSection, known: ReadonlySet<aop.Elem
   for (const options of byDirection.values()) {
     const have = new Set(options.map((o) => o.option));
     const kind = options[0].directionKind;
-    if (!kind || !(['0', 'A', 'B'] as const).every((o) => have.has(o)) || directions >= MAX_DIRECTIONS) continue;
+    if (!kind || !(['0', 'A', 'B'] as const).every((o) => have.has(o))) {
+      why.add('missing_option');
+      continue;
+    }
+    if (directions >= MAX_DIRECTIONS) continue;
     // Một loại hướng đi chỉ một lần: hai hướng "xuất khẩu" là một hướng viết hai lần.
-    if (kinds.has(kind)) continue;
+    if (kinds.has(kind)) {
+      why.add('duplicate_kind');
+      continue;
+    }
     kinds.add(kind);
     directions += 1;
     for (const o of ['0', 'A', 'B'] as const) {
@@ -78,9 +94,14 @@ function groundDirections(result: NormalizedSection, known: ReadonlySet<aop.Elem
     }
   }
   if (kept.length === 0) {
-    replaceItem(result, 'F4', null);
+    // Mục không có một hướng nào dùng được: ghi quy tắc đầu tiên đã gặp (hoặc `shape` khi mô hình không đưa phương án nào).
+    const rule: RejectRule = [...why][0] ?? 'shape';
+    why.forEach((r) => r !== rule && result.rejected.push({ elementId: 'F4', rule: r }));
+    replaceItem(result, 'F4', null, rule);
     return;
   }
+  // Còn một hướng thì giữ, nhưng ghi lại để lần sau xin đủ 2 hướng.
+  if (directions < 2) result.rejected.push({ elementId: 'F4', rule: 'too_few_directions' });
   const basis = [...new Set(kept.flatMap((e) => e.basis ?? []))];
   replaceItem(result, 'F4', { ...item, entries: kept, basis: [...new Set([...(item.basis ?? []), ...basis])].slice(0, 20) });
 }
@@ -102,7 +123,7 @@ function groundWatch(result: NormalizedSection, digest: string): void {
   if (!item || item.status === 'missing') return;
   const figures = (item.figures ?? []).filter((f) => f.value !== undefined && numbersGrounded(String(f.value), digest));
   if (figures.length === 0 || !item.sources?.length) {
-    replaceItem(result, 'G7', { elementId: 'G7', status: 'missing', summary: MISSING_G7 });
+    replaceItem(result, 'G7', { elementId: 'G7', status: 'missing', summary: MISSING_G7 }, 'no_watch_figure');
     result.stats.downgraded += 1;
     return;
   }

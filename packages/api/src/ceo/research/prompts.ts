@@ -1,6 +1,7 @@
 import { aop } from 'librechat-data-provider';
 import type { SectionKey } from './elements';
 import type { SiteSeed } from './store';
+import type { RejectRule, Rejection } from './normalize';
 import { ELEMENT_BRIEFS, SECTION_ELEMENTS, briefLines } from './elements';
 
 type ElementId = aop.ElementId;
@@ -150,6 +151,27 @@ const SYNTHESIS_TASKS: Readonly<Partial<Record<ElementId, string>>> = {
   B11: '- B11: how this company compares with the competitors of B10 (the list leaves out the company itself; the summary of B10 gives the position of the company when a report states it): where stronger, where weaker. "inferred" with "basis".',
 };
 
+const REJECT_HINTS: Readonly<Record<RejectRule, string>> = {
+  shape: 'the item did not match the required JSON shape (elementId, status, summary; entries of the exact kinds above)',
+  no_source: 'status "sourced" needs at least one URL you opened',
+  no_basis: 'status "inferred" needs a non-empty "basis" list of element ids from FINDINGS',
+  no_mitigation: 'every risk entry needs a "mitigation"',
+  no_direction_kind: 'every option entry needs "directionKind", exactly one of the listed kinds',
+  unknown_basis: 'every option entry needs "basis" with at least one element id that appears in FINDINGS (ids that are not in FINDINGS are ignored)',
+  missing_option: 'every direction needs all three options "0", "A" and "B" with the same "direction" text',
+  duplicate_kind: 'two directions had the same kind; use a different kind for each direction',
+  too_few_directions: 'give 2 to 3 directions of different kinds, each with options 0, A and B',
+  too_few_rules: 'give 5 to 10 numbered rules',
+  no_watch_figure: 'give figures copied exactly from FINDINGS',
+  absent: 'the item was missing from the reply; return it',
+};
+
+/** Nhắc lần thử lại: mục nào bị loại và vì quy tắc nào. Chỉ có mã mục và quy tắc, không có nội dung của lần trước. */
+export function rejectionNote(rejected: readonly Rejection[]): string {
+  const lines = rejected.map((r) => `- ${r.elementId}: ${REJECT_HINTS[r.rule]}.`);
+  return `Your previous reply for these elements was rejected. Answer again, returning only these elements, and fix exactly these problems:\n${lines.join('\n')}`;
+}
+
 export function synthesisPrompt(
   now: Date,
   host: string,
@@ -157,6 +179,7 @@ export function synthesisPrompt(
   digest: string,
   lean = false,
   ids: readonly ElementId[] = SECTION_ELEMENTS.synthesis,
+  fix = '',
 ): string {
   return `${rules(now, lean)}
 
@@ -166,7 +189,7 @@ ${seedBlock(seed, host, undefined)}
 FINDINGS SO FAR:
 ${digest}
 
-Write these elements:
+${fix ? `${fix}\n\n` : ''}Write these elements:
 ${ids.map((id) => SYNTHESIS_TASKS[id]).filter(Boolean).join('\n')}
 Elements:
 ${briefLines(ids)}`;

@@ -180,7 +180,10 @@ Nhóm nào còn yếu tố vắng thì chỉ chạy lại các lát chứa chún
 Luồng sự kiện, lưu từng lượt và nối lại sau khi tải trang giống mọi việc khác.
 
 Thời gian: vài phút, chất lượng đặt trước tốc độ; macro tuần này và ngành đã tìm trong 7 ngày được dùng lại nên lần sau nhanh hơn. Mỗi lượt tìm lỗi được thử lại một lần,
-rồi ghi vào `failures`; mục đó không bao giờ được điền bằng ước đoán. Mọi nguồn trong hồ sơ là địa chỉ mô hình thực sự đã mở khi tìm.
+rồi ghi vào `failures`; mục đó không bao giờ được điền bằng ước đoán. Lượt tổng hợp (F1, F4) còn được hỏi lại một lần khi mô hình trả về nhưng bị loại
+vì một quy tắc (loại hướng đi, căn cứ không có trong hồ sơ, thiếu phương án 0/A/B, trùng loại, thiếu căn cứ): lần hỏi lại nêu rõ quy tắc nào hỏng và chỉ xin lại mục đó; hỏng
+lần hai thì F1/F4 vào `failures`, không ghi gì thay vào. Lượt tổng hợp luôn có thời gian riêng (không bị các lượt tìm trước dùng hết). Nhật ký của máy chủ ghi mỗi mục bị loại bằng
+mã mục và mã quy tắc, không có nội dung. Mọi nguồn trong hồ sơ là địa chỉ mô hình thực sự đã mở khi tìm.
 
 ## Lỗi
 
