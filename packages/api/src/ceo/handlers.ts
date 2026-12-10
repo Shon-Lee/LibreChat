@@ -70,6 +70,7 @@ import { formatMoney } from './advisor/numbers';
 import { readSiteSeed } from './research/seed';
 import { fetchProbe } from './research/verify';
 import { fetchPages } from './research/pages';
+import { chatPost, wantsChat } from './chat';
 import { applyFlowsPatch } from './flows';
 import { getCeoMcpManifest } from './mcp';
 
@@ -1828,6 +1829,16 @@ export function createCeoHandlers(
       }
       case 'aopAdvise': {
         const hostCompany = await requireCompany(scope);
+        if (wantsChat(req.body)) {
+          const research: ResearchDeps | undefined = deps.research && {
+            verifyUrl: fetchProbe(),
+            readPages: fetchPages(),
+            ...deps.research,
+            readSite: (url) => readSiteSeed(url, { ai: deps.ai, siteCache: deps.siteCache }),
+          };
+          if ((await chatPost({ ai: deps.ai, research, now: deps.now }, req, res, scope)) === 'invalid') throw invalid();
+          return;
+        }
         const parsed = aop.AiAdviseRequestSchema.safeParse(req.body);
         if (!parsed.success) {
           throw invalid();

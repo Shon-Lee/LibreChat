@@ -80,6 +80,46 @@ Câu trả lời có mục đích, 2-3 hướng, và việc nên xem tiếp, b�
 phải khớp một con số trong `context`; không khớp thì thử lại một lần, rồi trả câu mẫu (`source: 'template'`,
 `chatAnswers.answerQuestion` trên bộ số đã lưu). Giao diện hiện `answer` như một lượt của quân sư.
 
+### 3b. Chat tự do: hồ sơ trước, web sau (`stream: true`)
+
+Cùng đường `POST .../aop/advise`, chế độ mới bật bằng `stream: true`; yêu cầu không có `stream` chạy đúng như mục 3 (không đổi).
+Phản hồi là luồng SSE `text/event-stream` (cùng dạng và cùng dòng `: keepalive` mỗi 15 giây như mục 5).
+
+```ts
+// yêu cầu
+{ question: string;                 // 1..1000 ký tự
+  stream: true;
+  host?: string; jobId?: string;    // chọn hồ sơ: jobId, không thì việc đã xong gần nhất của tên miền; không có thì chỉ tìm web
+  history?: { role: 'owner' | 'adviser'; text: string }[];   // tối đa 8 lượt gần nhất
+  facts?: string[] }                // tối đa 20 câu: `ownerFacts` của các lượt trước, gửi lại nguyên văn
+// sự kiện (event: <type>, data: JSON)
+{ type: 'step'; label: string; phase?: 'dossier'|'compute'|'search'|'read'|'check'; query?: string; source?: { title?: string; host: string } }
+{ type: 'done'; answer: string; source: 'ai' | 'template'; model?: string;
+  route: 'dossier' | 'web' | 'owner';
+  citations: { kind: 'dossier' | 'web'; elementId?: string; title: string; url?: string; publishedAt?: string }[];
+  asks: { question: string; unit?: string }[];          // số còn thiếu mà chỉ chủ biết, mỗi số một câu hỏi
+  computed: { label: string; text: string }[];          // phép tính do code làm (trần tiền dùng được, số cửa hàng x chi phí, chênh lệch)
+  ownerFacts: string[];                                 // câu chủ nói trong lượt này (có số, về chính công ty): máy khách giữ và gửi lại ở `facts`
+  checks: string[];                                     // mã kiểm làm rơi hay đổi câu: sourced_or_asked, latest, own_scale, unit, style, web_urls, page_unread, web_failed
+  usage?: { input: number; output: number; calls: number } }
+{ type: 'error'; code: string }                         // chỉ mã ổn định (`CEO_CHAT_FAILED`); không bao giờ có nội dung lỗi
+```
+
+Mỗi luồng kết thúc bằng đúng một `done` (mô hình hay web lỗi thì rơi về `source: 'template'`, 200), hoặc một `error`. Thứ tự: `step` "đối chiếu hồ sơ" và các yếu tố tìm thấy
+(`phase: 'dossier'`), `step` tính (`compute`), rồi nếu cần web thì `Đang tìm: ...` (`search`) và `Đang đọc: ...` (`read`) theo từng lần mô hình tìm hay mở trang, rồi `check`, rồi `done`.
+
+Cách chọn đường: câu hỏi cần tin mới ("hôm nay", "tháng này", "mới nhất", "đang làm gì") hay hồ sơ không có yếu tố nào liên quan thì đi thẳng ra web; còn lại mô hình đọc các yếu tố liên quan (khoảng 8 trong 87)
+và trả lời, hay nói `CẦN WEB: <câu tìm>`. `route: 'owner'` là câu hỏi về số của chính công ty mà hồ sơ chưa có và chủ chưa nói: không gọi mô hình, chỉ có `asks`.
+Web dùng đúng bộ tìm và bộ đọc trang của mục 5 (cùng nhà cung cấp, `observedUrls`); số có trên trang đã trích mới được giữ, địa chỉ chưa hề mở bị bỏ.
+
+Quy tắc số (code, không phải lời nhắc): mọi con số trong `answer` phải có trong hồ sơ (kỳ mới nhất của mỗi nhãn), phép tính của code, lời chủ nói, hay trang web đã đọc;
+câu có số lạ, sai đơn vị, cũ hơn kỳ mới nhất, hay là số của cả nước, ngành hay công ty khác dùng như số của công ty đều bị bỏ (mã trong `checks`). Hết câu thì `answer` là bản dựng từ hồ sơ.
+Số cho phép tính mà chưa có (tiền mặt, chi phí mỗi cửa hàng) thì nằm ở `asks`, và `answer` mời chủ trả lời đúng câu đó; trả lời xong, máy khách gửi lại câu hỏi cùng câu trả lời của chủ trong `history` (lượt `owner`).
+Tên, số điện thoại, email, số định danh trong `question`, `history` và `facts` bị lọc ngay khi đọc yêu cầu, trước mô hình và trước mọi câu tìm web.
+
+Máy khách cần: gửi `host` hay `jobId` của hồ sơ đang xem; đọc luồng SSE (`step` hiện tiến độ); sau mỗi `done` giữ `ownerFacts` (gộp với các lượt trước, tối đa 20) và gửi lại ở `facts`, cùng 8 lượt gần nhất ở `history`;
+hiện `citations` (mã yếu tố, hay đường dẫn kèm ngày), `computed` và ô trả lời cho từng `asks`.
+
 ## 4. Hồ sơ nghiên cứu (87 yếu tố)
 
 Kiểu và schema: `packages/data-provider/src/ceo/aop/dossier.ts` (xuất qua `aop.*`). Khung nguồn:

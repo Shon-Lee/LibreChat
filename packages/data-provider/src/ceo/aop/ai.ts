@@ -210,5 +210,96 @@ export const AiAdviseRequestSchema = z.object({
   }),
 });
 
+// ---------------------------------------------------------------------------
+// 3b. Chat tự do dựa trên hồ sơ nghiên cứu: cùng đường /aop/advise, thêm `stream: true`
+// ---------------------------------------------------------------------------
+
+/** Số lượt gần nhất máy khách gửi lại làm trí nhớ hội thoại. */
+export const AI_CHAT_HISTORY_MAX = 8;
+/** Số câu "anh/chị nói" giữ lại làm dữ kiện cho các lượt sau. */
+export const AI_CHAT_FACTS_MAX = 20;
+
+export interface AiChatTurn {
+  role: 'owner' | 'adviser';
+  text: string;
+}
+
+/**
+ * `stream: true` bật chế độ hồ sơ: máy chủ trả luồng `text/event-stream` thay cho JSON một lần. Không có `stream`
+ * thì đường này chạy đúng như cũ (`AiAdviseRequest`). `context` không cần: hồ sơ do máy chủ nạp.
+ */
+export interface AiChatRequest {
+  question: string;
+  stream: true;
+  /** Tên miền của website đã chạy nghiên cứu (hồ sơ mới nhất của công ty và tên miền đó); hay `jobId` của một việc cụ thể. */
+  host?: string;
+  jobId?: string;
+  /** Tối đa `AI_CHAT_HISTORY_MAX` lượt gần nhất, cũ trước mới sau, không gồm câu hỏi hiện tại. */
+  history?: AiChatTurn[];
+  /** Các câu anh/chị đã nói ở lượt trước (lấy từ `ownerFacts` của các sự kiện `done` trước). */
+  facts?: string[];
+}
+
+export type AiChatRoute = 'dossier' | 'web' | 'owner';
+
+export interface AiChatCitation {
+  kind: 'dossier' | 'web';
+  /** Mã yếu tố (B5, E1...) khi kind là dossier. */
+  elementId?: string;
+  title: string;
+  /** Vắng khi yếu tố của hồ sơ không có trang nguồn riêng (suy ra từ các yếu tố khác). */
+  url?: string;
+  /** Ngày hay kỳ của nguồn, đúng như hồ sơ hay trang ghi. */
+  publishedAt?: string;
+}
+
+/** Một số cần chủ cho: một câu hỏi duy nhất, như `OpenQuestion`. */
+export interface AiChatAsk {
+  question: string;
+  unit?: string;
+}
+
+/** Một phép tính do code làm; mọi số trong `text` ra từ số có nguồn hay số chủ nói. */
+export interface AiChatComputed {
+  label: string;
+  text: string;
+}
+
+export interface AiChatStep {
+  label: string;
+  phase?: 'dossier' | 'compute' | 'search' | 'read' | 'check';
+  query?: string;
+  source?: { title?: string; host: string };
+}
+
+export interface AiChatDone extends AiAdviseResponse {
+  route: AiChatRoute;
+  citations: AiChatCitation[];
+  asks: AiChatAsk[];
+  computed: AiChatComputed[];
+  /** Câu anh/chị nói ở lượt này mà các lượt sau cần nhớ; máy khách nối vào `facts`. */
+  ownerFacts: string[];
+  /** Mã kiểm đã làm rơi câu nào hay đổi câu trả lời: sourced_or_asked, latest, own_scale, scope, unit. */
+  checks: string[];
+  usage?: { input: number; output: number; calls: number };
+}
+
+export type AiChatEvent =
+  | ({ type: 'step' } & AiChatStep)
+  | ({ type: 'done' } & AiChatDone)
+  | { type: 'error'; code: string };
+
+export const AiChatRequestSchema = z.object({
+  question: z.string().trim().min(1).max(1000),
+  stream: z.literal(true),
+  host: z.string().trim().min(1).max(253).optional(),
+  jobId: z.string().trim().min(1).max(80).optional(),
+  history: z
+    .array(z.object({ role: z.enum(['owner', 'adviser']), text: z.string().max(2000) }))
+    .max(AI_CHAT_HISTORY_MAX)
+    .optional(),
+  facts: z.array(z.string().trim().min(1).max(400)).max(AI_CHAT_FACTS_MAX).optional(),
+});
+
 /** Phần `ai` tùy chọn trong phản hồi ingest website. */
 export type AiWebsiteIngestExtra = { ai?: AiWebsiteMeta };
