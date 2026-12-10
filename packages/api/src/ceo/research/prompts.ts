@@ -3,16 +3,11 @@ import type { RejectRule, Rejection } from './normalize';
 import type { SectionKey } from './elements';
 import type { SiteSeed } from './store';
 import { ELEMENT_BRIEFS, SECTION_ELEMENTS, briefLines } from './elements';
+import { cadenceFloors } from './cadence';
 
 type ElementId = aop.ElementId;
 
 const AFFECTS = aop.AFFECTS_LINES.join(', ');
-
-function monthsBefore(date: Date, months: number): string {
-  const d = new Date(date);
-  d.setUTCMonth(d.getUTCMonth() - months);
-  return d.toISOString().slice(0, 10);
-}
 
 /** Bản ngắn của luật chung: cùng điều bắt buộc, ít chữ hơn nên ít token vào mỗi lượt. */
 function leanRules(now: Date): string {
@@ -54,11 +49,11 @@ function seedBlock(seed: SiteSeed | undefined, host: string, text: string | unde
 }
 
 export function macroPrompt(now: Date, ids: readonly ElementId[] = SECTION_ELEMENTS.macro, lean = false): string {
-  const since = monthsBefore(now, 6);
+  const floor = cadenceFloors(now);
   return `${rules(now, lean)}
 
 SECTION: general Vietnam macro picture. It does not depend on any one company, so do not tailor it to an industry.
-Cite recent official sources only: Cục Thống kê (gso.gov.vn), Ngân hàng Nhà nước (sbv.gov.vn), Bộ Tài chính, Tổng cục Hải quan, Bộ Công Thương, Cổng thông tin Chính phủ (chinhphu.vn), World Bank, IMF. Every item names its date in "asOf" and in "summary". Use data published on or after ${since}; if only older data exists, say so in the summary and give its real date.
+Cite recent official sources only: Cục Thống kê (gso.gov.vn), Ngân hàng Nhà nước (sbv.gov.vn), Bộ Tài chính, Tổng cục Hải quan, Bộ Công Thương, Cổng thông tin Chính phủ (chinhphu.vn), World Bank, IMF. Every item names its date in "asOf" and in "summary". Give the newest period each series has published: a monthly series (consumer prices, retail sales, credit, trade, fuel prices, the exchange rate) must reach a month ending on or after ${floor.month}; a quarterly series (GDP) a quarter ending on or after ${floor.quarter}; a yearly series a year ending on or after ${floor.year}. Each figure carries its own "period" ("11/2026", "Q3/2026" or "2026"). If the official source has nothing newer, say so in the summary and give the real date of the newest data.
 Elements:
 ${briefLines(ids)}`;
 }

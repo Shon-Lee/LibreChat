@@ -11,16 +11,16 @@ import { SECTION_LABELS, companyPrompt, digestItems, industryPrompt, kindReviewT
 import { LATEST_NOTE, hasLatest, latestQuarter, mergeNotes, notesTargets, settleSameDoc, statementUrls } from './notes';
 import { MAX_LIVE_STEPS, PROGRESS_GAP_MS, describeProgress } from './progress';
 import { ObservedUrls, mergeAddendum, normalizeSection } from './normalize';
-import { KIND_RULES, reviewKinds } from './kinds';
 import { ceilingItem, groundSynthesis, liquidityItem } from './synth';
 import { ADDENDUM_ELEMENTS, SECTION_SLICES } from './elements';
 import { competitorCount, withoutSelf } from './compete';
+import { KIND_RULES, reviewKinds } from './kinds';
 import { buildOpenQuestions } from './questions';
-import { CeoAiError } from '../ai/types';
-import { verifyCited } from './verify';
 import { askedItems, askedPages } from './asked';
 import { consistentItems } from './consistent';
 import { Book, pagedItems } from './sources';
+import { CeoAiError } from '../ai/types';
+import { verifyCited } from './verify';
 import { slicesFor } from './tuning';
 
 export const WEEK_MS: number = 7 * 24 * 3_600_000;
@@ -710,12 +710,18 @@ async function attempt(
       logRejected(key, result, tryNo + 1);
       if (result.stats.accepted === 0 && !first) throw new CeoAiError('CEO_AI_INVALID', 'no usable item');
       const merged: NormalizedSection = first ? mergeRetry(first, result, askIds) : result;
-      const bad = synthesis ? retryIdsOf(merged, ids) : [];
+      const bad = synthesis ? retryIdsOf(merged, ids) : key === 'macro' ? lateIdsOf(merged, ids) : [];
       if (!bad.length || tryNo > 0) return out(synthesis ? settleRetry(merged) : merged);
       // Bị loại vì quy tắc, không phải vì lỗi mạng: hỏi lại một lần, nêu rõ quy tắc nào hỏng.
       first = merged;
       askIds = bad;
       const why = merged.rejected.filter((r) => bad.includes(r.elementId));
+      if (!synthesis) {
+        input = `${macroPrompt(now, bad, lean)}
+
+${rejectionNote(why)}`;
+        continue;
+      }
       const again = reviews && bad.includes('F4');
       if (again) {
         // Số lợi ích hỏng ở dòng xét loại thì hỏi lại lượt xét loại trước, rồi viết lại phương án theo các loại mới.
@@ -753,6 +759,11 @@ function noteAbsent(result: NormalizedSection, asked: readonly aop.ElementId[]):
 /** Chỉ ghi nhật ký, không loại mục: F4 còn một hướng dùng được thì giữ, không tốn thêm một lượt gọi. */
 const SOFT_RULES: readonly RejectRule[] = ['too_few_directions', 'kinds_skipped', 'ok_on_first_step'];
 const hard = (r: Rejection): boolean => !SOFT_RULES.includes(r.rule);
+
+/** Dòng vĩ mô mà kỳ mới nhất cũ hơn nhịp của chuỗi (`latest`): hỏi lại một lần để lấy kỳ mới hơn. */
+function lateIdsOf(result: NormalizedSection, ids: readonly aop.ElementId[]): aop.ElementId[] {
+  return ids.filter((id) => result.rejected.some((r) => r.elementId === id && r.rule === 'latest'));
+}
 
 /** F1 hay F4 của lượt này bị loại vì một quy tắc cứng. */
 function retryIdsOf(result: NormalizedSection, ids: readonly aop.ElementId[]): aop.ElementId[] {

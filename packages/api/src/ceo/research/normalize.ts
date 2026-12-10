@@ -1,5 +1,6 @@
 import { aop } from 'librechat-data-provider';
 import { checkSourcePeriods, expiringUrl } from './sources';
+import { lateNote, lateSeries } from './cadence';
 import { parseJsonReply } from '../ai/client';
 import { DEFAULT_AFFECTS } from './elements';
 
@@ -382,10 +383,13 @@ export function normalizeSection(rawText: string, options: NormalizeOptions): No
       const aged = status === 'sourced' && isStale(asOf, sources, id, now);
       if (aged) stats.aged += 1;
       const aging = aged ? agedFields(summary ?? NO_SOURCE_NOTE, sources, asOf, now) : { status, summary: summary ?? NO_SOURCE_NOTE };
+      const late = !aged && figures.length + (asOf ? 1 : 0) > 0 ? lateSeries({ elementId: id, status, summary: '', figures, ...(asOf ? { asOf } : {}) } as aop.DossierItem, now) : undefined;
+      if (late) rejected.push({ elementId: id, rule: 'latest' });
       item = {
         ...base,
         ...aging,
         ...(checked.dropped.length ? { summary: `${PERIOD_NOTE(checked.dropped)} ${aging.summary}`.slice(0, 1200) } : {}),
+        ...(late ? { summary: `${lateNote(late)} ${checked.dropped.length ? PERIOD_NOTE(checked.dropped) + ' ' : ''}${aging.summary}`.slice(0, 1200) } : {}),
         ...(figures.length ? { figures } : {}),
         ...(sources.length ? { sources } : {}),
         ...(status === 'inferred' ? { basis } : {}),
