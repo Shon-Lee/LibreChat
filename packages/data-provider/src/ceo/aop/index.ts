@@ -18,3 +18,4 @@ export * from './chatAnswers';
 export * from './sector';
 export * from './generic';
 export * from './ai';
+export * from './grounding';
