@@ -182,6 +182,23 @@ describe('F4 serves D1 when the plan is a loss or D1 is cash', () => {
   });
 });
 
+describe('stock days written as a trend in the C8 sentence', () => {
+  it('reads the latest year ("tăng từ 140,4 ngày năm 2024 lên 192,9 ngày năm 2025") so the stake is still written by code', () => {
+    const trend = LOSS.map((i) =>
+      i.elementId === 'C8' ? { ...i, figures: undefined, summary: 'Số ngày tồn kho của PNJ tăng từ 140,4 ngày năm 2024 lên 192,9 ngày năm 2025; số ngày thu tiền của khách giảm từ 0,68 xuống 0,62 ngày.' } : i,
+    );
+    const made = f4({
+      kindsConsidered: [review('streamline', true, 'Tồn kho tăng lên 192,9 ngày; C6 không cho đủ số để tính giá vốn.' + D1_LINK), review('defend', true, DEFEND_LINE), ...dropped(['streamline', 'defend'])],
+      entries: [...direction('Tinh gọn: giá vốn và vốn lưu động', 'streamline'), ...direction('Xử lý rủi ro lớn nhất: dự phòng đổi hàng', 'defend')],
+    });
+    const { f4: kept } = run(made, trend);
+    const line = kept?.kindsConsidered?.find((r) => r.directionKind === 'streamline')?.line ?? '';
+    expect(line).toMatch(/Giá vốn 2025 = 35\.410,6 − 7\.683,9/);
+    expect(line).toMatch(/192,9 ngày giá vốn/);
+    expect(line).not.toMatch(/không cho đủ/);
+  });
+});
+
 describe('a kind waiting for a number only the owner knows', () => {
   const waiting = review('region', false, 'Thiếu thị phần của công ty ở miền Bắc: chỉ chủ biết.', { awaiting: { question: 'Thị phần của công ty ở miền Bắc hiện là bao nhiêu phần trăm?', unit: '%' } });
   const made = () =>

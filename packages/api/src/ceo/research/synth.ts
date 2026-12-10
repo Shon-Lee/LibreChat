@@ -471,7 +471,14 @@ function inventoryDays(items: readonly aop.DossierItem[]): number | undefined {
   if (fig) return fig.value;
   const m = /(\d[\d.,]*)\s*ngày\s+(giá vốn|hàng bán)/i.exec(c8.summary);
   const n = m ? viValue(m[1]) : NaN;
-  return Number.isFinite(n) && n > 0 ? n : undefined;
+  if (Number.isFinite(n) && n > 0) return n;
+  // "số ngày tồn kho tăng từ 140,4 ngày năm 2024 lên 192,9 ngày năm 2025": trong mệnh đề nói về tồn kho, lấy số của năm mới nhất.
+  const clause = c8.summary.split(/[;.](?=\s)/).find((x) => /tồn kho/i.test(x)) ?? '';
+  const byYear = [...clause.matchAll(/(\d[\d.,]*)\s*ngày\s+(?:tồn kho\s+)?(?:của năm|năm|cuối năm)\s+(\d{4})/gi)]
+    .map((x) => ({ days: viValue(x[1]), year: Number(x[2]) }))
+    .filter((x) => Number.isFinite(x.days) && x.days > 0)
+    .sort((a, b) => b.year - a.year)[0];
+  return byYear?.days;
 }
 
 /**
