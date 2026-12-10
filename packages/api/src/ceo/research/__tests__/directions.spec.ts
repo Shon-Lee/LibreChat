@@ -54,7 +54,8 @@ const option = (direction: string, kind: string | undefined, o: '0' | 'A' | 'B',
 const direction = (name: string, kind: string | undefined, basis?: string[], checks?: { elementId: string; verdict: string; note: string }[]) =>
   (['0', 'A', 'B'] as const).map((o) => option(name, kind, o, checks, basis));
 
-const review = (directionKind: string, kept: boolean, line: string, basis: string[] = ['B10']) => ({ directionKind, kept, line, basis });
+const D1_SENTENCE = ' Phục vụ mục tiêu số 1: giữ biên lãi nhờ phần lợi ích này.';
+const review = (directionKind: string, kept: boolean, line: string, basis: string[] = ['B10']) => ({ directionKind, kept, line: kept && !line.includes('mục tiêu số 1') ? line + D1_SENTENCE : line, basis });
 const ALL_DROPPED = (except: string[]) =>
   aop.DIRECTION_KINDS.filter((k) => !except.includes(k)).map((k) => review(k, false, 'Hồ sơ không có dữ kiện cho loại này.'));
 
@@ -90,7 +91,7 @@ describe('F4: a big company gets big directions, with the reasoning shown', () =
     const lines = kept?.kindsConsidered?.filter((k) => k.kept) ?? [];
     expect(lines.map((k) => k.directionKind)).toEqual(['region', 'acquire', 'product']);
     expect(lines[0].line).toContain('32,4%');
-    expect(lines[1].line).toContain('60000');
+    expect(lines[1].line).toContain('60.000');
     expect(rules).not.toContain('no_stake');
   });
 
@@ -99,11 +100,11 @@ describe('F4: a big company gets big directions, with the reasoning shown', () =
     expect(directionsOf(kept)).toEqual(['Vùng mới: miền Bắc từ nhà máy Hưng Yên', 'Mua lại: một nhà máy ống nhựa', 'Mở rộng sản phẩm: ống HDPE lớn']);
   });
 
-  it('every kind that was dropped carries a reason, all 8 kinds are accounted for, and the summary shows the reasoning', () => {
+  it('every kind that was dropped carries a reason, all kinds are accounted for, and the summary shows the reasoning', () => {
     const { f4: kept } = ground(good);
     const reviews = kept?.kindsConsidered ?? [];
     expect(reviews).toHaveLength(aop.DIRECTION_KINDS.length);
-    expect(new Set(reviews.map((r) => r.directionKind)).size).toBe(8);
+    expect(new Set(reviews.map((r) => r.directionKind)).size).toBe(aop.DIRECTION_KINDS.length);
     for (const r of reviews.filter((x) => !x.kept)) expect(r.line.length).toBeGreaterThan(5);
     expect(kept?.summary).toMatch(/vì sao chọn/);
     expect(kept?.summary).toMatch(/Đã xét và bỏ/);
@@ -135,7 +136,7 @@ describe('F4: a big company gets big directions, with the reasoning shown', () =
   it('a kept line that fits is shown in full, with no ellipsis', () => {
     const { f4: kept } = ground(good);
     expect(kept?.summary).toContain(stake.region.line);
-    expect(kept?.summary).toContain('Đã xét và bỏ: Xuất khẩu, Bán thẳng cho người dùng, Liên minh, Tinh gọn, Làm xanh (lý do ở từng dòng).');
+    expect(kept?.summary).toContain('Đã xét và bỏ: Xuất khẩu, Bán thẳng cho người dùng, Liên minh, Tinh gọn, Làm xanh, Xử lý rủi ro lớn nhất (lý do ở từng dòng).');
     expect(kept?.summary).not.toContain('…');
   });
 
@@ -248,7 +249,7 @@ describe('F4 prompt and parsing', () => {
 
   it('asks for every kind, the stake in figures, why chosen, why dropped, real E verdicts, and sends tactics to G5', () => {
     for (const k of aop.DIRECTION_KINDS) expect(text).toContain(`"${k}"`);
-    expect(text).toMatch(/ALL 8 kinds/);
+    expect(text).toMatch(/ALL 9 kinds/);
     expect(text).toMatch(/vì sao chọn/);
     expect(text).toMatch(/the reason it was dropped/);
     expect(text).toMatch(/FULL commitment/);
@@ -449,8 +450,8 @@ describe('F4: a national total is not a stake', () => {
 
   it('the prompt orders the reasoning: all eight stakes first at company scale, then the top two or three', () => {
     const text = synthesisPrompt(NOW, 'binhminhplastic.com.vn', undefined, digest, false, ['F4', 'F1']);
-    expect(text).toMatch(/STEP ONE, before you choose anything: write the stake for ALL 8 kinds/);
-    expect(text).toMatch(/STEP TWO, only after all 8 stakes are written: keep the 2 or 3/);
+    expect(text).toMatch(/STEP ONE, before you choose anything: write the stake for ALL 9 kinds/);
+    expect(text).toMatch(/STEP TWO, only after all 9 stakes are written: keep the 2 or 3/);
     expect(text).toMatch(/whole-economy total/);
     expect(text.indexOf('STEP ONE')).toBeLessThan(text.indexOf('STEP TWO'));
   });

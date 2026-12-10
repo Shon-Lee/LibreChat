@@ -1,18 +1,20 @@
 import { aop, foldVietnamese } from 'librechat-data-provider';
 import type { CompanyMeta, ResearchJob, ResearchStore, SiteSeed } from './store';
 import type { NormalizedSection, RejectRule, Rejection } from './normalize';
-import type { ResearchTuning } from './tuning';
 import type { ResearchClient, ResearchProgress } from './client';
+import type { ResearchTuning } from './tuning';
+import type { SelfIdentity } from './compete';
 import type { SectionKey } from './elements';
-import { SECTION_LABELS, companyPrompt, digestItems, industryPrompt, macroPrompt, regulationPrompt, rejectionNote, synthesisPrompt } from './prompts';
+import type { UrlProbe } from './verify';
+import { SECTION_LABELS, companyPrompt, digestItems, industryPrompt, macroPrompt, regulationPrompt, rejectionNote, synthesisPrompt, ownerDigest } from './prompts';
+import { MAX_LIVE_STEPS, PROGRESS_GAP_MS, describeProgress } from './progress';
 import { ObservedUrls, mergeAddendum, normalizeSection } from './normalize';
 import { ADDENDUM_ELEMENTS, SECTION_SLICES } from './elements';
-import type { SelfIdentity } from './compete';
+import { competitorCount, withoutSelf } from './compete';
 import { buildOpenQuestions } from './questions';
 import { groundSynthesis } from './synth';
 import { CeoAiError } from '../ai/types';
-import { MAX_LIVE_STEPS, PROGRESS_GAP_MS, describeProgress } from './progress';
-import { competitorCount, withoutSelf } from './compete';
+import { verifyCited } from './verify';
 import { slicesFor } from './tuning';
 
 export const WEEK_MS: number = 7 * 24 * 3_600_000;
@@ -23,7 +25,7 @@ const DEFAULT_CALL_MS = 170_000;
 export const DEFAULT_TOTAL_MS = 900_000;
 const MIN_RETRY_MS = 25_000;
 /** Thời gian chừa riêng cho lượt tổng hợp: các lượt tìm trước dùng hết ngân sách thì tổng hợp vẫn có một lượt đầy đủ và một lần thử lại. */
-const SYNTHESIS_RESERVE_MS = 240_000;
+const SYNTHESIS_RESERVE_MS = 330_000;
 /** Danh sách đối thủ B10 cần ít nhất ngần này tên khác công ty; thiếu thì chạy thêm một lượt theo công ty. */
 const MIN_COMPETITORS = 3;
 
@@ -37,6 +39,8 @@ export interface ResearchDeps {
   store: ResearchStore;
   /** Đọc website thành hạt giống; trả null khi không đọc được. */
   readSite?: (url: string) => Promise<SiteSeed | null>;
+  /** Dò một địa chỉ mô hình nêu mà lượt tìm không báo đã mở; vắng thì chỉ nhận địa chỉ đã thấy. */
+  verifyUrl?: UrlProbe;
   now?: () => Date;
   newId?: () => string;
   callTimeoutMs?: number;
@@ -73,6 +77,8 @@ const FINANCIALS_FAILED = 'Chưa đọc được báo cáo tài chính lần nà
 const LISTED_LOOKED = 'Đã tìm trong báo cáo thường niên, báo cáo tài chính và trang sở giao dịch chứng khoán nhưng chưa thấy mục này.';
 /** Số người, cơ cấu doanh thu, số liệu tài chính: công ty niêm yết đã công bố nên không hỏi chủ. */
 const PUBLIC_FIGURES: readonly aop.ElementId[] = ['C3', 'C5', 'C6'];
+/** Các mục lấy từ báo cáo tài chính: bị hạ vì nguồn không đối chiếu được thì ghi chưa đọc được. */
+const STATEMENT_ELEMENTS: readonly aop.ElementId[] = ['C5', 'C6', 'E1'];
 
 function failureFor(key: SectionKey, ids: readonly aop.ElementId[]): aop.DossierFailure {
   const financial = key === 'company' && ids.some((id) => PUBLIC_FIGURES.includes(id));
@@ -149,6 +155,7 @@ export function createJob(deps: ResearchDeps, scope: ResearchScope, request: aop
         ...(request.refresh ? { refresh: true } : {}),
         ...(request.retry?.length ? { retry: [...request.retry] } : {}),
         ...(request.jobId ? { jobId: request.jobId } : {}),
+        ...(request.ownerAnswers?.length ? { ownerAnswers: request.ownerAnswers.map((a) => ({ ...a })) } : {}),
       },
       steps: [],
       items: [],
@@ -410,7 +417,7 @@ async function runSection(
   const pending = retrying ? all.filter((ids) => ids.some((id) => !have.has(id))) : all;
   const slices = pending.length ? pending : all;
   const partial = slices.length < all.length;
-  const results = await Promise.all(slices.map((ids) => attempt(deps, state, key, now, ids)));
+  const results = await runSlices(deps, state, key, now, slices);
   const items: aop.DossierItem[] = [];
   const unread: aop.ElementId[] = [];
   const meta: CompanyMeta = {};
@@ -421,9 +428,12 @@ async function runSection(
       return;
     }
     if (key === 'company') Object.assign(meta, { ...parseCompanyMeta(result.extra), ...meta });
-    unread.push(...result.invalid.filter((id) => !skipId(id)));
-    const hold = [...(key === 'regulation' ? ADDENDUM_ELEMENTS : []), ...result.invalid];
-    items.push(...(key === 'synthesis' ? result.items : fillMissing(result.items, slices[at], hold)));
+    // Mô hình nói đã đọc báo cáo tài chính mà nguồn không đối chiếu được: chưa đọc được để thử lại, không phải "công ty không công bố".
+    const unverified = result.rejected.filter((r) => r.rule === 'no_source' && STATEMENT_ELEMENTS.includes(r.elementId)).map((r) => r.elementId);
+    unread.push(...[...result.invalid, ...unverified].filter((id) => !skipId(id)));
+    const hold = [...(key === 'regulation' ? ADDENDUM_ELEMENTS : []), ...result.invalid, ...unverified];
+    const kept = result.items.filter((i) => !unverified.includes(i.elementId));
+    items.push(...(key === 'synthesis' ? result.items : fillMissing(kept, slices[at], hold)));
   });
   if (Object.keys(meta).length) state.job.companyMeta = state.company = { ...state.company, ...meta };
   if (unread.length) job.failures.push(failureFor(key, unread));
@@ -436,6 +446,20 @@ async function runSection(
   if (useKey && allOk && key !== 'synthesis') await deps.store.putCache(useKey, items).catch(() => undefined);
   await accept(state, key, items, land);
   await step({ label: doneLabel(key, items.filter((i) => i.status !== 'missing').length, unread.length), section: key, phase: 'done', count: items.filter((i) => i.status !== 'missing').length });
+}
+
+/**
+ * Các lát của một nhóm chạy song song. Riêng nhóm tổng hợp, lát có D1 chạy trước: hướng đi (F4) phải phục vụ mục tiêu số 1,
+ * nên lát chứa F4 nhận kết quả D1 (nếu đạt) vào dữ liệu đầu vào và vào bước kiểm.
+ */
+async function runSlices(deps: ResearchDeps, state: RunState, key: SectionKey, now: Date, slices: readonly (readonly aop.ElementId[])[]): Promise<(NormalizedSection | null)[]> {
+  const lead = key === 'synthesis' ? slices.flatMap((ids, at) => (ids.includes('D1') ? [at] : [])) : [];
+  if (!lead.length || lead.length === slices.length) return Promise.all(slices.map((ids) => attempt(deps, state, key, now, ids)));
+  const results: (NormalizedSection | null)[] = slices.map(() => null);
+  await Promise.all(lead.map(async (at) => (results[at] = await attempt(deps, state, key, now, slices[at]))));
+  const goals = lead.flatMap((at) => results[at]?.items ?? []);
+  await Promise.all(slices.map(async (ids, at) => (lead.includes(at) ? undefined : (results[at] = await attempt(deps, state, key, now, ids, undefined, goals)))));
+  return results;
 }
 
 async function accept(state: RunState, key: SectionKey, shared: readonly aop.DossierItem[], land: (i: readonly aop.DossierItem[]) => Promise<void>): Promise<void> {
@@ -494,6 +518,7 @@ async function attempt(
   now: Date,
   ids: readonly aop.ElementId[],
   rival?: string,
+  lead: readonly aop.DossierItem[] = [],
 ): Promise<NormalizedSection | null> {
   const client = deps.client;
   if (!client) return null;
@@ -504,6 +529,10 @@ async function attempt(
   const lean = deps.tuning?.lean === true;
   let input: string;
   let digest = '';
+  // Mục đã chạy ở bước trước của cùng nhóm (D1 cho F4) cùng các mục đã vào hồ sơ.
+  const known = lead.length ? [...job.items.filter((i) => !lead.some((l) => l.elementId === i.elementId)), ...lead] : job.items;
+  const owner = job.request.ownerAnswers ?? [];
+  const ownerText = owner.map((a) => a.answer).join(' ');
   switch (key) {
     case 'macro':
       input = macroPrompt(now, ids, lean);
@@ -518,7 +547,7 @@ async function attempt(
       input = regulationPrompt(now, job.host, seed, industryLabel, ids, lean);
       break;
     default:
-      digest = digestItems(job.items);
+      digest = [digestItems(known), ownerDigest(owner)].filter(Boolean).join('\n\n');
       input = synthesisPrompt(now, job.host, seed, digest, lean, ids);
   }
   const callMs = deps.callTimeoutMs ?? DEFAULT_CALL_MS;
@@ -537,7 +566,12 @@ async function attempt(
         onProgress: (progress) => state.live(key, progress),
       });
       const observed = new ObservedUrls(call.observedUrls);
-      if (synthesis) observed.add(job.items.flatMap((i) => (i.sources ?? []).map((s) => s.url)));
+      if (synthesis) observed.add(known.flatMap((i) => (i.sources ?? []).map((s) => s.url)));
+      if (deps.verifyUrl) {
+        const { opened, probed } = await verifyCited(call.text, observed, job.host, deps.verifyUrl);
+        observed.add(opened);
+        if (probed) console.error(JSON.stringify({ level: 'info', msg: 'research sources probed', section: key, probed, opened: opened.length }));
+      }
       const result = normalizeSection(call.text, {
         allowed: askIds,
         observed,
@@ -546,7 +580,7 @@ async function attempt(
         host: job.host,
       });
       if (synthesis) {
-        groundSynthesis(result, digest, job.items);
+        groundSynthesis(result, digest, known, ownerText);
         noteAbsent(result, askIds);
       }
       logRejected(key, result, tryNo + 1);

@@ -16,6 +16,7 @@ import { createCeoAiClientFromEnv } from '../../ai/client';
 import { normalizeHost, startResearch } from '../pipeline';
 import { createResearchClientFromEnv } from '../client';
 import { createMemoryResearchStore } from '../store';
+import { fetchProbe } from '../verify';
 import { readSiteSeed } from '../seed';
 
 const target = process.env.LIVE_RESEARCH_URL;
@@ -54,7 +55,7 @@ function readVars(): Record<string, string> {
     const events: ResearchEvent[] = [];
     const t0 = Date.now();
     await startResearch(
-      { client, store: createMemoryResearchStore(), readSite: (url) => readSiteSeed(url, { ai }) },
+      { client, store: createMemoryResearchStore(), readSite: (url) => readSiteSeed(url, { ai }), verifyUrl: fetchProbe() },
       { userId: 'live', companyId: 'live' },
       { url: target as string, ...(process.env.LIVE_REFRESH ? { refresh: true } : {}) },
       (e) => events.push(e),
@@ -130,7 +131,7 @@ function readVars(): Record<string, string> {
     });
     const events: ResearchEvent[] = [];
     const t0 = Date.now();
-    await startResearch({ client, store }, scope, { url: target as string, retry: [retryGroup as aop.ResearchRetryGroup] }, (e) => events.push(e));
+    await startResearch({ client, store, verifyUrl: fetchProbe() }, scope, { url: target as string, retry: [retryGroup as aop.ResearchRetryGroup] }, (e) => events.push(e));
     const wall = (Date.now() - t0) / 1000;
     const last = events.at(-1);
     const after = last?.type === 'done' ? last.dossier : null;
@@ -147,6 +148,8 @@ function readVars(): Record<string, string> {
       F4: (f4?.entries ?? [])
         .filter((e): e is aop.OptionEntry => e.kind === 'option')
         .map((e) => ({ direction: e.direction, directionKind: e.directionKind, option: e.option, basis: e.basis, checks: e.constraintChecks.map((c) => `${c.elementId}:${c.verdict}`) })),
+      statements: ['C5', 'C6', 'C8', 'E1'].map((id) => ({ id, status: pick(id)?.status, summary: pick(id)?.summary.slice(0, 160), figures: (pick(id)?.figures ?? []).map((f) => `${f.label} ${f.value} ${f.unit} (${f.period})`) })),
+      openQuestions: (after?.openQuestions ?? []).filter((q) => q.elementId === 'F4'),
       F4kinds: f4?.kindsConsidered,
       F4summary: f4?.summary,
     };

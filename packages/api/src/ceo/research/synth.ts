@@ -1,6 +1,7 @@
 import { aop, foldVietnamese } from 'librechat-data-provider';
 import type { NormalizedSection, RejectRule } from './normalize';
 import { numberTokens, numbersGrounded } from './normalize';
+import { tidyNumbers, viApprox, viTidy } from './tidy';
 
 export const MIN_RULES = 5;
 export const MAX_RULES = 10;
@@ -253,11 +254,14 @@ const fmt = (n: number): string => viNumber(n);
  * Trừ khoản bị hạn chế chỉ khi có số đó cùng kỳ; số ở kỳ cũ hơn thì nói bằng lời là chưa trừ. Không có `key` thì lấy số "dùng được" của E1.
  */
 export function e1Ceiling(items: readonly aop.DossierItem[]): Ceiling | undefined {
-  const figures = (items.find((i) => i.elementId === 'E1')?.figures ?? []).filter((f) => f.value !== undefined);
+  const hasKeyed = (id: aop.ElementId): boolean => (items.find((i) => i.elementId === id)?.figures ?? []).some((f) => f.value !== undefined && (f.key === 'cash' || f.key === 'term_deposits'));
+  // E1 chưa có tiền thì lấy hai số tiền có khóa trong C6 (cùng báo cáo tài chính hợp nhất): đã đọc ở một mục thì mục kia không bỏ trống.
+  const from: aop.ElementId = !hasKeyed('E1') && hasKeyed('C6') ? 'C6' : 'E1';
+  const figures = (items.find((i) => i.elementId === from)?.figures ?? []).filter((f) => f.value !== undefined);
   const keyed = figures.filter((f) => f.key === 'cash' || f.key === 'term_deposits');
   if (keyed.length === 0) {
     const pick = figures.find((f) => /dùng được/i.test(f.label)) ?? figures.find((f) => /tỷ/.test(f.unit)) ?? figures[0];
-    return pick ? { total: pick.value as number, text: `${fmt(pick.value as number)} ${pick.unit} (E1, ${pick.period})`, restricted: '' } : undefined;
+    return pick ? { total: pick.value as number, text: `${fmt(pick.value as number)} ${pick.unit} (${from}, ${pick.period})`, restricted: '' } : undefined;
   }
   const latest = Math.max(...keyed.map((f) => periodRank(f.period)));
   const at = (key: 'cash' | 'term_deposits') => keyed.find((f) => f.key === key && periodRank(f.period) === latest);
@@ -278,7 +282,7 @@ export function e1Ceiling(items: readonly aop.DossierItem[]): Ceiling | undefine
   const how = [cash && `tiền ${fmt(cash.value as number)}`, deposits && `tiền gửi có kỳ hạn ${fmt(deposits.value as number)}`].filter(Boolean).join(' + ');
   const sub = sameRank.length ? ` - khoản bị hạn chế ${fmt(minus)}` : '';
   const restrictedNote = sameRank.length ? '' : older ? `chưa trừ khoản bị hạn chế (${older.period}: ${fmt(older.value as number)} ${older.unit})` : '';
-  return { total, text: `${fmt(total)} ${unit} (E1: ${how}${sub}, ${period})`, restricted: restrictedNote };
+  return { total, text: `${fmt(total)} ${unit} (${from}: ${how}${sub}, ${period})`, restricted: restrictedNote };
 }
 
 /** Ý của ghi chú mô hình viết mà không có số và không nêu trần: lý do chưa có giá. */
@@ -343,12 +347,143 @@ function mendOptions(groups: ReadonlyMap<string, aop.OptionEntry[]>): Map<string
   return out;
 }
 
+
+type Goal = 'cash' | 'margin' | 'revenue' | 'law' | 'customer';
+const GOALS: readonly [RegExp, Goal][] = [
+  [/giu tien mat/, 'cash'],
+  [/giu bien lai/, 'margin'],
+  [/tang doanh thu/, 'revenue'],
+  [/dung luat/, 'law'],
+  [/khach hai long/, 'customer'],
+];
+
+/** Mục tiêu số 1 (D1) nói bằng một trong năm mục tiêu của khung; D1 chưa có hay không đọc ra thì undefined. */
+function goalOf(items: readonly aop.DossierItem[]): Goal | undefined {
+  const d1 = items.find((i) => i.elementId === 'D1');
+  if (!d1 || d1.status === 'missing') return undefined;
+  const head = foldVietnamese(d1.summary).toLowerCase().replace(/^goi y:\s*/, '').slice(0, 60);
+  return GOALS.find(([re]) => re.test(head))?.[1];
+}
+
+const PROFIT_LABEL = /(loi nhuan|lai) (sau thue|rong|truoc thue)|\blnst\b|\blo (sau thue|rong)\b/;
+const foldedLabel = (f: aop.DossierFigure): string => foldVietnamese(f.label).toLowerCase().trim();
+
+/**
+ * Công ty đang lỗ: kế hoạch (C12) có lợi nhuận âm, hay năm hay quý mới nhất của C6 âm.
+ * Số lỗ là một dòng có nguồn trong hồ sơ, không phải nhận định của mô hình.
+ */
+function lossOf(items: readonly aop.DossierItem[]): aop.DossierFigure | undefined {
+  const profit = (id: aop.ElementId): aop.DossierFigure[] => (items.find((i) => i.elementId === id)?.figures ?? []).filter((f) => f.value !== undefined && PROFIT_LABEL.test(foldedLabel(f)));
+  const plan = profit('C12').find((f) => (f.value as number) < 0);
+  if (plan) return plan;
+  const actual = profit('C6');
+  const newest = Math.max(0, ...actual.map((f) => periodRank(f.period)));
+  return newest > 0 ? actual.find((f) => periodRank(f.period) === newest && (f.value as number) < 0) : undefined;
+}
+
+/** Hồ sơ báo công ty đang chịu áp lực tiền: mục tiêu số 1 là giữ tiền mặt, hay công ty đang lỗ. */
+const underCashPressure = (items: readonly aop.DossierItem[]): boolean => goalOf(items) === 'cash' || lossOf(items) !== undefined;
+
+/** Phương án vừa trần tiền: E1 kiểm "ok", và nếu là khoản cam kết lớn thì có giá nguồn để so. */
+const fitsCeiling = (o: aop.OptionEntry, digest: string): boolean => {
+  const e1 = o.constraintChecks.find((c) => c.elementId === 'E1');
+  return e1?.verdict === 'ok' && (!committed(o) || costSourced(e1.note, digest));
+};
+
+/**
+ * Một hướng cần vốn mới mà không có phương án nào chứng minh được vừa trần tiền của E1 (không có trần thì không chứng minh được).
+ * "Tinh gọn" và "Xử lý rủi ro lớn nhất" không phải khoản cam kết lớn (đổi điều khoản, giảm tồn kho) thì không cần vốn mới.
+ */
+const needsCapital = (kind: aop.DirectionKind, options: readonly aop.OptionEntry[], digest: string): boolean =>
+  !options.filter((o) => o.option !== '0').some((o) => fitsCeiling(o, digest) || ((kind === 'streamline' || kind === 'defend') && !committed(o)));
+
+const fold = (text: string): string => foldVietnamese(text).toLowerCase();
+const D1_LINK = /muc tieu so (1|mot)/;
+/** Câu trong dòng "vì sao chọn" nói hướng này phục vụ mục tiêu số 1 thế nào (có chữ "mục tiêu số 1" và đủ dài để có lý do). */
+const d1Sentence = (line: string): string | undefined => line.split(/(?<=[.;!?])\s+/).find((x) => D1_LINK.test(fold(x)) && x.length >= 30);
+
+interface YearFigures {
+  year: number;
+  revenue: number;
+  gross: number;
+  unit: string;
+}
+
+/** Doanh thu và lãi gộp hợp nhất cả năm mới nhất mà C6 có đủ cả hai. */
+function latestYear(items: readonly aop.DossierItem[]): { have?: YearFigures } {
+  const figs = (items.find((i) => i.elementId === 'C6')?.figures ?? []).filter((f) => f.value !== undefined && /^\d{4}$/.test(f.period));
+  const years = [...new Set(figs.map((f) => Number(f.period)))].sort((a, b) => b - a);
+  const pick = (year: number, re: RegExp): aop.DossierFigure | undefined => figs.find((f) => Number(f.period) === year && re.test(foldedLabel(f)));
+  const gross = /^(loi nhuan gop|lai gop)/;
+  const year = years.find((y) => pick(y, TOTAL_REVENUE));
+  if (year === undefined) return {};
+  const rev = pick(year, TOTAL_REVENUE);
+  const gp = pick(year, gross);
+  return rev && gp && rev.unit === gp.unit ? { have: { year, revenue: rev.value as number, gross: gp.value as number, unit: rev.unit } } : {};
+}
+
+/** Số ngày tồn kho bình quân (C8): từ số có khóa hay từ câu "… ngày giá vốn". */
+function inventoryDays(items: readonly aop.DossierItem[]): number | undefined {
+  const c8 = items.find((i) => i.elementId === 'C8');
+  if (!c8 || c8.status === 'missing') return undefined;
+  const fig = (c8.figures ?? []).find((f) => f.value !== undefined && /ton kho/.test(foldedLabel(f)) && /ngay/.test(fold(f.unit)));
+  if (fig) return fig.value;
+  const m = /(\d[\d.,]*)\s*ngày\s+(giá vốn|hàng bán)/i.exec(c8.summary);
+  const n = m ? viValue(m[1]) : NaN;
+  return Number.isFinite(n) && n > 0 ? n : undefined;
+}
+
+/**
+ * Phép tính của "Tinh gọn" do code viết, không để mô hình viết số: giá vốn = doanh thu - lãi gộp của năm đầy đủ mới nhất ở C6.
+ * Khi công ty chịu áp lực tiền thì thêm phần tiền nằm trong hàng tồn kho (giá vốn x số ngày tồn kho / 365), vì giảm giá vốn thôi chưa đưa tiền về.
+ */
+function streamlineStake(items: readonly aop.DossierItem[], pressure: boolean): string | undefined {
+  const { have } = latestYear(items);
+  if (!have) return undefined;
+  const cogs = have.revenue - have.gross;
+  if (!(cogs > 0)) return undefined;
+  const base = `Giá vốn ${have.year} = ${viTidy(have.revenue)} − ${viTidy(have.gross)} ≈ ${viApprox(cogs)} ${have.unit} (C6, hợp nhất); mỗi 1% giảm được ≈ ${viApprox(cogs / 100)} ${have.unit}.`;
+  const days = pressure ? inventoryDays(items) : undefined;
+  if (!days) return base;
+  return `${base} Hàng tồn kho bình quân ${viTidy(days)} ngày giá vốn, tức khoảng ${viApprox((cogs * days) / 365)} ${have.unit} tiền nằm trong hàng; mỗi 10 ngày giảm được ≈ ${viApprox((cogs * 10) / 365)} ${have.unit} tiền mặt.`;
+}
+
+/** Số ở C8 (ngày tồn kho) và các số lỗ, để "Tinh gọn" khi thiếu tiền được xét trên khoản gây lỗ và hàng tồn, không chỉ giá vốn. */
+function cashDrivers(items: readonly aop.DossierItem[]): Pool {
+  const c8 = items.find((i) => i.elementId === 'C8');
+  const loss = lossOf(items);
+  return poolOf(c8 && c8.status !== 'missing' ? c8.summary : '', loss?.value !== undefined ? [Math.abs(loss.value)] : []);
+}
+
+/**
+ * Dòng có con số lấy từ C6 của một năm cũ trong khi C6 có năm mới hơn cho cùng chỉ tiêu và dòng không nêu số của năm mới: dòng dựa vào năm cũ.
+ */
+function onOlderYear(line: string, items: readonly aop.DossierItem[]): boolean {
+  const figs = (items.find((i) => i.elementId === 'C6')?.figures ?? []).filter((f) => f.value !== undefined && /^\d{4}$/.test(f.period));
+  const newest = new Map<string, number>();
+  for (const f of figs) newest.set(foldedLabel(f), Math.max(newest.get(foldedLabel(f)) ?? 0, Number(f.period)));
+  const nums = lineNumbers(line);
+  const cites = (f: aop.DossierFigure): boolean => nums.some((n) => sameNumber(n, f.value as number));
+  return figs.some((f) => Number(f.period) < (newest.get(foldedLabel(f)) ?? 0) && cites(f) && !figs.some((g) => foldedLabel(g) === foldedLabel(f) && Number(g.period) === newest.get(foldedLabel(f)) && cites(g)));
+}
+
+/** Chữ của một phương án viết lại cho người đọc: số theo cách Việt, không quá hai chữ số thập phân. */
+const tidyReview = (r: aop.KindReview): aop.KindReview => ({ ...r, line: tidyNumbers(r.line) });
+const tidyOption = (o: aop.OptionEntry): aop.OptionEntry => ({
+  ...o,
+  summary: tidyNumbers(o.summary),
+  ...(o.scoreAgainstD1 ? { scoreAgainstD1: tidyNumbers(o.scoreAgainstD1) } : {}),
+  gains: o.gains.map(tidyNumbers),
+  giveUps: o.giveUps.map(tidyNumbers),
+  constraintChecks: o.constraintChecks.map((c) => ({ ...c, note: tidyNumbers(c.note) })),
+});
+
 /**
  * Một hướng đi chỉ nhận khi: thuộc một loại của khung, không phải chiến thuật, có đủ 3 phương án 0, A, B, dựa vào ít nhất một mục có thật,
  * và có dòng "vì sao chọn" nói quy mô lợi ích bằng số có trong hồ sơ. Giữ tối đa ba, theo thứ tự quy mô mà mô hình xếp.
- * Cả tám loại được ghi lại ở `kindsConsidered`: loại giữ kèm dòng chọn, loại bỏ kèm lý do.
+ * Cả chín loại được ghi lại ở `kindsConsidered`: loại giữ kèm dòng chọn, loại bỏ kèm lý do.
  */
-function groundDirections(result: NormalizedSection, known: ReadonlySet<aop.ElementId>, digest: string, items: readonly aop.DossierItem[]): void {
+function groundDirections(result: NormalizedSection, known: ReadonlySet<aop.ElementId>, digest: string, items: readonly aop.DossierItem[], ownerText = ''): void {
   const item = result.items.find((i) => i.elementId === 'F4');
   if (!item || item.status === 'missing') return;
   const reviews = item.kindsConsidered ?? [];
@@ -379,8 +514,15 @@ function groundDirections(result: NormalizedSection, known: ReadonlySet<aop.Elem
     return at < 0 ? reviews.length : at;
   };
   const pool = poolOf(digest);
-  const scale = companyScale(items);
+  // Số chủ trả lời là số của công ty, và là số có nguồn (chủ nói).
+  const own = poolOf(ownerText);
+  const scaleBase = companyScale(items);
+  const scale: Pool = { tokens: new Set([...scaleBase.tokens, ...own.tokens]), values: [...scaleBase.values, ...own.values] };
   const totals = companyTotals(items);
+  const pressure = underCashPressure(items);
+  const hasD1 = goalOf(items) !== undefined;
+  const drivers = cashDrivers(items);
+  const lines = new Map<aop.DirectionKind, string>();
   const candidates: { kind: aop.DirectionKind; options: aop.OptionEntry[] }[] = [];
   for (const options of mended.values()) {
     const kind = options[0].directionKind as aop.DirectionKind;
@@ -394,6 +536,31 @@ function groundDirections(result: NormalizedSection, known: ReadonlySet<aop.Elem
       why.add(verdict);
       continue;
     }
+    // Từ đây `line` có thật. Phép tính "Tinh gọn" do code viết (năm đầy đủ mới nhất, số viết gọn); dòng khác mà dựa vào năm cũ khi có năm mới thì bị loại.
+    const said = (line as aop.KindReview).line;
+    const code = kind === 'streamline' ? streamlineStake(items, pressure) : undefined;
+    const covered = !pressure || inventoryDays(items) !== undefined;
+    const rendered = code && covered ? code : undefined;
+    if (!rendered && onOlderYear(said, items)) {
+      why.add('old_year');
+      continue;
+    }
+    const link = d1Sentence(said);
+    if (hasD1 && !link) {
+      why.add('no_d1_link');
+      continue;
+    }
+    if (pressure) {
+      if (needsCapital(kind, options, digest)) {
+        why.add('needs_capital');
+        continue;
+      }
+      if (kind === 'streamline' && !rendered && !lineNumbers(said).some((n) => inPool(n, drivers))) {
+        why.add('streamline_cost_only');
+        continue;
+      }
+    }
+    lines.set(kind, rendered ? clip([rendered, link].filter(Boolean).join(' '), 700) : said);
     candidates.push({ kind, options });
   }
   candidates.sort((a, b) => rank(a.kind) - rank(b.kind));
@@ -473,13 +640,21 @@ function groundDirections(result: NormalizedSection, known: ReadonlySet<aop.Elem
   });
   if (flat) result.rejected.push({ elementId: 'F4', rule: 'unknown_with_figure' });
   if (firstStep) result.rejected.push({ elementId: 'F4', rule: 'ok_on_first_step' });
-  const keptLines = keptKinds.map((k) => reviews.find((r) => r.directionKind === k && r.kept) as aop.KindReview);
-  const dropped = reviews.filter((r) => !r.kept && !keptKinds.includes(r.directionKind) && reasonGrounded(r.line, digest));
-  if (keptKinds.length + dropped.length < aop.DIRECTION_KINDS.length) result.rejected.push({ elementId: 'F4', rule: 'kinds_skipped' });
+  const keptLines = keptKinds.map((k) => {
+    const review = reviews.find((r) => r.directionKind === k && r.kept) as aop.KindReview;
+    const { awaiting: _unused, ...plain } = review;
+    return { ...plain, line: tidyNumbers(lines.get(k) ?? review.line) };
+  });
+  const rest = reviews.filter((r) => !r.kept && !keptKinds.includes(r.directionKind));
+  // Loại chỉ thiếu một con số mà chủ biết: chưa giữ cũng chưa bỏ, tối đa ba loại, mỗi loại một câu hỏi.
+  const waiting = rest.filter((r) => r.awaiting).slice(0, 3);
+  const dropped = rest.filter((r) => !waiting.includes(r) && reasonGrounded(r.line, digest));
+  if (keptKinds.length + dropped.length + waiting.length < aop.DIRECTION_KINDS.length) result.rejected.push({ elementId: 'F4', rule: 'kinds_skipped' });
   const label = (k: aop.DirectionKind): string => aop.DIRECTION_KIND_LABELS[k];
   const head = `Giữ ${keptKinds.length} hướng đi: ${keptKinds.map(label).join(', ')}.`;
   // Tên các loại bỏ không bao giờ bị cắt; nếu chật thì rút dòng "vì sao chọn", lý do đầy đủ nằm ở kindsConsidered.
-  const tail = dropped.length ? ` Đã xét và bỏ: ${dropped.map((r) => label(r.directionKind)).join(', ')} (lý do ở từng dòng).` : '';
+  const wait = waiting.length ? ` Chờ số từ anh/chị: ${waiting.map((r) => label(r.directionKind)).join(', ')} (câu hỏi ở phần câu hỏi còn mở).` : '';
+  const tail = (dropped.length ? ` Đã xét và bỏ: ${dropped.map((r) => label(r.directionKind)).join(', ')} (lý do ở từng dòng).` : '') + wait;
   const room = Math.floor((SUMMARY_MAX - head.length - tail.length) / keptKinds.length) - 1;
   const summary =
     head +
@@ -494,8 +669,8 @@ function groundDirections(result: NormalizedSection, known: ReadonlySet<aop.Elem
   replaceItem(result, 'F4', {
     ...item,
     summary,
-    entries: judged,
-    kindsConsidered: [...keptLines, ...dropped].slice(0, aop.DIRECTION_KINDS.length),
+    entries: judged.map(tidyOption),
+    kindsConsidered: [...keptLines, ...waiting.map(tidyReview), ...dropped.map(tidyReview)].slice(0, aop.DIRECTION_KINDS.length),
     basis: [...new Set([...(item.basis ?? []), ...basis])].slice(0, 20),
   });
 }
@@ -534,9 +709,13 @@ export function knownIds(items: readonly aop.DossierItem[]): Set<aop.ElementId> 
   return new Set(items.filter((i) => i.status !== 'missing').map((i) => i.elementId));
 }
 
-/** Kiểm lượt tổng hợp: hướng đi, nguyên tắc, điểm xem lại. Chỉ thay đổi kết quả, không gọi gì ra ngoài. */
-export function groundSynthesis(result: NormalizedSection, digest: string, items: readonly aop.DossierItem[]): void {
-  groundDirections(result, knownIds(items), digest, items);
+/** Kiểm lượt tổng hợp: hướng đi, nguyên tắc, điểm xem lại. Chỉ thay đổi kết quả, không gọi gì ra ngoài. `ownerText`: câu trả lời của chủ cho loại hướng đi đang chờ số. */
+export function groundSynthesis(result: NormalizedSection, digest: string, items: readonly aop.DossierItem[], ownerText = ''): void {
+  groundDirections(result, knownIds(items), digest, items, ownerText);
   groundRules(result);
   groundWatch(result, digest);
+  for (const id of ['F1', 'D1', 'B11'] as const) {
+    const at = result.items.findIndex((i) => i.elementId === id);
+    if (at >= 0) result.items[at] = { ...result.items[at], summary: tidyNumbers(result.items[at].summary) };
+  }
 }

@@ -202,8 +202,11 @@ export interface RiskEntry {
   /** Cách giảm do AI gợi ý, một câu. Người giữ việc này do chủ chọn nên không có ở đây. */
   mitigation?: string;
 }
-/** Tám loại hướng đi của khung chiến lược (F4): mở rộng sản phẩm, vùng mới, xuất khẩu, bán thẳng cho người dùng, liên minh, mua lại, tinh gọn, làm xanh. */
-export const DIRECTION_KINDS = ['product', 'region', 'export', 'direct', 'alliance', 'acquire', 'streamline', 'green'] as const;
+/**
+ * Chín loại hướng đi của khung chiến lược (F4): mở rộng sản phẩm, vùng mới, xuất khẩu, bán thẳng cho người dùng, liên minh, mua lại, tinh gọn, làm xanh,
+ * xử lý rủi ro lớn nhất (`defend`: sửa mối đe dọa lớn nhất, có nguồn, với tiền hay sự tồn tại của công ty). Hồ sơ cũ chỉ có tám loại vẫn hợp lệ.
+ */
+export const DIRECTION_KINDS = ['product', 'region', 'export', 'direct', 'alliance', 'acquire', 'streamline', 'green', 'defend'] as const;
 export type DirectionKind = (typeof DIRECTION_KINDS)[number];
 export const DIRECTION_KIND_LABELS: Readonly<Record<DirectionKind, string>> = {
   product: 'Mở rộng sản phẩm',
@@ -214,6 +217,7 @@ export const DIRECTION_KIND_LABELS: Readonly<Record<DirectionKind, string>> = {
   acquire: 'Mua lại',
   streamline: 'Tinh gọn',
   green: 'Làm xanh',
+  defend: 'Xử lý rủi ro lớn nhất',
 };
 
 export interface OptionEntry {
@@ -312,12 +316,19 @@ export interface KindReview {
   line: string;
   /** Mã các yếu tố trong hồ sơ mà dòng này dựa vào. */
   basis?: ElementId[];
+  /**
+   * Chỉ với `kept = false`: loại này chưa giữ cũng chưa bỏ, vì chỉ thiếu một con số mà chủ biết (ví dụ thị phần của công ty ở một vùng).
+   * `question` là câu hỏi duy nhất xin con số đó (cũng có trong `openQuestions`); chủ trả lời thì lần tổng hợp sau xếp lại loại này.
+   * Màn hình ghi "Chờ số từ anh/chị".
+   */
+  awaiting?: { question: string; unit?: string };
 }
 export const KindReviewSchema: z.ZodType<KindReview> = z.object({
   directionKind: z.enum(DIRECTION_KINDS),
   kept: z.boolean(),
-  line: z.string().min(1).max(500),
+  line: z.string().min(1).max(700),
   basis: z.array(ElementIdSchema).max(12).optional(),
+  awaiting: z.object({ question: z.string().min(1).max(300), unit: z.string().max(40).optional() }).optional(),
 });
 
 export interface DossierItem {
@@ -379,6 +390,8 @@ export interface OpenQuestion {
   /** Một dòng: vì sao cần. */
   why: string;
   priority: 1 | 2 | 3;
+  /** Câu hỏi xin con số còn thiếu của một loại hướng đi (`KindReview.awaiting`); trả lời thì gửi lại qua `ResearchRequest.ownerAnswers`. */
+  directionKind?: DirectionKind;
 }
 export const OpenQuestionSchema: z.ZodType<OpenQuestion> = z.object({
   elementId: ElementIdSchema,
@@ -387,6 +400,7 @@ export const OpenQuestionSchema: z.ZodType<OpenQuestion> = z.object({
   unit: z.string().max(40).optional(),
   why: z.string().min(1).max(300),
   priority: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+  directionKind: z.enum(DIRECTION_KINDS).optional(),
 });
 
 /** Bốn lượt tìm web, lượt tổng hợp, và việc đọc website làm hạt giống. */
@@ -491,6 +505,13 @@ export interface ResearchRequest {
   retry?: ResearchRetryGroup[];
   /** Việc trước cần dựa vào khi `retry`; không nêu thì lấy việc xong gần nhất của công ty và tên miền này. */
   jobId?: string;
+  /** Con số chủ trả lời cho `KindReview.awaiting`; lần tổng hợp này coi đó là số chủ nói và xếp lại loại hướng đi. */
+  ownerAnswers?: OwnerKindAnswer[];
+}
+export interface OwnerKindAnswer {
+  directionKind: DirectionKind;
+  /** Câu trả lời của chủ, kèm đơn vị, ví dụ "khoảng 18% thị phần miền Bắc". */
+  answer: string;
 }
 export const RESEARCH_RETRY_GROUPS = ['macro', 'industry', 'company', 'regulation', 'synthesis'] as const;
 export type ResearchRetryGroup = (typeof RESEARCH_RETRY_GROUPS)[number];
@@ -501,6 +522,7 @@ export const ResearchRequestSchema: z.ZodType<ResearchRequest> = z
     refresh: z.boolean().optional(),
     retry: z.array(z.enum(RESEARCH_RETRY_GROUPS)).min(1).max(RESEARCH_RETRY_GROUPS.length).optional(),
     jobId: z.string().trim().min(1).max(80).optional(),
+    ownerAnswers: z.array(z.object({ directionKind: z.enum(DIRECTION_KINDS), answer: z.string().trim().min(1).max(200) })).max(DIRECTION_KINDS.length).optional(),
   })
   .refine((r) => Boolean(r.url || r.text || (r.jobId && r.retry?.length)), { message: 'cần url hoặc text, hoặc jobId cùng retry' });
 

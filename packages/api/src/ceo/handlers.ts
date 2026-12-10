@@ -39,29 +39,9 @@ import type {
 import type { Request, Response, RequestHandler, ErrorRequestHandler } from 'express';
 import type { CeoScope, CeoMethods, CeoAopBundle } from '@librechat/data-schemas';
 import type { AdvisorTurn, CeoAdvisor } from './advisor/types';
-import type { PdfTextExtractor } from './files';
 import type { CeoAiClient, CeoSiteCache } from './ai/types';
+import type { PdfTextExtractor } from './files';
 import type { ResearchDeps } from './research';
-import { researchGet, researchPost } from './research';
-import { readSiteSeed } from './research/seed';
-import { adviseGrounded, contextTemplate, understandMessage } from './ai';
-import { assignPlanIds, assignWeeklyIds, planTitle, weeklyTitle } from './content';
-import { checkCeoUpload, parseCeoFile, ceoFilePath, storeCeoFile } from './files';
-import { executeConsultingPlaybook, routeConsultingSkill } from './skills';
-import { ensurePlanDossier, withStrategyDossier, buildStrategyDossier } from './advisor/dossier';
-import { ensurePlanEaSystem } from './advisor/eaSystem';
-import { buildPlanDraft, buildWeeklyDraft, buildStrategyBlocksForPlan } from './advisor/templates';
-import {
-  findBlockedUrlHost,
-  inspectPublicWebsiteForIntake,
-  readOnboardInput,
-} from './onboard';
-import { mergeStrategyBlockLocks } from './advisor/blocks';
-import { formatMoney } from './advisor/numbers';
-import { applyStrategyBlocksPatch } from './strategy';
-import { applyFlowsPatch } from './flows';
-import { CeoAdvisorError } from './advisor/types';
-import { getCeoMcpManifest } from './mcp';
 import {
   applyAopAction,
   hydrateAopFromHostCompany,
@@ -70,6 +50,27 @@ import {
   ingestWorkbookBuffer,
   parseIntakeWorkbookBuffer,
 } from './aop';
+import { buildPlanDraft, buildWeeklyDraft, buildStrategyBlocksForPlan } from './advisor/templates';
+import { ensurePlanDossier, withStrategyDossier, buildStrategyDossier } from './advisor/dossier';
+import {
+  findBlockedUrlHost,
+  inspectPublicWebsiteForIntake,
+  readOnboardInput,
+} from './onboard';
+import { assignPlanIds, assignWeeklyIds, planTitle, weeklyTitle } from './content';
+import { checkCeoUpload, parseCeoFile, ceoFilePath, storeCeoFile } from './files';
+import { executeConsultingPlaybook, routeConsultingSkill } from './skills';
+import { adviseGrounded, contextTemplate, understandMessage } from './ai';
+import { mergeStrategyBlockLocks } from './advisor/blocks';
+import { ensurePlanEaSystem } from './advisor/eaSystem';
+import { researchGet, researchPost } from './research';
+import { applyStrategyBlocksPatch } from './strategy';
+import { CeoAdvisorError } from './advisor/types';
+import { formatMoney } from './advisor/numbers';
+import { readSiteSeed } from './research/seed';
+import { fetchProbe } from './research/verify';
+import { applyFlowsPatch } from './flows';
+import { getCeoMcpManifest } from './mcp';
 
 export type CeoOperation =
   | 'status'
@@ -1850,6 +1851,7 @@ export function createCeoHandlers(
           throw new CeoHttpError(503, 'CEO_RESEARCH_UNAVAILABLE', 'Tính năng nghiên cứu trên web chưa bật.');
         }
         const research: ResearchDeps = {
+          verifyUrl: fetchProbe(),
           ...deps.research,
           readSite: (url) => readSiteSeed(url, { ai: deps.ai, siteCache: deps.siteCache }),
         };

@@ -45,7 +45,7 @@ const ELEMENT_ASKS: Readonly<Record<ElementId, string>> = {
   C3: 'số nhân sự (lấy từ báo cáo thường niên hoặc thuyết minh báo cáo tài chính), số nhà máy, chi nhánh, cửa hàng',
   C4: 'bán gì, cho ai, qua kênh nào, thu tiền thế nào',
   C5: 'các mảng với doanh thu và lợi nhuận từng mảng, lấy từ thuyết minh báo cáo bộ phận trong báo cáo tài chính; mỗi mảng một dòng entries kind=segment',
-  C6: 'doanh thu, lãi gộp, lãi ròng, nợ vay, dòng tiền kinh doanh, hàng tồn kho, phải thu của 3 năm gần nhất; tiền thì ghi HAI số riêng mỗi năm: "Tiền và tương đương tiền" (key cash) và "Tiền gửi có kỳ hạn và đầu tư ngắn hạn giữ đến đáo hạn" ở tài sản ngắn hạn (key term_deposits); tập đoàn dùng số hợp nhất',
+  C6: 'doanh thu, lãi gộp, lãi sau thuế, nợ vay, dòng tiền kinh doanh, hàng tồn kho, phải thu của 3 năm gần nhất và của quý gần nhất đã công bố; tiền thì ghi HAI số riêng mỗi năm: "Tiền và tương đương tiền" (key cash) và "Tiền gửi có kỳ hạn và đầu tư ngắn hạn giữ đến đáo hạn" ở tài sản ngắn hạn (key term_deposits); tập đoàn dùng số hợp nhất',
   C7: 'công suất thiết kế, mức đang dùng, chỗ nghẽn',
   C8: 'ngày tồn kho, ngày thu tiền của công ty, đặt cạnh số chuẩn ngành',
   C9: 'công ty công bố đang dùng phần mềm gì',

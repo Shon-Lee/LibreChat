@@ -115,6 +115,30 @@ beforeEach(() => {
 });
 afterEach(() => warn.mockRestore());
 
+describe('synthesis in two steps: D1 first, then F4 reads it', () => {
+  it('the slice with D1 runs before the slice with F4, and F4 gets the D1 answer in its findings', async () => {
+    const c = client(() => undefined);
+    await run(deps(c));
+    const d1 = c.calls.findIndex((t) => t.startsWith('synthesis:') && t.includes('D1'));
+    const f4 = c.calls.findIndex(isF);
+    expect(d1).toBeGreaterThanOrEqual(0);
+    expect(d1).toBeLessThan(f4);
+    const input = c.inputs.find((i) => i.includes('- F4 ')) ?? '';
+    expect(input).toContain('D1 ');
+    expect(input).toContain('Dữ kiện của D1.');
+  });
+
+  it('what the owner answered about a kind goes into the synthesis findings', async () => {
+    const c = client(() => undefined);
+    const d = deps(c);
+    const events: ResearchEvent[] = [];
+    await startResearch(d, SCOPE, { url: 'https://mau.vn', ownerAnswers: [{ directionKind: 'region', answer: 'Thị phần của công ty ở miền Bắc là 4%' }] }, (e) => events.push(e));
+    const input = c.inputs.find((i) => i.includes('- F4 ')) ?? '';
+    expect(input).toMatch(/OWNER ANSWERS/);
+    expect(input).toContain('Vùng mới (region): Thị phần của công ty ở miền Bắc là 4%');
+  });
+});
+
 describe('synthesis retry when F1 or F4 is rejected', () => {
   const noKind = JSON.stringify({ items: [item('F1'), good(direction('Vùng mới: miền Trung', undefined))] });
 

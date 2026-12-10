@@ -383,7 +383,11 @@ export interface LiquidNow {
 
 /** Tiền dùng được mới nhất ở E1: tiền cộng tiền gửi có kỳ hạn theo `key`, cùng kỳ mới nhất. */
 export function liquidNow(dossier: Dossier): LiquidNow | null {
-  const e1 = dossierItemMap(dossier).get('E1');
+  const map = dossierItemMap(dossier);
+  const keyed = (item: DossierItem | undefined): boolean =>
+    usable(item) && (item.figures ?? []).some((f) => f.value !== undefined && (f.key === 'cash' || f.key === 'term_deposits'));
+  // E1 chưa có tiền có khóa thì lấy ở C6 (cùng báo cáo tài chính): đã đọc ở một mục thì mục kia không bỏ trống.
+  const e1 = keyed(map.get('E1')) || !keyed(map.get('C6')) ? map.get('E1') : map.get('C6');
   if (!usable(e1)) {
     return null;
   }
@@ -1165,10 +1169,10 @@ export function companyFromDossier(dossier: Dossier, opts: DossierBridgeOptions 
     setAssumption(
       c,
       'opening_cash',
-      { value: now.value, prov: provOf(now.item, `số dư ${now.text}`), note: `Số dư ${now.date}: ${now.text.replace(/ tại .*$/, '')} (E1)` },
+      { value: now.value, prov: provOf(now.item, `số dư ${now.text}`), note: `Số dư ${now.date}: ${now.text.replace(/ tại .*$/, '')} (${now.item.elementId})` },
       () => newAssumption('opening_cash', 'Tiền mặt đầu năm', 'dong', 0, Math.max(now.value * 4, 1)),
     );
-    report.push({ elementId: 'E1', target: 'Bảng 6', text: `tiền đầu kỳ ${fmtMoney(now.value)} tại ${now.date} (${now.text.replace(/ tại .*$/, '')}), mới hơn cuối năm C6` });
+    report.push({ elementId: now.item.elementId, target: 'Bảng 6', text: `tiền đầu kỳ ${fmtMoney(now.value)} tại ${now.date} (${now.text.replace(/ tại .*$/, '')}), mới hơn cuối năm C6` });
   }
 
   // Khách hàng lớn nhất (nếu công bố) thì đo được ngưỡng tập trung.

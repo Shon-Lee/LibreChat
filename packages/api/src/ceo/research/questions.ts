@@ -55,10 +55,10 @@ export function buildOpenQuestions(items: readonly aop.DossierItem[], skip: Read
     if (t.ask === 'left' && item && status !== 'missing' && status !== 'owner') return item.summary.includes(LEFT_FOR_OWNER);
     return status === 'missing';
   });
-  return open
+  const waiting = awaitingQuestions(items);
+  return [...waiting, ...open
     .map((t, order) => ({ t, order }))
     .sort((a, b) => a.t.priority - b.t.priority || a.order - b.order)
-    .slice(0, MAX_OPEN_QUESTIONS)
     .map(({ t }) => ({
       elementId: t.elementId,
       question: t.question,
@@ -66,5 +66,26 @@ export function buildOpenQuestions(items: readonly aop.DossierItem[], skip: Read
       ...(t.unit ? { unit: t.unit } : {}),
       why: t.why,
       priority: t.priority,
-    }));
+    }))].slice(0, MAX_OPEN_QUESTIONS);
+}
+
+/** Câu hỏi của các loại hướng đi chờ số từ chủ (F4, `kindsConsidered[].awaiting`): mỗi loại một câu, ưu tiên 2. */
+function awaitingQuestions(items: readonly aop.DossierItem[]): aop.OpenQuestion[] {
+  const f4 = items.find((i) => i.elementId === 'F4');
+  if (!f4 || f4.status === 'missing') return [];
+  return (f4.kindsConsidered ?? []).flatMap((r) =>
+    r.awaiting && !r.kept
+      ? [
+          {
+            elementId: 'F4' as const,
+            question: r.awaiting.question,
+            acceptsRange: true,
+            ...(r.awaiting.unit ? { unit: r.awaiting.unit } : {}),
+            why: `Để xếp hạng hướng đi ${aop.DIRECTION_KIND_LABELS[r.directionKind].toLowerCase()}: con số này chỉ anh/chị biết.`,
+            priority: 2 as const,
+            directionKind: r.directionKind,
+          },
+        ]
+      : [],
+  );
 }

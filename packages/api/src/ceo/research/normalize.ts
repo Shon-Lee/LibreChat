@@ -41,6 +41,10 @@ export class ObservedUrls {
       if (b) this.bare.add(b);
     }
   }
+  /** Các tên miền đã gặp. */
+  hosts(): Set<string> {
+    return new Set([...this.bare].map((b) => b.split('/')[0]));
+  }
   has(url: string): boolean {
     const f = canonUrl(url);
     const b = canonUrl(url, false);
@@ -162,7 +166,17 @@ function cleanReviews(raw: unknown): aop.KindReview[] {
     if (!r) continue;
     const kind = String(r.directionKind ?? '').trim().toLowerCase();
     const basis = Array.isArray(r.basis) ? [...new Set(r.basis.map((b) => String(b).trim().toUpperCase()).filter(aop.isElementId))].slice(0, 12) : [];
-    const parsed = aop.KindReviewSchema.safeParse({ directionKind: kind, kept: r.kept === true, line: asString(r.line, 500), ...(basis.length ? { basis } : {}) });
+    const kept = r.kept === true;
+    const waiting = asRecord(r.awaiting);
+    const question = kept ? undefined : asString(waiting?.question, 300);
+    const unit = asString(waiting?.unit, 40);
+    const parsed = aop.KindReviewSchema.safeParse({
+      directionKind: kind,
+      kept,
+      line: asString(r.line, 700),
+      ...(basis.length ? { basis } : {}),
+      ...(question ? { awaiting: { question, ...(unit ? { unit } : {}) } } : {}),
+    });
     if (parsed.success && !out.some((x) => x.directionKind === parsed.data.directionKind)) out.push(parsed.data);
   }
   return out;
@@ -240,6 +254,10 @@ export const REJECT_RULES = [
   'no_stake',
   'macro_stake',
   'total_stake',
+  'no_d1_link',
+  'needs_capital',
+  'streamline_cost_only',
+  'old_year',
   'unknown_with_figure',
   'ok_on_first_step',
   'kinds_skipped',
