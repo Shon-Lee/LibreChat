@@ -90,3 +90,34 @@ export function cadenceFloors(now: Date): { month: string; quarter: string; year
   const iso = (t: number): string => new Date(t).toISOString().slice(0, 10);
   return { month: iso(newestAllowed('month', now)), quarter: iso(newestAllowed('quarter', now)), year: iso(newestAllowed('year', now)) };
 }
+
+/** Chuỗi tháng mà một số tháng phải đi kèm số cộng dồn từ đầu năm: giá tiêu dùng, bán lẻ, đầu tư công và FDI, xuất nhập khẩu, sản xuất công nghiệp. */
+export const PAIRED_SERIES: readonly ElementId[] = ['A1', 'A2', 'A5', 'A7', 'A8'];
+
+const CUMULATIVE = /cộng dồn|lũy kế|luỹ kế|từ đầu năm|đầu năm|\d+\s*tháng\s*(?:đầu|năm)|bình quân\s*\d+\s*tháng|\bytd\b/i;
+
+/** Số này là số cộng dồn từ đầu năm hay số của riêng một kỳ: nhìn nhãn, rồi kỳ. */
+export function periodKind(figure: aop.DossierFigure): 'cumulative' | 'single' {
+  return CUMULATIVE.test(`${figure.label} ${figure.period}`) ? 'cumulative' : 'single';
+}
+
+/**
+ * Dòng đã `sourced` của chuỗi tháng có số theo tháng mà thiếu số cộng dồn từ đầu năm (hay ngược lại): hai số đi cùng nhau,
+ * mỗi số nói rõ kỳ của nó. Trả về loại còn thiếu; dòng không có số theo tháng (GDP theo quý) thì không bị hỏi.
+ */
+export function unpaired(item: aop.DossierItem): 'cumulative' | 'single' | undefined {
+  if (item.status !== 'sourced' || !PAIRED_SERIES.includes(item.elementId)) return undefined;
+  const figures = item.figures ?? [];
+  const monthly = figures.some((f) => /^(\d{1,2})\/(\d{1,2}\/)?\d{4}$/.test(f.period.trim()));
+  if (!monthly) return undefined;
+  const kinds = new Set(figures.map(periodKind));
+  if (!kinds.has('cumulative')) return 'cumulative';
+  return kinds.has('single') ? undefined : 'single';
+}
+
+/** Câu ghi vào dòng khi sau lần hỏi lại vẫn chỉ có một trong hai số. */
+export function pairNote(missing: 'cumulative' | 'single'): string {
+  return missing === 'cumulative'
+    ? 'Chỉ tìm được số của riêng tháng mới nhất, chưa tìm được số cộng dồn từ đầu năm của cùng kỳ.'
+    : 'Chỉ tìm được số cộng dồn từ đầu năm, chưa tìm được số của riêng tháng mới nhất.';
+}

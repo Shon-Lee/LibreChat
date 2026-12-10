@@ -6,7 +6,7 @@ type ElementId = aop.ElementId;
 /** Việc phải tìm của từng yếu tố trong khung 87 yếu tố đã chốt. Tên nằm ở `aop.ELEMENT_NAMES`. Chỉ dùng để dựng lời nhắc. */
 const ELEMENT_ASKS: Readonly<Record<ElementId, string>> = {
   A1: 'GDP quý gần nhất, dự báo năm tới của Chính phủ và tổ chức quốc tế',
-  A2: 'chỉ số giá tiêu dùng mới nhất, giá các nhóm hàng liên quan tới ngành của công ty',
+  A2: 'chỉ số giá tiêu dùng mới nhất, giá các nhóm hàng chính (ăn uống, nhà ở, giao thông, y tế, giáo dục)',
   A3: 'lãi vay doanh nghiệp phổ biến, tăng trưởng tín dụng, chủ trương của Ngân hàng Nhà nước',
   A4: 'USD/VND và xu hướng 12 tháng',
   A5: 'tổng mức bán lẻ hàng hóa và dịch vụ, niềm tin tiêu dùng',

@@ -54,10 +54,24 @@ export function macroPrompt(now: Date, ids: readonly ElementId[] = SECTION_ELEME
 
 SECTION: general Vietnam macro picture. It does not depend on any one company, so do not tailor it to an industry.
 Cite recent official sources only: Cục Thống kê (gso.gov.vn), Ngân hàng Nhà nước (sbv.gov.vn), Bộ Tài chính, Tổng cục Hải quan, Bộ Công Thương, Cổng thông tin Chính phủ (chinhphu.vn), World Bank, IMF. Every item names its date in "asOf" and in "summary". Give the newest period each series has published: a monthly series (consumer prices, retail sales, credit, trade, fuel prices, the exchange rate) must reach a month ending on or after ${floor.month}; a quarterly series (GDP) a quarter ending on or after ${floor.quarter}; a yearly series a year ending on or after ${floor.year}. Each figure carries its own "period" ("11/2026", "Q3/2026" or "2026"). If the official source has nothing newer, say so in the summary and give the real date of the newest data.
-Elements:
+${macroRules(ids, now)}Elements:
 ${briefLines(ids)}`;
 }
 
+const MONTHLY_ELEMENTS: readonly ElementId[] = ['A1', 'A2', 'A5', 'A7', 'A8'];
+const FORECAST_ELEMENTS: readonly ElementId[] = ['A1', 'A2', 'A3', 'A4', 'A8'];
+const POLICY_ELEMENTS: readonly ElementId[] = ['A3', 'A8', 'A9', 'A10', 'A11'];
+
+/** Ba luật của lượt vĩ mô, mỗi luật chỉ đi cùng lát có mục nó nói tới: số mới nhất theo chuỗi, dự báo mới nhất của cùng tổ chức, thay đổi đã ban hành sắp có hiệu lực. */
+function macroRules(ids: readonly ElementId[], now: Date): string {
+  const today = now.toISOString().slice(0, 10);
+  const lines = [
+    pick(ids, MONTHLY_ELEMENTS, `- Latest release of each series: for a monthly series (consumer prices, trade, retail sales, industrial output, public investment, FDI) find the newest month already released before ${today}; the statistics office publishes the previous month in its monthly press release, so read that release and do not stop at an older month that a news article repeats. Give TWO figures together, each with its own label and period: the single month (label "Tháng 11/2026 ...", period "11/2026") and the total from the start of the year up to that month (label "Cộng dồn 11 tháng đầu năm 2026 ...", period "11/2026"; for consumer prices the average of those months). A total is never written as one month, and one month is never written as the year to date. A quarterly series gives the newest quarter and, when published, the figure from the start of the year.`),
+    pick(ids, FORECAST_ELEMENTS, `- A forecast (growth, inflation, exchange rate, trade) comes from the newest release of the institution that makes it (Government, State Bank, IMF, World Bank, ADB); name the institution and the date of that release in "summary". A news article that quotes an older release of the same institution loses to the institution's own newer release.`),
+    pick(ids, POLICY_ELEMENTS, `- Coming changes: for a rule element (tax, minimum wage, tariff, interest-rate ceiling, any other rule) state the level in force today AND every act already issued that takes effect later: search the government gazette and the ministries for decrees, circulars and resolutions issued in the last 12 months whose effective date is after ${today}. Name the act number, its issue date and its effective date ("Nghị định số .../20..., ban hành ngày ..., có hiệu lực từ ...") and the level it brings. If you searched and found none, say that.`),
+  ].filter(Boolean);
+  return lines.length ? lines.join(String.fromCharCode(10)) + String.fromCharCode(10) : '';
+}
 export function industryPrompt(
   now: Date,
   industryLabel: string,
@@ -68,9 +82,9 @@ export function industryPrompt(
 ): string {
   return `${rules(now, lean)}
 
-SECTION: the industry factors for the Vietnamese industry "${industryLabel}" (model type ${archetype}). Use the common template only: answer the elements below, add no extra industry-specific questions. Research Vietnam and the markets this industry sells to. Do not write about any single company.
+SECTION: the industry factors for the Vietnamese industry "${industryLabel}" (model type ${archetype}). Use the common template only: answer the elements below, add no extra industry-specific questions. Research Vietnam and the markets this industry sells to. Do not write about any single company. The national macro picture is researched once a week and shared by every company, so do not repeat it here: give only this industry's angle.
 For B4 read the quarterly reports of listed companies in this industry. For B10 return "entries" of kind "competitor": {"kind":"competitor","name":"","website":"","revenue":"138.855 tỷ đồng năm 2024","share":"","difference":"","url":""}, 5 to 7 of the largest players of this industry in Vietnam, the leader included, as if you were writing for a newcomer who knows none of them; for a listed one take revenue from its financial statements. "share" is the market share or the rank (nationwide and by region) as stated by an industry report, an association or a securities-company analysis, with that report as the source ("url"); if no report states it write "chưa công bố" and never compute a share yourself from revenues of different scopes. Include the subsidiaries or product arms of larger groups when they are a main player in this industry. For B19 put in "figures" the median or range of gross margin (%), inventory days, receivable days, revenue per person and debt to equity of listed peers, from their financial statements, and name the peers in "summary".
-${rival ? `The company being studied is "${rival}". For B10 list the competitors of that company, never the company itself: name at least 3 and up to 7 direct competitors, each with its own page as "website". If an industry report states this company's own rank or share, add one sentence in "summary" starting "Vị trí của công ty trong ngành:".
+${pick(ids, ['B2', 'B5', 'B8'], `B2 names the demand series this industry follows (which national series of consumption, construction, trade or credit), with its newest month and the total from the start of the year; B5 the input prices; B8 the tariff or anti-dumping duty on this industry's products, with the act number and its effective date when one is issued but not yet in force.\n`)}${rival ? `The company being studied is "${rival}". For B10 list the competitors of that company, never the company itself: name at least 3 and up to 7 direct competitors, each with its own page as "website". If an industry report states this company's own rank or share, add one sentence in "summary" starting "Vị trí của công ty trong ngành:".
 ` : ''}Elements:
 ${briefLines(ids)}`;
 }
@@ -252,7 +266,7 @@ const REJECT_HINTS: Readonly<Record<RejectRule, string>> = {
   absent: 'the item was missing from the reply; return it',
   page: 'a figure must be on the page you cite, or the URL carried a temporary token that expires; cite the page where the figure is printed, with a stable URL',
   source_period: 'a figure for a quarter or month needs a source published after the end of that period; use the newest document',
-  latest: 'a newer period exists than the one given (a newer quarter of the statements, a newer month of an index); give the newest',
+  latest: 'a newer period exists than the one given (a newer quarter of the statements, a newer month of an index); give the newest; a monthly series gives the single month AND the total from the start of the year together, each with its own period label',
   scope: 'say whether a revenue figure is gross (doanh thu) or net of deductions (doanh thu thuần) and compare like with like',
   unit: 'the unit does not match the figure on the page (tỷ đồng, triệu đồng, tấn, %); copy the unit as the page prints it',
   own_scale: 'the stake of a kept direction must be in the figures of this company, not a whole-economy figure',

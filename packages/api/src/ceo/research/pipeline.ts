@@ -118,6 +118,11 @@ export function isoWeekKey(date: Date): string {
   return `${d.getUTCFullYear()}-W${String(week).padStart(2, '0')}`;
 }
 
+/** Tuần của số vĩ mô dùng chung tính theo giờ Việt Nam (UTC+7): tuần mới bắt đầu sáng thứ hai ở Việt Nam, không phải 7 giờ sau đó. */
+export function vnWeekKey(date: Date): string {
+  return isoWeekKey(new Date(date.getTime() + 7 * 3_600_000));
+}
+
 const INDUSTRY_NOISE = /\b(nganh|linh vuc|cong ty|tap doan|cung cap|kinh doanh)\b/g;
 /** Khóa ngành đã chuẩn hóa: bỏ dấu, chữ thường, bỏ chữ đệm; hai cách viết cùng một ngành ra cùng một khóa. */
 export function industryKey(label: string): string {
@@ -519,7 +524,7 @@ async function readSeed(deps: ResearchDeps, job: ResearchJob, step: StepFn): Pro
 function sectionCacheKey(key: SectionKey, state: RunState, now: Date): string | null {
   switch (key) {
     case 'macro':
-      return `macro:${isoWeekKey(now)}`;
+      return `macro:${vnWeekKey(now)}`;
     case 'industry':
       return `industry:${industryKey(state.seed?.industryLabel ?? '')}`;
     case 'company':
@@ -544,7 +549,7 @@ async function runSection(
   // Lượt ngành không có nhãn ngành thì không dùng chung được: khóa theo tên miền.
   const useKey = key === 'industry' && cacheKey === 'industry:chua ro' ? `industry:host:${job.host}` : cacheKey;
   const retrying = job.request.retry?.includes(key) ?? false;
-  const fresh = retrying || (job.request.refresh && key !== 'macro' && key !== 'industry');
+  const fresh = retrying || (job.request.refresh && key !== 'macro' && key !== 'industry') || (key === 'macro' && deps.tuning?.refreshMacro === true);
   if (useKey && !fresh) {
     const hit = await deps.store.getCache(useKey, WEEK_MS).catch(() => null);
     if (hit?.length) {
