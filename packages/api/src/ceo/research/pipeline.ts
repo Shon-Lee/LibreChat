@@ -585,7 +585,7 @@ function noteAbsent(result: NormalizedSection, asked: readonly aop.ElementId[]):
 }
 
 /** Chỉ ghi nhật ký, không loại mục: F4 còn một hướng dùng được thì giữ, không tốn thêm một lượt gọi. */
-const SOFT_RULES: readonly RejectRule[] = ['too_few_directions', 'kinds_skipped'];
+const SOFT_RULES: readonly RejectRule[] = ['too_few_directions', 'kinds_skipped', 'ok_on_first_step'];
 const hard = (r: Rejection): boolean => !SOFT_RULES.includes(r.rule);
 
 /** F1 hay F4 của lượt này bị loại vì một quy tắc cứng. */

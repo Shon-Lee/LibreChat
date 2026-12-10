@@ -82,6 +82,31 @@ function stakeGrounded(line: string, digest: string): boolean {
 /** Lý do bỏ một loại có thể không có số; nếu có số thì phải có trong các dòng đã tìm. */
 const reasonGrounded = (line: string, digest: string): boolean => numbersGrounded(figureTokens(line).join(' '), digest);
 
+const SUMMARY_MAX = 1200;
+
+/** Phương án cam kết một khoản lớn (thiết bị, nhà máy mới, kho mới, mua lại): kiểm vốn phải đo cả khoản đó. */
+const COMMIT = /thiet bi|day chuyen|may moc|nha may moi|xay (them )?(nha may|kho)|mo (them )?(nha may|kho)|kho moi|mua lai|mua (cong ty|nha may|co phan|doanh nghiep)|sap nhap|chi nhanh moi|cua hang moi|dau tu (them )?(nha|day|thiet|kho|von)/;
+function committed(o: aop.OptionEntry): boolean {
+  if (o.directionKind === 'acquire') return true;
+  const text = [o.direction, o.summary, ...o.gains, ...o.giveUps, ...o.constraintChecks.map((c) => c.note)].join(' ');
+  return COMMIT.test(foldVietnamese(text).toLowerCase());
+}
+
+/** Các con số trong `note` có trong các dòng đã tìm, mỗi số một lần. */
+const groundedFigures = (note: string, digest: string): string[] => [...new Set(figureTokens(note).filter((n) => numbersGrounded(n, digest)))];
+
+/** Giá của phương án có nguồn khi ghi chú nêu ít nhất hai số có thật: giá phải trả và trần của E1. */
+const costSourced = (note: string, digest: string): boolean => groundedFigures(note, digest).length >= 2;
+
+/** Trần tiền dùng được theo E1, viết sẵn cho ghi chú; không có số thì không có trần. */
+function e1Ceiling(items: readonly aop.DossierItem[]): string | undefined {
+  const figures = (items.find((i) => i.elementId === 'E1')?.figures ?? []).filter((f) => f.value !== undefined);
+  const pick = figures.find((f) => /dùng được/i.test(f.label)) ?? figures.find((f) => /tỷ/.test(f.unit)) ?? figures[0];
+  if (!pick) return undefined;
+  const [int, frac] = String(pick.value).split('.');
+  return `${int.replace(/\B(?=(\d{3})+(?!\d))/g, '.')}${frac ? `,${frac}` : ''} ${pick.unit}`;
+}
+
 /** Các ràng buộc E1, E2 có số trong hồ sơ: ở đó kiểm tra không được để "chưa rõ". */
 function constrainedByFigures(items: readonly aop.DossierItem[]): aop.ElementId[] {
   return (['E1', 'E2'] as const).filter((id) => (items.find((i) => i.elementId === id)?.figures ?? []).some((f) => f.value !== undefined || f.low !== undefined));
@@ -172,24 +197,53 @@ function groundDirections(result: NormalizedSection, known: ReadonlySet<aop.Elem
     result.rejected.push({ elementId: 'F4', rule: 'too_few_directions' });
   }
   const checked = constrainedByFigures(items);
-  const flat = kept.some((o) => checked.some((id) => (o.constraintChecks.find((c) => c.elementId === id)?.verdict ?? 'unknown') === 'unknown'));
+  const ceiling = e1Ceiling(items);
+  let flat = false;
+  let firstStep = false;
+  const judged = kept.map((o) => {
+    const heavy = o.option !== '0' && committed(o);
+    const constraintChecks = o.constraintChecks.map((c) => {
+      if (!checked.includes(c.elementId)) return c;
+      if (heavy && c.elementId === 'E1') {
+        // Phương án phải được đo ở mức cam kết đầy đủ (thiết bị, nhà máy, giá mua), không phải bước đầu rẻ.
+        // Code sửa chứ không hỏi lại: cùng kết luận đúng, đỡ một lượt gọi.
+        const repaired = { ...c, verdict: 'unknown' as const, note: ceiling ? `Chưa có giá nguồn cho phương án này; trần tiền dùng được khoảng ${ceiling} (E1), chưa trừ vốn vận hành.` : c.note };
+        if (c.verdict === 'ok' && !costSourced(c.note, digest)) {
+          firstStep = true;
+          return repaired;
+        }
+        if (c.verdict === 'unknown') return groundedFigures(c.note, digest).length > 0 ? c : repaired;
+      }
+      if (c.verdict === 'unknown') flat = true;
+      return c;
+    });
+    if (checked.some((id) => !constraintChecks.some((c) => c.elementId === id))) flat = true;
+    return { ...o, constraintChecks };
+  });
   if (flat) result.rejected.push({ elementId: 'F4', rule: 'unknown_with_figure' });
+  if (firstStep) result.rejected.push({ elementId: 'F4', rule: 'ok_on_first_step' });
   const keptLines = keptKinds.map((k) => reviews.find((r) => r.directionKind === k && r.kept) as aop.KindReview);
   const dropped = reviews.filter((r) => !r.kept && !keptKinds.includes(r.directionKind) && reasonGrounded(r.line, digest));
   if (keptKinds.length + dropped.length < aop.DIRECTION_KINDS.length) result.rejected.push({ elementId: 'F4', rule: 'kinds_skipped' });
   const label = (k: aop.DirectionKind): string => aop.DIRECTION_KIND_LABELS[k];
-  const summary = [
-    `Giữ ${keptKinds.length} hướng đi: ${keptKinds.map(label).join(', ')}.`,
-    ...keptKinds.map((k, at) => `${label(k)}, vì sao chọn: ${clip(keptLines[at].line, 260)}`),
-    dropped.length ? `Đã xét và bỏ: ${dropped.map((r) => `${label(r.directionKind)} (${clip(r.line, 110)})`).join('; ')}.` : '',
-  ]
-    .filter(Boolean)
-    .join(' ');
+  const head = `Giữ ${keptKinds.length} hướng đi: ${keptKinds.map(label).join(', ')}.`;
+  // Tên các loại bỏ không bao giờ bị cắt; nếu chật thì rút dòng "vì sao chọn", lý do đầy đủ nằm ở kindsConsidered.
+  const tail = dropped.length ? ` Đã xét và bỏ: ${dropped.map((r) => label(r.directionKind)).join(', ')} (lý do ở từng dòng).` : '';
+  const room = Math.floor((SUMMARY_MAX - head.length - tail.length) / keptKinds.length) - 1;
+  const summary =
+    head +
+    keptKinds
+      .map((k, at) => {
+        const lead = `${label(k)}, vì sao chọn: `;
+        return ` ${lead}${clip(keptLines[at].line, Math.max(room - lead.length, 40))}`;
+      })
+      .join('') +
+    tail;
   const basis = [...new Set(kept.flatMap((e) => e.basis ?? []))];
   replaceItem(result, 'F4', {
     ...item,
-    summary: clip(summary, 1200),
-    entries: kept,
+    summary,
+    entries: judged,
     kindsConsidered: [...keptLines, ...dropped].slice(0, aop.DIRECTION_KINDS.length),
     basis: [...new Set([...(item.basis ?? []), ...basis])].slice(0, 20),
   });

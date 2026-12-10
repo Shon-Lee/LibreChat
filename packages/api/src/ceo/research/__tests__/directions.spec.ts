@@ -104,16 +104,33 @@ describe('F4: a big company gets big directions, with the reasoning shown', () =
     expect(aop.DossierItemSchema.safeParse(kept).success).toBe(true);
   });
 
-  it('the summary stays within the schema cap with long reasons, and is clipped at a word, not mid-number', () => {
-    const long = 'Hồ sơ chưa có số đơn hàng, giá bán đến nơi hay cước vận chuyển để chọn một thị trường đủ lớn cho loại này, nên chưa đủ căn cứ để giữ lại. '.repeat(3);
+  it('the summary lists dropped kinds by name only; long kept lines shrink, a kind name is never clipped', () => {
+    const long = 'Tiền Phong dẫn đầu miền Bắc với 32,4% thị phần, ' + 'còn công ty có nhà máy Hưng Yên và nhiều cơ hội khác nữa trên thị trường này, '.repeat(5);
+    const kinds = aop.DIRECTION_KINDS.filter((k) => k !== 'region' && k !== 'acquire' && k !== 'product');
     const made = f4({
-      kindsConsidered: [stake.region, stake.acquire, ...aop.DIRECTION_KINDS.filter((k) => k !== 'region' && k !== 'acquire').map((k) => review(k, false, long))],
-      entries: [...direction('Vùng mới: miền Bắc', 'region'), ...direction('Mua lại: nhà máy', 'acquire', ['C6'])],
+      kindsConsidered: [
+        review('region', true, long.slice(0, 480)),
+        review('acquire', true, 'Tiền gửi 1760 tỷ và tiền dùng được 2057 tỷ. ' + long.slice(0, 400), ['C6']),
+        review('product', true, 'Doanh thu 5509 tỷ. ' + long.slice(0, 400), ['C5']),
+        ...kinds.map((k) => review(k, false, 'Hồ sơ không có dữ kiện cho loại này, thiếu cả số đơn hàng lẫn giá bán đến nơi. '.repeat(4).slice(0, 300))),
+      ],
+      entries: [...direction('Vùng mới: miền Bắc', 'region'), ...direction('Mua lại: nhà máy', 'acquire', ['C6']), ...direction('Mở rộng sản phẩm: ống', 'product', ['C5'])],
     });
-    const summary = ground(made).f4?.summary ?? '';
+    const out = ground(made).f4;
+    const summary = out?.summary ?? '';
     expect(summary.length).toBeLessThanOrEqual(1200);
-    expect(summary).toMatch(/…\)/);
-    expect(aop.DossierItemSchema.safeParse(ground(made).f4).success).toBe(true);
+    const names = kinds.map((k) => aop.DIRECTION_KIND_LABELS[k]);
+    expect(summary).toContain(`Đã xét và bỏ: ${names.join(', ')} (lý do ở từng dòng).`);
+    for (const k of kinds) expect(summary).not.toContain(out?.kindsConsidered?.find((r) => r.directionKind === k)?.line.slice(0, 30) ?? '#');
+    expect(out?.kindsConsidered?.find((r) => r.directionKind === 'export')?.line.length).toBeGreaterThan(100);
+    expect(aop.DossierItemSchema.safeParse(out).success).toBe(true);
+  });
+
+  it('a kept line that fits is shown in full, with no ellipsis', () => {
+    const { f4: kept } = ground(good);
+    expect(kept?.summary).toContain(stake.region.line);
+    expect(kept?.summary).toContain('Đã xét và bỏ: Xuất khẩu, Bán thẳng cho người dùng, Liên minh, Tinh gọn, Làm xanh (lý do ở từng dòng).');
+    expect(kept?.summary).not.toContain('…');
   });
 
   it('keeps only the top three, even when the model keeps a fourth', () => {
@@ -207,7 +224,9 @@ describe('F4 prompt and parsing', () => {
     expect(text).toMatch(/ALL 8 kinds/);
     expect(text).toMatch(/vì sao chọn/);
     expect(text).toMatch(/the reason it was dropped/);
-    expect(text).toMatch(/real verdict/);
+    expect(text).toMatch(/FULL commitment/);
+    expect(text).toMatch(/Never write "ok" because the first step is cheap/);
+    expect(text).toMatch(/ceiling from E1/);
     expect(text).toMatch(/NOT a direction/);
     expect(text).toMatch(/go in G5/);
   });
@@ -227,5 +246,75 @@ describe('F4 prompt and parsing', () => {
     const out = normalizeSection(JSON.stringify({ items: [body('F4'), body('F1')] }), { allowed: ['F4', 'F1'], observed: new ObservedUrls([URL_A]), now: NOW });
     expect(out.items.find((i) => i.elementId === 'F4')?.kindsConsidered).toEqual([{ directionKind: 'region', kept: true, line: 'Dòng một.', basis: ['B10'] }]);
     expect(out.items.find((i) => i.elementId === 'F1')?.kindsConsidered).toBeUndefined();
+  });
+});
+
+describe('F4: constraint checks judge the whole option, not its first step', () => {
+  const real = review('region', true, 'Tiền Phong dẫn đầu miền Bắc với 32,4% thị phần.', ['B10']);
+  const withB = (note: string, verdict: string, text = 'Mua thiết bị PVC-O mới; vốn thiết bị có thể lớn.') => {
+    const entries = direction('Vùng mới: miền Bắc', 'region', ['B10']).map((o) =>
+      o.option === 'B'
+        ? { ...o, summary: text, constraintChecks: [{ elementId: 'E1', verdict, note }, { elementId: 'E2', verdict: 'ok', note: 'Công suất 150000 tấn còn dư.' }] }
+        : { ...o, constraintChecks: [...o.constraintChecks, { elementId: 'E2', verdict: 'ok', note: 'Công suất 150000 tấn còn dư.' }] },
+    );
+    return ground(f4({ kindsConsidered: [real, ...ALL_DROPPED(['region'])], entries }));
+  };
+  const e1 = (item?: aop.DossierItem, o = 'B') =>
+    (item?.entries ?? []).flatMap((e) => (e.kind === 'option' && e.option === o ? e.constraintChecks.filter((c) => c.elementId === 'E1') : []))[0];
+
+  it('equipment or an acquisition with no sourced cost cannot be "ok" on E1: it becomes unknown with the E1 ceiling, and the rule is raised', () => {
+    const r = withB('Chỉ so sánh kỹ thuật, chưa chào giá, nên vừa với tiền dùng được.', 'ok');
+    expect(e1(r.f4)?.verdict).toBe('unknown');
+    expect(e1(r.f4)?.note).toMatch(/Chưa có giá nguồn/);
+    expect(e1(r.f4)?.note).toContain('2.057 tỷ đồng');
+    expect(r.rules).toContain('ok_on_first_step');
+  });
+
+  it('one number is not a sourced cost: quoting only the E1 ceiling does not earn an "ok"', () => {
+    expect(e1(withB('Trong 2057 tỷ tiền dùng được.', 'ok').f4)?.verdict).toBe('unknown');
+  });
+
+  it('an acquisition option is judged at the purchase price even when its text says nothing about equipment', () => {
+    const entries = direction('Mua lại: một nhà máy', 'acquire', ['C6', 'E1']).map((o) => ({ ...o, summary: 'Sàng lọc mục tiêu trước.', constraintChecks: [{ elementId: 'E1', verdict: 'ok', note: 'Mới sàng lọc.' }, { elementId: 'E2', verdict: 'ok', note: 'Công suất 150000 tấn.' }] }));
+    const r = ground(f4({ kindsConsidered: [review('acquire', true, 'Tiền gửi 1760 tỷ.', ['C6']), ...ALL_DROPPED(['acquire'])], entries }));
+    expect(e1(r.f4, 'A')?.verdict).toBe('unknown');
+    expect(e1(r.f4, '0')?.verdict).toBe('ok');
+    expect(r.rules).toContain('ok_on_first_step');
+  });
+
+  it('option 0 (keep as is) may stay "ok"', () => {
+    const r = withB('Chưa có giá.', 'ok');
+    expect(e1(r.f4, '0')?.verdict).toBe('ok');
+  });
+
+  it('a sourced cost compared with E1 keeps its verdict, ok or exceeds', () => {
+    const ok = withB('Giá thiết bị 1760 tỷ, trong 2057 tỷ tiền dùng được.', 'ok');
+    expect(e1(ok.f4)?.verdict).toBe('ok');
+    expect(ok.rules).not.toContain('ok_on_first_step');
+    const over = withB('Giá thiết bị 2300 tỷ vượt 2057 tỷ tiền dùng được.', 'exceeds');
+    expect(over.rules).not.toContain('ok_on_first_step');
+  });
+
+  it('"unknown" that gives the ceiling is the right answer for an unpriced commitment, not a flat verdict', () => {
+    const r = withB('Chưa có giá mua; trần tiền dùng được khoảng 2057 tỷ (E1), sau khi chừa vốn vận hành.', 'unknown');
+    expect(e1(r.f4)?.verdict).toBe('unknown');
+    expect(r.rules).not.toContain('unknown_with_figure');
+    expect(r.rules).not.toContain('ok_on_first_step');
+  });
+
+  it('"unknown" with no figure on an unpriced commitment is repaired in code with the E1 ceiling, not sent back', () => {
+    const r = withB('Chưa rõ.', 'unknown');
+    expect(e1(r.f4)?.note).toMatch(/trần tiền dùng được khoảng 2\.057 tỷ đồng \(E1\)/);
+    expect(r.rules).not.toContain('unknown_with_figure');
+  });
+
+  it('"unknown" with no figure on an option with no big commitment is still flagged', () => {
+    expect(withB('Chưa rõ.', 'unknown', 'Tăng bán cho đại lý hiện có ở miền Bắc.').rules).toContain('unknown_with_figure');
+  });
+
+  it('an option that needs no big commitment keeps "ok" on a cheap move', () => {
+    const r = withB('Chỉ thêm đơn hàng, vừa với tiền dùng được.', 'ok', 'Tăng bán cho đại lý hiện có ở miền Bắc.');
+    expect(e1(r.f4)?.verdict).toBe('ok');
+    expect(r.rules).not.toContain('ok_on_first_step');
   });
 });

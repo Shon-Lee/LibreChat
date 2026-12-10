@@ -214,6 +214,19 @@ describe('synthesis retry when F1 or F4 is rejected', () => {
     expect(checks.every((x) => x.verdict !== 'unknown')).toBe(true);
   });
 
+  it('an option that needs new equipment, marked "ok" on E1 from its first step, is repaired in code and logged, with no extra call', async () => {
+    const heavy = direction('Vùng mới: miền Trung', 'region').map((o) =>
+      o.option === 'B' ? { ...o, summary: 'Mua thiết bị mới.', constraintChecks: [{ elementId: 'E1', verdict: 'ok', note: 'Chỉ so sánh kỹ thuật, chưa chào giá.' }, { elementId: 'E2', verdict: 'ok', note: 'Công suất còn dư.' }] } : o,
+    );
+    const c = client((_a, attempt) => (attempt === 1 ? JSON.stringify({ items: [item('F1'), good(heavy)] }) : undefined));
+    const d = await run(deps(c));
+    expect(logged()).toContainEqual(expect.objectContaining({ elementId: 'F4', rule: 'ok_on_first_step', attempt: 1 }));
+    expect(c.inputs.some((i) => i.includes('was rejected'))).toBe(false);
+    const checks = (f(d, 'F4')?.entries ?? []).flatMap((e) => (e.kind === 'option' && e.option === 'B' ? e.constraintChecks.filter((x) => x.elementId === 'E1') : []));
+    expect(checks[0]?.verdict).toBe('unknown');
+    expect(checks[0]?.note).toMatch(/trần tiền dùng được/);
+  });
+
   it('a valid first answer is not retried', async () => {
     const c = client(() => undefined);
     await run(deps(c));
