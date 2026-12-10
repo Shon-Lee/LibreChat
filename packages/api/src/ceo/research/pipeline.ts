@@ -11,7 +11,7 @@ import { MAX_LIVE_STEPS, PROGRESS_GAP_MS, describeProgress } from './progress';
 import { ObservedUrls, mergeAddendum, normalizeSection } from './normalize';
 import { ADDENDUM_ELEMENTS, SECTION_SLICES } from './elements';
 import { competitorCount, withoutSelf } from './compete';
-import { groundSynthesis, liquidityItem } from './synth';
+import { ceilingItem, groundSynthesis, liquidityItem } from './synth';
 import { buildOpenQuestions } from './questions';
 import { CeoAiError } from '../ai/types';
 import { verifyCited } from './verify';
@@ -304,6 +304,9 @@ export async function executeJob(deps: ResearchDeps, job: ResearchJob, emit: Res
           return !f.elementIds || left?.length ? [left ? { ...f, elementIds: left } : f] : [];
         });
       }
+      // Trần tiền (cổ tức đã duyệt sau ngày khóa sổ, vay ngắn hạn) do code viết vào E1: người đọc E1 thấy cùng con số F4 dùng.
+      const withCeiling = ceilingItem(job.items);
+      if (withCeiling) await land([withCeiling]);
       const haveBase = job.items.some((i) => i.status !== 'missing' && (i.elementId.startsWith('C') || i.elementId.startsWith('B')));
       if (haveBase) {
         state.deadline = Math.max(state.deadline, Date.now() + SYNTHESIS_RESERVE_MS);

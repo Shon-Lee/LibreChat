@@ -1,7 +1,13 @@
 import { aop, foldVietnamese } from 'librechat-data-provider';
 import type { NormalizedSection, RejectRule } from './normalize';
 import { numberTokens, numbersGrounded } from './normalize';
-import { tidyNumbers, viApprox, viTidy } from './tidy';
+import { tidyNumbers, viApprox, viNumber, viTidy } from './tidy';
+import { e1Ceiling, liquidityItem, ceilingItem } from './cash';
+import type { Ceiling } from './cash';
+import { periodRank } from './period';
+
+export { e1Ceiling, liquidityItem, ceilingItem };
+export type { Ceiling };
 
 export const MIN_RULES = 5;
 export const MAX_RULES = 10;
@@ -226,105 +232,6 @@ const groundedFigures = (note: string, digest: string): string[] => [...new Set(
 
 /** Giá của phương án có nguồn khi ghi chú nêu ít nhất hai số có thật: giá phải trả và trần của E1. */
 const costSourced = (note: string, digest: string): boolean => groundedFigures(note, digest).length >= 2;
-
-/** Kỳ của một số: 'Q3/2026', '09/2026', '2025' thành một số để so cũ mới; không đọc được thì 0. */
-function periodRank(period: string): number {
-  const q = /^Q([1-4])\/(\d{4})$/i.exec(period.trim());
-  if (q) return Number(q[2]) * 100 + Number(q[1]) * 3;
-  const m = /^(\d{1,2})\/(\d{4})$/.exec(period.trim());
-  if (m) return Number(m[2]) * 100 + Number(m[1]);
-  const y = /^(\d{4})$/.exec(period.trim());
-  return y ? Number(y[1]) * 100 + 12 : 0;
-}
-
-const RESTRICTED = /hạn chế|phong tỏa|ký quỹ|ký cược|cầm cố|thế chấp/i;
-
-export interface Ceiling {
-  total: number;
-  /** Chữ nêu số và cách ra số, ví dụ "2.148,8 tỷ đồng (E1: tiền 713,16 + tiền gửi có kỳ hạn 1.435,65, Q3/2026)". */
-  text: string;
-  /** Câu nói phần bị hạn chế đã trừ hay chưa. */
-  restricted: string;
-}
-
-const fmt = (n: number): string => viNumber(n);
-
-/**
- * Trần tiền dùng được do code tính, không để mô hình chọn: tiền cộng tiền gửi có kỳ hạn của kỳ mới nhất ở E1, ghép theo `key`.
- * Trừ khoản bị hạn chế chỉ khi có số đó cùng kỳ; số ở kỳ cũ hơn thì nói bằng lời là chưa trừ. Không có `key` thì lấy số "dùng được" của E1.
- */
-export function e1Ceiling(items: readonly aop.DossierItem[]): Ceiling | undefined {
-  const hasKeyed = (id: aop.ElementId): boolean => (items.find((i) => i.elementId === id)?.figures ?? []).some((f) => f.value !== undefined && (f.key === 'cash' || f.key === 'term_deposits'));
-  // E1 chưa có tiền thì lấy hai số tiền có khóa trong C6 (cùng báo cáo tài chính hợp nhất): đã đọc ở một mục thì mục kia không bỏ trống.
-  const from: aop.ElementId = !hasKeyed('E1') && hasKeyed('C6') ? 'C6' : 'E1';
-  const figures = (items.find((i) => i.elementId === from)?.figures ?? []).filter((f) => f.value !== undefined);
-  const keyed = figures.filter((f) => f.key === 'cash' || f.key === 'term_deposits');
-  if (keyed.length === 0) {
-    const pick = figures.find((f) => /dùng được/i.test(f.label)) ?? figures.find((f) => /tỷ/.test(f.unit)) ?? figures[0];
-    return pick ? { total: pick.value as number, text: `${fmt(pick.value as number)} ${pick.unit} (${from}, ${pick.period})`, restricted: '' } : undefined;
-  }
-  const latest = Math.max(...keyed.map((f) => periodRank(f.period)));
-  const at = (key: 'cash' | 'term_deposits') => keyed.find((f) => f.key === key && periodRank(f.period) === latest);
-  const cash = at('cash');
-  const deposits = at('term_deposits');
-  const parts = [cash, deposits].filter((f): f is aop.DossierFigure => !!f);
-  const unit = parts[0].unit;
-  if (parts.some((f) => f.unit !== unit)) return undefined;
-  const period = parts[0].period;
-  const restricted = [...(items.find((i) => i.elementId === 'E1')?.figures ?? []), ...(items.find((i) => i.elementId === 'C6')?.figures ?? [])].filter(
-    (f) => f.value !== undefined && RESTRICTED.test(f.label) && f.unit === unit,
-  );
-  const sameRank = restricted.filter((f) => periodRank(f.period) === latest);
-  const older = restricted.filter((f) => periodRank(f.period) < latest).sort((x, y) => periodRank(y.period) - periodRank(x.period))[0];
-  const minus = sameRank.reduce((sum, f) => sum + (f.value as number), 0);
-  const gross = parts.reduce((sum, f) => sum + (f.value as number), 0);
-  const total = gross - minus;
-  const how = [cash && `tiền ${fmt(cash.value as number)}`, deposits && `tiền gửi có kỳ hạn ${fmt(deposits.value as number)}`].filter(Boolean).join(' + ');
-  const sub = sameRank.length ? ` - khoản bị hạn chế ${fmt(minus)}` : '';
-  const restrictedNote = sameRank.length ? '' : older ? `chưa trừ khoản bị hạn chế (${older.period}: ${fmt(older.value as number)} ${older.unit})` : '';
-  return { total, text: `${fmt(total)} ${unit} (${from}: ${how}${sub}, ${period})`, restricted: restrictedNote };
-}
-
-const ROMAN = ['', 'I', 'II', 'III', 'IV'] as const;
-
-/** Kỳ nói bằng lời: 'Q3/2026' thành "quý III/2026", '09/2026' thành "tháng 9/2026", '2025' thành "năm 2025". */
-function periodWords(period: string): string {
-  const q = /^Q([1-4])\/(\d{4})$/i.exec(period.trim());
-  if (q) return `quý ${ROMAN[Number(q[1])]}/${q[2]}`;
-  const m = /^(\d{1,2})\/(\d{4})$/.exec(period.trim());
-  if (m) return `tháng ${Number(m[1])}/${m[2]}`;
-  return /^\d{4}$/.test(period.trim()) ? `năm ${period.trim()}` : period.trim();
-}
-
-/**
- * Dòng E1 do code dựng khi E1 chưa có số tiền mà C6 (báo cáo tài chính hợp nhất) đã có tiền và tiền gửi có kỳ hạn theo khóa: một số liệu đã đọc ở
- * một mục thì mục kia không để "chưa tìm được nguồn". Chỉ kỳ mới nhất, nguồn là nguồn của C6; không có nguồn ở C6 thì không dựng.
- */
-export function liquidityItem(items: readonly aop.DossierItem[]): aop.DossierItem | undefined {
-  const e1 = items.find((i) => i.elementId === 'E1');
-  const keyedOf = (i: aop.DossierItem | undefined): aop.DossierFigure[] => (i?.figures ?? []).filter((f) => f.value !== undefined && (f.key === 'cash' || f.key === 'term_deposits'));
-  if (keyedOf(e1).length > 0) return undefined;
-  const c6 = items.find((i) => i.elementId === 'C6');
-  const keyed = keyedOf(c6);
-  if (!c6 || c6.status === 'missing' || !c6.sources?.length || keyed.length === 0) return undefined;
-  const latest = Math.max(...keyed.map((f) => periodRank(f.period)));
-  const figures = keyed.filter((f) => periodRank(f.period) === latest);
-  const unit = figures[0].unit;
-  if (figures.some((f) => f.unit !== unit)) return undefined;
-  const cash = figures.find((f) => f.key === 'cash');
-  const deposits = figures.find((f) => f.key === 'term_deposits');
-  const total = figures.reduce((sum, f) => sum + (f.value as number), 0);
-  const parts = [cash && `tiền ${fmt(cash.value as number)}`, deposits && `tiền gửi có kỳ hạn ${fmt(deposits.value as number)}`].filter(Boolean);
-  const how = parts.length > 1 ? `${parts.join(' + ')} = ${fmt(total)} ${unit}` : `${parts[0]} ${unit}`;
-  return {
-    elementId: 'E1',
-    status: 'sourced',
-    summary: `Theo báo cáo hợp nhất ${periodWords(figures[0].period)}: ${how}.`,
-    figures: figures.map((f) => ({ ...f })),
-    sources: c6.sources.map((s) => ({ ...s })),
-    ...(c6.asOf ? { asOf: c6.asOf } : {}),
-  };
-}
 
 /** Ý của ghi chú mô hình viết mà không có số và không nêu trần: lý do chưa có giá. */
 function priceReason(note: string): string {
@@ -673,12 +580,20 @@ function groundDirections(result: NormalizedSection, known: ReadonlySet<aop.Elem
   const ceiling = e1Ceiling(items);
   const have = new Map<aop.ElementId, string>(checked.map((id) => [id, figureText(items, id)]));
   const tailed = (note: string, tail: string): string => `${note.slice(0, Math.max(0, 300 - tail.length - 1)).trim()} ${tail}`.trim();
+  /** Câu trần tiền cho dòng kiểm: số ra sao, phần chưa trừ, và vay ngắn hạn đứng cạnh; thiếu chỗ thì bỏ phần chưa trừ trước, không bỏ nợ. */
+  const ceilingTail = (c: Ceiling, close: string): string => {
+    const full = `Trần tiền dùng được khoảng ${c.text}${c.restricted ? `; ${c.restricted}` : ''}${c.debt ? `; ${c.debt}` : ''}${close}`;
+    return full.length <= 250 ? full : `Trần tiền dùng được khoảng ${c.text}${c.debt ? `; ${c.debt}` : ''}${close}`.slice(0, 250);
+  };
   const unpriced = (reason: string): { verdict: 'unknown'; note: string } | undefined =>
-    ceiling && { verdict: 'unknown', note: `${reason} Trần tiền dùng được khoảng ${ceiling.text}, ${ceiling.restricted ? `${ceiling.restricted}, chưa trừ vốn vận hành` : 'chưa trừ vốn vận hành'}.`.slice(0, 300) };
+    ceiling && { verdict: 'unknown', note: tailed(reason, ceilingTail(ceiling, ', chưa trừ vốn vận hành.')) };
   /** Dòng kiểm cho phương án 0 (giữ nguyên): không thêm cam kết nào, nên không vượt giới hạn nào; con số hiện có do code ghi. */
   const keepAsIs = (id: aop.ElementId): { verdict: 'ok'; note: string } => ({
     verdict: 'ok',
-    note: id === 'E1' && ceiling ? `Giữ nguyên, không cần vốn thêm; tiền dùng được ${ceiling.text}.`.slice(0, 300) : `Giữ nguyên, không thêm cam kết mới; ${have.get(id) ?? ''}.`.slice(0, 300),
+    note:
+      id === 'E1' && ceiling
+        ? tailed('Giữ nguyên, không cần vốn thêm;', ceilingTail(ceiling, '.').replace('Trần tiền dùng được khoảng', 'tiền dùng được'))
+        : `Giữ nguyên, không thêm cam kết mới; ${have.get(id) ?? ''}.`.slice(0, 300),
   });
   let flat = false;
   let firstStep = false;
@@ -758,13 +673,6 @@ function groundDirections(result: NormalizedSection, known: ReadonlySet<aop.Elem
     basis: [...new Set([...(item.basis ?? []), ...basis])].slice(0, 20),
   });
 }
-
-const viNumber = (n: number): string => {
-  const rounded = Math.round(n * 100) / 100;
-  const [int, frac] = String(Math.abs(rounded)).split('.');
-  const grouped = int.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
-  return `${rounded < 0 ? '-' : ''}${grouped}${frac ? `,${frac}` : ''}`;
-};
 
 /**
  * G7 là danh sách số cần theo dõi: mỗi số mang giá trị hiện tại có mặt trong các dòng đã có và nguồn của nó.

@@ -12,6 +12,13 @@ export function viTidy(value: number): string {
   return `${rounded < 0 ? '-' : ''}${group(int)}${frac ? `,${frac}` : ''}`;
 }
 
+/** Số viết theo cách Việt, đủ tới hai chữ số thập phân: 1324.8 thành "1.324,8", -12.345 thành "-12,35". */
+export function viNumber(n: number): string {
+  const rounded = Math.round(n * 100) / 100;
+  const [int, frac] = String(Math.abs(rounded)).split('.');
+  return `${rounded < 0 ? '-' : ''}${group(int)}${frac ? `,${frac}` : ''}`;
+}
+
 /** Kết quả của một phép tính, viết gọn: từ 1.000 làm tròn đến chục, từ 100 đến số nguyên, dưới 100 một chữ số thập phân. */
 export function viApprox(value: number): string {
   const a = Math.abs(value);
