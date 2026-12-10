@@ -111,9 +111,20 @@ export const DossierSourceSchema: z.ZodType<DossierSource> = z.object({
   publishedAt: z.string().max(32).optional(),
 });
 
+/**
+ * Khóa ổn định của vài con số mà động cơ cần đọc đúng, không dựa vào cách mô hình đặt nhãn.
+ *  - `cash`: tiền và tương đương tiền (tiền mặt, tiền gửi không kỳ hạn và kỳ hạn tới ba tháng).
+ *  - `term_deposits`: tiền gửi có kỳ hạn và khoản đầu tư giữ đến ngày đáo hạn ghi riêng ở tài sản ngắn hạn; cộng thêm vào `cash`
+ *    mới ra số tiền công ty thật sự có.
+ */
+export const FIGURE_KEYS = ['cash', 'term_deposits'] as const;
+export type FigureKey = (typeof FIGURE_KEYS)[number];
+
 /** Một con số. Khoảng giữ ở `low` và `high`, không bao giờ gộp thành một giá trị. */
 export interface DossierFigure {
   label: string;
+  /** Khóa ổn định, xem `FIGURE_KEYS`; vắng thì động cơ đọc theo nhãn. */
+  key?: FigureKey;
   value?: number;
   low?: number;
   high?: number;
@@ -127,6 +138,7 @@ export interface DossierFigure {
 export const DossierFigureSchema: z.ZodType<DossierFigure> = z
   .object({
     label: z.string().min(1).max(200),
+    key: z.enum(FIGURE_KEYS).optional(),
     value: z.number().finite().optional(),
     low: z.number().finite().optional(),
     high: z.number().finite().optional(),
@@ -187,11 +199,31 @@ export interface RiskEntry {
   /** 'risk' hay 'opportunity': nhóm G4 gồm cả rủi ro và cơ hội. */
   polarity: 'risk' | 'opportunity';
   sources: DossierSource[];
+  /** Cách giảm do AI gợi ý, một câu. Người giữ việc này do chủ chọn nên không có ở đây. */
+  mitigation?: string;
 }
+/** Tám loại hướng đi của khung chiến lược (F4): mở rộng sản phẩm, vùng mới, xuất khẩu, bán thẳng cho người dùng, liên minh, mua lại, tinh gọn, làm xanh. */
+export const DIRECTION_KINDS = ['product', 'region', 'export', 'direct', 'alliance', 'acquire', 'streamline', 'green'] as const;
+export type DirectionKind = (typeof DIRECTION_KINDS)[number];
+export const DIRECTION_KIND_LABELS: Readonly<Record<DirectionKind, string>> = {
+  product: 'Mở rộng sản phẩm',
+  region: 'Vùng mới',
+  export: 'Xuất khẩu',
+  direct: 'Bán thẳng cho người dùng',
+  alliance: 'Liên minh',
+  acquire: 'Mua lại',
+  streamline: 'Tinh gọn',
+  green: 'Làm xanh',
+};
+
 export interface OptionEntry {
   kind: 'option';
   /** Hướng đi mà phương án thuộc về, ví dụ "Mở rộng xuất khẩu". */
   direction: string;
+  /** Loại hướng đi theo khung, xem `DIRECTION_KINDS`. */
+  directionKind?: DirectionKind;
+  /** Mã các yếu tố trong hồ sơ mà hướng đi dựa vào. */
+  basis?: ElementId[];
   /** '0' giữ nguyên, 'A' và 'B' là hai phương án thay đổi. */
   option: '0' | 'A' | 'B';
   summary: string;
@@ -237,10 +269,13 @@ export const DossierEntrySchema: z.ZodType<DossierEntry> = z.discriminatedUnion(
     impact: LevelSchema,
     polarity: z.enum(['risk', 'opportunity']),
     sources: z.array(DossierSourceSchema).min(1).max(8),
+    mitigation: z.string().min(1).max(400).optional(),
   }),
   z.object({
     kind: z.literal('option'),
     direction: z.string().min(1).max(200),
+    directionKind: z.enum(DIRECTION_KINDS).optional(),
+    basis: z.array(ElementIdSchema).max(12).optional(),
     option: z.enum(['0', 'A', 'B']),
     summary: z.string().min(1).max(800),
     scoreAgainstD1: z.string().max(400).optional(),
@@ -450,10 +485,37 @@ export const ResearchRequestSchema: z.ZodType<ResearchRequest> = z
   })
   .refine((r) => Boolean(r.url || r.text || (r.jobId && r.retry?.length)), { message: 'cần url hoặc text, hoặc jobId cùng retry' });
 
+/** Các phần của một lượt nghiên cứu, theo thứ tự màn hình chờ hiện: website, rồi bốn phần chạy song song, rồi tổng hợp. */
+export const RESEARCH_SECTIONS = ['site', 'macro', 'industry', 'company', 'regulation', 'synthesis'] as const;
+export type ResearchSection = (typeof RESEARCH_SECTIONS)[number];
+
+/** `start` bắt đầu một phần, `search` và `read` là từng lần tìm hoặc mở trang, `done` xong phần, `failed` phần chưa đọc được. */
+export const RESEARCH_PHASES = ['start', 'search', 'read', 'done', 'failed'] as const;
+export type ResearchPhase = (typeof RESEARCH_PHASES)[number];
+
+/**
+ * Một dòng tiến độ. `label` luôn là câu tiếng Việt đầy đủ (máy khách cũ chỉ cần nó); các trường còn lại là thêm
+ * cho màn hình chờ vẽ tiến độ và đều có thể vắng.
+ */
+export interface ResearchStep {
+  label: string;
+  section?: ResearchSection;
+  phase?: ResearchPhase;
+  /** Câu đang tìm (phase `search`), đã bỏ địa chỉ web. */
+  query?: string;
+  /** Trang đang đọc (phase `read`): chỉ tên miền và tên tệp, không có tham số. */
+  source?: { title?: string; host: string };
+  /** Số yếu tố tìm được ở phần này (phase `done`). */
+  count?: number;
+  /** Số dòng đã có trong hồ sơ lúc này, trên tổng 87. */
+  landed?: number;
+  total?: number;
+}
+
 /** Các sự kiện của luồng: `job` đi trước để máy khách giữ mã việc mà nối lại khi tải lại trang. */
 export type ResearchStreamEvent =
   | { type: 'job'; jobId: string }
-  | { type: 'step'; label: string }
+  | ({ type: 'step' } & ResearchStep)
   | { type: 'item'; item: DossierItem }
   | { type: 'done'; dossier: Dossier }
   | { type: 'error'; message: string };
@@ -464,6 +526,8 @@ export interface ResearchJobSnapshot {
   host: string;
   status: 'running' | 'done' | 'error';
   steps: string[];
+  /** Cùng thứ tự và cùng số dòng với `steps`; mỗi dòng mang thêm phần, giai đoạn và tiến độ. */
+  stepEvents?: ResearchStep[];
   items: DossierItem[];
   failures: DossierFailure[];
   dossier?: Dossier;

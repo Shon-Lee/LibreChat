@@ -98,7 +98,7 @@ Dossier = {
 DossierItem = {
   elementId; status: 'sourced'|'inferred'|'owner'|'missing';
   summary;                         // tiếng Việt thường, 1 đến 3 câu
-  figures?: { label; value?; low?; high?; unit; period /* '2024' | 'Q3/2025' | '11/2025' */; consolidated? }[];
+  figures?: { label; value?; low?; high?; unit; period /* '2024' | 'Q3/2025' | '11/2025' */; consolidated?; key?: 'cash'|'term_deposits' }[];
   sources?: { title; url; page?; publishedAt? }[];
   basis?: string[];                // mã yếu tố hoặc đường dẫn nguồn, bắt buộc khi inferred
   affects?: AffectsLine[];         // yếu tố chạm vào công ty qua dòng nào
@@ -123,6 +123,18 @@ Luật mà `DossierItemSchema` ép:
 `risk` (G4: title, why, likelihood, impact, polarity, sources bắt buộc có url), `option` (F4: direction, option `0`/`A`/`B`,
 gains, giveUps, constraintChecks theo mã nhóm E), `segment` (C5: name, revenue, share).
 
+Các trường tùy chọn thêm sau (chỉ thêm, không đổi tên hay bỏ trường nào):
+- `figures[].key`: `'cash'` (tiền và tương đương tiền) hoặc `'term_deposits'` (tiền gửi có kỳ hạn và đầu tư ngắn hạn giữ đến đáo hạn) ở C6 và E1. Hai số này đi riêng, không gộp;
+  cầu nối vào động cơ cộng cả hai thành tiền công ty có (`opening_cash`, gợi ý D3 và vốn dùng được ở E1). Thiếu `key` thì nhận theo nhãn.
+- `risk.mitigation` (G4): một câu gợi ý cách giảm rủi ro hay nắm cơ hội; mỗi dòng G4 có. Người giữ rủi ro không có trong hồ sơ: chủ tự chọn.
+- `option.directionKind` và `option.basis` (F4): loại hướng đi theo khung (`product`, `region`, `export`, `direct`, `alliance`, `acquire`, `streamline`, `green`)
+  và mã các yếu tố trong hồ sơ mà hướng đi dựa vào. Mỗi hướng đi đủ ba phương án 0, A, B; 2 đến 3 hướng, mỗi loại một lần. Việc vận hành (mua nguyên liệu, báo giá) thuộc G5.
+- G5 có 5 đến 10 luật đánh số, mỗi luật kiểm được bằng một con số hay một văn bản.
+- G7 là danh sách số cần theo dõi: mỗi số kèm giá trị hiện tại có nguồn. Mức lệch chịu được là của chủ: hồ sơ chỉ có một câu hỏi `G7` (đơn vị %, `priority` 3), và
+  khi chủ chưa đặt thì chữ hiện là "chưa đặt mức", không bao giờ "vượt mức hôm nay". Mức chủ trả lời nằm ở `posture.tolerances[<mã giả định>]` (phân số 0 đến 1), cùng chỗ với điểm xem lại của bộ động cơ.
+- D8, E8, E3: ghi phần công khai, rồi một câu bắt đầu bằng "Còn lại cho chủ:" nói phần còn lại; có câu đó thì có câu hỏi cho chủ.
+- Nguồn cũ hơn 2 năm không đứng làm thực hành hiện hành: dòng chuyển `inferred`, chữ ghi năm của nguồn (B14, B15, B18, C1, A16 được miễn). Nguồn xếp theo thứ tự: tên miền của công ty, sở giao dịch và cơ quan nhà nước, rồi trang sao chép lại.
+
 Số gợi ý cho D2 đến D5 do động cơ tính, không do hồ sơ; các mã đó để `missing` trừ khi web có sẵn dữ kiện.
 
 ## 5. Chạy nghiên cứu (điền 87 yếu tố)
@@ -133,13 +145,28 @@ Phản hồi là luồng `text/event-stream`, mỗi sự kiện dạng `event: <
 | loại | dữ liệu | ý nghĩa |
 |---|---|---|
 | `job` | `{ jobId }` | gửi đầu tiên; giữ để nối lại |
-| `step` | `{ label }` | một dòng tiến độ bằng tiếng Việt thường, ví dụ "Đang tìm điều kiện ngành" |
+| `step` | `{ label, section?, phase?, query?, source?, count?, landed?, total? }` | một dòng tiến độ bằng tiếng Việt thường; `label` luôn là câu đầy đủ, các trường còn lại tùy chọn (xem dưới) |
 | `item` | `{ item: DossierItem }` | một yếu tố vừa có; cùng mã gửi lại nghĩa là bản mới thay bản cũ |
 | `done` | `{ dossier: Dossier }` | cuối cùng, đúng một lần |
 | `error` | `{ message }` | cuối cùng khi không tìm được gì, thay cho `done` |
 
-`GET /api/ceo/companies/:id/aop/research/:jobId` trả ảnh chụp JSON `{ id, status: 'running'|'done'|'error', steps, items, failures, dossier?, errorMessage? }`;
-thêm `?stream=1` thì phát lại các sự kiện đã có rồi nối vào luồng đang chạy. Việc bị bỏ dở (hết hạn giữ chỗ 90 giây) được lần nối lại đầu tiên làm tiếp từ phần còn thiếu.
+**Sự kiện `step`.** Màn hình chờ vẽ tiến độ từ các trường tùy chọn; máy khách cũ chỉ đọc `label`.
+
+| trường | giá trị | ý nghĩa |
+|---|---|---|
+| `section` | `site`, `macro`, `industry`, `company`, `regulation`, `synthesis` | dòng thuộc phần nào |
+| `phase` | `start`, `search`, `read`, `done`, `failed` | bắt đầu phần, một lần tìm, một lần mở trang, xong phần, phần chưa đọc được |
+| `query` | chữ | câu đang tìm (`search`), đã bỏ địa chỉ web, tối đa 120 ký tự |
+| `source` | `{ title?, host }` | trang đang đọc (`read`): chỉ tên miền và tên tệp, không bao giờ có tham số hay mã trong địa chỉ |
+| `count` | số | số yếu tố tìm được ở phần đó (`done`) |
+| `landed`, `total` | số | số dòng đã có trong hồ sơ lúc này, trên tổng 87 (`total` luôn 87) |
+
+Mỗi phần có `start` trước các dòng `search` và `read` của nó, và `done` hoặc `failed` sau chúng. Phần dùng lại từ bộ nhớ đệm chỉ có một dòng `done`.
+Dòng `search` và `read` đến từ các lần gọi công cụ tìm web của nhà cung cấp lúc lượt còn chạy, và bị hãm còn tối đa một dòng cho mỗi phần trong 2 giây;
+một việc lưu tối đa 160 dòng loại này. Sau khi B10 bỏ chính công ty, nếu còn dưới ba đối thủ thì có thêm một lượt ngắn theo công ty (`section: 'industry'`, nhãn "Đang tìm thêm đối thủ trực tiếp của ...").
+
+`GET /api/ceo/companies/:id/aop/research/:jobId` trả ảnh chụp JSON `{ id, status: 'running'|'done'|'error', steps, stepEvents?, items, failures, dossier?, errorMessage? }` (`stepEvents` cùng thứ tự và cùng số dòng với `steps`, mỗi dòng đủ các trường trên);
+thêm `?stream=1` thì phát lại các sự kiện đã có (các dòng `step` đủ trường, đúng thứ tự như lúc chạy) rồi nối vào luồng đang chạy. Việc bị bỏ dở (hết hạn giữ chỗ 90 giây) được lần nối lại đầu tiên làm tiếp từ phần còn thiếu.
 
 **Lượt tìm lỗi khác với "không công khai".** Mỗi dòng của `failures` là `{ group, message, elementIds? }`: `elementIds` là các yếu tố lượt đó
 chưa đọc được (lượt tìm lỗi, hết giờ, hoặc trả về sai dạng). Chúng **vắng** trong `dossier.items`, không phải dòng `missing`, và không bao giờ thành câu hỏi
@@ -152,7 +179,7 @@ và giữ nguyên các dòng, hạt giống và lỗi của việc trước (`jo
 Nhóm nào còn yếu tố vắng thì chỉ chạy lại các lát chứa chúng; không còn thì làm mới cả nhóm, bỏ bộ nhớ đệm. Không có việc trước thì chạy đầy đủ.
 Luồng sự kiện, lưu từng lượt và nối lại sau khi tải trang giống mọi việc khác.
 
-Thời gian: 1 đến 2,5 phút; macro tuần này và ngành đã tìm trong 7 ngày được dùng lại nên lần sau nhanh hơn. Mỗi lượt tìm lỗi được thử lại một lần,
+Thời gian: vài phút, chất lượng đặt trước tốc độ; macro tuần này và ngành đã tìm trong 7 ngày được dùng lại nên lần sau nhanh hơn. Mỗi lượt tìm lỗi được thử lại một lần,
 rồi ghi vào `failures`; mục đó không bao giờ được điền bằng ước đoán. Mọi nguồn trong hồ sơ là địa chỉ mô hình thực sự đã mở khi tìm.
 
 ## Lỗi

@@ -10,11 +10,16 @@ export interface ResearchCall {
   usage: { input: number; output: number };
 }
 
+/** Một việc mô hình vừa làm giữa lượt: tìm một câu, hoặc mở một trang. */
+export type ResearchProgress = { kind: 'search'; query: string } | { kind: 'read'; url: string };
+
 export interface ResearchCallOptions {
   /** Việc cần làm, đã gồm cả luật trả lời. */
   input: string;
   timeoutMs: number;
   effort?: 'low' | 'medium';
+  /** Gọi mỗi khi mô hình tìm hay mở một trang lúc lượt còn chạy; chỉ có khi nhà cung cấp phát luồng. */
+  onProgress?: (progress: ResearchProgress) => void;
 }
 
 /** Việc tìm web mà bộ nghiên cứu cần từ nhà cung cấp; Worker và Express mỗi nơi tự đưa vào. */
@@ -33,13 +38,21 @@ export interface ResponsesClientOptions {
   maxToolCalls?: number;
 }
 
+interface WebSearchAction {
+  type?: string;
+  query?: unknown;
+  queries?: unknown;
+  url?: unknown;
+  sources?: Array<{ url?: unknown }>;
+}
+
 interface ResponsesBody {
   model?: string;
   status?: string;
   error?: { message?: unknown } | null;
   output?: Array<{
     type?: string;
-    action?: { url?: unknown; sources?: Array<{ url?: unknown }> };
+    action?: WebSearchAction;
     content?: Array<{ type?: string; text?: unknown; annotations?: Array<{ type?: string; url?: unknown }> }>;
   }>;
   usage?: { input_tokens?: number; output_tokens?: number };
@@ -49,12 +62,23 @@ interface ResponsesBody {
  * Đọc luồng sự kiện của Responses API và lấy bản trả lời cuối. Gọi không luồng bị cổng chặn khoảng 120 giây
  * (HTTP 524) khi mô hình còn đang tìm; mở luồng thì kết nối luôn có dữ liệu chảy nên lượt tìm dài vẫn xong.
  */
-async function finalResponse(res: Response): Promise<ResponsesBody> {
+/** Việc mô hình làm trong một lần gọi công cụ tìm web, nếu hành động đã có đủ để nói. */
+function progressOf(action: WebSearchAction | undefined): ResearchProgress | null {
+  if (!action) return null;
+  const queries = Array.isArray(action.queries) ? action.queries.filter((q): q is string => typeof q === 'string') : [];
+  const query = typeof action.query === 'string' ? action.query : queries[0];
+  if ((action.type === 'open_page' || action.type === 'find_in_page') && typeof action.url === 'string') return { kind: 'read', url: action.url };
+  if (action.type === 'search' || (!action.type && query)) return query?.trim() ? { kind: 'search', query } : null;
+  return null;
+}
+
+async function finalResponse(res: Response, onProgress?: (p: ResearchProgress) => void): Promise<ResponsesBody> {
   if (!res.body) throw new CeoAiError('CEO_AI_INVALID', 'empty stream');
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
   let last: ResponsesBody | null = null;
+  const told = new Set<string>();
   const take = (block: string): void => {
     const data = block
       .split(/\r?\n/)
@@ -62,11 +86,24 @@ async function finalResponse(res: Response): Promise<ResponsesBody> {
       .map((l) => l.slice(5).trim())
       .join('');
     if (!data || data === '[DONE]') return;
-    let event: { type?: string; response?: ResponsesBody; error?: unknown };
+    let event: { type?: string; response?: ResponsesBody; error?: unknown; item?: { id?: unknown; type?: string; action?: WebSearchAction } };
     try {
       event = JSON.parse(data);
     } catch {
       return;
+    }
+    if (onProgress && (event.type === 'response.output_item.added' || event.type === 'response.output_item.done') && event.item?.type === 'web_search_call') {
+      const progress = progressOf(event.item.action);
+      const id = typeof event.item.id === 'string' ? event.item.id : '';
+      // Mỗi lần gọi công cụ chỉ nói một lần, dù hành động đến ở sự kiện "thêm" hay "xong".
+      if (progress && (!id || !told.has(id))) {
+        if (id) told.add(id);
+        try {
+          onProgress(progress);
+        } catch {
+          // Việc báo tiến độ không được làm hỏng lượt tìm.
+        }
+      }
     }
     if (event.type === 'response.completed' || event.type === 'response.incomplete') last = event.response ?? null;
     else if (event.type === 'response.failed' || event.type === 'error') throw new CeoAiError('CEO_AI_UNAVAILABLE', 'provider error');
@@ -114,7 +151,7 @@ export function createResponsesClient(options: ResponsesClientOptions): Research
         });
         if (!res.ok) throw new CeoAiError('CEO_AI_UNAVAILABLE', `http ${res.status}`);
         const body = (res.headers.get('content-type') ?? '').includes('text/event-stream')
-          ? await finalResponse(res)
+          ? await finalResponse(res, o.onProgress)
           : ((await res.json()) as ResponsesBody);
         if (body.error) throw new CeoAiError('CEO_AI_UNAVAILABLE', 'provider error');
         const urls = new Set<string>();

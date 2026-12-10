@@ -9,7 +9,15 @@ interface Template {
   unit?: string;
   why: string;
   priority: 1 | 2 | 3;
+  /**
+   * Khi nào hỏi: `missing` (mặc định) khi yếu tố còn thiếu; `left` cả khi phần công khai đã điền nhưng còn một phần chỉ chủ biết
+   * (dòng ghi "Còn lại cho chủ"); `watch` khi điểm xem lại (G7) đã có số theo dõi mà chủ chưa đặt mức lệch.
+   */
+  ask?: 'missing' | 'left' | 'watch';
 }
+
+/** Câu chữ đánh dấu phần chỉ chủ biết trong dòng D8, E3, E8. */
+export const LEFT_FOR_OWNER = 'Còn lại cho chủ';
 
 /**
  * Câu hỏi cho chủ khi một yếu tố còn thiếu, mỗi câu một việc. Số tiền cho phép trả lời bằng khoảng.
@@ -25,20 +33,26 @@ const TEMPLATES: readonly Template[] = [
   { elementId: 'E1', question: 'Hạn mức vay còn dùng được ở ngân hàng khoảng bao nhiêu?', acceptsRange: true, unit: 'tỷ đồng', why: 'Vốn là trần cứng của mọi phương án.', priority: 2 },
   { elementId: 'D5', question: 'Một khách lớn nhất được chiếm tối đa bao nhiêu phần trăm doanh thu thì anh/chị còn yên tâm?', acceptsRange: true, unit: '%', why: 'Để cảnh báo khi quá phụ thuộc một khách.', priority: 3 },
   { elementId: 'C7', question: 'Máy móc, xưởng hoặc cửa hàng hiện đang dùng khoảng bao nhiêu phần trăm công suất?', acceptsRange: true, unit: '%', why: 'Để biết còn chỗ tăng sản lượng không.', priority: 3 },
-  { elementId: 'E3', question: 'Việc nào đang thiếu người nhất mà anh/chị chưa tuyển được?', acceptsRange: false, why: 'Con người là trần cứng của kế hoạch.', priority: 3 },
+  { elementId: 'E3', question: 'Việc nào đang thiếu người nhất mà anh/chị chưa tuyển được?', acceptsRange: false, why: 'Con người là trần cứng của kế hoạch.', priority: 3, ask: 'left' },
+  { elementId: 'D8', question: 'Công ty có khóa trước tỷ giá, lãi suất hoặc giá nguyên liệu không, và khóa tới khi nào?', acceptsRange: false, why: 'Để biết biến động giá có đập thẳng vào lãi hay đã được che.', priority: 3, ask: 'left' },
+  { elementId: 'E8', question: 'Nguồn hàng hay kho vận nào mà nếu đứt thì anh/chị phải dừng sản xuất hoặc giao hàng?', acceptsRange: false, why: 'Để đặt ràng buộc nguồn cung cho các phương án.', priority: 3, ask: 'left' },
+  { elementId: 'G7', question: 'Các số đang theo dõi (tỷ giá, giá nguyên liệu, số ngày thu tiền...) lệch bao nhiêu phần trăm so với mức hiện tại thì anh/chị muốn xem lại kế hoạch?', acceptsRange: false, unit: '%', why: 'Mức lệch chịu được là của anh/chị; chưa có thì điểm xem lại chưa kích hoạt.', priority: 3, ask: 'watch' },
 ];
 
 export const MAX_OPEN_QUESTIONS = 8;
 
 /**
- * Hỏi những yếu tố nhóm C, D, E còn `missing` (hoặc vắng), ưu tiên cao trước, tối đa 8 câu.
+ * Hỏi những yếu tố nhóm C, D, E còn `missing` (và G7 khi chưa đặt mức lệch) (hoặc vắng), ưu tiên cao trước, tối đa 8 câu.
  * `skip`: yếu tố không được hỏi chủ, vì chưa đọc được (lượt tìm lỗi) hoặc vì đó là số liệu công ty niêm yết đã công bố.
  */
 export function buildOpenQuestions(items: readonly aop.DossierItem[], skip: ReadonlySet<ElementId> = new Set()): aop.OpenQuestion[] {
   const byId = new Map(items.map((i) => [i.elementId, i]));
   const open = TEMPLATES.filter((t) => {
     if (skip.has(t.elementId)) return false;
-    const status = byId.get(t.elementId)?.status ?? 'missing';
+    const item = byId.get(t.elementId);
+    const status = item?.status ?? 'missing';
+    if (t.ask === 'watch') return Boolean(item) && status !== 'owner' && status !== 'missing' && (item?.figures?.length ?? 0) > 0;
+    if (t.ask === 'left' && item && status !== 'missing' && status !== 'owner') return item.summary.includes(LEFT_FOR_OWNER);
     return status === 'missing';
   });
   return open

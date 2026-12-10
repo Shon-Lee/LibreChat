@@ -27,8 +27,10 @@ export function researchTuningFromEnv(env: Record<string, string | undefined>): 
 export function slicesFor(key: SectionKey, tuning?: ResearchTuning): (typeof SECTION_SLICES)[SectionKey] {
   const base = SECTION_SLICES[key];
   const size = tuning?.sliceSize;
-  if (!size || key === 'synthesis') return base;
+  if (!size) return base;
   const flat = base.flat();
+  // Tổng hợp tách hai lát để chạy song song; lát lớn cho cả bước tổng hợp vào một lượt, lát nhỏ không tách thêm.
+  if (key === 'synthesis') return size >= flat.length ? [flat] : base;
   const out: (typeof flat)[] = [];
   for (let i = 0; i < flat.length; i += size) out.push(flat.slice(i, i + size));
   return out;

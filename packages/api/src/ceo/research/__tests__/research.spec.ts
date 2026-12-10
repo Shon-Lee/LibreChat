@@ -14,6 +14,20 @@ const URL_A = 'https://example.gov.vn/bao-cao-2025.pdf';
 const slices = (key: keyof typeof SECTION_SLICES): number => SECTION_SLICES[key].length;
 const SCOPE = { userId: 'u1', companyId: 'c1' };
 
+const RULES_TEXT = ['Các nguyên tắc kiểm được:', ...[1, 2, 3, 4, 5, 6].map((n) => `${n}. Quy tắc ${n}: kiểm một con số hay một văn bản.`)].join('\n');
+const DIRECTION_ENTRIES = (['0', 'A', 'B'] as const).map((option) => ({
+  kind: 'option',
+  direction: 'Vùng mới: miền Trung',
+  directionKind: 'region',
+  basis: ['C3', 'C6'],
+  option,
+  summary: `Phương án ${option}.`,
+  scoreAgainstD1: 'Phục vụ mục tiêu số 1.',
+  gains: ['Thêm khách'],
+  giveUps: ['Vốn'],
+  constraintChecks: [{ elementId: 'E1', verdict: 'unknown', note: 'Chưa rõ.' }],
+}));
+
 function reply(ids: readonly string[], opts: { urls?: string[]; missing?: string[]; extra?: Record<string, unknown> } = {}): string {
   const url = (opts.urls ?? [URL_A])[0];
   const items = ids.map((id) =>
@@ -26,6 +40,10 @@ function reply(ids: readonly string[], opts: { urls?: string[]; missing?: string
           basis: ['C6'],
           sources: [{ title: 'Nguồn', url: `${url}#page=3` }],
           ...(id === 'C3' ? { figures: [{ label: 'Nhân sự', value: 100, unit: 'người', period: '2024' }] } : {}),
+          ...(id === 'G7' ? { figures: [{ label: 'Nhân sự', value: 100, unit: 'người', period: '2024' }] } : {}),
+          ...(id === 'G5' ? { summary: RULES_TEXT } : {}),
+          ...(id === 'F4' ? { entries: DIRECTION_ENTRIES } : {}),
+          ...(id === 'G4' ? { entries: [{ kind: 'risk', title: 'Thuế', why: 'Mỹ điều tra.', likelihood: 'medium', impact: 'high', polarity: 'risk', mitigation: 'Giữ hai thị trường xuất khẩu.', url: URL_A }] } : {}),
         },
   );
   return JSON.stringify({ items, ...(opts.extra ?? {}) });
@@ -147,7 +165,7 @@ describe('normalizeSection', () => {
     expect(out.stats.dropped).toBe(2);
   });
   it('drops a risk entry with no verified url and fills the default affects line', () => {
-    const risk = { kind: 'risk', title: 'Thuế', why: 'Mỹ điều tra.', likelihood: 'medium', impact: 'cao', polarity: 'risk' };
+    const risk = { kind: 'risk', title: 'Thuế', why: 'Mỹ điều tra.', likelihood: 'medium', impact: 'cao', polarity: 'risk', mitigation: 'Đa dạng hóa thị trường.' };
     const text = JSON.stringify({
       items: [
         { elementId: 'G4', status: 'sourced', summary: 'Rủi ro.', sources: [{ title: 'a', url: URL_A }], entries: [{ ...risk, url: URL_A }, { ...risk, title: 'Bịa', url: 'https://khong-co.vn/x' }] },
@@ -242,9 +260,8 @@ describe('research pipeline', () => {
     const done = events.at(-1) as { type: 'done'; dossier: aop.Dossier };
     expect(done.type).toBe('done');
     expect(done.dossier.failures.map((f) => f.group)).toContain('industry');
-    const industryIds = SECTION_ELEMENTS.industry.filter((id) => !['B11'].includes(id));
     const items = aop.dossierItemMap(done.dossier);
-    expect(industryIds.every((id) => !items.has(id))).toBe(true);
+    expect(SECTION_ELEMENTS.industry.every((id) => !items.has(id))).toBe(true);
   });
 
   it('keeps the slices that worked when one slice of a section fails, and records the failure', async () => {
@@ -385,7 +402,7 @@ describe('resume', () => {
 
     const events: ResearchEvent[] = [];
     await attachResearch(d, SCOPE, partial.id, (e) => events.push(e), () => false, 10);
-    expect(client.calls.sort()).toEqual([...Array<string>(slices('industry')).fill('industry'), ...Array<string>(slices('regulation')).fill('regulation'), 'synthesis'].sort());
+    expect(client.calls.sort()).toEqual([...Array<string>(slices('industry')).fill('industry'), ...Array<string>(slices('regulation')).fill('regulation'), ...Array<string>(slices('synthesis')).fill('synthesis')].sort());
     expect(events.at(-1)?.type).toBe('done');
     const saved = await store.getJob(SCOPE, partial.id);
     expect(saved?.status).toBe('done');
@@ -440,7 +457,7 @@ describe('a failed read is not "not public"', () => {
     expect(dossier.openQuestions.filter((q) => OWNER_FIGURES.includes(q.elementId))).toEqual([]);
     const failure = dossier.failures.find((f) => f.group === 'company');
     expect(failure).toMatchObject({ message: FINANCIALS_LINE });
-    expect(failure?.elementIds).toEqual(expect.arrayContaining(['C6', 'C7', 'C8', 'C9']));
+    expect(failure?.elementIds).toEqual(expect.arrayContaining(['C5', 'C6', 'C8']));
     expect(failure?.elementIds).not.toContain('C1');
     // Chưa đọc: yếu tố vắng, không phải một dòng "chưa tìm thấy".
     expect(aop.dossierItemMap(dossier).has('C6')).toBe(false);
@@ -524,7 +541,7 @@ describe('partial retry', () => {
     await startResearch(later(second, store), SCOPE, { url: 'https://hoaphat.com.vn', retry: ['company'] }, (e) => events.push(e));
     // Một lượt gọi duy nhất: lát có C6; không đụng vĩ mô, ngành, quy định, tổng hợp.
     expect(second.calls).toHaveLength(1);
-    expect(second.calls[0]).toMatch(/^company:C6,C7,C8,C9$/);
+    expect(second.calls[0]).toMatch(/^company:C5,C6,C8$/);
 
     const dossier = doneOf(events);
     const map = aop.dossierItemMap(dossier);
@@ -631,6 +648,7 @@ describe('token levers', () => {
     }
     expect(slicesFor('company')).toBe(SECTION_SLICES.company);
     expect(slicesFor('synthesis', { sliceSize: 2 })).toBe(SECTION_SLICES.synthesis);
+    expect(slicesFor('synthesis', { sliceSize: 100 })).toEqual([SECTION_SLICES.synthesis.flat()]);
   });
 
   it('bigger slices mean fewer calls, and the lean prompt is shorter but keeps the rules that stop invention', async () => {

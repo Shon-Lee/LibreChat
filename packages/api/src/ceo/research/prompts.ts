@@ -16,8 +16,8 @@ function monthsBefore(date: Date, months: number): string {
 /** Bản ngắn của luật chung: cùng điều bắt buộc, ít chữ hơn nên ít token vào mỗi lượt. */
 function leanRules(now: Date): string {
   return `Today is ${now.toISOString().slice(0, 10)}. Fill a Vietnamese company-strategy framework using web search on real pages. Reply with ONE JSON object only, no markdown, no prose.
-Shape: {"items":[{"elementId":"A1","status":"sourced","summary":"","asOf":"2025-11","figures":[{"label":"","value":1.5,"unit":"%","period":"Q3/2025","consolidated":false}],"sources":[{"title":"","url":"","page":12,"publishedAt":""}],"basis":[],"affects":[],"entries":[]}]}
-Rules: 1. One item per element id asked, no other ids. 2. "sourced" = a fact from a page you opened, its exact URL in "sources" (PDF page as #page=N plus "page"); "inferred" = your reasoning, "basis" lists element ids or URLs, no figures; "missing" = searched, nothing public, say so in "summary", no figures or sources. 3. Never guess or estimate any figure: a number needs a source you opened. 4. "summary": plain Vietnamese for a business owner, 1 to 3 sentences, name the period, no jargon (TOGAF, ADR, ROI, KPI, OKR, SWOT), no emoji. 5. Money in "tỷ đồng" (keep decimals), people "người", ratios "%", rates "VND/USD"; "period" is "2024", "Q3/2025" or "11/2025"; a range is "low" and "high" without "value"; a group uses consolidated figures with "consolidated": true. 6. "asOf" = date of the newest fact (YYYY-MM-DD, YYYY-MM or YYYY). 7. "affects" only from: ${AFFECTS}; omit when none. 8. Prefer official statistics, central bank, ministries, audited statements and annual reports, stock-exchange filings, the company site.`;
+Shape: {"items":[{"elementId":"A1","status":"sourced","summary":"","asOf":"2025-11","figures":[{"label":"","key":"cash","value":1.5,"unit":"%","period":"Q3/2025","consolidated":false}],"sources":[{"title":"","url":"","page":12,"publishedAt":""}],"basis":[],"affects":[],"entries":[]}]}
+Rules: 1. One item per element id asked, no other ids. 2. "sourced" = a fact from a page you opened, its exact URL in "sources" (PDF page as #page=N plus "page"); "inferred" = your reasoning, "basis" lists element ids or URLs, no figures; "missing" = searched, nothing public, say so in "summary", no figures or sources. 3. Never guess or estimate any figure: a number needs a source you opened. 4. "summary": plain Vietnamese for a business owner, 1 to 3 sentences, name the period, no jargon (TOGAF, ADR, ROI, KPI, OKR, SWOT), no emoji. 5. Money in "tỷ đồng" (keep decimals), people "người", ratios "%", rates "VND/USD"; "period" is "2024", "Q3/2025" or "11/2025"; a range is "low" and "high" without "value"; a group uses consolidated figures with "consolidated": true. 6. "asOf" = date of the newest fact (YYYY-MM-DD, YYYY-MM or YYYY). 7. "affects" only from: ${AFFECTS}; omit when none. 8. Source order: the company's own site first (its annual-report and financial-statement PDFs), then the exchange (HOSE, HNX, UPCoM) and official bodies, then mirrors (simplize, fiingroup, fpts, vietstock) only when the official file is not found; if the same PDF is on the company site, cite that one. 9. A source older than 2 years does not show current practice: name its date in "summary" and use "inferred" or "missing". "key" is optional: only "cash" or "term_deposits", only where an element asks for it.`;
 }
 
 /** Luật chung cho mọi lượt tìm: hình dạng JSON, nguồn, số liệu, giọng chữ. */
@@ -25,7 +25,7 @@ function rules(now: Date, lean = false): string {
   if (lean) return leanRules(now);
   return `Today is ${now.toISOString().slice(0, 10)}. You are a research analyst filling a Vietnamese company-strategy framework. Use web search and open the real pages. Reply with ONE JSON object and nothing else (no markdown fence, no prose).
 
-Shape: {"items":[{"elementId":"A1","status":"sourced","summary":"...","asOf":"2025-11","figures":[{"label":"...","value":1.5,"unit":"%","period":"Q3/2025","consolidated":false}],"sources":[{"title":"...","url":"https://...","page":12,"publishedAt":"2025-11"}],"basis":[],"affects":["finance.interest"],"entries":[]}]}
+Shape: {"items":[{"elementId":"A1","status":"sourced","summary":"...","asOf":"2025-11","figures":[{"label":"...","key":"cash","value":1.5,"unit":"%","period":"Q3/2025","consolidated":false}],"sources":[{"title":"...","url":"https://...","page":12,"publishedAt":"2025-11"}],"basis":[],"affects":["finance.interest"],"entries":[]}]}
 
 Rules:
 1. Return exactly one item for each element id asked, no other ids.
@@ -35,7 +35,9 @@ Rules:
 5. "figures": money in unit "tỷ đồng" (1 tỷ = 1.000.000.000 đồng; convert carefully and keep decimals, for example 138855.1); people in "người"; ratios in "%"; exchange rates as "VND/USD". "period" is "2024", "Q3/2025" or "11/2025": the period the figure describes. A range stays as "low" and "high" and never also gets "value". For a group of companies use consolidated (hợp nhất) figures, set "consolidated": true and say so in "summary".
 6. "asOf" is the date of the newest fact in the item (YYYY-MM-DD, YYYY-MM or YYYY). "publishedAt" is when the source was published.
 7. "affects": which lines of the company's plan the element touches, only from: ${AFFECTS}. Leave it out when the element does not touch the company.
-8. Prefer primary sources: official statistics, central bank, ministries, the government gazette, audited financial statements and annual reports (PDF), stock-exchange filings, the company's own site.`;
+8. Source order: the company's own site first (its annual-report and financial-statement PDFs); then the stock exchange (HOSE, HNX, UPCoM) and official bodies (statistics office, central bank, ministries, the government gazette); mirrors such as simplize, fiingroup, fpts or vietstock only when the official file cannot be found. If the same PDF is on the company's own site, cite that one, not a copy.
+9. A source older than 2 years cannot show what the company does today. If the newest page you found is older than 2 years, name its date in "summary" and set status "inferred" (basis = that URL) or "missing"; never "sourced".
+10. "key" on a figure is optional: only "cash" or "term_deposits", only where an element below asks for it.`;
 }
 
 function seedBlock(seed: SiteSeed | undefined, host: string, text: string | undefined): string {
@@ -60,13 +62,26 @@ Elements:
 ${briefLines(ids)}`;
 }
 
-export function industryPrompt(now: Date, industryLabel: string, archetype: aop.ArchetypeId, ids: readonly ElementId[] = SECTION_ELEMENTS.industry, lean = false): string {
+export function industryPrompt(
+  now: Date,
+  industryLabel: string,
+  archetype: aop.ArchetypeId,
+  ids: readonly ElementId[] = SECTION_ELEMENTS.industry,
+  lean = false,
+  rival?: string,
+): string {
   return `${rules(now, lean)}
 
 SECTION: the industry factors for the Vietnamese industry "${industryLabel}" (model type ${archetype}). Use the common template only: answer the elements below, add no extra industry-specific questions. Research Vietnam and the markets this industry sells to. Do not write about any single company.
-For B4 read the quarterly reports of listed companies in this industry. For B10 return "entries" of kind "competitor": {"kind":"competitor","name":"","website":"","revenue":"138.855 tỷ đồng năm 2024","share":"","difference":"","url":""}, 3 to 7 of them; for a listed competitor take revenue from its financial statements. For B19 put in "figures" the median or range of gross margin (%), inventory days, receivable days, revenue per person and debt to equity of listed peers, from their financial statements, and name the peers in "summary".
-Elements:
+For B4 read the quarterly reports of listed companies in this industry. For B10 return "entries" of kind "competitor": {"kind":"competitor","name":"","website":"","revenue":"138.855 tỷ đồng năm 2024","share":"","difference":"","url":""}, 5 to 7 of the largest players of this industry in Vietnam, the leader included, as if you were writing for a newcomer who knows none of them; for a listed one take revenue from its financial statements. "share" is the market share or the rank (nationwide and by region) as stated by an industry report, an association or a securities-company analysis, with that report as the source ("url"); if no report states it write "chưa công bố" and never compute a share yourself from revenues of different scopes. Include the subsidiaries or product arms of larger groups when they are a main player in this industry. For B19 put in "figures" the median or range of gross margin (%), inventory days, receivable days, revenue per person and debt to equity of listed peers, from their financial statements, and name the peers in "summary".
+${rival ? `The company being studied is "${rival}". For B10 list the competitors of that company, never the company itself: name at least 3 and up to 7 direct competitors, each with its own page as "website". If an industry report states this company's own rank or share, add one sentence in "summary" starting "Vị trí của công ty trong ngành:".
+` : ''}Elements:
 ${briefLines(ids)}`;
+}
+
+/** Một dòng hướng dẫn chỉ đi cùng lát có mục nó nói tới: lát nào chỉ nhận phần của mình, đỡ tốn chữ. */
+function pick(ids: readonly ElementId[], wanted: readonly ElementId[], line: string): string {
+  return wanted.some((id) => ids.includes(id)) ? line : '';
 }
 
 export function companyPrompt(now: Date, host: string, seed: SiteSeed | undefined, text: string | undefined, ids: readonly ElementId[] = SECTION_ELEMENTS.company, lean = false): string {
@@ -77,8 +92,12 @@ ${seedBlock(seed, host, text)}
 
 Find who this company is from its website and the web: the annual report (báo cáo thường niên), audited financial statements (báo cáo tài chính), shareholder-meeting resolutions, stock-exchange filings.
 - If the company or its group is listed, take every figure from its annual report or financial statements, the newest year and the two before. A group uses consolidated (hợp nhất) figures; say so and set "consolidated": true. Segments come from the segment note: C5 gets one "entries" item of kind "segment" per segment: {"kind":"segment","name":"","revenue":"... tỷ đồng năm 2024","share":"..%"}. Give the page of the report in "sources".
-- If the company is private and nothing public exists, C3 and C6 (and anything else not public) are "missing" and the summary says plainly that no public financial statements or staff count were found. Do not estimate staff or revenue from the industry or the size of the site.
-- A staff count from the company's own site is allowed only when the site states one; keep "130+" as 130 and say it is a floor.
+${pick(ids, ['C3', 'C6'], `- If the company is private and nothing public exists, C3 and C6 (and anything else not public) are "missing" and the summary says plainly that no public financial statements or staff count were found. Do not estimate staff or revenue from the industry or the size of the site.`)}
+${pick(ids, ['C3'], `- A staff count from the company's own site is allowed only when the site states one; keep "130+" as 130 and say it is a floor.`)}
+${pick(ids, ['C5', 'C6'], `- Take the financial statements from the company's own site (investor or shareholder section) first; use a mirror only when the official file is not there.`)}
+${pick(ids, ['C6'], `- The cash in the statements (C6): report TWO separate figures each year. "Tiền và tương đương tiền" (key "cash") and "Tiền gửi có kỳ hạn và đầu tư ngắn hạn giữ đến đáo hạn" held as short-term investments (key "term_deposits"; 0 when none). Never fold the second into the first, and say in "summary" the sum of both as the money the company holds.`)}
+${pick(ids, ['F2'], `- F2: the mission sentence the company itself publishes (annual report page on mission and vision, or the About page of the site); quote it in "summary", cite that page. If the company publishes none, F2 is "missing".`)}
+${pick(ids, ['F12'], `- F12: acquisitions, mergers, spin-offs or disposals by this company or its peers in the last 12 months, "sourced" with URLs, else "missing".`)}
 Also add a top-level key "company": {"name":"full legal name or brand","industryLabel":"what it does, at most 8 Vietnamese words","archetype":"manufacturing_b2b|trade_retail|service_education|project_agency|saas","vsic":"VSIC code if you found one, else empty","listed":true or false (true when the company or its parent group is listed on HOSE, HNX or UPCoM),"ticker":"stock code if listed, else empty"} next to "items".
 Elements:
 ${briefLines(ids)}`;
@@ -91,10 +110,11 @@ SECTION: regulation, risk and public constraints for this company.
 ${seedBlock(seed, host, undefined)}
 Industry: ${industryLabel || 'find it from the company'}.
 
-- B14, B15, B18: "entries" of kind "regulation": {"kind":"regulation","number":"68/2024/QH15","year":2024,"effect":"one sentence on what it does to this company","url":"https://..."}; every entry gives its số hiệu and its year, at least 3 for B14 if they exist. Prefer the government gazette and ministry sites.
-- A15 and A16: only the part that matters to this company (carbon border tax on its exports, new laws in force next year that touch its business). Write the company-specific part only; the general picture is filled elsewhere.
-- G4: at least 5 risks and opportunities, "entries" of kind "risk": {"kind":"risk","title":"","why":"","likelihood":"low|medium|high","impact":"low|medium|high","polarity":"risk|opportunity","url":"https://..."}. Every one has a URL you opened. Include trade defence, input prices, exchange rate, legal cases, supply, demand.
-- D6, D8, E1, E2, E4, E5, E7: only what is public (financial-statement notes, annual report): customer or supplier concentration, hedging, credit lines and collateral, capacity, licences, seasonality, loan covenants and dividend commitments. If it is not public the item is "missing".
+${pick(ids, ['B14', 'B15', 'B18'], `- B14, B15, B18: "entries" of kind "regulation": {"kind":"regulation","number":"68/2024/QH15","year":2024,"effect":"one sentence on what it does to this company","url":"https://..."}; every entry gives its số hiệu and its year, at least 3 for B14 if they exist. Prefer the government gazette and ministry sites.`)}
+${pick(ids, ['A15', 'A16'], `- A15 and A16: only the part that matters to this company (carbon border tax on its exports, new laws in force next year that touch its business). Write the company-specific part only; the general picture is filled elsewhere.`)}
+${pick(ids, ['G4'], `- G4: at least 5 risks and opportunities, "entries" of kind "risk": {"kind":"risk","title":"","why":"","likelihood":"low|medium|high","impact":"low|medium|high","polarity":"risk|opportunity","mitigation":"one sentence: a way to reduce the risk or capture the opportunity, written as a suggestion","url":"https://..."}. Every one has a URL you opened and a "mitigation". Do not name who holds it: the owner chooses. Include trade defence, input prices, exchange rate, legal cases, supply, demand.`)}
+${pick(ids, ['D6', 'D8', 'E1', 'E2', 'E3', 'E4', 'E5', 'E7', 'E8'], `- D6, D8, E1, E2, E4, E5, E7, E3, E8: what is public (financial-statement notes, annual report). D8: every financial statement has a note on financial risk management (exchange rate, interest rate, commodity price); read it and say what exposure the company states and whether it hedges or leaves it floating; a statement that it uses no hedging instrument is a fact, status "sourced". E8: the largest supplier (the related-party note names one), plants and warehouses, the distribution system the company publishes. E3: the staff count is in C3 and the market wage level in A11; add any hiring or cutting plan the company published. End each of D8, E8 and E3 with a sentence starting "Còn lại cho chủ:" naming what is not public (for example "mức đã khóa tỷ giá thực tế", "thời gian giao hàng thật", "kỹ năng đang thiếu"). If nothing at all is public the item is "missing".`)}
+${pick(ids, ['E5'], `- E5: only a source from the last 2 years can show current seasons and deadlines; an older annual report is "inferred" with its year named, or "missing".`)}
 Elements:
 ${briefLines(ids)}`;
 }
@@ -110,7 +130,7 @@ export function digestItems(items: readonly aop.DossierItem[]): string {
         .join('; ');
       const ents = (i.entries ?? [])
         .slice(0, 8)
-        .map((e) => (e.kind === 'competitor' ? e.name : e.kind === 'regulation' ? e.number : e.kind === 'risk' ? e.title : e.kind === 'segment' ? e.name : ''))
+        .map((e) => (e.kind === 'competitor' ? `${e.name}${e.share ? ` (${e.share.slice(0, 80)})` : ''}` : e.kind === 'regulation' ? e.number : e.kind === 'risk' ? e.title : e.kind === 'segment' ? e.name : ''))
         .filter(Boolean)
         .join(', ');
       return `${i.elementId} ${ELEMENT_BRIEFS[i.elementId].name} [${i.status}${i.asOf ? ` ${i.asOf}` : ''}]: ${i.summary}${figs ? ` | ${figs}` : ''}${ents ? ` | ${ents}` : ''}`;
@@ -118,7 +138,26 @@ export function digestItems(items: readonly aop.DossierItem[]): string {
     .join('\n');
 }
 
-export function synthesisPrompt(now: Date, host: string, seed: SiteSeed | undefined, digest: string, lean = false): string {
+const DIRECTION_KINDS_TEXT = aop.DIRECTION_KINDS.map((k) => `"${k}" (${aop.DIRECTION_KIND_LABELS[k].toLowerCase()})`).join(', ');
+
+/** Việc của từng mục trong lượt tổng hợp; lát nào chỉ nhận phần của mình. */
+const SYNTHESIS_TASKS: Readonly<Partial<Record<ElementId, string>>> = {
+  F1: '- F1: a vision draft for 3 to 5 years, built from what the company has published (F2 if present) and the findings. status "inferred", "basis" lists the element ids it rests on. It is a draft the owner will edit.',
+  F4: `- F4: 2 to 3 strategic directions, where the company goes in 3 to 5 years. Each direction is exactly ONE of these kinds: ${DIRECTION_KINDS_TEXT}. A way to buy materials, quote a project or schedule delivery is NOT a direction (those are rules, they go in G5). Each direction must rest on findings above: "basis" lists the element ids (at least 2, only ids that appear in FINDINGS) and "summary" names them in brackets, e.g. "(B13, G4)". "entries" of kind "option", exactly 3 per direction: option "0" (keep as is), "A", "B": {"kind":"option","direction":"<kind label>: <short name>","directionKind":"region","basis":["C7","B10"],"option":"A","summary":"","scoreAgainstD1":"how it serves the number-1 objective in D1","gains":[],"giveUps":[],"constraintChecks":[{"elementId":"E2","verdict":"ok|exceeds|unknown","note":""}]}. Check each option against the constraints E1, E2, E4, E5 by element id; use "unknown" when the findings do not say. status "inferred".`,
+  G5: '- G5: 5 to 10 rules an owner can check as yes or no from a number or a document, written as a numbered list inside "summary" ("1. ...\n2. ..."). Operational practices belong here: how to approve a quote, buy raw material, promise a delivery date, set payment terms. Each rule names what to check. status "inferred".',
+  G7: '- G7: the numbers the owner should watch. In "figures" put one figure per number to watch (4 to 8): "label" is what to watch (for example "Tỷ giá trung tâm"), "value", "unit" and "period" are the value as of today, exactly as written in FINDINGS (the same digits); "sources" lists the URLs of the findings it comes from; "basis" lists the element ids. Do NOT write any limit, threshold or "vượt mức": the tolerance belongs to the owner and is asked separately. "summary" is one sentence. status "inferred".',
+  D1: '- D1: your suggestion for the number-1 objective of the owner, one of: tăng doanh thu, giữ biên lãi, giữ tiền mặt, đúng luật, khách hài lòng. status "inferred", "basis" lists the element ids, and the summary starts with "Gợi ý:" and gives the reason.',
+  B11: '- B11: how this company compares with the competitors of B10 (the list leaves out the company itself; the summary of B10 gives the position of the company when a report states it): where stronger, where weaker. "inferred" with "basis".',
+};
+
+export function synthesisPrompt(
+  now: Date,
+  host: string,
+  seed: SiteSeed | undefined,
+  digest: string,
+  lean = false,
+  ids: readonly ElementId[] = SECTION_ELEMENTS.synthesis,
+): string {
   return `${rules(now, lean)}
 
 SECTION: synthesis. Use the findings below as your main input; web search is allowed only to check recent news.
@@ -128,15 +167,9 @@ FINDINGS SO FAR:
 ${digest}
 
 Write these elements:
-- F1: a vision draft for 3 to 5 years, built from what the company has published and the findings. status "inferred", "basis" lists the element ids it rests on. It is a draft the owner will edit.
-- F4: 2 to 3 strategic directions. "entries" of kind "option", exactly 3 per direction: option "0" (keep as is), "A", "B": {"kind":"option","direction":"","option":"A","summary":"","scoreAgainstD1":"how it serves the number-1 objective in D1","gains":[],"giveUps":[],"constraintChecks":[{"elementId":"E2","verdict":"ok|exceeds|unknown","note":""}]}. Check each option against the constraints E1, E2, E4, E5 by element id; use "unknown" when the findings do not say. status "inferred".
-- F12: M&A news: acquisitions, mergers, spin-offs or disposals by this company or its peers in the last 12 months; "sourced" with URLs, else "missing".
-- G5: up to 5 principles an owner could check, written as one numbered list inside "summary". "inferred".
-- G7: review triggers (when the plan must be reviewed), written as a list in "summary". State each one relative to a current value that appears in the findings above, for example "lãi vay vượt mức hiện tại 7,5% (A3)". Never invent a number: every number you write must already appear in the findings.
-- D1: your suggestion for the owner's number-1 objective, one of: tăng doanh thu, giữ biên lãi, giữ tiền mặt, đúng luật, khách hài lòng. status "inferred", "basis" lists the element ids, and the summary starts with "Gợi ý:" and gives the reason.
-- B11: how this company compares with the competitors of B10: where stronger, where weaker. "inferred" with "basis".
+${ids.map((id) => SYNTHESIS_TASKS[id]).filter(Boolean).join('\n')}
 Elements:
-${briefLines(SECTION_ELEMENTS.synthesis)}`;
+${briefLines(ids)}`;
 }
 
 export const SECTION_LABELS: Readonly<Record<SectionKey, string>> = {

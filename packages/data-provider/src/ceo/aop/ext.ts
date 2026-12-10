@@ -34,6 +34,8 @@ export const FinYear = z.object({
   debt: Dong.optional(),
   equity: Dong.optional(),
   cash: Dong.optional(),
+  /** Tiền gửi có kỳ hạn và đầu tư giữ đến đáo hạn ngắn hạn, ghi riêng ngoài `cash`; tiền thật có là `cash` cộng số này. */
+  deposits: Dong.optional(),
   /** Số liệu hợp nhất cả tập đoàn hay riêng công ty mẹ. */
   consolidated: z.boolean().default(true),
   prov: Prov,

@@ -29,7 +29,7 @@ export const ELEMENT_BRIEFS: Readonly<Record<ElementId, { name: string; ask: str
   B7: { name: 'Cung toàn ngành', ask: 'công suất toàn ngành, đang dư hay thiếu, nhà máy mới sắp chạy' },
   B8: { name: 'Hàng nhập và phòng vệ thương mại', ask: 'hàng nhập cạnh tranh; thuế chống bán phá giá đang áp hoặc đang điều tra, trong nước và ở nước khách xuất tới' },
   B9: { name: 'Năm lực cạnh tranh', ask: 'sức ép từ khách mua, nhà cung cấp, đối thủ mới, hàng thay thế, cạnh tranh trong ngành; mỗi lực chấm mạnh, vừa hay yếu kèm lý do' },
-  B10: { name: 'Đối thủ chính', ask: '3 đến 7 đối thủ: tên, website, quy mô, thị phần, giá; đối thủ niêm yết thì lấy số từ báo cáo tài chính' },
+  B10: { name: 'Đối thủ chính', ask: '5 đến 7 doanh nghiệp lớn của ngành, kể cả đầu ngành: tên, website, quy mô, thị phần hoặc thứ hạng toàn quốc và theo vùng lấy từ báo cáo ngành hay báo cáo phân tích (ghi nguồn), giá; niêm yết thì lấy số từ báo cáo tài chính' },
   B11: { name: 'So với đối thủ', ask: 'công ty mạnh hơn, yếu hơn đối thủ ở đâu' },
   B12: { name: 'Hàng thay thế', ask: 'sản phẩm khác giải cùng nhu cầu' },
   B13: { name: 'Khách hàng và nhu cầu', ask: 'nhóm khách, vì sao họ mua, nhu cầu đang đổi thế nào' },
@@ -44,7 +44,7 @@ export const ELEMENT_BRIEFS: Readonly<Record<ElementId, { name: string; ask: str
   C3: { name: 'Quy mô thật', ask: 'số nhân sự (lấy từ báo cáo thường niên hoặc thuyết minh báo cáo tài chính), số nhà máy, chi nhánh, cửa hàng' },
   C4: { name: 'Mô hình kinh doanh', ask: 'bán gì, cho ai, qua kênh nào, thu tiền thế nào' },
   C5: { name: 'Mảng kinh doanh', ask: 'các mảng với doanh thu và lợi nhuận từng mảng, lấy từ thuyết minh báo cáo bộ phận trong báo cáo tài chính; mỗi mảng một dòng entries kind=segment' },
-  C6: { name: 'Sức khỏe tài chính 3 năm', ask: 'doanh thu, lãi gộp, lãi ròng, nợ vay, tiền mặt, dòng tiền kinh doanh, hàng tồn kho, phải thu của 3 năm gần nhất; tập đoàn dùng số hợp nhất' },
+  C6: { name: 'Sức khỏe tài chính 3 năm', ask: 'doanh thu, lãi gộp, lãi ròng, nợ vay, dòng tiền kinh doanh, hàng tồn kho, phải thu của 3 năm gần nhất; tiền thì ghi HAI số riêng mỗi năm: "Tiền và tương đương tiền" (key cash) và "Tiền gửi có kỳ hạn và đầu tư ngắn hạn giữ đến đáo hạn" ở tài sản ngắn hạn (key term_deposits); tập đoàn dùng số hợp nhất' },
   C7: { name: 'Vận hành và công suất', ask: 'công suất thiết kế, mức đang dùng, chỗ nghẽn' },
   C8: { name: 'Mốc so sánh vận hành', ask: 'ngày tồn kho, ngày thu tiền của công ty, đặt cạnh số chuẩn ngành' },
   C9: { name: 'Hệ thống và dữ liệu', ask: 'công ty công bố đang dùng phần mềm gì' },
@@ -59,21 +59,21 @@ export const ELEMENT_BRIEFS: Readonly<Record<ElementId, { name: string; ask: str
   D5: { name: 'Tập trung khách hàng', ask: 'một khách lớn nhất được chiếm tối đa bao nhiêu phần doanh thu' },
   D6: { name: 'Tập trung nguồn hàng và thị trường', ask: 'phụ thuộc một nhà cung cấp, một nước xuất khẩu tới mức nào (từ thuyết minh báo cáo tài chính)' },
   D7: { name: 'Khẩu vị với việc mới', ask: 'thử nhỏ trước hay làm lớn ngay' },
-  D8: { name: 'Phòng ngừa tỷ giá, lãi suất, giá nguyên liệu', ask: 'công ty có hợp đồng kỳ hạn, giá cố định hay để trôi (từ thuyết minh báo cáo tài chính)' },
+  D8: { name: 'Phòng ngừa tỷ giá, lãi suất, giá nguyên liệu', ask: 'mục quản lý rủi ro tài chính trong thuyết minh báo cáo tài chính nào cũng có: nêu rủi ro tỷ giá, lãi suất, giá hàng hóa công ty tự nhận, công cụ phòng ngừa nếu có, hay công ty để trôi; câu "không dùng công cụ phòng ngừa" cũng là dữ kiện' },
   D9: { name: 'Ranh giới không vượt', ask: 'những điều không làm dù lời' },
   D10: { name: 'Khẩu vị từng mảng', ask: 'mỗi mảng được chịu rủi ro khác nhau' },
-  E1: { name: 'Vốn', ask: 'tiền dùng được, hạn mức vay còn lại, tài sản thế chấp, khả năng gọi thêm vốn (từ báo cáo tài chính)' },
+  E1: { name: 'Vốn', ask: 'tiền dùng được: ghi riêng "Tiền và tương đương tiền" (key cash) và "Tiền gửi có kỳ hạn ghi ở đầu tư ngắn hạn" (key term_deposits), không cộng gộp; hạn mức vay còn lại, tài sản thế chấp, khả năng gọi thêm vốn (từ báo cáo tài chính)' },
   E2: { name: 'Công suất', ask: 'máy, dây chuyền, mặt bằng, kho, xe; công suất công bố' },
-  E3: { name: 'Con người', ask: 'số người, kỹ năng còn thiếu, thời gian tuyển' },
+  E3: { name: 'Con người', ask: 'số người (lấy từ C3), mặt bằng lương thị trường (lấy từ A11), kế hoạch tuyển hay cắt giảm công ty đã công bố; kỹ năng còn thiếu và thời gian tuyển thường chỉ chủ biết nên ghi vào phần còn lại cho chủ' },
   E4: { name: 'Pháp lý và giấy phép', ask: 'giấy phép công ty đang giữ hoặc cần, thời gian xin phép, đánh giá tác động môi trường' },
   E5: { name: 'Thời gian và mùa vụ', ask: 'hạn cứng: Tết, mùa xây dựng, mùa thu hoạch, mùa tuyển sinh' },
   E6: { name: 'Hợp đồng đang ràng buộc', ask: 'hợp đồng dài hạn, độc quyền, giá cố định' },
   E7: { name: 'Cam kết với ngân hàng và cổ đông', ask: 'điều kiện khoản vay, cam kết cổ tức, việc phải qua đại hội cổ đông (từ báo cáo tài chính)' },
-  E8: { name: 'Chuỗi cung ứng và phân phối', ask: 'nguồn cung đơn lẻ, thời gian giao hàng, kho vận' },
+  E8: { name: 'Chuỗi cung ứng và phân phối', ask: 'nhà cung cấp lớn nhất (thuyết minh bên liên quan nêu rõ), nguồn cung đơn lẻ, vị trí nhà máy và kho, hệ thống phân phối công ty công bố; thời gian giao hàng và kho vận thật chỉ chủ biết nên ghi vào phần còn lại cho chủ' },
   E9: { name: 'Sức của đội quản lý', ask: 'đội đang gánh được bao nhiêu việc lớn cùng lúc' },
   E10: { name: 'Thiếu số liệu', ask: 'số liệu nào chưa có thì kế hoạch không đo được' },
   F1: { name: 'Tầm nhìn 3 đến 5 năm', ask: 'nháp tầm nhìn soạn từ lời công ty đã công bố và kết quả nghiên cứu; chủ sẽ sửa' },
-  F2: { name: 'Sứ mệnh', ask: 'một câu' },
+  F2: { name: 'Sứ mệnh', ask: 'một câu sứ mệnh (và tầm nhìn nếu có) công ty tự công bố ở báo cáo thường niên hoặc trang giới thiệu của website; trích nguyên văn, nguồn là trang đó; công ty không công bố thì missing' },
   F3: { name: 'Người liên quan', ask: 'ai ủng hộ, ai phải hỏi, ai có thể cản, ai quyết cuối' },
   F4: { name: 'Các hướng đi', ask: '2 đến 3 hướng đi; mỗi hướng có 3 phương án: 0 giữ nguyên, A, B' },
   F5: { name: 'Tác động lên vận hành', ask: 'mỗi phương án cần thêm máy, người, vốn bao nhiêu' },
@@ -87,10 +87,10 @@ export const ELEMENT_BRIEFS: Readonly<Record<ElementId, { name: string; ask: str
   G1: { name: 'Việc lớn và thứ tự', ask: 'danh sách việc lớn' },
   G2: { name: 'Làm ngay, làm tiếp, làm sau', ask: '4 làn: kinh doanh, số liệu, công cụ, con người' },
   G3: { name: 'Thước đo', ask: 'động lực giá trị và mốc gốc' },
-  G4: { name: 'Rủi ro và cơ hội', ask: 'mỗi dòng: vì sao, khả năng xảy ra, mức thiệt; ít nhất 5 rủi ro, mỗi dòng có đường dẫn nguồn' },
-  G5: { name: 'Nguyên tắc', ask: 'tối đa 5 luật kiểm được' },
+  G4: { name: 'Rủi ro và cơ hội', ask: 'mỗi dòng: vì sao, khả năng xảy ra, mức thiệt, cách giảm (gợi ý một câu); ít nhất 5 rủi ro, mỗi dòng có đường dẫn nguồn. Người giữ việc do chủ chọn, không điền' },
+  G5: { name: 'Nguyên tắc', ask: '5 đến 10 luật kiểm được, kể cả các cách làm vận hành như duyệt báo giá hay mua nguyên liệu' },
   G6: { name: 'Ngoại lệ có hạn', ask: 'lệch luật nào, vì sao, ai chịu, hết hạn ngày nào' },
-  G7: { name: 'Điểm xem lại', ask: 'điều kiện buộc xem lại kế hoạch, nêu theo giá trị hiện tại đã có nguồn' },
+  G7: { name: 'Điểm xem lại', ask: 'các số cần theo dõi: mỗi số là giá trị hiện tại đã có nguồn; mức lệch chịu được là của chủ, không tự đặt' },
 };
 
 /** Bốn lượt tìm web và lượt tổng hợp. Mỗi mã thuộc đúng một lượt, trừ A15, A16 (lượt luật bổ sung phần riêng của công ty). */
@@ -101,10 +101,12 @@ const range = (letter: aop.ElementGroupLetter): ElementId[] => aop.elementsOfGro
 
 export const SECTION_ELEMENTS: Readonly<Record<SectionKey, readonly ElementId[]>> = {
   macro: range('A'),
-  industry: range('B').filter((id) => !['B14', 'B15', 'B18'].includes(id)),
-  company: range('C'),
-  regulation: ['B14', 'B15', 'B18', 'A15', 'A16', 'G4', 'D6', 'D8', 'E1', 'E2', 'E4', 'E5', 'E7'],
-  synthesis: ['F1', 'F4', 'F12', 'G5', 'G7', 'D1', 'B11'],
+  // B11 (so với đối thủ) nói về một công ty cụ thể nên do lượt tổng hợp làm; lượt ngành dùng chung giữa các công ty.
+  industry: range('B').filter((id) => !['B11', 'B14', 'B15', 'B18'].includes(id)),
+  // F2 (sứ mệnh) và F12 (tin mua bán) đọc cùng trang với nhóm C: báo cáo thường niên, trang giới thiệu, tin gần đây.
+  company: [...range('C'), 'F2', 'F12'],
+  regulation: ['B14', 'B15', 'B18', 'A15', 'A16', 'G4', 'D6', 'D8', 'E1', 'E2', 'E3', 'E4', 'E5', 'E7', 'E8'],
+  synthesis: ['F1', 'F4', 'G5', 'G7', 'D1', 'B11'],
 };
 
 const chunk = (ids: readonly ElementId[], size: number): ElementId[][] => {
@@ -119,14 +121,25 @@ const chunk = (ids: readonly ElementId[], size: number): ElementId[][] => {
  */
 export const SECTION_SLICES: Readonly<Record<SectionKey, readonly (readonly ElementId[])[]>> = {
   macro: chunk(SECTION_ELEMENTS.macro, 4),
-  industry: chunk(SECTION_ELEMENTS.industry, 4),
-  company: [
-    ['C1', 'C2', 'C3', 'C4', 'C5'],
-    ['C6', 'C7', 'C8', 'C9'],
-    ['C10', 'C11', 'C12', 'C13'],
+  // Đối thủ (B10) cần nhiều lần tìm nên chỉ đi cùng hai mục nhẹ.
+  industry: [
+    ['B1', 'B2', 'B3', 'B4'],
+    ['B5', 'B6', 'B7', 'B8'],
+    ['B9', 'B10', 'B12'],
+    ['B13', 'B16', 'B17', 'B19'],
   ],
-  regulation: [['B14', 'B15', 'B18', 'A15', 'A16'], ['G4'], ['D6', 'D8', 'E1', 'E2', 'E4', 'E5', 'E7']],
-  synthesis: [SECTION_ELEMENTS.synthesis],
+  // Mỗi lát đọc cùng một nơi: báo cáo tài chính (C5, C6, C8), phần kể chuyện của báo cáo thường niên (C7, C9, C10, F2),
+  // đại hội cổ đông và tin gần đây (C11, C12, C13, F12). Lát to nhất 4 mục thay vì 5.
+  company: [
+    ['C1', 'C2', 'C3', 'C4'],
+    ['C5', 'C6', 'C8'],
+    ['C7', 'C9', 'C10', 'F2'],
+    ['C11', 'C12', 'C13', 'F12'],
+  ],
+  // Thuyết minh báo cáo tài chính (D6, D8, E1, E7, E8) tách khỏi phần công suất, nhân sự, giấy phép, mùa vụ (E2 đến E5).
+  regulation: [['B14', 'B15', 'B18', 'A15', 'A16'], ['G4'], ['D6', 'D8', 'E1', 'E7', 'E8'], ['E2', 'E3', 'E4', 'E5']],
+  // Hai lát chạy song song: phần nặng chữ (hướng đi, tầm nhìn) và phần nhẹ (nguyên tắc, điểm xem lại, mục tiêu, so đối thủ).
+  synthesis: [['F4', 'F1'], ['G5', 'G7', 'D1', 'B11']],
 };
 
 /** Các mã mà lượt luật chỉ bổ sung phần riêng của công ty vào dòng chung đã có từ lượt vĩ mô. */

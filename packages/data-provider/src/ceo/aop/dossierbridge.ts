@@ -10,7 +10,7 @@ import { fmtMoney, fmtNumber, fmtPct } from './format';
 import { MONTHS, monthCum, splitMonth } from './core';
 import { detectSector, getSector } from './sector';
 import { dossierItemMap } from './dossier';
-import { applyPosture } from './posture';
+import { applyPosture, liquidCash } from './posture';
 import { snap } from './preset/kit';
 import { Company } from './schema';
 
@@ -219,7 +219,7 @@ const usable = (item: DossierItem | undefined): item is DossierItem => Boolean(i
 // Báo cáo tài chính (C6)
 // ---------------------------------------------------------------------------
 
-type FinField = 'revenue' | 'grossProfit' | 'ebit' | 'net' | 'interest' | 'debt' | 'equity' | 'cash';
+type FinField = 'revenue' | 'grossProfit' | 'ebit' | 'net' | 'interest' | 'debt' | 'equity' | 'cash' | 'deposits';
 
 const FIN_RULES: Array<[FinField, RegExp]> = [
   ['ebit', /truoc lai vay|ebit/],
@@ -228,12 +228,17 @@ const FIN_RULES: Array<[FinField, RegExp]> = [
   ['interest', /^chi phi lai|lai vay phai tra/],
   ['debt', /^(tong )?no vay|^vay va no|^no tai chinh/],
   ['equity', /von chu so huu/],
+  // Tiền gửi có kỳ hạn và đầu tư giữ đến đáo hạn là số riêng; đứng trước luật "tiền" để không bị tính vào tiền mặt.
+  ['deposits', /gui co ky han|nam giu den ngay dao han|dau tu (tai chinh )?ngan han/],
   ['cash', /^tien\b/],
   ['revenue', /^doanh thu/],
 ];
 
-const finFieldOf = (label: string): FinField | null => {
-  const l = fold(label);
+const finFieldOf = (fig: DossierFigure): FinField | null => {
+  // Khóa ổn định thắng nhãn: mô hình đặt nhãn thế nào cũng không đổi nghĩa của số.
+  if (fig.key === 'term_deposits') return 'deposits';
+  if (fig.key === 'cash') return 'cash';
+  const l = fold(fig.label);
   return FIN_RULES.find(([, re]) => re.test(l))?.[0] ?? null;
 };
 
@@ -253,7 +258,7 @@ export function historyOf(dossier: Dossier): FinYearT[] {
   }
   for (const fig of item.figures) {
     const y = yearOf(fig.period);
-    const field = finFieldOf(fig.label);
+    const field = finFieldOf(fig);
     if (y === null || field === null || fig.value === undefined) {
       continue;
     }
@@ -610,7 +615,15 @@ function capsOf(dossier: Dossier, report: BridgeLine[]): CapsT | undefined {
       const m = f ? asMoney(f) : null;
       return m ? m.value : null;
     };
-    const cash = pick(/tien dung duoc|von dung duoc|tien mat/);
+    const usableAll = pick(/tien dung duoc|von dung duoc/);
+    const cashOnly = pick(/tien mat|tuong duong tien/);
+    // Tiền gửi có kỳ hạn ghi riêng cộng vào tiền mặt; số "tiền dùng được" đã tổng thì không cộng lần nữa.
+    const heldAsTerm = (e1.figures ?? [])
+      .filter((x) => x.key === 'term_deposits' || /gui co ky han|dau tu ngan han/.test(fold(x.label)))
+      .filter((x) => !/trong so du/.test(fold(x.label)))
+      .map((x) => asMoney(x))
+      .reduce((sum, m) => sum + (m ? m.value : 0), 0);
+    const cash = usableAll ?? (cashOnly !== null || heldAsTerm > 0 ? (cashOnly ?? 0) + heldAsTerm : null);
     const loan = pick(/han muc vay|vay con lai/);
     const equity = pick(/goi them von|von goi/);
     if (cash !== null || loan !== null || equity !== null) {
@@ -911,8 +924,10 @@ export function companyFromDossier(dossier: Dossier, opts: DossierBridgeOptions 
     if (lastYear.debt !== undefined) {
       setAssumption(c, 'debt_balance', { value: lastYear.debt, prov: lastYear.prov, affects: 'finance.interest' });
     }
-    if (lastYear.cash !== undefined) {
-      setAssumption(c, 'opening_cash', { value: lastYear.cash, prov: lastYear.prov });
+    const liquid = liquidCash(lastYear);
+    if (liquid !== undefined) {
+      // Tiền gửi có kỳ hạn là tiền công ty có: đếm cùng tiền mặt, không để số tiền bị hiểu là nhỏ đi nhiều lần.
+      setAssumption(c, 'opening_cash', { value: liquid, prov: lastYear.prov });
     }
     if (lastYear.interest !== undefined && lastYear.debt !== undefined && lastYear.debt > 0) {
       const implied = lastYear.interest / lastYear.debt;

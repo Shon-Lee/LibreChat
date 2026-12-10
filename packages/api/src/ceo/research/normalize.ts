@@ -87,8 +87,10 @@ function cleanFigures(raw: unknown): aop.DossierFigure[] {
   for (const entry of raw) {
     const r = asRecord(entry);
     if (!r) continue;
+    const key = (aop.FIGURE_KEYS as readonly string[]).includes(String(r.key)) ? (r.key as aop.FigureKey) : undefined;
     const fig: aop.DossierFigure = {
       label: asString(r.label, 200) ?? '',
+      ...(key ? { key } : {}),
       unit: asString(r.unit, 40) ?? '',
       period: asString(r.period, 40) ?? '',
       ...(asNumber(r.value) !== undefined ? { value: asNumber(r.value) } : {}),
@@ -127,6 +129,9 @@ function cleanEntries(elementId: ElementId, raw: unknown, observed: ObservedUrls
         withKind[k] = ({ thap: 'low', thấp: 'low', vua: 'medium', vừa: 'medium', 'trung bình': 'medium', cao: 'high' } as Record<string, string>)[v] ?? v;
       }
       withKind.polarity = withKind.polarity === 'opportunity' ? 'opportunity' : 'risk';
+      const mitigation = asString(withKind.mitigation, 400);
+      if (mitigation) withKind.mitigation = mitigation;
+      else delete withKind.mitigation;
     }
     if (withKind.kind === 'option') {
       withKind.gains = Array.isArray(withKind.gains) ? withKind.gains : [];
@@ -135,6 +140,12 @@ function cleanEntries(elementId: ElementId, raw: unknown, observed: ObservedUrls
         ? withKind.constraintChecks.filter((c) => aop.isElementId(asRecord(c)?.elementId))
         : [];
       withKind.option = String(withKind.option ?? '').toUpperCase();
+      const kind = String(withKind.directionKind ?? '').toLowerCase();
+      if ((aop.DIRECTION_KINDS as readonly string[]).includes(kind)) withKind.directionKind = kind;
+      else delete withKind.directionKind;
+      const basis = Array.isArray(withKind.basis) ? withKind.basis.map((b) => String(b).trim().toUpperCase()).filter(aop.isElementId) : [];
+      if (basis.length) withKind.basis = [...new Set(basis)].slice(0, 12);
+      else delete withKind.basis;
     }
     const parsed = aop.DossierEntrySchema.safeParse(withKind);
     if (parsed.success) out.push(parsed.data);
@@ -142,8 +153,57 @@ function cleanEntries(elementId: ElementId, raw: unknown, observed: ObservedUrls
   return out.slice(0, 40);
 }
 
+const OFFICIAL_HOST = /(^|\.)(hose\.vn|hnx\.vn|hsx\.vn|ssc\.gov\.vn|vsd\.vn)$|\.gov\.vn$/;
+const MIRROR_HOST = /(simplize|fiingroup|fpts|vietstock|cafef|vndirect|ssi\.com|tcbs|stockbiz|vnexpress|tinnhanhchungkhoan)/;
+
+/** Nguồn trên chính trang công ty trước, rồi sở giao dịch và cơ quan nhà nước, rồi bản sao ở trang khác. Thứ tự gốc giữ nguyên trong cùng bậc. */
+export function rankSources(sources: aop.DossierSource[], host?: string): aop.DossierSource[] {
+  const own = host?.toLowerCase().replace(/^www\./, '');
+  const rank = (s: aop.DossierSource): number => {
+    const h = canonUrl(s.url, false)?.split('/')[0] ?? '';
+    if (own && (h === own || h.endsWith(`.${own}`))) return 0;
+    if (OFFICIAL_HOST.test(h)) return 1;
+    return MIRROR_HOST.test(h) ? 3 : 2;
+  };
+  return sources.map((s, at) => ({ s, at })).sort((a, b) => rank(a.s) - rank(b.s) || a.at - b.at).map(({ s }) => s);
+}
+
+/** Ngày cuối kỳ của "2024", "2024-05" hay "2024-05-17"; không đọc được thì null. */
+function endOfPeriod(date: string | undefined): number | null {
+  if (!date || !DATE.test(date)) return null;
+  const [y, m, d] = date.split('-').map(Number);
+  if (m === undefined) return Date.UTC(y, 11, 31);
+  if (d === undefined) return Date.UTC(y, m, 0);
+  return Date.UTC(y, m - 1, d);
+}
+
+/** Các mục nói về luật hay hồ sơ pháp lý còn hiệu lực: nguồn cũ vẫn đúng hôm nay. */
+const NO_AGING: readonly ElementId[] = ['B14', 'B15', 'B18', 'C1', 'A16'];
+export const STALE_MONTHS = 24;
+
+/** Nguồn mới nhất (lấy sớm hơn của `asOf` và ngày công bố mới nhất) đã quá hai năm so với hôm nay. */
+function isStale(asOf: string | undefined, sources: readonly aop.DossierSource[], id: ElementId, now: Date): boolean {
+  if (NO_AGING.includes(id)) return false;
+  const published = sources.map((s) => endOfPeriod(s.publishedAt)).filter((t): t is number => t !== null);
+  const dates = [endOfPeriod(asOf), published.length ? Math.max(...published) : null].filter((t): t is number => t !== null);
+  if (dates.length === 0) return false;
+  const cutoff = new Date(now);
+  cutoff.setUTCMonth(cutoff.getUTCMonth() - STALE_MONTHS);
+  return Math.min(...dates) < cutoff.getTime();
+}
+
+function agedFields(summary: string, sources: readonly aop.DossierSource[], asOf: string | undefined, now: Date): { status: 'inferred'; summary: string; basis: string[] } {
+  const year = (asOf ?? sources.map((s) => s.publishedAt).find(Boolean) ?? '').slice(0, 4);
+  const note = `Nguồn mới nhất${year ? ` là của năm ${year}` : ''}, đã hơn 2 năm tính đến ${now.toISOString().slice(0, 10)}, nên chỉ để tham khảo, chưa kiểm còn đúng hôm nay.`;
+  return { status: 'inferred', summary: `${note} ${summary}`.slice(0, 1200), basis: sources.map((s) => s.url).slice(0, 20) };
+}
+
 export interface NormalizeStats {
   accepted: number;
+  /** Dòng `sourced` mà nguồn mới nhất đã quá 2 năm nên hạ xuống `inferred`. */
+  aged: number;
+  /** Dòng rủi ro của G4 bỏ vì không có cách giảm. */
+  noMitigation: number;
   /** Dòng bị bỏ vì không qua kiểm tra hình dạng. */
   dropped: number;
   /** Dòng tự nhận có nguồn nhưng không có nguồn nào đối chiếu được nên hạ xuống chưa có. */
@@ -165,6 +225,10 @@ export interface NormalizeOptions {
   observed: ObservedUrls;
   /** Mã luôn đánh dấu là gợi ý chưa được chủ xác nhận. */
   suggestOnly?: readonly ElementId[];
+  /** Hôm nay, để xét nguồn cũ; vắng thì lấy giờ hiện tại. */
+  now?: Date;
+  /** Tên miền của công ty: nguồn trên chính trang của công ty xếp trước bản sao ở trang khác. */
+  host?: string;
 }
 
 /**
@@ -180,7 +244,8 @@ export function normalizeSection(rawText: string, options: NormalizeOptions): No
   const seen = new Set<string>();
   const items: aop.DossierItem[] = [];
   const invalid: aop.ElementId[] = [];
-  const stats: NormalizeStats = { accepted: 0, dropped: 0, downgraded: 0 };
+  const stats: NormalizeStats = { accepted: 0, aged: 0, noMitigation: 0, dropped: 0, downgraded: 0 };
+  const now = options.now ?? new Date();
   for (const entry of list) {
     const r = asRecord(entry);
     const id = typeof r?.elementId === 'string' ? r.elementId.trim().toUpperCase() : '';
@@ -191,9 +256,20 @@ export function normalizeSection(rawText: string, options: NormalizeOptions): No
     const summary = asString(r.summary, 1200);
     let status = (aop.DOSSIER_STATUSES as readonly string[]).includes(String(r.status)) ? (r.status as aop.DossierStatus) : 'missing';
     if (status === 'owner' || !summary) status = 'missing';
-    const entries = cleanEntries(id, r.entries, options.observed);
+    let entries = cleanEntries(id, r.entries, options.observed);
+    if (id === 'G4') {
+      // Mỗi dòng rủi ro phải có cách giảm; dòng thiếu thì bỏ, và không còn dòng nào thì cả mục chưa đọc được.
+      const before = entries.length;
+      entries = entries.filter((e) => e.kind !== 'risk' || Boolean(e.mitigation));
+      stats.noMitigation += before - entries.length;
+      if (before > 0 && entries.length === 0) {
+        stats.dropped += 1;
+        invalid.push(id);
+        continue;
+      }
+    }
     const entrySources = entries.flatMap((e) => ('sources' in e && e.sources ? e.sources : []));
-    const sources = cleanSources(r.sources, options.observed);
+    const sources = rankSources(cleanSources(r.sources, options.observed), options.host);
     for (const s of entrySources) if (!sources.some((x) => x.url === s.url)) sources.push(s);
     const basis = Array.isArray(r.basis) ? r.basis.map((b) => asString(b, 2000)).filter((b): b is string => Boolean(b)).slice(0, 20) : [];
     const asOf = asString(r.asOf, 32);
@@ -214,9 +290,11 @@ export function normalizeSection(rawText: string, options: NormalizeOptions): No
         ? [...new Set(r.affects.filter((a): a is aop.AffectsLine => (aop.AFFECTS_LINES as readonly string[]).includes(String(a))))]
         : [];
       const fallbackAffects = DEFAULT_AFFECTS[id];
+      const aged = status === 'sourced' && isStale(asOf, sources, id, now);
+      if (aged) stats.aged += 1;
       item = {
         ...base,
-        status,
+        ...(aged ? agedFields(summary ?? NO_SOURCE_NOTE, sources, asOf, now) : { status }),
         ...(figures.length ? { figures } : {}),
         ...(sources.length ? { sources } : {}),
         ...(status === 'inferred' ? { basis } : {}),

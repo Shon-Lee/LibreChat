@@ -31,6 +31,17 @@ const posture = (c: CompanyT): { items: PostureItemT[]; notes: PostureNoteT[]; t
 
 const sortedHistory = (c: CompanyT): FinYearT[] => [...(c.history ?? [])].sort((a, b) => a.year - b.year);
 
+/**
+ * Tiền công ty thật sự có: tiền và tương đương tiền cộng tiền gửi có kỳ hạn ghi riêng ở tài sản ngắn hạn.
+ * Chỉ lấy `cash` thì công ty gửi nhiều tiền kỳ hạn bị hiểu là gần hết tiền.
+ */
+export function liquidCash(y: Pick<FinYearT, 'cash' | 'deposits'>): number | undefined {
+  if (y.cash === undefined && y.deposits === undefined) {
+    return undefined;
+  }
+  return (y.cash ?? 0) + (y.deposits ?? 0);
+}
+
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
 const bench = (c: CompanyT, key: string) => (c.benchmarks ?? []).find((b) => b.key === key);
 
@@ -67,6 +78,11 @@ export function suggestPosture(c: CompanyT): PostureItemT[] {
         reasons.push(`cộng 1 tháng vì doanh thu năm ${hist[i].year} giảm ${fmtNumber(((prev - cur) / prev) * 100, 0)}% so với năm trước`);
         break;
       }
+    }
+    const liquid = last ? liquidCash(last) : undefined;
+    if (last && liquid !== undefined) {
+      const held = last.deposits ? ` (gồm ${fmtMoney(last.deposits)} tiền gửi có kỳ hạn)` : '';
+      reasons.push(`năm ${last.year} công ty có ${fmtMoney(liquid)} tiền và tiền gửi${held}`);
     }
     out.push({
       id: 'D3',

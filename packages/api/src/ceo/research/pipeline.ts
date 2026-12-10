@@ -2,13 +2,17 @@ import { aop, foldVietnamese } from 'librechat-data-provider';
 import type { CompanyMeta, ResearchJob, ResearchStore, SiteSeed } from './store';
 import type { NormalizedSection } from './normalize';
 import type { ResearchTuning } from './tuning';
-import type { ResearchClient } from './client';
+import type { ResearchClient, ResearchProgress } from './client';
 import type { SectionKey } from './elements';
 import { SECTION_LABELS, companyPrompt, digestItems, industryPrompt, macroPrompt, regulationPrompt, synthesisPrompt } from './prompts';
-import { ObservedUrls, mergeAddendum, normalizeSection, numbersGrounded } from './normalize';
+import { ObservedUrls, mergeAddendum, normalizeSection } from './normalize';
 import { ADDENDUM_ELEMENTS, SECTION_SLICES } from './elements';
+import type { SelfIdentity } from './compete';
 import { buildOpenQuestions } from './questions';
+import { groundSynthesis } from './synth';
 import { CeoAiError } from '../ai/types';
+import { MAX_LIVE_STEPS, PROGRESS_GAP_MS, describeProgress } from './progress';
+import { competitorCount, withoutSelf } from './compete';
 import { slicesFor } from './tuning';
 
 export const WEEK_MS = 7 * 24 * 3_600_000;
@@ -17,6 +21,8 @@ const HEARTBEAT_MS = 20_000;
 const DEFAULT_CALL_MS = 170_000;
 const DEFAULT_TOTAL_MS = 300_000;
 const MIN_RETRY_MS = 25_000;
+/** Danh sách đối thủ B10 cần ít nhất ngần này tên khác công ty; thiếu thì chạy thêm một lượt theo công ty. */
+const MIN_COMPETITORS = 3;
 
 export type ResearchEvent = aop.ResearchStreamEvent;
 
@@ -34,11 +40,20 @@ export interface ResearchDeps {
   totalBudgetMs?: number;
   /** Núm giảm token: cỡ lát và lời nhắc ngắn. Vắng thì chạy như mặc định. */
   tuning?: ResearchTuning;
+  /** Đồng hồ mili giây cho việc hãm dòng tiến độ; vắng thì dùng giờ máy. */
+  clock?: () => number;
 }
 
 export interface ResearchScope {
   userId: string;
   companyId: string;
+}
+
+/** Công ty đang nghiên cứu, để không liệt kê nó là đối thủ của chính nó. */
+function selfOf(state: Pick<RunState, 'seed' | 'company' | 'job'>): SelfIdentity {
+  const names = [state.company?.name, state.job.companyMeta?.name, state.seed?.companyName].filter((n): n is string => Boolean(n?.trim()));
+  const ticker = state.company?.ticker ?? state.job.companyMeta?.ticker;
+  return { host: state.job.host, names, ...(ticker ? { ticker } : {}) };
 }
 
 const NOTHING_FOUND = 'Chưa tìm thấy dữ kiện công khai cho mục này.';
@@ -151,6 +166,28 @@ interface RunState {
   company?: CompanyMeta;
   addenda: Map<aop.ElementId, aop.DossierItem>;
   deadline: number;
+  /** Ghi một dòng tiến độ của việc này: lưu, phát đi và tính tiến độ chung. */
+  step: StepFn;
+  /** Việc mô hình đang làm lúc lượt còn chạy (tìm, đọc); bị hãm theo từng phần. */
+  live: (section: SectionKey, progress: ResearchProgress) => void;
+}
+
+type StepInput = string | aop.ResearchStep;
+type StepFn = (input: StepInput) => Promise<void>;
+
+/** Mỗi phần có tên trong câu "Xong phần ...". */
+const SECTION_NAMES: Readonly<Record<SectionKey, string>> = {
+  macro: 'vĩ mô',
+  industry: 'ngành',
+  company: 'công ty',
+  regulation: 'quy định và rủi ro',
+  synthesis: 'tổng hợp',
+};
+
+/** Câu báo xong một phần: số yếu tố tìm được và số còn chưa đọc được. */
+function doneLabel(key: SectionKey, found: number, unread: number): string {
+  const left = unread > 0 ? `, còn ${unread} mục chưa đọc được` : '';
+  return `Xong phần ${SECTION_NAMES[key]}: tìm được ${found} mục${left}`;
 }
 
 function elementOrder(a: aop.DossierItem, b: aop.DossierItem): number {
@@ -160,19 +197,46 @@ function elementOrder(a: aop.DossierItem, b: aop.DossierItem): number {
 /** Làm hoặc làm tiếp một việc đến khi xong; mỗi lượt xong được lưu và phát đi ngay. */
 export async function executeJob(deps: ResearchDeps, job: ResearchJob, emit: ResearchEmit): Promise<void> {
   const now = deps.now ?? (() => new Date());
-  const state: RunState = { job, emit, company: job.companyMeta, addenda: new Map(), deadline: Date.now() + (deps.totalBudgetMs ?? DEFAULT_TOTAL_MS) };
   const commit = async (): Promise<void> => {
     job.updatedAt = Date.now();
     job.leaseUntil = Date.now() + LEASE_MS;
     await deps.store.saveJob(job);
   };
-  const timer = setInterval(() => void commit().catch(() => undefined), HEARTBEAT_MS);
-  (timer as { unref?: () => void }).unref?.();
-  const step = async (label: string): Promise<void> => {
-    job.steps.push(label);
-    emit({ type: 'step', label });
+  // Việc lưu trước khi có `stepEvents`: dựng lại cho đủ dòng, để hai mảng luôn cùng thứ tự và cùng số dòng.
+  job.stepEvents = job.steps.map((label, at) => job.stepEvents?.[at] ?? { label });
+  const clock = deps.clock ?? Date.now;
+  const record = (input: StepInput): aop.ResearchStep => {
+    const base = typeof input === 'string' ? { label: input } : input;
+    const entry: aop.ResearchStep = { ...base, landed: job.items.length, total: aop.ELEMENT_IDS.length };
+    job.steps.push(entry.label);
+    (job.stepEvents ??= []).push(entry);
+    emit({ type: 'step', ...entry });
+    return entry;
+  };
+  const step: StepFn = async (input) => {
+    record(input);
     await commit();
   };
+  const lastLive = new Map<SectionKey, number>();
+  let liveSteps = 0;
+  let lastLiveSave = 0;
+  const live = (section: SectionKey, progress: ResearchProgress): void => {
+    const at = clock();
+    if (liveSteps >= MAX_LIVE_STEPS || at - (lastLive.get(section) ?? -Infinity) < PROGRESS_GAP_MS) return;
+    const told = describeProgress(progress);
+    if (!told) return;
+    lastLive.set(section, at);
+    liveSteps += 1;
+    record({ ...told, section });
+    // Lưu gọn để người nối lại giữa chừng thấy dòng mới; không lưu mỗi dòng.
+    if (at - lastLiveSave >= 3_000) {
+      lastLiveSave = at;
+      void commit().catch(() => undefined);
+    }
+  };
+  const state: RunState = { job, emit, company: job.companyMeta, addenda: new Map(), deadline: Date.now() + (deps.totalBudgetMs ?? DEFAULT_TOTAL_MS), step, live };
+  const timer = setInterval(() => void commit().catch(() => undefined), HEARTBEAT_MS);
+  (timer as { unref?: () => void }).unref?.();
   const land = async (items: readonly aop.DossierItem[]): Promise<void> => {
     for (const item of items) {
       const at = job.items.findIndex((i) => i.elementId === item.elementId);
@@ -196,6 +260,13 @@ export async function executeJob(deps: ResearchDeps, job: ResearchJob, emit: Res
     const rest = (['industry', 'company', 'regulation'] as const).map((key) => runSection(deps, state, key, now(), step, land));
     await Promise.all([macro, ...rest]);
 
+    // Tên công ty chỉ biết chắc sau lượt tìm công ty: đối chiếu lại đối thủ B10 lần cuối trước khi tổng hợp.
+    const who = selfOf(state);
+    const b10 = job.items.find((i) => i.elementId === 'B10');
+    const b10Own = b10 ? withoutSelf(b10, who) : null;
+    if (b10 && b10Own && b10Own !== b10) await land([b10Own]);
+    await moreCompetitors(deps, state, job.items.find((i) => i.elementId === 'B10'), b10, now(), land, step);
+
     // Phần riêng của công ty trong A15, A16 nhập vào dòng chung sau khi cả hai lượt đã xong.
     const merged: aop.DossierItem[] = [];
     for (const [id, extra] of state.addenda) {
@@ -212,7 +283,11 @@ export async function executeJob(deps: ResearchDeps, job: ResearchJob, emit: Res
     if (!job.sectionsDone.includes('synthesis')) {
       const haveBase = job.items.some((i) => i.status !== 'missing' && (i.elementId.startsWith('C') || i.elementId.startsWith('B')));
       if (haveBase) await runSection(deps, state, 'synthesis', now(), step, land);
-      else job.failures.push({ group: 'synthesis', message: 'Chưa đủ dữ kiện về công ty và ngành để soạn tầm nhìn và hướng đi.', elementIds: groupIds('synthesis') });
+      else {
+        const message = 'Chưa đủ dữ kiện về công ty và ngành để soạn tầm nhìn và hướng đi.';
+        job.failures.push({ group: 'synthesis', message, elementIds: groupIds('synthesis') });
+        await step({ label: message, section: 'synthesis', phase: 'failed' });
+      }
     }
     await finishDone(job, state, emit, commit, now());
   } catch (error) {
@@ -226,17 +301,51 @@ export async function executeJob(deps: ResearchDeps, job: ResearchJob, emit: Res
   }
 }
 
-async function readSeed(deps: ResearchDeps, job: ResearchJob, step: (l: string) => Promise<void>): Promise<SiteSeed | null> {
+/**
+ * Danh sách đối thủ dùng chung theo ngành, sau khi bỏ chính công ty có thể chỉ còn một hai tên. Khi đó chạy thêm một lượt ngắn
+ * theo công ty này để có ít nhất ba đối thủ khác nó; lượt chung vẫn lưu nguyên cho công ty khác dùng.
+ */
+async function moreCompetitors(
+  deps: ResearchDeps,
+  state: RunState,
+  now: aop.DossierItem | undefined,
+  before: aop.DossierItem | undefined,
+  at: Date,
+  land: (items: readonly aop.DossierItem[]) => Promise<void>,
+  step: StepFn,
+): Promise<void> {
+  if (!deps.client || !now || !before || (before.entries ?? []).filter((e) => e.kind === 'competitor').length === 0) return;
+  if (competitorCount(now) >= MIN_COMPETITORS) return;
+  const who = selfOf(state);
+  const name = who.names[0] ?? state.job.host;
+  await step({ label: `Đang tìm thêm đối thủ trực tiếp của ${name}`, section: 'industry', phase: 'start' });
+  const extra = await attempt(deps, state, 'industry', at, ['B10'], name);
+  const own = extra?.items.find((i) => i.elementId === 'B10');
+  const cleaned = own ? withoutSelf(own, who) : null;
+  if (!cleaned || competitorCount(cleaned) <= competitorCount(now)) {
+    await step({ label: 'Chưa tìm thêm được đối thủ; giữ danh sách đã có', section: 'industry', phase: 'failed' });
+    return;
+  }
+  await land([cleaned]);
+  await step({ label: `Xong phần đối thủ: ${competitorCount(cleaned)} đối thủ`, section: 'industry', phase: 'done', count: competitorCount(cleaned) });
+}
+
+async function readSeed(deps: ResearchDeps, job: ResearchJob, step: StepFn): Promise<SiteSeed | null> {
   const url = job.request.url;
   if (!url || !deps.readSite) return null;
-  await step('Đang đọc website của công ty');
+  await step({ label: 'Đang đọc website của công ty', section: 'site', phase: 'start' });
   try {
     const seed = await deps.readSite(url);
-    if (seed) return seed;
+    if (seed) {
+      await step({ label: `Đã đọc website: ${seed.pagesRead.length} trang`, section: 'site', phase: 'done', count: seed.pagesRead.length });
+      return seed;
+    }
   } catch {
     // rơi xuống ghi lỗi bên dưới
   }
-  job.failures.push({ group: 'site', message: 'Chưa đọc được website của công ty; việc tìm dựa vào tên miền.' });
+  const message = 'Chưa đọc được website của công ty; việc tìm dựa vào tên miền.';
+  job.failures.push({ group: 'site', message });
+  await step({ label: message, section: 'site', phase: 'failed' });
   return null;
 }
 
@@ -259,7 +368,7 @@ async function runSection(
   state: RunState,
   key: SectionKey,
   now: Date,
-  step: (label: string) => Promise<void>,
+  step: StepFn,
   land: (items: readonly aop.DossierItem[]) => Promise<void>,
 ): Promise<void> {
   const { job } = state;
@@ -273,18 +382,22 @@ async function runSection(
     const hit = await deps.store.getCache(useKey, WEEK_MS).catch(() => null);
     if (hit?.length) {
       if (key === 'macro' || key === 'industry' || key === 'company') job.cached[key] = true;
-      await step(
-        key === 'macro' ? 'Đã có số liệu vĩ mô tuần này, dùng lại' : key === 'industry' ? 'Đã có thông tin ngành tuần này, dùng lại' : `${SECTION_LABELS[key]} (đã có từ lần trước)`,
-      );
       await accept(state, key, hit, land);
+      await step({
+        label: key === 'macro' ? 'Đã có số liệu vĩ mô tuần này, dùng lại' : key === 'industry' ? 'Đã có thông tin ngành tuần này, dùng lại' : `${SECTION_LABELS[key]} (đã có từ lần trước)`,
+        section: key,
+        phase: 'done',
+        count: hit.filter((i) => i.status !== 'missing').length,
+      });
       return;
     }
   }
   if (!deps.client) {
     job.failures.push(failureFor(key, groupIds(key)));
+    await step({ label: SECTION_FAILED[key], section: key, phase: 'failed' });
     return;
   }
-  await step(SECTION_LABELS[key]);
+  await step({ label: SECTION_LABELS[key], section: key, phase: 'start' });
   const all = slicesFor(key, deps.tuning);
   // Làm lại một nhóm: chỉ chạy các lát còn dòng vắng; không có dòng vắng thì làm mới cả nhóm.
   const have = new Set(job.items.map((i) => i.elementId));
@@ -308,14 +421,20 @@ async function runSection(
   });
   if (Object.keys(meta).length) state.job.companyMeta = state.company = { ...state.company, ...meta };
   if (unread.length) job.failures.push(failureFor(key, unread));
-  if (results.every((r) => !r)) return;
+  if (results.every((r) => !r)) {
+    await step({ label: SECTION_FAILED[key], section: key, phase: 'failed' });
+    return;
+  }
   items.sort(elementOrder);
   const allOk = unread.length === 0 && !partial;
   if (useKey && allOk && key !== 'synthesis') await deps.store.putCache(useKey, items).catch(() => undefined);
   await accept(state, key, items, land);
+  await step({ label: doneLabel(key, items.filter((i) => i.status !== 'missing').length, unread.length), section: key, phase: 'done', count: items.filter((i) => i.status !== 'missing').length });
 }
 
-async function accept(state: RunState, key: SectionKey, items: readonly aop.DossierItem[], land: (i: readonly aop.DossierItem[]) => Promise<void>): Promise<void> {
+async function accept(state: RunState, key: SectionKey, shared: readonly aop.DossierItem[], land: (i: readonly aop.DossierItem[]) => Promise<void>): Promise<void> {
+  // Lượt ngành dùng chung giữa các công ty; phần đối thủ được đối chiếu với công ty này trước khi vào hồ sơ.
+  const items = key === 'industry' ? shared.map((i) => withoutSelf(i, selfOf(state))) : shared;
   const direct = key === 'regulation' ? items.filter((i) => !ADDENDUM_ELEMENTS.includes(i.elementId)) : items;
   if (key === 'regulation') for (const i of items) if (ADDENDUM_ELEMENTS.includes(i.elementId)) state.addenda.set(i.elementId, i);
   await land(direct);
@@ -362,7 +481,14 @@ export function isListedCompany(company: CompanyMeta | undefined, items: readonl
 }
 
 /** Một lượt gọi, thử lại một lần nếu còn đủ thời gian; thất bại thì trả null. */
-async function attempt(deps: ResearchDeps, state: RunState, key: SectionKey, now: Date, ids: readonly aop.ElementId[]): Promise<NormalizedSection | null> {
+async function attempt(
+  deps: ResearchDeps,
+  state: RunState,
+  key: SectionKey,
+  now: Date,
+  ids: readonly aop.ElementId[],
+  rival?: string,
+): Promise<NormalizedSection | null> {
   const client = deps.client;
   if (!client) return null;
   const { job } = state;
@@ -377,7 +503,7 @@ async function attempt(deps: ResearchDeps, state: RunState, key: SectionKey, now
       input = macroPrompt(now, ids, lean);
       break;
     case 'industry':
-      input = industryPrompt(now, industryLabel || 'ngành của công ty có tên miền ' + job.host, archetype, ids, lean);
+      input = industryPrompt(now, industryLabel || 'ngành của công ty có tên miền ' + job.host, archetype, ids, lean, rival);
       break;
     case 'company':
       input = companyPrompt(now, job.host, seed, job.request.text, ids, lean);
@@ -387,22 +513,29 @@ async function attempt(deps: ResearchDeps, state: RunState, key: SectionKey, now
       break;
     default:
       digest = digestItems(job.items);
-      input = synthesisPrompt(now, job.host, seed, digest, lean);
+      input = synthesisPrompt(now, job.host, seed, digest, lean, ids);
   }
   const callMs = deps.callTimeoutMs ?? DEFAULT_CALL_MS;
   for (let tryNo = 0; tryNo < 2; tryNo++) {
     const left = state.deadline - Date.now();
     if (tryNo > 0 && left < MIN_RETRY_MS) return null;
     try {
-      const call = await client.search({ input, timeoutMs: Math.max(5_000, Math.min(callMs, left)), effort: key === 'synthesis' ? 'medium' : 'low' });
+      const call = await client.search({
+        input,
+        timeoutMs: Math.max(5_000, Math.min(callMs, left)),
+        effort: key === 'synthesis' ? 'medium' : 'low',
+        onProgress: (progress) => state.live(key, progress),
+      });
       const observed = new ObservedUrls(call.observedUrls);
       if (key === 'synthesis') observed.add(job.items.flatMap((i) => (i.sources ?? []).map((s) => s.url)));
       const result = normalizeSection(call.text, {
         allowed: ids,
         observed,
         suggestOnly: key === 'synthesis' ? ['D1', 'F1'] : [],
+        now,
+        host: job.host,
       });
-      if (key === 'synthesis') groundSynthesis(result, digest);
+      if (key === 'synthesis') groundSynthesis(result, digest, job.items);
       if (result.stats.accepted === 0) throw new CeoAiError('CEO_AI_INVALID', 'no usable item');
       return result;
     } catch (error) {
@@ -416,16 +549,6 @@ async function attempt(deps: ResearchDeps, state: RunState, key: SectionKey, now
     }
   }
   return null;
-}
-
-/** Con số trong điểm xem lại (G7) phải có mặt trong các dòng đã có; không thì bỏ cả dòng, không giữ số bịa. */
-function groundSynthesis(result: NormalizedSection, digest: string): void {
-  const at = result.items.findIndex((i) => i.elementId === 'G7');
-  if (at < 0 || result.items[at].status === 'missing') return;
-  if (!numbersGrounded(result.items[at].summary, digest)) {
-    result.items[at] = { elementId: 'G7', status: 'missing', summary: 'Chưa soạn được điểm xem lại có căn cứ từ số liệu đã tìm.' };
-    result.stats.downgraded += 1;
-  }
 }
 
 async function finishError(
@@ -556,7 +679,7 @@ export async function attachResearch(
   let sentSteps = 0;
   let sentItems = 0;
   const flush = (j: ResearchJob): void => {
-    for (; sentSteps < j.steps.length; sentSteps++) emit({ type: 'step', label: j.steps[sentSteps] });
+    for (; sentSteps < j.steps.length; sentSteps++) emit({ type: 'step', ...(j.stepEvents?.[sentSteps] ?? {}), label: j.steps[sentSteps] });
     for (; sentItems < j.items.length; sentItems++) emit({ type: 'item', item: j.items[sentItems] });
   };
   for (;;) {
@@ -593,6 +716,7 @@ export function snapshotJob(job: ResearchJob): aop.ResearchJobSnapshot {
     host: job.host,
     status: job.status,
     steps: job.steps,
+    ...(job.stepEvents?.length ? { stepEvents: job.stepEvents } : {}),
     items: job.items,
     failures: job.failures,
     ...(job.dossier ? { dossier: job.dossier } : {}),

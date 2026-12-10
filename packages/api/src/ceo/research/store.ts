@@ -34,6 +34,8 @@ export interface ResearchJob {
   request: aop.ResearchRequest;
   seed?: SiteSeed;
   steps: string[];
+  /** Cùng thứ tự với `steps`: mỗi dòng kèm phần, giai đoạn và tiến độ. Việc cũ lưu trước khi có trường này thì vắng. */
+  stepEvents?: aop.ResearchStep[];
   items: aop.DossierItem[];
   failures: aop.DossierFailure[];
   sectionsDone: SectionKey[];
