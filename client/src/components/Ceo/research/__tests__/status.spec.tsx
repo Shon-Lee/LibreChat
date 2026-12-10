@@ -48,7 +48,7 @@ describe('status labels', () => {
     );
     expect(screen.queryByText('chưa có')).not.toBeInTheDocument();
     expect(screen.getByText('chưa đọc được')).toBeInTheDocument();
-    screen.getByRole('button', { name: 'Thử lại' }).click();
+    screen.getByRole('button', { name: 'Chạy lại phần này' }).click();
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 });

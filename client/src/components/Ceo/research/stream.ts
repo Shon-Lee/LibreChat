@@ -11,6 +11,8 @@ export interface ResearchBody {
   refresh?: boolean;
   retry?: RetryGroup[];
   jobId?: string;
+  /** The numbers the owner gave for F4 kinds that waited for them; sent with a synthesis rerun. */
+  ownerAnswers?: aop.OwnerKindAnswer[];
 }
 
 /** What the GET snapshot carries; older servers name the error `message`, the contract says `errorMessage`. */

@@ -604,6 +604,62 @@
   font-size: 12px;
 }
 
+/* F4: kinds neither kept nor dropped, each waiting for one number the owner knows. */
+.cos .rs-awaiting {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px dashed var(--ci-line);
+  border-radius: 10px;
+  background: var(--ci-card);
+}
+
+.cos .rs-awaiting h4 {
+  margin: 0;
+  color: var(--ci-ink);
+  font-size: 13.5px;
+  font-weight: 650;
+}
+
+.cos .rs-awaiting p {
+  margin: 0;
+}
+
+.cos .rs-awaiting > .rs-entries > li {
+  padding: 8px 0;
+  border-top: 1px solid var(--ci-line);
+}
+
+.cos .rs-await {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.cos .rs-await-question {
+  color: var(--ci-ink);
+  font-weight: 600;
+}
+
+.cos .rs-await-saved {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--ci-ink);
+}
+
+.cos .rs-await-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--ci-line);
+}
+
 /* An option card: the head line, its chips, then gains, losses, the D1 score and each constraint. */
 .cos .rs-entries > li.rs-option {
   display: flex;

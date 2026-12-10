@@ -18,9 +18,27 @@ export interface OwnerAnswer {
   text: string;
   /** Set when the answer is one of the eight intake numbers; it then goes to the facts, not the dossier. */
   fact?: aop.FactKey;
+  /** Set when the answer is the number an F4 kind waits for; it goes back to the server, not the engine. */
+  directionKind?: aop.DirectionKind;
 }
 
-const isFactAnswer = (answer: OwnerAnswer): boolean => answer.fact != null;
+/** Answers the engine does not read as a dossier line: intake numbers and numbers an F4 kind waits for. */
+const offDossier = (answer: OwnerAnswer): boolean =>
+  answer.fact != null || answer.directionKind != null;
+
+/** The longest answer the server takes for one kind. */
+const OWNER_ANSWER_MAX = 200;
+
+/** The numbers the owner gave for the F4 kinds that waited for them, as the synthesis rerun takes them. */
+export function ownerKindAnswers(rec: Pick<ResearchRecord, 'answers'>): aop.OwnerKindAnswer[] {
+  const byKind = new Map<aop.DirectionKind, string>();
+  for (const answer of Object.values(rec.answers)) {
+    if (answer.directionKind) {
+      byKind.set(answer.directionKind, answer.text.trim().slice(0, OWNER_ANSWER_MAX));
+    }
+  }
+  return [...byKind].map(([directionKind, answer]) => ({ directionKind, answer }));
+}
 
 export interface ResearchRecord {
   url: string;
@@ -187,23 +205,25 @@ export function retryGroupOf(group: aop.DossierGroup): RetryGroup {
 /**
  * Elements a failed read left unread: the ids the server lists, or for an older dossier every element
  * of that group that has no line. Unread is not "chưa có": the screen offers a retry, not a question.
+ * The server writes a `missing` row with the reason for a listed id, so a listed id is unread unless
+ * its row holds something; an id the server looked for and did not find has no failure and stays missing.
  */
 export function unreadIds(
   failures: aop.DossierFailure[],
   items: aop.DossierItem[],
 ): Map<aop.ElementId, aop.DossierFailure> {
-  const present = new Set(items.map((i) => i.elementId));
+  const status = new Map(items.map((i) => [i.elementId, i.status]));
   const out = new Map<aop.ElementId, aop.DossierFailure>();
   for (const failure of failures) {
-    const listed = (failure as { elementIds?: aop.ElementId[] }).elementIds;
+    const listed = failure.elementIds;
     const ids =
       listed && listed.length > 0
-        ? listed
+        ? listed.filter((id) => (status.get(id) ?? 'missing') === 'missing')
         : aop.ELEMENT_IDS.filter(
-            (id) => groupOfElement(id) === retryGroupOf(failure.group) && !present.has(id),
+            (id) => groupOfElement(id) === retryGroupOf(failure.group) && !status.has(id),
           );
     for (const id of ids) {
-      if (!present.has(id) && !out.has(id)) {
+      if (!out.has(id)) {
         out.set(id, failure);
       }
     }
@@ -366,7 +386,7 @@ export function effectiveDossier(rec: ResearchRecord): aop.Dossier | null {
   }
   let items = rec.dossier.items;
   for (const answer of Object.values(rec.answers)) {
-    if (isFactAnswer(answer)) {
+    if (offDossier(answer)) {
       continue;
     }
     items = upsertItem(items, answerItem(answer));
@@ -423,7 +443,7 @@ export function applyKeyOf(rec: ResearchRecord): string | null {
     return null;
   }
   const answers = Object.entries(rec.answers)
-    .filter(([, a]) => !isFactAnswer(a))
+    .filter(([, a]) => !offDossier(a))
     .map(([k, a]) => `${k}=${a.low ?? ''}-${a.high ?? ''}:${a.text}`)
     .sort()
     .join('|');

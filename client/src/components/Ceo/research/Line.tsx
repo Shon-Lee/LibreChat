@@ -13,6 +13,7 @@ import {
   sourceTitle,
   headlineFigure,
 } from './Status';
+import { KindAnswer, Recompute, isWaiting } from './Awaiting';
 import { ELEMENT_NAMES } from './elements';
 
 const LEVEL: Record<aop.Level, string> = { low: 'thấp', medium: 'vừa', high: 'cao' };
@@ -318,19 +319,31 @@ function EntryList({ entries, status, first, basis, inKind, label }: EntryListPr
  * F4 with the kinds the research weighed: each kept direction with why it was chosen above its option
  * cards, then every dropped kind with its reason in full. The clipped summary is not repeated.
  */
+/** Kept kinds in the server's order, except that handling the biggest risk always comes first. */
+const keptFirst = (kinds: aop.KindReview[]): aop.KindReview[] => {
+  const kept = kinds.filter((k) => k.kept);
+  return [
+    ...kept.filter((k) => k.directionKind === 'defend'),
+    ...kept.filter((k) => k.directionKind !== 'defend'),
+  ];
+};
+
 function Directions({
   item,
   status,
   first,
+  view,
 }: {
   item: aop.DossierItem;
   status: ShownStatus;
   first?: aop.DossierSource;
+  view?: ResearchView;
 }) {
   const kinds = item.kindsConsidered ?? [];
   const entries = item.entries ?? [];
-  const kept = kinds.filter((k) => k.kept);
-  const dropped = kinds.filter((k) => !k.kept);
+  const kept = keptFirst(kinds);
+  const waiting = kinds.filter(isWaiting);
+  const dropped = kinds.filter((k) => !k.kept && !isWaiting(k));
   const keptKinds = new Set<aop.DirectionKind>(kept.map((k) => k.directionKind));
   const ofKind = (kind: aop.DirectionKind) =>
     entries.filter((e) => e.kind === 'option' && e.directionKind === kind);
@@ -365,6 +378,26 @@ function Directions({
         );
       })}
       {loose.length > 0 && <EntryList entries={loose} status={status} first={first} />}
+      {waiting.length > 0 && (
+        <section className="rs-awaiting" aria-label="Chờ số từ anh/chị">
+          <h4>Chờ số từ anh/chị ({waiting.length})</h4>
+          <p className="rs-muted">
+            Các hướng này chưa giữ cũng chưa bỏ: mỗi hướng chỉ thiếu một con số anh/chị biết.
+          </p>
+          <ul className="rs-entries">
+            {waiting.map((k) => (
+              <li key={k.directionKind} data-kind={k.directionKind} data-awaiting={k.directionKind}>
+                <strong>{aop.DIRECTION_KIND_LABELS[k.directionKind]}</strong>
+                {`: ${stripIds(k.line)} `}
+                <StatusTag status={status} source={first} />
+                <BasisChips ids={k.basis} limit={MAX_CHIPS} />
+                <KindAnswer kind={k} view={view} />
+              </li>
+            ))}
+          </ul>
+          {view && <Recompute kinds={waiting} view={view} />}
+        </section>
+      )}
       {dropped.length > 0 && (
         <details className="rs-dropped" open>
           <summary>Đã xét và bỏ ({dropped.length})</summary>
@@ -391,6 +424,8 @@ interface ElementLineProps {
   /** The plain line of the failed read, for an unread element. */
   unreadText?: string;
   onRetry?: () => void;
+  /** The research the line belongs to; F4 needs it to save the numbers its waiting kinds ask for. */
+  view?: ResearchView;
   /** Open by default (the full source list keeps lines folded). */
   open?: boolean;
   /** The source list shows the first page title and number on the folded line itself. */
@@ -407,6 +442,7 @@ export default function ElementLine({
   status,
   unreadText,
   onRetry,
+  view,
   open,
   withSource,
 }: ElementLineProps) {
@@ -445,14 +481,14 @@ export default function ElementLine({
             <span>{unreadText}</span>
             {onRetry && (
               <button type="button" className="ci-link-btn" onClick={onRetry}>
-                Thử lại
+                Chạy lại phần này
               </button>
             )}
           </p>
         )}
         {status === 'missing' && !item && <p className="rs-muted">Hồ sơ chưa có dòng này.</p>}
         {status === 'pending' && <p className="rs-muted">Đang tìm mục này.</p>}
-        {item?.summary && !weighed && <p>{item.summary}</p>}
+        {item?.summary && !weighed && status !== 'unread' && <p>{item.summary}</p>}
         {figures.length > 0 && (
           <ul className="rs-figures" aria-label={`Số liệu của ${ELEMENT_NAMES[id]}`}>
             {figures.map((f, i) => (
@@ -467,7 +503,7 @@ export default function ElementLine({
             ))}
           </ul>
         )}
-        {item && weighed && <Directions item={item} status={status} first={first} />}
+        {item && weighed && <Directions item={item} status={status} first={first} view={view} />}
         {!weighed && entries.length > 0 && (
           <EntryList entries={entries} status={status} first={first} />
         )}
@@ -515,6 +551,7 @@ export function Lines({
             status={view.statusOf(id)}
             unreadText={failure?.message}
             onRetry={failure ? () => view.retry(failure.group) : undefined}
+            view={view}
             open={open}
             withSource={withSource}
           />

@@ -210,6 +210,7 @@ export default function OpenQuestions({
               low,
               high,
               text,
+              ...(q.directionKind ? { directionKind: q.directionKind } : {}),
             });
           }}
         />

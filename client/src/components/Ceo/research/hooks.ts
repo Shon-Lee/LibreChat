@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { aop } from 'librechat-data-provider';
 import type { ResearchRecord } from './state';
 import type { ShownStatus } from './Status';
-import { retryResearch, useResearchRecord } from './store';
+import { recomputeDirections, retryResearch, useResearchRecord } from './store';
 import { retryGroupOf, unreadIds } from './state';
 import { useAopGraph } from '../aop';
 
@@ -21,6 +21,8 @@ export interface ResearchView {
   statusOf: (id: aop.ElementId) => ShownStatus;
   retry: (group: aop.DossierGroup) => void;
   retryAll: () => void;
+  /** Reruns synthesis with the numbers the owner gave for the F4 kinds that waited for them. */
+  recompute: () => void;
 }
 
 /** Derived lookups over one record: the line of each element and the status it shows. */
@@ -28,12 +30,13 @@ export function viewOf(companyId: string, rec: ResearchRecord): ResearchView {
   const items = aop.dossierItemMap({ items: rec.items });
   const unread = unreadIds(rec.failures, rec.items);
   const statusOf = (id: aop.ElementId): ShownStatus => {
+    // A row the server wrote only to say the read failed is unread, not "chưa có".
+    if (unread.has(id)) {
+      return 'unread';
+    }
     const item = items.get(id);
     if (item) {
       return item.status;
-    }
-    if (unread.has(id)) {
-      return 'unread';
     }
     return rec.status === 'running' ? 'pending' : 'missing';
   };
@@ -46,6 +49,7 @@ export function viewOf(companyId: string, rec: ResearchRecord): ResearchView {
     retry: (group) => retryResearch(companyId, [retryGroupOf(group)]),
     retryAll: () =>
       retryResearch(companyId, [...new Set(rec.failures.map((f) => retryGroupOf(f.group)))]),
+    recompute: () => recomputeDirections(companyId),
   };
 }
 

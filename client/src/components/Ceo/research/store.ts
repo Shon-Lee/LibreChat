@@ -2,7 +2,7 @@ import { getDefaultStore, useAtomValue } from 'jotai';
 import type { ResearchEvent, ResearchBody, RetryGroup } from './stream';
 import type { ResearchRecord } from './state';
 import { ResearchHttpError, followResearch, postResearch, snapshotResearch } from './stream';
-import { applyEvent, applySnapshot, newRecord, startRetry } from './state';
+import { applyEvent, applySnapshot, newRecord, ownerKindAnswers, startRetry } from './state';
 import { createStorageAtom } from '~/store/jotai-utils';
 
 /** Research per host company, kept across reloads so a running job is joined again through GET. */
@@ -128,29 +128,40 @@ export function resumeResearch(companyId: string): void {
 
 /**
  * "Thử lại": reruns only the failed groups on a new job that keeps the rest of the dossier. A server
- * that does not take `retry` yet answers 400; the whole research then runs again.
+ * that does not take `retry` yet answers 400; the whole research then runs again. A rerun that writes
+ * the directions again carries the numbers the owner gave for the F4 kinds that waited for them.
  */
 export function retryResearch(companyId: string, groups: RetryGroup[]): void {
   const rec = readRecord(companyId);
   if (!rec) {
     return;
   }
+  const ownerAnswers = groups.includes('synthesis') ? ownerKindAnswers(rec) : [];
+  const extra: Pick<ResearchBody, 'ownerAnswers'> = ownerAnswers.length > 0 ? { ownerAnswers } : {};
   const partial = groups.length > 0 && rec.dossier != null;
   update(companyId, (r) => startRetry(r, groups));
   const body: ResearchBody = partial
-    ? { url: rec.url, retry: groups, ...(rec.jobId ? { jobId: rec.jobId } : {}) }
-    : { url: rec.url, ...(rec.status === 'done' ? { refresh: true } : {}) };
+    ? { url: rec.url, retry: groups, ...(rec.jobId ? { jobId: rec.jobId } : {}), ...extra }
+    : { url: rec.url, ...(rec.status === 'done' ? { refresh: true } : {}), ...extra };
   void drive(companyId, async (onEvent, signal) => {
     try {
       await postResearch(companyId, body, onEvent, signal);
     } catch (error) {
       if (partial && error instanceof ResearchHttpError && error.status === 400) {
-        await postResearch(companyId, { url: rec.url }, onEvent, signal);
+        await postResearch(companyId, { url: rec.url, ...extra }, onEvent, signal);
         return;
       }
       throw error;
     }
   });
+}
+
+/**
+ * "Tính lại hướng đi": reruns synthesis with the numbers the owner gave for the F4 kinds that waited for
+ * them; the server reranks those kinds and keeps the rest of the dossier.
+ */
+export function recomputeDirections(companyId: string): void {
+  retryResearch(companyId, ['synthesis']);
 }
 
 export function clearResearch(companyId: string): void {
