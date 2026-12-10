@@ -212,6 +212,19 @@ export function factOrigin(entry: aop.FactEntry): Origin {
 }
 
 /**
+ * The owner fields after a line the owner typed: every profile field the line changed is now the
+ * owner's word, whoever read it, so it no longer shows as guessed from the story or the website.
+ */
+export function ownerFieldsAfterLine(
+  before: aop.IntakeCompanyProfile,
+  after: aop.IntakeCompanyProfile,
+  owners: readonly aop.OwnerProfileField[] = [],
+): aop.OwnerProfileField[] {
+  const changed = aop.OWNER_PROFILE_FIELDS.filter((f) => after[f] !== before[f]);
+  return Array.from(new Set([...owners, ...changed]));
+}
+
+/**
  * The origin of a profile field such as the trade: the owner's once they corrected it, otherwise
  * guessed from the story they typed or from the website.
  */

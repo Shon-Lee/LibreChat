@@ -16,6 +16,7 @@ import {
   readingStepIndex,
   buildAdviseContext,
 } from '../aop/ai';
+import { ownerFieldsAfterLine } from '../aop/evidence';
 import { CeoChatIntakeStudio } from '../intake';
 import { AopGraphProvider } from '../aop';
 import { CeoProvider } from '../context';
@@ -29,6 +30,31 @@ jest.mock('~/data-provider', () => ({
   useCeoThreadsQuery: () => ({ data: { items: [] } }),
   useCeoDocsQuery: () => ({ data: { items: [] } }),
 }));
+
+/**
+ * The rules once took part of a correction for the trade. The reader no longer does that for the
+ * lines used here, so a test that needs a misreading turns it on: the line containing `when` gets
+ * `industry` as its trade, the way the rules used to read it.
+ */
+let mockMisread: { when: string; industry: string } | null = null;
+jest.mock('librechat-data-provider', () => {
+  const actual =
+    jest.requireActual<typeof import('librechat-data-provider')>('librechat-data-provider');
+  const parse = actual.aop.parseCorrection;
+  const parseCorrection: typeof parse = (text, state, options) => {
+    const out = parse(text, state, options);
+    if (!mockMisread || !text.includes(mockMisread.when)) {
+      return out;
+    }
+    const industry = mockMisread.industry;
+    return {
+      ...out,
+      profile: { ...out.profile, industry },
+      reply: `${out.reply} Ngành nghề thành ${industry}.`,
+    };
+  };
+  return { ...actual, aop: { ...actual.aop, parseCorrection } };
+});
 
 const COMPOSER = 'Dán website, gửi file, hoặc kể về công ty anh/chị';
 const STUDIO_INPUT = 'Nhắn quân sư chỉnh số liệu hoặc hỏi dò mục tiêu';
@@ -152,6 +178,7 @@ function deferred<T>() {
 }
 
 afterEach(() => {
+  mockMisread = null;
   jest.restoreAllMocks();
   jest.useRealTimers();
   delete (global as unknown as { fetch?: unknown }).fetch;
@@ -233,6 +260,17 @@ describe('AI update merge (rules first, AI later, undo)', () => {
 describe('a typed line read by the rules, then by the model', () => {
   const SENTENCE =
     'Sửa lại: xưởng 45 người, năm rồi bán được tầm hai mươi tám tỷ, khách chính là các nhà máy ô tô';
+  const MISREAD = 'Bán được tầm hai mươi tám tỷ, khách chính là các nhà máy ô tô';
+  /** What the rules made of the line when they took its middle for the trade, owner fields included. */
+  const misreadByRules = (pre: ReturnType<typeof before>) => {
+    const out = aop.parseCorrection(SENTENCE, pre);
+    const profile = { ...out.profile, industry: MISREAD };
+    return {
+      profile,
+      facts: out.facts,
+      ownerProfileFields: ownerFieldsAfterLine(pre.profile, profile, pre.ownerProfileFields),
+    };
+  };
   const before = () => {
     const facts = aop.makeEmptyFacts('Công nợ khách chưa thu', 'chi tiết');
     facts.name = { ...facts.name, value: 'Cơ khí Minh Hùng', source: 'Anh/chị kể' };
@@ -259,7 +297,8 @@ describe('a typed line read by the rules, then by the model', () => {
 
   it('puts back what only the rules read and names only what really changed', () => {
     const pre = before();
-    const rules = { ...aop.parseCorrection(SENTENCE, pre), ownerProfileFields: [] };
+    const rules = misreadByRules(pre);
+    expect(rules.ownerProfileFields).toEqual(['industry', 'customers']);
     const reading = reconcileRulesTurn({ pre, rules, latest: rules, understood: READ });
     expect(reading).not.toBeNull();
     const { state, line, merge } = reading as NonNullable<typeof reading>;
@@ -267,8 +306,8 @@ describe('a typed line read by the rules, then by the model', () => {
     expect(state.profile.customers?.toLowerCase()).toBe('các nhà máy ô tô');
     expect(state.facts.staff.value).toBe(45);
     expect(state.facts.revenue).toMatchObject({ value: 28, source: aop.CORRECTION_SOURCE });
-    // The rules already had the customers right, so they keep the chip the rules gave them.
-    expect(state.ownerProfileFields).toEqual([]);
+    // The customers both read stay the owner's word; the trade goes back to the story's guess.
+    expect(state.ownerProfileFields).toEqual(['customers']);
     expect(line).toBe(
       'Đã hiểu: 45 người, doanh thu năm trước 28 tỷ và khách chính là các nhà máy ô tô.',
     );
@@ -302,13 +341,27 @@ describe('a typed line read by the rules, then by the model', () => {
 
   it('keeps a field the owner changed again after the line', () => {
     const pre = before();
-    const rules = { ...aop.parseCorrection(SENTENCE, pre), ownerProfileFields: [] };
+    const rules = misreadByRules(pre);
     const latest = {
       ...rules,
       profile: { ...rules.profile, industry: 'Gia công cơ khí chính xác' },
     };
-    const reading = reconcileRulesTurn({ pre, rules, latest, understood: READ });
+    // The model reads another figure, so the line still changes something.
+    const understood = {
+      ...READ,
+      updates: READ.updates.map((u) =>
+        u.key === 'revenue' ? { ...u, value: 30, quote: 'ba mươi tỷ' } : u,
+      ),
+    };
+    const reading = reconcileRulesTurn({ pre, rules, latest, understood });
+    expect(reading?.state.facts.revenue.value).toBe(30);
     expect(reading?.state.profile.industry).toBe('Gia công cơ khí chính xác');
+  });
+
+  it('marks every profile field a typed line changed as the owner word', () => {
+    const pre = before();
+    const after = { ...pre.profile, customers: 'Các nhà máy ô tô', location: 'Hải Phòng' };
+    expect(ownerFieldsAfterLine(pre.profile, after, ['name'])).toEqual(['name', 'customers']);
   });
 });
 
@@ -455,6 +508,10 @@ describe('the client with the model behind it', () => {
 
   it('replaces what the rules misread with the model reading, in the same bubble, with one undo', async () => {
     const second = await storyThenNextUnderstand();
+    mockMisread = {
+      when: 'năm rồi bán được',
+      industry: 'Bán được tầm hai mươi tám tỷ, khách chính là các nhà máy ô tô',
+    };
     typeInStudio(CORRECTION);
     // The rules answer at once, and misread the middle of the line as the industry.
     const rulesReply = await screen.findByText(/Bán được tầm hai mươi tám tỷ/, {
@@ -524,6 +581,45 @@ describe('the client with the model behind it', () => {
     });
     expect(reply).toBeInTheDocument();
     expect(screen.queryByText(/^Đã hiểu/)).toBeNull();
+  });
+
+  /** tvpfood.com read by the model, then the studio; every profile field shows the website chip. */
+  async function websiteThenStudio(routes: Record<string, Route> = {}) {
+    mockServer({ '/aop/ingest': () => tvpIngest(TVP_META), ...routes });
+    renderApp();
+    sendFrontDoor('tvpfood.com');
+    await screen.findByLabelText(STUDIO_INPUT);
+    const chip = (item: string) =>
+      document.querySelector(`[data-item="${item}"] .ci-pill`) as HTMLElement;
+    expect(chip('customers')).toHaveTextContent('từ website (AI đọc)');
+    return chip;
+  }
+
+  it('a field the owner corrects in the chat says anh/chị nói, not the website', async () => {
+    const chip = await websiteThenStudio();
+    typeInStudio('Sửa lại: khách chính là các nhà máy ô tô');
+    await screen.findByText(/thành Các nhà máy ô tô/);
+    expect(chip('customers')).toHaveTextContent('anh/chị nói');
+    // Only fields still holding what the website said keep its chip.
+    expect(chip('location')).toHaveTextContent('từ website (AI đọc)');
+    const customers = document.querySelector('[data-item="customers"]') as HTMLElement;
+    expect(customers).not.toHaveTextContent('Căn cứ trên trang');
+  });
+
+  it('the owner chip stays when the model reads the correction the way the rules did', async () => {
+    const understood = deferred<unknown>();
+    const chip = await websiteThenStudio({ '/aop/understand': () => understood.promise });
+    typeInStudio('Sửa lại: khách chính là các nhà máy ô tô');
+    await screen.findByText(/thành Các nhà máy ô tô/);
+    await act(async () => {
+      understood.resolve({
+        intent: 'correction',
+        updates: [{ key: 'customers', value: 'các nhà máy ô tô', quote: 'các nhà máy ô tô' }],
+        source: 'ai',
+      });
+    });
+    expect(chip('customers')).toHaveTextContent('anh/chị nói');
+    expect(chip('location')).toHaveTextContent('từ website (AI đọc)');
   });
 
   it('shows the template answer to a why question at once and replaces it with the model answer', async () => {

@@ -45,6 +45,7 @@ import {
   changedOrPickedThresholds,
   planBasis,
   stampTurns,
+  ownerFieldsAfterLine,
 } from './evidence';
 import {
   ARCHETYPE_LABELS,
@@ -1864,6 +1865,11 @@ export function AopGraphProvider({
         ...intakeV2,
         profile: res.profile,
         facts: res.facts,
+        ownerProfileFields: ownerFieldsAfterLine(
+          intakeV2.profile,
+          res.profile,
+          intakeV2.ownerProfileFields,
+        ),
         strippedCategories: mergedStripped,
       });
       return res.notice;
@@ -1891,6 +1897,11 @@ export function AopGraphProvider({
         ...intakeV2,
         profile: fix.profile,
         facts: fix.facts,
+        ownerProfileFields: ownerFieldsAfterLine(
+          intakeV2.profile,
+          fix.profile,
+          intakeV2.ownerProfileFields,
+        ),
       };
       if (intakeV2.summaryConfirmed && aop.getMissingFactKeys(fix.facts).length === 0) {
         nextIntake = buildStudioEntryIntake(nextCompany, nextIntake, false);
@@ -2249,6 +2260,8 @@ export function AopGraphProvider({
           (arch, nm) => ({ ...buildStarterForArchetype(arch, nm), id: company.id }),
           company,
         );
+        const owners = baseIntake.ownerProfileFields ?? [];
+        const ruledOwners = ownerFieldsAfterLine(baseIntake.profile, fix.profile, owners);
         persistAll(
           fixedCompany,
           batches,
@@ -2256,6 +2269,7 @@ export function AopGraphProvider({
             ...baseIntake,
             profile: fix.profile,
             facts: fix.facts,
+            ownerProfileFields: ruledOwners,
             stage: 'studio',
             isUserSaved: true,
             studioTurns: turnsWith(fix.reply),
@@ -2263,14 +2277,13 @@ export function AopGraphProvider({
           scenarioId,
           true,
         );
-        const owners = baseIntake.ownerProfileFields ?? [];
         understandInBackground(
           trimmed,
           { ...pre, ownerProfileFields: owners },
           artifactId,
           openQuestion,
           {
-            rules: { profile: fix.profile, facts: fix.facts, ownerProfileFields: owners },
+            rules: { profile: fix.profile, facts: fix.facts, ownerProfileFields: ruledOwners },
             replyIdx: turnsWith(fix.reply).length - 1,
             replyText: fix.reply,
           },
