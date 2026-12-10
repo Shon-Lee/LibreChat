@@ -4,6 +4,11 @@ import { getAdapter } from './adapters';
 import { getSector } from './sector';
 import { Company } from './schema';
 import { assume, snap, EMPTY_MEMORY } from './preset/kit';
+import { classifyScale, estimateStaff, isLargeKind, staffFloorOf } from './scale';
+import { DEFAULT_BASIS, inferredProv, missingProv, ownerProv } from './prov';
+import type { ProvT } from './prov';
+import type { ScaleHints } from './scale';
+import type { FactT, EngineQuestionT } from './ext';
 import type { ArchetypeId, CompanyInput, CompanyT } from './schema';
 import type { SectorProfile } from './sector';
 
@@ -28,6 +33,11 @@ export interface GenericStarterInput {
   /** Tăng trưởng anh/chị nói trong lời kể. Không có thì lấy mức ước theo ngành và ghi rõ là ước. */
   growth?: number | null;
   headcount?: number | null;
+  /** Gợi ý quy mô từ website hoặc hồ sơ nghiên cứu: niêm yết, tập đoàn, số nhà máy, chi nhánh, số người tối thiểu. */
+  scale?: ScaleHints;
+  /** Nguồn của doanh thu và số người đã đưa vào. Không ghi thì là anh/chị nói. */
+  revenueProv?: ProvT;
+  headcountProv?: ProvT;
 }
 
 const DEFAULT_REVENUE_TY = 20;
@@ -327,6 +337,58 @@ function derived(archetype: ArchetypeId, s: SectorProfile): CompanyInput['derive
   return out;
 }
 
+interface StartFactsInput {
+  revenueTy: number;
+  revenueTold: boolean;
+  revenueProv?: ProvT;
+  headcount: number;
+  staffTold: boolean;
+  staffProv: ProvT;
+  archetype: ArchetypeId;
+}
+
+/** Hai số gốc của khung: doanh thu và số người, mỗi số ghi rõ ai đưa hay bộ máy ước theo cơ sở nào. */
+function startFacts(i: StartFactsInput): FactT[] {
+  const revenueProv =
+    i.revenueTold || i.revenueProv
+      ? (i.revenueProv ?? ownerProv())
+      : inferredProv(`${DEFAULT_BASIS}, chưa có doanh thu thật để thay`);
+  return [
+    { key: 'revenue', label: 'Doanh thu năm gốc', unit: 'dong', value: Math.round(i.revenueTy * 1e9), prov: revenueProv },
+    {
+      key: 'staff',
+      label: 'Số nhân sự',
+      unit: 'count',
+      value: i.headcount > 0 ? i.headcount : null,
+      prov: i.headcount > 0 ? i.staffProv : i.staffTold ? ownerProv() : i.staffProv,
+    },
+  ];
+}
+
+/** Số chưa có thì hỏi anh/chị, không điền thay. */
+function startQuestions(revenueTold: boolean, hasStaff: boolean): EngineQuestionT[] {
+  const out: EngineQuestionT[] = [];
+  if (!revenueTold) {
+    out.push({
+      id: 'q-revenue',
+      elementId: 'C1',
+      question: 'Doanh thu năm vừa rồi khoảng bao nhiêu? Anh/chị có thể nói một khoảng, ví dụ 8 đến 12 tỷ.',
+      why: 'Doanh thu đang chạy theo số làm việc của ngành, chưa phải số của công ty.',
+      acceptsRange: true,
+    });
+  }
+  if (!hasStaff) {
+    out.push({
+      id: 'q-staff',
+      elementId: 'C3',
+      question: 'Công ty hiện có khoảng bao nhiêu người?',
+      why: 'Chưa có số người nên chưa tính quỹ lương và chưa chia việc cho từng bộ phận. Em chưa đoán số người thay anh/chị.',
+      acceptsRange: true,
+    });
+  }
+  return out;
+}
+
 /**
  * Khung công ty thật theo ngành: hai dòng hàng hiện có, không mảng mới, không mặt hàng mới,
  * không khoản đầu tư lớn. Lời theo nhóm ngành, người phụ trách ghi bằng chức danh, và mọi con số
@@ -335,15 +397,23 @@ function derived(archetype: ArchetypeId, s: SectorProfile): CompanyInput['derive
 export function genericStarter(archetype: ArchetypeId, input: GenericStarterInput = {}): CompanyT {
   const s = getSector(input.sector, archetype);
   const d = DEFAULTS[archetype];
-  const revenueTy = input.revenueTy && input.revenueTy > 0 ? input.revenueTy : DEFAULT_REVENUE_TY;
+  const hints = input.scale ?? {};
+  const kind = classifyScale(hints);
+  const revenueTold = Boolean(input.revenueTy && input.revenueTy > 0);
+  // Chưa có doanh thu: số làm việc theo ngành, nâng lên theo số người, nhà máy, chi nhánh đã nêu để không thấp hơn quy mô thật.
+  const revenueTy = revenueTold
+    ? (input.revenueTy as number)
+    : Math.max(DEFAULT_REVENUE_TY, staffFloorOf(hints) * d.revenuePerHeadTy);
   const revenue = Math.round(revenueTy * 1e9);
   const gm = clamp((input.grossMarginPct ?? s.grossMargin) / 100, 0.01, 0.88);
   const told = typeof input.growth === 'number' && Number.isFinite(input.growth);
   const growth = clamp(told ? (input.growth as number) : s.growth, -0.3, 0.5);
-  const headcount =
-    input.headcount && input.headcount > 0
-      ? Math.round(input.headcount)
-      : Math.max(3, Math.round(revenueTy / d.revenuePerHeadTy));
+  const staffTold = Boolean(input.headcount && input.headcount > 0);
+  const staffEstimate = staffTold ? null : estimateStaff(revenueTy, d.revenuePerHeadTy, hints, revenueTold);
+  const headcount = staffTold ? Math.round(input.headcount as number) : (staffEstimate?.value ?? 0);
+  const staffProv: ProvT = staffTold
+    ? (input.headcountProv ?? ownerProv())
+    : (staffEstimate as NonNullable<typeof staffEstimate>).prov;
 
   const items = buildItems(s, revenue, gm);
   // Đơn vị nhỏ hơn giá ước của ngành (hợp đồng nhỏ) dùng ít năng lực hơn theo cùng tỷ lệ.
@@ -384,7 +454,9 @@ export function genericStarter(archetype: ArchetypeId, input: GenericStarterInpu
   const growthLabel = `Tăng trưởng số ${s.itemUnit} so với năm gốc`;
   const big = (v: number, k = 4) => Math.max(1e9, Math.round(v * k));
   const openingCash = Math.round(revenue * d.cashShare);
-  const topClient = Math.round(revenue * TOP_CLIENT_SHARE);
+  const large = isLargeKind(kind);
+  // Khách lớn nhất của công ty niêm yết hoặc tập đoàn chưa biết thì để 0 và không đo, không bịa 15,7%.
+  const topClient = large ? 0 : Math.round(revenue * TOP_CLIENT_SHARE);
   const est = 'Ước theo ngành';
   const assumptions: CompanyInput['assumptions'] = [
     assume('price_delta', `Chênh ${s.priceWord} so với năm gốc`, 'ratio', 0, -0.2, 0.3),
@@ -395,14 +467,22 @@ export function genericStarter(archetype: ArchetypeId, input: GenericStarterInpu
     ...archetypeAssumptions(archetype, s, revenue),
     assume('tax_rate', 'Thuế thu nhập doanh nghiệp', 'ratio', 0.2, 0, 0.4),
     assume('interest_rate', 'Lãi suất vay', 'ratio', 0.09, 0, 0.3, est),
-    assume('debt_balance', 'Dư nợ vay', 'dong', 0, 0, big(revenue, 2), NOT_COUNTED),
-    assume('depreciation_annual', 'Khấu hao tài sản hiện có', 'dong', 0, 0, big(revenue, 0.5), NOT_COUNTED),
+    { ...assume('debt_balance', 'Dư nợ vay', 'dong', 0, 0, big(revenue, 2), NOT_COUNTED), prov: missingProv(NOT_COUNTED) },
+    {
+      ...assume('depreciation_annual', 'Khấu hao tài sản hiện có', 'dong', 0, 0, big(revenue, 0.5), NOT_COUNTED),
+      prov: missingProv(NOT_COUNTED),
+    },
     assume('capex_life_years', 'Số năm khấu hao đầu tư mới', 'năm', 7, 1, 30),
     assume('opening_cash', withEstimateTag('Tiền mặt đầu năm'), 'dong', openingCash, 0, big(openingCash)),
     assume('other_income', 'Thu nhập khác', 'dong', 0, 0, big(revenue, 0.2)),
     assume('opex_adjustment', 'Điều chỉnh chi phí vận hành', 'dong', 0, -big(revenue, 0.2), big(revenue, 0.2)),
     assume('payroll_delta', 'Chênh quỹ lương', 'ratio', 0, -0.2, 0.3),
-    assume('top_client_revenue', withEstimateTag(`Doanh thu ${s.customer} lớn nhất`), 'dong', topClient, 0, big(topClient, 5)),
+    large
+      ? {
+          ...assume('top_client_revenue', `Doanh thu ${s.customer} lớn nhất`, 'dong', 0, 0, big(revenue, 1)),
+          prov: missingProv(`chưa biết ${s.customer} lớn nhất, cần số công bố hoặc anh/chị cho`),
+        }
+      : assume('top_client_revenue', withEstimateTag(`Doanh thu ${s.customer} lớn nhất`), 'dong', topClient, 0, big(topClient, 5)),
     assume('expand.more', `Tháng ${s.expand.toLowerCase()} (0 là chưa làm)`, 'tháng', 0, 0, 12),
   ];
 
@@ -444,7 +524,11 @@ export function genericStarter(archetype: ArchetypeId, input: GenericStarterInpu
       { id: 'stretch', label: 'Bứt phá', overrides: { existing_growth_delta: round2(clamp(growth + 0.05, -0.3, 0.5)) } },
     ],
     riskOpps: risks(archetype, s),
-    thresholds: thresholds(archetype, s),
+    thresholds: thresholds(archetype, s).map((t) =>
+      large && t.nodeId === 'conc.topClient'
+        ? { ...t, unmeasured: true, reason: `${t.reason}. Chưa biết ${s.customer} lớn nhất nên chưa đo` }
+        : t,
+    ),
     sixP: [],
     calendar: [
       { id: 'c1', dept: s.staff[1], label: `Rà soát ${s.priceWord} theo chi phí mỗi quý`, startMonth: 1, endMonth: 12, owner: s.roles.sales, nodeIds: ['price_delta'] },
@@ -455,6 +539,14 @@ export function genericStarter(archetype: ArchetypeId, input: GenericStarterInpu
     staff,
     actuals: [],
     memory: EMPTY_MEMORY(),
+    scale: {
+      kind,
+      ...(hints.staffFloor ? { staffFloor: Math.round(hints.staffFloor) } : {}),
+      ...(hints.factories ? { factories: Math.round(hints.factories) } : {}),
+      ...(hints.branches ? { branches: Math.round(hints.branches) } : {}),
+    },
+    facts: startFacts({ revenueTy, revenueTold, revenueProv: input.revenueProv, headcount, staffTold, staffProv, archetype }),
+    questions: startQuestions(revenueTold, headcount > 0),
   };
   return Company.parse(draft);
 }

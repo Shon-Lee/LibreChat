@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { ArchetypeId, CompanyT, ScenarioId } from './schema';
 import type { TabularAopRow } from './tabular';
 import type { EvalOpts } from './graph';
+import type { IntakeScaleHints } from './scale';
 import {
   applyTabularItemsToCompany,
   parseDelimitedAopText,
@@ -16,6 +17,7 @@ import { isSiteCount, readSiteCounts, withSites } from './sites';
 import { DEFAULT_COMPANY_NAME, describeBusinessName, extractCompanyName } from './chatName';
 import { withThresholdLimit } from './adapters';
 import { genericStarter, withEstimateTag, withoutEstimateTag } from './generic';
+import { classifyScale, extendLadder, isLargeKind, ladderNum, staffFloorOf } from './scale';
 import { detectSector, getSector, parseStoryGrowth, sectorForProfile } from './sector';
 import { evaluateCompany } from './graph';
 import { worstRiskId } from './risk';
@@ -169,9 +171,12 @@ export interface ArtifactState {
 
 export interface FactEntry {
   label: string;
+  /** Số dùng để tính. Anh/chị nêu khoảng thì là điểm giữa của `range`. */
   value: number | string | null;
   unit: string;
   source: string;
+  /** Khoảng anh/chị nêu ("8 đến 12 tỷ"), cùng đơn vị với `value`. Hiển thị luôn là khoảng. */
+  range?: { low: number; high: number };
 }
 
 export interface IntakeCompanyProfile {
@@ -250,6 +255,7 @@ const FactEntrySchema = z.object({
   value: z.union([z.number(), z.string(), z.null()]),
   unit: z.string(),
   source: z.string(),
+  range: z.object({ low: z.number(), high: z.number() }).optional(),
 });
 
 const ArtifactStateSchema = z.object({
@@ -604,6 +610,56 @@ export function parseFactAnswer(
       return n;
     }
   }
+}
+
+const RANGE_SEP = String.raw`(?:-|~|đến|tới|den|toi)`;
+const RANGE_UNIT = String.raw`(?:tỷ|tỉ|ty|ti|triệu|trieu|tr|nghìn|nghin|ngàn|ngan|k|m|b|người|nguoi|kg|ký|tấn|tan|%)`;
+const RANGE_RE = new RegExp(
+  String.raw`(?:từ\s+)?(\d+(?:[.,]\d+)*)\s*(${RANGE_UNIT})?\s*${RANGE_SEP}\s*(\d+(?:[.,]\d+)*)\s*(${RANGE_UNIT})?(?![a-zà-ỹ])`,
+  'i',
+);
+
+/**
+ * Câu trả lời dạng khoảng: "8-12 tỷ", "8 đến 12 tỷ", "từ 800 triệu tới 1,2 tỷ". Trả hai đầu cùng đơn vị với
+ * câu trả lời một số của mục đó; null nếu câu trả lời không phải khoảng. Chỉ nhận đầu thấp không vượt đầu cao.
+ */
+export function parseFactRange(
+  key: FactKey,
+  raw: string,
+  profile?: Pick<IntakeCompanyProfile, 'unitName'>,
+): { low: number; high: number } | null {
+  if (key === 'name' || key === 'grossMargin') {
+    return null;
+  }
+  const m = RANGE_RE.exec(String(raw ?? ''));
+  if (!m) {
+    return null;
+  }
+  const [, a, unitA, b, unitB] = m;
+  const unit = unitB ?? unitA ?? '';
+  const lo = parseFactAnswer(key, `${a} ${unitA ?? unit}`.trim(), profile);
+  const hi = parseFactAnswer(key, `${b} ${unit}`.trim(), profile);
+  if (lo === null || hi === null || lo > hi) {
+    return null;
+  }
+  return { low: lo, high: hi };
+}
+
+/** Ghi một khoảng vào mục số liệu: `value` là điểm giữa, `range` giữ nguyên hai đầu để hiển thị. */
+export function withFactRange(entry: FactEntry, range: { low: number; high: number }, source: string): FactEntry {
+  return { ...entry, value: (range.low + range.high) / 2, range, source };
+}
+
+/** Một mục số liệu viết ra cho người đọc: khoảng thì hiện khoảng, không bao giờ thu thành một số. */
+export function describeFact(entry: FactEntry): string {
+  if (entry.value === null || entry.value === '') {
+    return 'chưa có';
+  }
+  const unit = entry.unit ? ` ${entry.unit}` : '';
+  if (entry.range && entry.range.high > entry.range.low) {
+    return `${fmtNumber(entry.range.low, 1).replace(/,0$/, '')}-${fmtNumber(entry.range.high, 1).replace(/,0$/, '')}${unit}`;
+  }
+  return typeof entry.value === 'number' ? `${fmtNumber(entry.value, Number.isInteger(entry.value) ? 0 : 1)}${unit}` : String(entry.value);
 }
 
 export function detectCsvSeparator(headerLine: string): string {
@@ -1172,23 +1228,35 @@ function revenuePerHead(archetype: ArchetypeId): number {
   }
 }
 
-/** Doanh thu năm (tỷ đồng) đã biết hoặc suy ra được từ số người; null nếu chưa có gì để xoay quanh. */
+/**
+ * Doanh thu năm (tỷ đồng) đã biết hoặc suy ra được; null nếu chưa có gì để xoay quanh.
+ * Doanh thu công bố trong hồ sơ hoặc website thắng số suy từ số người, và công ty niêm yết hoặc tập đoàn
+ * không bao giờ bị suy doanh thu từ số người theo mức của tiệm nhỏ.
+ */
 export function getKnownScaleBillions(
   profile: Pick<IntakeCompanyProfile, 'archetype'>,
   facts?: Record<FactKey, FactEntry>,
+  hints?: IntakeScaleHints,
 ): number | null {
-  if (!facts) {
-    return null;
-  }
-  const rev = facts.revenue.value;
+  const rev = facts?.revenue.value;
   if (typeof rev === 'number' && rev > 0) {
     return rev;
   }
-  const staff = facts.staff.value;
+  if (hints?.revenueBillions && hints.revenueBillions > 0) {
+    return hints.revenueBillions;
+  }
+  if (hints && isLargeKind(classifyScale(hints))) {
+    return null;
+  }
+  const staff = facts?.staff.value;
   if (typeof staff === 'number' && staff > 0) {
     return staff * revenuePerHead(profile.archetype);
   }
-  return null;
+  if (typeof hints?.staff === 'number' && hints.staff > 0) {
+    return hints.staff * revenuePerHead(profile.archetype);
+  }
+  const floor = hints ? staffFloorOf(hints) : 0;
+  return floor > 0 ? floor * revenuePerHead(profile.archetype) : null;
 }
 
 const RATIO_MANUFACTURING = { fixedCost: 1.65 / 186.4, cash: 29 / 186.4, wc: 27.6 / 186.4 };
@@ -1207,11 +1275,12 @@ function niceRound(v: number): number {
 }
 
 function vnNum(n: number): string {
-  return String(Math.round(n * 100) / 100).replace('.', ',');
+  return ladderNum(n);
 }
 
 /** Ba mốc chia bốn khoảng, sao cho khoảng thứ ba chứa quy mô đã biết (mốc ngay dưới và ngay trên nó). */
-function ladderAround(ladder: number[], scale: number): [number, number, number] {
+function ladderAround(base: number[], scale: number): [number, number, number] {
+  const ladder = extendLadder(base, scale);
   const padded = [ladder[0] / 2, ...ladder, ladder[ladder.length - 1] * 2.5];
   let idx = 0;
   padded.forEach((v, i) => {
@@ -1824,10 +1893,11 @@ export function getIntakeQuestionSpec(
   key: FactKey,
   profile: IntakeCompanyProfile,
   facts?: Record<FactKey, FactEntry>,
+  hints?: IntakeScaleHints,
 ): IntakeQuestionSpec {
   const companyName = profile.name || DEFAULT_COMPANY_NAME;
   const isManufacturing = profile.archetype === 'manufacturing_b2b';
-  const scale = getKnownScaleBillions(profile, facts);
+  const scale = getKnownScaleBillions(profile, facts, hints);
   const ratios = isManufacturing ? RATIO_MANUFACTURING : RATIO_OTHER;
   // Thang số cỡ Phú An chỉ dành cho bản mẫu; công ty thật chưa rõ quy mô nhận thang của doanh nghiệp nhỏ.
   const demoLadder = isManufacturing && profile.isSimulatedWebsite;
@@ -1988,10 +2058,26 @@ export function getIntakeQuestionSpec(
     }
     case 'staff': {
       const revenue = facts?.revenue.value;
+      const large = Boolean(hints) && isLargeKind(classifyScale(hints));
+      const known = typeof hints?.staff === 'number' && hints.staff > 0 ? hints.staff : null;
+      const floor = hints ? staffFloorOf(hints) : 0;
+      // Công ty niêm yết hoặc tập đoàn không có số người ước theo ngành: chỉ có số công bố hoặc để anh/chị gõ.
       const staffScale =
-        typeof revenue === 'number' && revenue > 0
+        known ??
+        (floor > 0 ? floor : null) ??
+        (!large && typeof revenue === 'number' && revenue > 0
           ? Math.max(1, Math.round(revenue / revenuePerHead(profile.archetype)))
-          : null;
+          : null);
+      const staffChips = (around: number): IntakeQuestionChip[] => [
+        ...scaledChips(
+          LADDER_STAFF,
+          around,
+          (n) => `${vnNum(n)} người`,
+          (lo, hi) => `${vnNum(lo)} đến ${vnNum(hi)} người`,
+          (n) => Math.max(1, Math.round(n)),
+        ),
+        ...(large || known !== null ? [] : [estimateChip(around)]),
+      ];
       return {
         key: 'staff',
         title: `Hiện ${companyName} có tổng cộng khoảng bao nhiêu nhân sự?`,
@@ -1999,23 +2085,16 @@ export function getIntakeQuestionSpec(
         placeholder: 'Gõ tổng số người (ví dụ: 12 hoặc 0)...',
         chips:
           staffScale === null
-            ? [
-                { label: 'Dưới 10 người', value: 6 },
-                { label: '10 đến 50 người', value: 28 },
-                { label: '50 đến 250 người', value: 140 },
-                { label: 'Trên 250 người', value: 320 },
-                estimateChip(25),
-              ]
-            : [
-                ...scaledChips(
-                  LADDER_STAFF,
-                  staffScale,
-                  (n) => `${vnNum(n)} người`,
-                  (lo, hi) => `${vnNum(lo)} đến ${vnNum(hi)} người`,
-                  (n) => Math.max(1, Math.round(n)),
-                ),
-                estimateChip(staffScale),
-              ],
+            ? large
+              ? []
+              : [
+                  { label: 'Dưới 10 người', value: 6 },
+                  { label: '10 đến 50 người', value: 28 },
+                  { label: '50 đến 250 người', value: 140 },
+                  { label: 'Trên 250 người', value: 320 },
+                  estimateChip(25),
+                ]
+            : staffChips(staffScale),
       };
     }
     case 'volume': {

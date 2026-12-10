@@ -4,6 +4,7 @@ import { buildCash } from './cash';
 import { getAdapter } from './adapters';
 import { AopGraphError, itemKey, monthCum, monthId, splitMonth, recognizeStep, legacySpill, MONTHS } from './core';
 import type { BuildCtx, NodeSpec } from './core';
+import type { ProvT } from './prov';
 import type { CompanyT, ProvenanceSource, RiskOppT, ScenarioId } from './schema';
 
 export { AopGraphError } from './core';
@@ -13,6 +14,8 @@ export interface NodeProvenance {
   source: ProvenanceSource;
   batchId?: string;
   lockedBy?: string;
+  /** Nguồn gốc chi tiết của giả định (có nguồn, suy ra, anh/chị nói) và mục hồ sơ nó lấy từ. */
+  prov?: ProvT;
 }
 
 export interface Modifier {
@@ -157,13 +160,24 @@ function buildItemNodes(ctx: BuildCtx): void {
       label: `Giá vốn mỗi đơn vị ${item.name}`,
       unit: 'dong',
       tier: 1,
-      deps: dep('input_cost_delta', 'input_cost_share', 'input_cost_passthrough'),
+      deps: dep(
+        'input_cost_delta',
+        'input_cost_share',
+        'input_cost_passthrough',
+        'fx_delta',
+        'fx_import_share',
+        'energy_cost_delta',
+        'energy_cost_share',
+      ),
       integer: true,
       compute: (g) => {
         const delta = val(g, 'input_cost_delta', 0);
         const share = val(g, 'input_cost_share', 0);
         const pass = val(g, 'input_cost_passthrough', 0);
-        return Math.round(item.plan.unitCost * (1 + delta * share * (1 - pass)));
+        // Tỷ giá chạm phần hàng nhập, giá năng lượng chạm phần năng lượng trong giá vốn; thiếu tỷ trọng thì không tác động.
+        const fx = val(g, 'fx_delta', 0) * val(g, 'fx_import_share', 0);
+        const energy = val(g, 'energy_cost_delta', 0) * val(g, 'energy_cost_share', 0);
+        return Math.round(item.plan.unitCost * (1 + delta * share * (1 - pass) + fx * (1 - pass) + energy));
       },
     });
     const driverFactors = item.volumeDriver ? item.volumeDriver.factors : [];
@@ -415,9 +429,23 @@ function buildThresholds(ctx: BuildCtx): void {
       tier: 7,
       deps: [`thr.${t.id}.value`],
       compute: (g) => {
+        if (t.unmeasured) {
+          return 1;
+        }
         const v = g(`thr.${t.id}.value`);
         return (t.op === '>=' ? v >= t.limit - 1e-9 : v <= t.limit + 1e-9) ? 1 : 0;
       },
+    });
+  }
+  const unmeasured = ctx.company.thresholds.filter((t) => t.unmeasured).length;
+  if (unmeasured > 0) {
+    ctx.add({
+      id: 'thr.unmeasured',
+      label: 'Số ngưỡng chưa đo được',
+      unit: 'count',
+      tier: 7,
+      deps: [],
+      compute: () => unmeasured,
     });
   }
   const oks = ctx.company.thresholds.map((t) => `thr.${t.id}.ok`);
@@ -514,6 +542,16 @@ export function evaluateCompany(company: CompanyT, opts: EvalOpts = {}): Company
         throw new AopGraphError('unknown_node', `Kịch bản ghi đè giả định không có: ${key}`);
       }
       scenarioValues[key] = scenario.overrides[key];
+    }
+  }
+  if (scenarioId === 'conservative' || scenarioId === 'stretch') {
+    // Giả định anh/chị nêu là khoảng: thận trọng lấy đầu xấu, bứt phá lấy đầu tốt. Kịch bản đã ghi đè thì giữ nguyên.
+    for (const a of company.assumptions) {
+      if (!a.range || scenarioValues[a.id] !== undefined) {
+        continue;
+      }
+      const takeLow = (scenarioId === 'conservative') === (a.worse !== 'high');
+      scenarioValues[a.id] = Math.min(a.max, Math.max(a.min, takeLow ? a.range.low : a.range.high));
     }
   }
   let selfNetCache: number | undefined;
@@ -650,6 +688,7 @@ export function evaluateCompany(company: CompanyT, opts: EvalOpts = {}): Company
       provenance[id] = {
         source: scenarioOverrode ? aBound.source : aBound.source,
         ...(aBound.batchId ? { batchId: aBound.batchId } : {}),
+        ...(aBound.prov ? { prov: aBound.prov } : {}),
       };
     } else {
       const itemMatch = /^item\.([a-z0-9_]+)\./.exec(id);

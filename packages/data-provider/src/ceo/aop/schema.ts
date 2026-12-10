@@ -1,4 +1,15 @@
 import { z } from 'zod';
+import {
+  Caps,
+  Fact,
+  Bench,
+  FinYear,
+  Posture,
+  ScaleInfo,
+  PublishedPlan,
+  EngineQuestion,
+} from './ext';
+import { Prov, Range } from './prov';
 
 /** Tiền: đồng nguyên (VND). Hiển thị đổi sang tỷ ở tầng định dạng. */
 export const Dong = z.number().int();
@@ -142,6 +153,14 @@ export const Assumption = z
     source: z.enum(ASSUMPTION_SOURCES),
     batchId: z.string().optional(),
     note: z.string().optional(),
+    /** Nguồn gốc của số: có nguồn, suy ra, anh/chị nói. Không ghi thì suy từ `source`. */
+    prov: Prov.optional(),
+    /** Khoảng của số. `value` là điểm giữa; kịch bản thận trọng và bứt phá dùng hai đầu. */
+    range: Range.optional(),
+    /** Đầu nào của khoảng là xấu hơn cho kế hoạch. Mặc định đầu thấp (doanh thu, biên). Chi phí, lãi suất, nợ: đầu cao. */
+    worse: z.enum(['low', 'high']).optional(),
+    /** Dòng tác động của hồ sơ (finance.interest, cost.input, revenue.price...). Giả định nào có dòng này thì dựng được điểm xem lại. */
+    affects: z.string().optional(),
   })
   .refine((a) => a.min <= a.max && a.value >= a.min && a.value <= a.max, {
     message: 'giá trị giả định nằm ngoài [min, max]',
@@ -178,6 +197,11 @@ export const Threshold = z.object({
   limit: z.number(),
   unit: z.string(),
   reason: z.string().optional(),
+  prov: Prov.optional(),
+  /** Mức do bộ máy gợi ý từ báo cáo và mốc ngành, chưa phải anh/chị chốt. */
+  suggested: z.boolean().optional(),
+  /** Chưa đo được (ví dụ chưa biết khách lớn nhất của tập đoàn): không tính đạt, không tính vi phạm. */
+  unmeasured: z.boolean().optional(),
 });
 export type ThresholdT = z.infer<typeof Threshold>;
 
@@ -347,6 +371,21 @@ export const Company = z.object({
   /** Earlier signed baselines, newest first, so "sign again" never loses the previous one. */
   signedAopHistory: z.array(SignedAopSnapshot).max(10).default([]),
   memory: CeoMemory,
+  /** Các số gốc có nguồn và khoảng (doanh thu, số người, tiền mặt, nợ). */
+  facts: z.array(Fact).optional(),
+  /** Báo cáo tài chính nhiều năm (C6), mới nhất cuối. */
+  history: z.array(FinYear).optional(),
+  /** Mốc so sánh ngành (B19). */
+  benchmarks: z.array(Bench).optional(),
+  /** Khẩu vị rủi ro (D). */
+  posture: Posture.optional(),
+  /** Ràng buộc cứng (E). */
+  caps: Caps.optional(),
+  scale: ScaleInfo.optional(),
+  /** Kế hoạch công ty đã công bố (C12). */
+  published: PublishedPlan.optional(),
+  /** Câu hỏi còn mở cho anh/chị. */
+  questions: z.array(EngineQuestion).optional(),
 });
 export type CompanyT = z.infer<typeof Company>;
 export type CompanyInput = z.input<typeof Company>;
