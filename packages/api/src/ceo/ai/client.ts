@@ -1,4 +1,5 @@
 import type { AiCallOptions, AiResult, CeoAiClient } from './types';
+import { accountRefusal, isQuota } from './quota';
 import { CeoAiError } from './types';
 
 export interface OpenAiCompatibleOptions {
@@ -74,7 +75,7 @@ export function createOpenAiCompatibleClient(options: OpenAiCompatibleOptions): 
         }),
       });
       if (!res.ok) {
-        throw new CeoAiError('CEO_AI_UNAVAILABLE', `http ${res.status}`);
+        throw (await accountRefusal(res)) ?? new CeoAiError('CEO_AI_UNAVAILABLE', `http ${res.status}`);
       }
       const body = (await res.json()) as ChatResponse;
       const content = body.choices?.[0]?.message?.content;
@@ -110,6 +111,7 @@ export function createChainedAiClient(clients: readonly CeoAiClient[]): CeoAiCli
   async function run<T>(o: AiCallOptions, pick: (c: CeoAiClient, o: AiCallOptions) => Promise<AiResult<T>>) {
     const deadline = Date.now() + o.timeoutMs;
     let last: unknown = new CeoAiError('CEO_AI_UNAVAILABLE', 'no provider');
+    let refused: unknown;
     for (const client of clients) {
       const left = deadline - Date.now();
       if (left < 1500) break;
@@ -117,10 +119,12 @@ export function createChainedAiClient(clients: readonly CeoAiClient[]): CeoAiCli
         return await pick(client, { ...o, timeoutMs: left });
       } catch (error) {
         last = error;
+        if (isQuota(error)) refused = error;
         if (error instanceof CeoAiError && error.code === 'CEO_AI_TIMEOUT') break;
       }
     }
-    throw last;
+    // Một nhà cung cấp từ chối vì tài khoản thì nói đúng điều đó, dù nhà cung cấp sau chỉ báo "không dùng được".
+    throw refused ?? last;
   }
   return {
     json: (o) => run(o, (c, opts) => c.json(opts)),

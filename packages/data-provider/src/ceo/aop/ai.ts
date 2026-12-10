@@ -14,7 +14,15 @@ export const AI_WEBSITE_SOURCE = 'Từ website công khai';
 export const AI_UNDERSTAND_SOURCE = 'Từ lời kể';
 
 /** Mọi mã lỗi riêng của lớp này; mã khác dùng lại mã CEO_* đang có. */
-export const AI_ERROR_CODES = ['CEO_AI_UNAVAILABLE', 'CEO_AI_INVALID'] as const;
+export const AI_ERROR_CODES = ['CEO_AI_UNAVAILABLE', 'CEO_AI_INVALID', 'CEO_AI_QUOTA'] as const;
+
+/**
+ * Nhà cung cấp AI từ chối vì hết số dư, hết hạn mức hay sai khóa (401, 402, 403, hay mã trong thân nói số dư, hạn mức, khóa).
+ * Việc dừng sau lần gọi đầu, không thử lại; phần đã xong giữ nguyên. Mỗi nhóm chưa chạy mang đúng câu này và mã `CEO_AI_QUOTA`,
+ * để màn hình nói một lần thay vì lặp ở từng yếu tố.
+ */
+export const AI_QUOTA_CODE = 'CEO_AI_QUOTA';
+export const AI_QUOTA_REASON = 'Dịch vụ AI đang tạm dừng, phần này chưa chạy. Hồ sơ giữ nguyên phần đã xong; chạy lại khi dịch vụ mở lại.';
 
 // ---------------------------------------------------------------------------
 // 1. Đọc website: POST /api/ceo/companies/:id/aop/ingest {kind:'website'}
@@ -199,6 +207,8 @@ export interface AiAdviseResponse {
   /** 'ai' khi mô hình viết và mọi con số khớp bộ số; 'template' khi dùng câu trả lời mẫu theo bảng. */
   source: 'ai' | 'template';
   model?: string;
+  /** `CEO_AI_QUOTA` khi dịch vụ AI từ chối vì tài khoản (hết số dư, hạn mức, khóa): câu trả lời là câu mẫu kèm `AI_QUOTA_REASON`, và không có lần gọi nào sau lần đầu. */
+  code?: 'CEO_AI_QUOTA';
 }
 
 export const AiAdviseRequestSchema = z.object({

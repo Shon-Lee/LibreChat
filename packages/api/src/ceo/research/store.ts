@@ -44,6 +44,8 @@ export interface ResearchJob {
   companyMeta?: CompanyMeta;
   dossier?: aop.Dossier;
   errorMessage?: string;
+  /** `CEO_AI_QUOTA` khi việc lỗi vì dịch vụ AI tạm dừng. */
+  errorCode?: 'CEO_AI_QUOTA';
   createdAt: number;
   updatedAt: number;
   /** Hết hạn này mà chưa xong thì việc coi như bị bỏ dở và lần tải lại sau sẽ làm tiếp. */

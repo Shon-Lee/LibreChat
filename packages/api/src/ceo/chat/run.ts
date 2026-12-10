@@ -14,6 +14,7 @@ import { enforce, hasDate, ownerFactsIn } from './check';
 import { citedUrls } from '../research/verify';
 import { CeoAiError } from '../ai/types';
 import { compareFor } from './compare';
+import { isQuota } from '../ai/quota';
 import { createSteps } from './steps';
 import { readCited } from './pages';
 import { calcFor } from './calc';
@@ -153,13 +154,14 @@ export async function adviseChat(deps: ChatDeps, input: ChatInput, emit: ChatEmi
   }
   if (calc.computed.length || calc.asks.length) step(calc.computed.length ? 'Đang tính bằng số có nguồn trong hồ sơ' : 'Còn thiếu một số để tính', 'compute');
 
-  const done = (answer: string, source: 'ai' | 'template', route: aop.AiChatRoute, extra: { citations?: aop.AiChatCitation[]; model?: string; checks?: string[] } = {}): void => {
+  const done = (answer: string, source: 'ai' | 'template', route: aop.AiChatRoute, extra: { citations?: aop.AiChatCitation[]; model?: string; checks?: string[]; code?: 'CEO_AI_QUOTA' } = {}): void => {
     emit({
       type: 'done',
       answer,
       source,
       route,
       ...(extra.model ? { model: extra.model } : {}),
+      ...(extra.code || extra.checks?.includes(aop.AI_QUOTA_CODE) ? { code: aop.AI_QUOTA_CODE } : {}),
       citations: extra.citations ?? [],
       asks: calc.asks,
       computed: calc.computed,
@@ -202,6 +204,8 @@ export async function adviseChat(deps: ChatDeps, input: ChatInput, emit: ChatEmi
       if (checked.text && implicationOf(checked.text)) return checked.text.replace(/^[-*•]\s*/, '');
     } catch (error) {
       if (!(error instanceof CeoAiError)) throw error;
+      // Dịch vụ tạm dừng ở dòng cuối: câu trả lời đã có vẫn gửi, kèm mã để màn hình nói một lần.
+      if (isQuota(error)) codes.push(aop.AI_QUOTA_CODE);
     }
     codes.push('no_implication');
     return undefined;
@@ -223,6 +227,11 @@ export async function adviseChat(deps: ChatDeps, input: ChatInput, emit: ChatEmi
     const draft = lines.join('\n').trim();
     const tail = imp?.line ?? (await closing(draft, src, checks));
     done(shortCite([draft, ...(tail ? [tail] : [])].join('\n')), 'ai', route, { citations, checks, ...(model ? { model } : {}) });
+  };
+  /** Dịch vụ AI từ chối vì tài khoản: dừng, không gọi lần nào nữa; trả câu dựng từ hồ sơ kèm đúng câu lý do và mã `CEO_AI_QUOTA`. */
+  const paused = (route: aop.AiChatRoute): void => {
+    const text = templateAnswer(hits, calc);
+    done([text, ...calc.asks.map(askLine), aop.AI_QUOTA_REASON].join(String.fromCharCode(10)), 'template', route, { citations: dossierCitations(digest, text, hits), checks: [aop.AI_QUOTA_CODE], code: aop.AI_QUOTA_CODE });
   };
   const fallback = (route: aop.AiChatRoute, checks: string[] = []): void => {
     const text = templateAnswer(hits, calc);
@@ -253,7 +262,7 @@ export async function adviseChat(deps: ChatDeps, input: ChatInput, emit: ChatEmi
       }
     } catch (error) {
       if (!(error instanceof CeoAiError)) throw error;
-      return fallback('dossier');
+      return isQuota(error) ? paused('dossier') : fallback('dossier');
     }
   } else if (!webQuery) {
     return fallback('dossier');
@@ -300,6 +309,7 @@ export async function adviseChat(deps: ChatDeps, input: ChatInput, emit: ChatEmi
   } catch (error) {
     if (!(error instanceof CeoAiError)) throw error;
     await steps.flush();
+    if (isQuota(error)) return paused('dossier');
     step('Chưa tìm được trên web lúc này; tôi trả lời từ hồ sơ', 'search');
     fallback('dossier', ['web_failed']);
   }

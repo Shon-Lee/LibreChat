@@ -417,11 +417,14 @@ export interface DossierFailure {
    * không phải "không tìm thấy": màn hình hiện dòng thử lại thay vì hỏi chủ, và gửi `retry: [group]` để làm lại.
    */
   elementIds?: ElementId[];
+  /** `CEO_AI_QUOTA` khi nhóm chưa chạy vì dịch vụ AI tạm dừng (hết số dư, hạn mức hay khóa): màn hình nói một lần, không lặp ở từng yếu tố. */
+  code?: 'CEO_AI_QUOTA';
 }
 export const DossierFailureSchema: z.ZodType<DossierFailure> = z.object({
   group: DossierGroupSchema,
   message: z.string().min(1).max(400),
   elementIds: z.array(ElementIdSchema).max(ELEMENT_IDS.length).optional(),
+  code: z.literal('CEO_AI_QUOTA').optional(),
 });
 
 export interface DossierIndustry {
@@ -559,7 +562,7 @@ export type ResearchStreamEvent =
   | ({ type: 'step' } & ResearchStep)
   | { type: 'item'; item: DossierItem }
   | { type: 'done'; dossier: Dossier }
-  | { type: 'error'; message: string };
+  | { type: 'error'; message: string; code?: 'CEO_AI_QUOTA' };
 
 /** Phản hồi của GET .../research/:jobId (không kèm luồng). */
 export interface ResearchJobSnapshot {
@@ -574,6 +577,8 @@ export interface ResearchJobSnapshot {
   dossier?: Dossier;
   /** Lý do việc nghiên cứu lỗi (status 'error'), cùng tên với lúc lưu việc. */
   errorMessage?: string;
+  /** `CEO_AI_QUOTA` khi việc lỗi vì dịch vụ AI tạm dừng. */
+  errorCode?: 'CEO_AI_QUOTA';
   /** Cùng nội dung với `errorMessage`, giữ cho các bản giao diện cũ đọc `message`. */
   message?: string;
 }

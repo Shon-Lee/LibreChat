@@ -1,3 +1,4 @@
+import { accountRefusal } from '../ai/quota';
 import { logAiUsage } from '../ai/client';
 import { CeoAiError } from '../ai/types';
 
@@ -149,7 +150,7 @@ export function createResponsesClient(options: ResponsesClientOptions): Research
             stream: true,
           }),
         });
-        if (!res.ok) throw new CeoAiError('CEO_AI_UNAVAILABLE', `http ${res.status}`);
+        if (!res.ok) throw (await accountRefusal(res)) ?? new CeoAiError('CEO_AI_UNAVAILABLE', `http ${res.status}`);
         const body = (res.headers.get('content-type') ?? '').includes('text/event-stream')
           ? await finalResponse(res, o.onProgress)
           : ((await res.json()) as ResponsesBody);

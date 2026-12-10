@@ -27,7 +27,7 @@ export interface CeoAiClient {
 
 export class CeoAiError extends Error {
   constructor(
-    readonly code: 'CEO_AI_UNAVAILABLE' | 'CEO_AI_TIMEOUT' | 'CEO_AI_INVALID',
+    readonly code: 'CEO_AI_UNAVAILABLE' | 'CEO_AI_TIMEOUT' | 'CEO_AI_INVALID' | 'CEO_AI_QUOTA',
     detail = '',
   ) {
     super(detail ? `${code}: ${detail}` : code);

@@ -23,6 +23,7 @@ import { CeoAiError } from '../ai/types';
 import { scopeMismatch } from './scope';
 import { listingHint } from './listing';
 import { verifyCited } from './verify';
+import { isQuota } from '../ai/quota';
 import { slicesFor } from './tuning';
 
 export const WEEK_MS: number = 7 * 24 * 3_600_000;
@@ -34,6 +35,8 @@ export const DEFAULT_SYNTHESIS_MS = 300_000;
 /** Ngân sách cả việc: 15 phút. Chủ chấp nhận chờ lâu để có chất lượng; mỗi lượt gọi vẫn có hạn riêng và chỉ thử lại một lần. */
 export const DEFAULT_TOTAL_MS = 900_000;
 const MIN_RETRY_MS = 25_000;
+/** Lần gọi đầu của một việc đi một mình tối đa chừng này để các lần song song không bị phí khi tài khoản hết số dư. */
+export const QUOTA_PROBE_MS = 3_000;
 /** Thời gian chừa riêng cho lượt tổng hợp: hai bước nối nhau (D1 rồi F4), mỗi bước một lượt tối đa `DEFAULT_SYNTHESIS_MS`; các lượt tìm trước dùng hết ngân sách thì vẫn đủ cho cả hai. */
 const SYNTHESIS_RESERVE_MS = 620_000;
 /** Danh sách đối thủ B10 cần ít nhất ngần này tên khác công ty; thiếu thì chạy thêm một lượt theo công ty. */
@@ -63,6 +66,8 @@ export interface ResearchDeps {
   tuning?: ResearchTuning;
   /** Đồng hồ mili giây cho việc hãm dòng tiến độ; vắng thì dùng giờ máy. */
   clock?: () => number;
+  /** Lần gọi đầu đi một mình tối đa chừng này mili giây để biết tài khoản còn dùng được không; vắng thì `QUOTA_PROBE_MS`. */
+  quotaProbeMs?: number;
 }
 
 export interface ResearchScope {
@@ -194,6 +199,8 @@ interface RunState {
   step: StepFn;
   /** Việc mô hình đang làm lúc lượt còn chạy (tìm, đọc); bị hãm theo từng phần. */
   live: (section: SectionKey, progress: ResearchProgress) => void;
+  /** `hit` bật khi nhà cung cấp từ chối vì tài khoản: các lần gọi sau không gửi đi. */
+  quota: { hit: boolean };
 }
 
 type StepInput = string | aop.ResearchStep;
@@ -219,7 +226,10 @@ function elementOrder(a: aop.DossierItem, b: aop.DossierItem): number {
 }
 
 /** Làm hoặc làm tiếp một việc đến khi xong; mỗi lượt xong được lưu và phát đi ngay. */
-export async function executeJob(deps: ResearchDeps, job: ResearchJob, emit: ResearchEmit): Promise<void> {
+export async function executeJob(given: ResearchDeps, job: ResearchJob, emit: ResearchEmit): Promise<void> {
+  // Nhà cung cấp từ chối vì tài khoản (hết số dư, hạn mức, khóa): lần gọi đầu báo, các lần sau không gọi nữa; phần đã xong giữ nguyên.
+  const quota = { hit: false };
+  const deps: ResearchDeps = given.client ? { ...given, client: quotaGuard(given.client, quota, given.quotaProbeMs ?? QUOTA_PROBE_MS) } : given;
   const now = deps.now ?? (() => new Date());
   const commit = async (): Promise<void> => {
     job.updatedAt = Date.now();
@@ -258,7 +268,7 @@ export async function executeJob(deps: ResearchDeps, job: ResearchJob, emit: Res
       void commit().catch(() => undefined);
     }
   };
-  const state: RunState = { job, emit, company: job.companyMeta, addenda: new Map(), deadline: Date.now() + (deps.totalBudgetMs ?? DEFAULT_TOTAL_MS), step, live };
+  const state: RunState = { job, emit, company: job.companyMeta, addenda: new Map(), deadline: Date.now() + (deps.totalBudgetMs ?? DEFAULT_TOTAL_MS), step, live, quota };
   const timer = setInterval(() => void commit().catch(() => undefined), HEARTBEAT_MS);
   (timer as { unref?: () => void }).unref?.();
   const land = async (items: readonly aop.DossierItem[]): Promise<void> => {
@@ -309,7 +319,7 @@ export async function executeJob(deps: ResearchDeps, job: ResearchJob, emit: Res
       await finishError(deps, job, state, emit, commit);
       return;
     }
-    if (!job.sectionsDone.includes('synthesis')) {
+    if (!job.sectionsDone.includes('synthesis') && !quota.hit) {
       // E1 chưa có số tiền mà C6 đã đọc tiền và tiền gửi có kỳ hạn: dựng E1 từ C6 trước khi tổng hợp, để trần tiền tới mọi dòng kiểm E1 của F4.
       const liquid = liquidityItem(job.items);
       if (liquid) {
@@ -337,6 +347,7 @@ export async function executeJob(deps: ResearchDeps, job: ResearchJob, emit: Res
         await step({ label: message, section: 'synthesis', phase: 'failed' });
       }
     }
+    if (quota.hit) await settleQuota(job, state, step);
     await finishDone(job, state, emit, commit, now());
   } catch (error) {
     job.status = 'error';
@@ -347,6 +358,56 @@ export async function executeJob(deps: ResearchDeps, job: ResearchJob, emit: Res
   } finally {
     clearInterval(timer);
   }
+}
+
+/**
+ * Bọc bộ tìm: lần gọi đầu đi một mình tối đa `probeMs` (lỗi tài khoản như hết số dư về trong chớp mắt), các lần song song chờ nó.
+ * Nhà cung cấp từ chối vì tài khoản thì các lần gọi sau báo lỗi ngay, không gửi đi. Lần đầu còn chạy lâu thì các lần sau đi tiếp, không chờ thêm.
+ */
+function quotaGuard(client: NonNullable<ResearchDeps['client']>, quota: { hit: boolean }, probeMs: number): NonNullable<ResearchDeps['client']> {
+  let first: Promise<unknown> | undefined;
+  const send: NonNullable<ResearchDeps['client']>['search'] = async (options) => {
+    try {
+      return await client.search(options);
+    } catch (error) {
+      if (isQuota(error)) quota.hit = true;
+      throw error;
+    }
+  };
+  return {
+    async search(options) {
+      if (quota.hit) throw new CeoAiError('CEO_AI_QUOTA', 'stopped');
+      if (!first) {
+        const call = send(options);
+        first = call.catch(() => undefined);
+        return call;
+      }
+      if (probeMs > 0) {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([first, new Promise((resolve) => (timer = setTimeout(resolve, probeMs)))]);
+        clearTimeout(timer);
+      }
+      if (quota.hit) throw new CeoAiError('CEO_AI_QUOTA', 'stopped');
+      return send(options);
+    },
+  };
+}
+
+/**
+ * Dịch vụ AI tạm dừng giữa việc: mỗi nhóm chưa chạy xong mang đúng một câu lý do và mã `CEO_AI_QUOTA`; nhóm tổng hợp chưa chạy cũng có dòng này.
+ * Các yếu tố đã xong giữ nguyên; yếu tố của nhóm chưa chạy là `missing` mang câu đó, không bao giờ thành câu hỏi cho chủ.
+ */
+async function settleQuota(job: ResearchJob, state: RunState, step: StepFn): Promise<void> {
+  const groups = new Set<SectionKey>(job.failures.flatMap((f) => (f.group in SECTION_SLICES ? [f.group as SectionKey] : [])));
+  if (!job.sectionsDone.includes('synthesis')) groups.add('synthesis');
+  job.failures = job.failures.filter((f) => !(f.group in SECTION_SLICES));
+  for (const group of groups) {
+    const have = new Set(job.items.filter((i) => i.status !== 'missing').map((i) => i.elementId));
+    const ids = groupIds(group).filter((id) => !have.has(id) || group === 'synthesis');
+    if (ids.length) job.failures.push({ group, message: aop.AI_QUOTA_REASON, elementIds: ids, code: aop.AI_QUOTA_CODE });
+  }
+  state.company = state.company ?? job.companyMeta;
+  await step({ label: aop.AI_QUOTA_REASON, phase: 'failed' });
 }
 
 /**
@@ -734,7 +795,7 @@ ${rejectionNote(why)}`;
       input = synthesisPrompt(now, job.host, seed, digest, lean, bad, optionsWhy.length ? rejectionNote(optionsWhy) : '', again ? 'options' : 'all', reviews ? kindReviewText(reviews) : '');
     } catch (error) {
       if (!(error instanceof Error)) return out(first ? settleRetry(first) : null);
-      if (/http (400|401|402|403|404)/.test(error.message)) {
+      if (isQuota(error) || /http (400|401|402|403|404)/.test(error.message)) {
         // Lỗi khóa, hạn mức hay yêu cầu sai: thử lại lần hai cũng cho kết quả đó.
         console.error(JSON.stringify({ level: 'warn', msg: 'research section refused', section: key, detail: error.message.slice(0, 80) }));
         return out(first ? settleRetry(first) : null);
@@ -825,10 +886,14 @@ async function finishError(
   commit: () => Promise<void>,
 ): Promise<void> {
   job.status = 'error';
-  job.errorMessage = ALL_FAILED;
+  if (state.quota.hit) {
+    await settleQuota(job, state, state.step);
+    job.errorMessage = aop.AI_QUOTA_REASON;
+    job.errorCode = aop.AI_QUOTA_CODE;
+  } else job.errorMessage = ALL_FAILED;
   job.dossier = assemble(job, state, (deps.now ?? (() => new Date()))());
   await commit();
-  emit({ type: 'error', message: ALL_FAILED });
+  emit({ type: 'error', message: job.errorMessage, ...(job.errorCode ? { code: job.errorCode } : {}) });
 }
 
 async function finishDone(job: ResearchJob, state: RunState, emit: ResearchEmit, commit: () => Promise<void>, now: Date): Promise<void> {
@@ -969,7 +1034,7 @@ export async function attachResearch(
       return 'ok';
     }
     if (job.status === 'error') {
-      emit({ type: 'error', message: job.errorMessage ?? ALL_FAILED });
+      emit({ type: 'error', message: job.errorMessage ?? ALL_FAILED, ...(job.errorCode ? { code: job.errorCode } : {}) });
       return 'ok';
     }
     if (isClosed()) return 'ok';
@@ -1001,5 +1066,6 @@ export function snapshotJob(job: ResearchJob): aop.ResearchJobSnapshot {
     failures: job.failures,
     ...(job.dossier ? { dossier: job.dossier } : {}),
     ...(job.errorMessage ? { errorMessage: job.errorMessage, message: job.errorMessage } : {}),
+    ...(job.errorCode ? { errorCode: job.errorCode } : {}),
   };
 }
