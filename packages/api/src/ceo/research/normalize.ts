@@ -265,6 +265,18 @@ export const REJECT_RULES = [
   'no_watch_figure',
   'absent',
   'call_failed',
+  // Mã phép kiểm của tài liệu phương pháp 87 yếu tố: ổn định trong nhật ký để biết mỗi lần chạy trượt phép nào.
+  'page',
+  'source_period',
+  'latest',
+  'scope',
+  'unit',
+  'own_scale',
+  'consistent',
+  'after_period',
+  'sourced_or_asked',
+  'same_doc',
+  'owner_call',
 ] as const;
 export type RejectRule = (typeof REJECT_RULES)[number];
 

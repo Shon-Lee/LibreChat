@@ -6,12 +6,13 @@ import type { ResearchTuning } from './tuning';
 import type { SelfIdentity } from './compete';
 import type { SectionKey } from './elements';
 import type { UrlProbe } from './verify';
-import { SECTION_LABELS, companyPrompt, digestItems, industryPrompt, macroPrompt, regulationPrompt, rejectionNote, synthesisPrompt, ownerDigest } from './prompts';
+import { SECTION_LABELS, companyPrompt, digestItems, industryPrompt, macroPrompt, notesPrompt, regulationPrompt, rejectionNote, synthesisPrompt, ownerDigest } from './prompts';
+import { LATEST_NOTE, hasLatest, latestQuarter, mergeNotes, notesTargets, settleSameDoc, statementUrls } from './notes';
 import { MAX_LIVE_STEPS, PROGRESS_GAP_MS, describeProgress } from './progress';
 import { ObservedUrls, mergeAddendum, normalizeSection } from './normalize';
+import { ceilingItem, groundSynthesis, liquidityItem } from './synth';
 import { ADDENDUM_ELEMENTS, SECTION_SLICES } from './elements';
 import { competitorCount, withoutSelf } from './compete';
-import { ceilingItem, groundSynthesis, liquidityItem } from './synth';
 import { buildOpenQuestions } from './questions';
 import { CeoAiError } from '../ai/types';
 import { verifyCited } from './verify';
@@ -273,6 +274,7 @@ export async function executeJob(deps: ResearchDeps, job: ResearchJob, emit: Res
     }
     const rest = (['industry', 'company', 'regulation'] as const).map((key) => runSection(deps, state, key, now(), step, land));
     await Promise.all([macro, ...rest]);
+    await readNotes(deps, state, now(), land, step);
 
     // Tên công ty chỉ biết chắc sau lượt tìm công ty: đối chiếu lại đối thủ B10 lần cuối trước khi tổng hợp.
     const who = selfOf(state);
@@ -357,6 +359,47 @@ async function moreCompetitors(
   }
   await land([cleaned]);
   await step({ label: `Xong phần đối thủ: ${competitorCount(cleaned)} đối thủ`, section: 'industry', phase: 'done', count: competitorCount(cleaned) });
+}
+
+/**
+ * Một lần đọc lại báo cáo tài chính hợp nhất và thuyết minh mà lượt công ty đã mở (`same_doc`), cho công ty niêm yết: C5, C6 (quý mới nhất, `latest`),
+ * E1, E6, E7, D4, D5, D6, D8 được điền từ cùng tài liệu. Yếu tố vẫn vắng thì hoặc có câu "đã đọc <mục>, không có", hoặc được ghi là chưa đọc được để thử lại.
+ */
+async function readNotes(deps: ResearchDeps, state: RunState, at: Date, land: (items: readonly aop.DossierItem[]) => Promise<void>, step: StepFn): Promise<void> {
+  const { job } = state;
+  if (!deps.client || !isListedCompany(state.company ?? job.companyMeta, job.items)) return;
+  // Làm lại một nhóm khác thì không đọc lại thuyết minh: chỉ nhóm quy định mới có việc này.
+  if (job.request.retry && !job.request.retry.includes('regulation')) return;
+  const quarter = latestQuarter(at);
+  const ids = notesTargets(job.items, quarter);
+  const left = state.deadline - Date.now();
+  if (ids.length && left > MIN_RETRY_MS) {
+    await step('Đang đọc thuyết minh báo cáo tài chính đã mở');
+    const input = notesPrompt(at, job.host, statementUrls(job.items), ids, quarter.label, deps.tuning?.lean === true);
+    try {
+      const call = await deps.client.search({ input, timeoutMs: Math.max(5_000, Math.min(deps.callTimeoutMs ?? DEFAULT_CALL_MS, left)), effort: 'low', onProgress: (p) => state.live('regulation', p) });
+      const observed = new ObservedUrls(call.observedUrls);
+      observed.add(job.items.flatMap((i) => (i.sources ?? []).map((s) => s.url)));
+      if (deps.verifyUrl) observed.add((await verifyCited(call.text, observed, job.host, deps.verifyUrl)).opened);
+      const result = normalizeSection(call.text, { allowed: ids, observed, now: at, host: job.host });
+      logRejected('regulation', result, 1);
+      const merged = result.items.map((extra) => mergeNotes(job.items.find((i) => i.elementId === extra.elementId), extra));
+      if (merged.length) await land(merged);
+    } catch (error) {
+      console.error(JSON.stringify({ level: 'warn', msg: 'research notes failed', name: error instanceof Error ? error.name : 'unknown' }));
+    }
+  }
+  const settled = settleSameDoc(job.items);
+  if (settled.unread.length) {
+    for (const id of settled.unread) console.error(JSON.stringify({ level: 'warn', msg: 'research item rejected', section: 'regulation', elementId: id, rule: 'same_doc', attempt: 1 }));
+    await land(settled.fixed);
+    job.failures.push({ group: 'regulation', message: settled.fixed[0].summary, elementIds: settled.unread });
+  }
+  const c6 = job.items.find((i) => i.elementId === 'C6');
+  if (c6 && c6.status !== 'missing' && !hasLatest(c6, quarter) && !c6.summary.includes(LATEST_NOTE(quarter.label))) {
+    console.error(JSON.stringify({ level: 'warn', msg: 'research item rejected', section: 'company', elementId: 'C6', rule: 'latest', attempt: 1 }));
+    await land([{ ...c6, summary: `${c6.summary} ${LATEST_NOTE(quarter.label)}`.slice(0, 1200) }]);
+  }
 }
 
 async function readSeed(deps: ResearchDeps, job: ResearchJob, step: StepFn): Promise<SiteSeed | null> {

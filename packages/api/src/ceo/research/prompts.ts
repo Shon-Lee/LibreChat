@@ -114,10 +114,41 @@ Industry: ${industryLabel || 'find it from the company'}.
 ${pick(ids, ['B14', 'B15', 'B18'], `- B14, B15, B18: "entries" of kind "regulation": {"kind":"regulation","number":"68/2024/QH15","year":2024,"effect":"one sentence on what it does to this company","url":"https://..."}; every entry gives its số hiệu and its year, at least 3 for B14 if they exist. Prefer the government gazette and ministry sites.`)}
 ${pick(ids, ['A15', 'A16'], `- A15 and A16: only the part that matters to this company (carbon border tax on its exports, new laws in force next year that touch its business). Write the company-specific part only; the general picture is filled elsewhere.`)}
 ${pick(ids, ['G4'], `- G4: at least 5 risks and opportunities, "entries" of kind "risk": {"kind":"risk","title":"","why":"","likelihood":"low|medium|high","impact":"low|medium|high","polarity":"risk|opportunity","mitigation":"one sentence: a way to reduce the risk or capture the opportunity, written as a suggestion","url":"https://..."}. Every one has a URL you opened and a "mitigation". Do not name who holds it: the owner chooses. Include trade defence, input prices, exchange rate, legal cases, supply, demand.`)}
-${pick(ids, ['D6', 'D8', 'E1', 'E2', 'E3', 'E4', 'E5', 'E7', 'E8'], `- D6, D8, E1, E2, E4, E5, E7, E3, E8: what is public (financial-statement notes, annual report). D8: every financial statement has a note on financial risk management (exchange rate, interest rate, commodity price); read it and say what exposure the company states and whether it hedges or leaves it floating; a statement that it uses no hedging instrument is a fact, status "sourced". E8: the largest supplier (the related-party note names one), plants and warehouses, the distribution system the company publishes. E3: the staff count is in C3 and the market wage level in A11; add any hiring or cutting plan the company published. End each of D8, E8 and E3 with a sentence starting "Còn lại cho chủ:" naming what is not public (for example "mức đã khóa tỷ giá thực tế", "thời gian giao hàng thật", "kỹ năng đang thiếu"). If nothing at all is public the item is "missing".`)}
+${pick(ids, ['D4', 'D5', 'D6', 'D8', 'E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'E7', 'E8'], `- D4, D5, D6, D8, E1, E2, E4, E5, E6, E7, E3, E8: what is public (financial-statement notes, annual report). D4: total and short-term borrowings and equity from the balance sheet and the borrowings note. D5: the largest customers in the receivables note (a share of receivables, not of revenue). E6: operating-lease and capital commitments, guarantees. E7: each lender with rate, due date and security, dividends declared, shareholder-meeting resolutions. D8: every financial statement has a note on financial risk management (exchange rate, interest rate, commodity price); read it and say what exposure the company states and whether it hedges or leaves it floating; a statement that it uses no hedging instrument is a fact, status "sourced". E8: the largest supplier (the related-party note names one), plants and warehouses, the distribution system the company publishes. E3: the staff count is in C3 and the market wage level in A11; add any hiring or cutting plan the company published. End each of D8, E8 and E3 with a sentence starting "Còn lại cho chủ:" naming what is not public (for example "mức đã khóa tỷ giá thực tế", "thời gian giao hàng thật", "kỹ năng đang thiếu"). If nothing at all is public the item is "missing".`)}
 ${pick(ids, ['E5'], `- E5: only a source from the last 2 years can show current seasons and deadlines; an older annual report is "inferred" with its year named, or "missing".`)}
 Elements:
 ${briefLines(ids)}`;
+}
+
+/** Việc phải đọc ở từng mục khi đọc lại báo cáo tài chính đã mở (`same_doc`): mục thuyết minh nào điền yếu tố nào. */
+const NOTES_ASKS: Readonly<Partial<Record<ElementId, string>>> = {
+  C5: 'segment note and revenue breakdown: one "entries" item of kind "segment" per segment or channel ({"kind":"segment","name":"","revenue":"... tỷ đồng năm 2025","share":"..%"}); when the note has one segment only, read the management report of the annual report for the channel or product split',
+  C6: 'consolidated revenue (say "thuần" or "gộp" in the label), gross profit, profit after tax, operating cash flow, inventory, receivables, borrowings, "Tiền và tương đương tiền" (key cash) and "Tiền gửi có kỳ hạn" (key term_deposits) for the 3 latest years AND for the newest quarter published, both the quarter alone and the year to date, each figure with its own period',
+  E1: 'cash note (restricted cash, deposits pledged), borrowings due within 12 months, the subsequent-events note, and every cash payout approved after the balance date by a board or shareholder resolution (interim dividend, buyback): one figure per payout, label starting "Cổ tức" or "Mua lại cổ phiếu", period = the month of the resolution (for example "10/2026"), amount in tỷ đồng',
+  E6: 'operating-lease commitments (minimum non-cancellable payments within 1 year, 1 to 5 years, over 5 years, and the total with its date), capital commitments, guarantees, take-or-pay purchase commitments',
+  E7: 'borrowings note: each lender (banks, individuals, related parties), amount, interest rate, due date, security; dividends declared; resolutions of the shareholder meetings (private placement, dividend, issue). A figure for each loan: label "Vay <lender>", amount in tỷ đồng, and a separate figure in % for its rate, due date in "summary"',
+  D4: 'total borrowings, short-term borrowings and the part due within 12 months, equity, interest expense, profit before tax and interest',
+  D5: 'the receivables note listing large customers, and revenue from related parties; say it is a share of receivables, not of revenue',
+  D6: 'related-party note: purchases from each supplier or group (name, amount, the year and the year to date of the newest quarter) and the cost-of-materials total as denominator',
+  D8: 'the note on financial risk management and derivative instruments: exchange-rate, interest-rate and commodity exposure and whether the company hedges; a statement that it uses no derivative instrument is a fact, status "sourced"',
+};
+
+/**
+ * Lượt đọc lại báo cáo tài chính đã mở: các yếu tố cùng một tài liệu (phần 3 của tài liệu phương pháp) được đọc một lần.
+ * `urls` là các tệp lượt công ty đã trích; `latest` là quý mới nhất đã công bố mà C6 phải có.
+ */
+export function notesPrompt(now: Date, host: string, urls: readonly string[], ids: readonly ElementId[], latest: string, lean = false): string {
+  const asked = ids.filter((id) => NOTES_ASKS[id]);
+  return `${rules(now, lean)}
+
+SECTION: read the financial statements of ${host} again, once, and fill every element below from them.
+${urls.length ? `Statements already opened for this company (open them again, then read the notes): ${urls.slice(0, 6).join(' ; ')}` : 'No statement was opened yet: find the newest consolidated statements on the company investor page or on HOSE/HNX.'}
+- The newest quarter published is ${latest}. For C6 find the consolidated statements of that quarter (company investor page, HOSE or HNX filings) when they are not in the files above; its figures carry period "${latest}"; a year-to-date figure says "lũy kế" in its label.
+- Cite the file and the page where each figure sits ("#page=N", "page"); a figure must be on the page you cite. If the notes are a scanned image with no text, say "bản quét" in "summary".
+- If an element is not in these documents, answer status "missing" and write in "summary": "Đã đọc <name of the note> của <title of the document>, không có". Never write the general "chưa tìm được nguồn" for an element whose note you can open.
+- Money in tỷ đồng (1 tỷ = 1.000.000.000 đồng; 1 triệu đồng = 0,001 tỷ), keep decimals.
+Per element:
+${asked.map((id) => `- ${id} ${ELEMENT_BRIEFS[id].name}: ${NOTES_ASKS[id]}`).join(String.fromCharCode(10))}`;
 }
 
 /** Tóm tắt gọn các dòng đã có để đưa vào lượt tổng hợp. */
@@ -199,6 +230,17 @@ const REJECT_HINTS: Readonly<Record<RejectRule, string>> = {
   unknown_with_figure: 'E1 or E2 has figures in FINDINGS: every option needs a real verdict ("ok" or "exceeds") on that constraint, with the figure quoted in the note, not "unknown" (except an option that needs a plant, equipment or a purchase whose cost is not in FINDINGS: "unknown" with the E1 ceiling in the note)',
   kinds_skipped: 'list all 9 kinds in "kindsConsidered", each with a line',
   absent: 'the item was missing from the reply; return it',
+  page: 'a figure must be on the page you cite, or the URL carried a temporary token that expires; cite the page where the figure is printed, with a stable URL',
+  source_period: 'a figure for a quarter or month needs a source published after the end of that period; use the newest document',
+  latest: 'a newer period exists than the one given (a newer quarter of the statements, a newer month of an index); give the newest',
+  scope: 'say whether a revenue figure is gross (doanh thu) or net of deductions (doanh thu thuần) and compare like with like',
+  unit: 'the unit does not match the figure on the page (tỷ đồng, triệu đồng, tấn, %); copy the unit as the page prints it',
+  own_scale: 'the stake of a kept direction must be in the figures of this company, not a whole-economy figure',
+  consistent: 'two elements gave different values for the same thing (for example the number of stores); give one value or say why they differ',
+  after_period: 'an amount approved after the balance date (a dividend, a buyback) must be subtracted from the cash and named with its source',
+  sourced_or_asked: 'a number in the summary must be a figure in "figures" with a source, or the owner is asked',
+  same_doc: 'a statement already opened for another element holds this element too; read it there',
+  owner_call: 'a choice that belongs to the owner must be asked, not decided by the model',
   call_failed: 'the whole call failed or timed out, so no element of this slice was read (logged only; the dossier shows the element as missing with a reason)',
 };
 

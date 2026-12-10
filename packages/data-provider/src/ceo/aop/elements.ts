@@ -102,6 +102,6 @@ export const SECTION_ELEMENTS: Readonly<Record<ResearchRetryGroup, readonly Elem
   industry: elementsOfGroup('B').filter((id) => !['B11', 'B14', 'B15', 'B18'].includes(id)),
   // F2 (sứ mệnh) và F12 (tin mua bán) đọc cùng trang với nhóm C: báo cáo thường niên, trang giới thiệu, tin gần đây.
   company: [...elementsOfGroup('C'), 'F2', 'F12'],
-  regulation: ['B14', 'B15', 'B18', 'A15', 'A16', 'G4', 'D6', 'D8', 'E1', 'E2', 'E3', 'E4', 'E5', 'E7', 'E8'],
+  regulation: ['B14', 'B15', 'B18', 'A15', 'A16', 'G4', 'D4', 'D5', 'D6', 'D8', 'E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'E7', 'E8'],
   synthesis: ['F1', 'F4', 'G5', 'G7', 'D1', 'B11'],
 };

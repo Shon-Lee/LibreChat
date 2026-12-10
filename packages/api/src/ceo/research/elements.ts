@@ -131,8 +131,8 @@ export const SECTION_SLICES: Readonly<Record<SectionKey, readonly (readonly Elem
     ['C7', 'C9', 'C10', 'F2'],
     ['C11', 'C12', 'C13', 'F12'],
   ],
-  // Thuyết minh báo cáo tài chính (D6, D8, E1, E7, E8) tách khỏi phần công suất, nhân sự, giấy phép, mùa vụ (E2 đến E5).
-  regulation: [['B14', 'B15', 'B18', 'A15', 'A16'], ['G4'], ['D6', 'D8', 'E1', 'E7', 'E8'], ['E2', 'E3', 'E4', 'E5']],
+  // Thuyết minh báo cáo tài chính (D4, D6, D8, E1, E7; D5, E6, E8) tách khỏi phần công suất, giấy phép, mùa vụ (E2, E4, E5).
+  regulation: [['B14', 'B15', 'B18', 'A15', 'A16'], ['G4'], ['D4', 'D6', 'D8', 'E1', 'E7'], ['D5', 'E6', 'E8', 'E3'], ['E2', 'E4', 'E5']],
   // Hai lát chạy song song: phần nặng chữ (hướng đi, tầm nhìn) và phần nhẹ (nguyên tắc, điểm xem lại, mục tiêu, so đối thủ).
   synthesis: [['F4', 'F1'], ['G5', 'G7', 'D1', 'B11']],
 };
