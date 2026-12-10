@@ -120,3 +120,46 @@ describe('starter by archetype', () => {
     expect(aop.adapterFor(company).vocabulary.outputUnit).toBe('tấn');
   });
 });
+
+describe('sheet 7 export', () => {
+  const company = buildStarterForArchetype('trade_retail', 'Gai Thành', 'agri_trade');
+  const result = aop.evaluateCompany(company, { scenarioId: 'base' });
+  const given = (value: number, unit: string): aop.FactEntry => ({
+    label: '',
+    value,
+    unit,
+    source: 'Anh/chị nhập',
+  });
+  const thresholdRows = (csv: string) =>
+    csv
+      .split('\n')
+      .filter((line) => company.thresholds.some((t) => line.startsWith(`"${t.label}"`)));
+
+  it('gives no verdict and names the estimated figures while a money fact is estimated', () => {
+    const intake = aop.createInitialIntakeV2State(company);
+    intake.facts.revenue = { ...given(20, 'tỷ'), source: aop.INDUSTRY_ESTIMATE_SOURCE };
+    intake.facts.grossMargin = given(12, '%');
+    const csv = buildSheetDelimited(7, company, result, ',', intake);
+    const rows = thresholdRows(csv);
+    expect(rows).toHaveLength(company.thresholds.length);
+    expect(
+      rows.every((r) => r.includes('"Chưa đủ số để kết luận","ngưỡng gợi ý theo ngành"')),
+    ).toBe(true);
+    expect(csv).toContain('Mốc do ai đặt');
+    expect(csv).toContain('Chưa đủ số để kết luận: đang ước doanh thu năm trước');
+    expect(csv).not.toMatch(/Đạt ngưỡng|Vi phạm ngưỡng|"An toàn"|"Cảnh báo"/);
+  });
+
+  it('gives the verdict on given numbers and credits the limit the owner set', () => {
+    const intake = aop.createInitialIntakeV2State(company);
+    intake.facts.revenue = given(20, 'tỷ');
+    intake.facts.grossMargin = given(12, '%');
+    intake.ownerThresholdIds = [company.thresholds[0].id];
+    const rows = thresholdRows(buildSheetDelimited(7, company, result, ',', intake));
+    company.thresholds.forEach((t, i) => {
+      const passes = result.get(`thr.${t.id}.ok`) === 1;
+      expect(rows[i]).toContain(passes ? '"An toàn"' : '"Cảnh báo"');
+      expect(rows[i]).toContain(i === 0 ? 'ngưỡng anh/chị đặt' : 'ngưỡng gợi ý theo ngành');
+    });
+  });
+});

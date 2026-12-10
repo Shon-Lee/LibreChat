@@ -1,5 +1,13 @@
 import { aop } from 'librechat-data-provider';
 import type { CeoCompany } from 'librechat-data-provider';
+import {
+  THRESHOLD_ORIGIN_LABEL,
+  THRESHOLD_VERDICT_LABEL,
+  guessedMoneyFacts,
+  joinFactNames,
+  thresholdOrigin,
+  thresholdVerdict,
+} from './evidence';
 
 export type ArchetypeId = aop.ArchetypeId;
 export type CompanyT = aop.CompanyT;
@@ -662,8 +670,17 @@ export const CASH_ROW_LABELS: Record<string, string> = {
   'capex.oneOff': 'Chi mua sắm tài sản lớn (một lần)',
 };
 
+/** What the threshold sheet reads from the studio: which figures are estimates, whose limits these are. */
+export type ThresholdIntake = Pick<aop.IntakeV2SessionState, 'facts' | 'ownerThresholdIds'>;
+
 /** Xuất bảng tính từ dữ liệu có kiểu của đồ thị cho đúng bảng đang xem (1 đến 7), tuyệt đối không đọc innerText của DOM. */
-export function buildSheetDelimited(sheetIndex: number, company: CompanyT, result: CompanyResult, sep: '\t' | ','): string {
+export function buildSheetDelimited(
+  sheetIndex: number,
+  company: CompanyT,
+  result: CompanyResult,
+  sep: '\t' | ',',
+  intake: ThresholdIntake = aop.createInitialIntakeV2State(company),
+): string {
   const quote = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
   const row = (cells: Array<string | number>) => cells.map(quote).join(sep);
   const pctNum = (ratio: number) => Math.round(ratio * 1000) / 10;
@@ -972,7 +989,17 @@ export function buildSheetDelimited(sheetIndex: number, company: CompanyT, resul
       );
     }
     lines.push(row(['', '', '', '', '', '', '', '', '']));
-    lines.push(row([`${company.thresholds.length} ngưỡng an toàn của doanh nghiệp`, 'Điều kiện', 'Mốc giới hạn', 'Giá trị hiện tại', 'Đơn vị', 'Trạng thái']));
+    lines.push(
+      row([
+        `${company.thresholds.length} ngưỡng an toàn của doanh nghiệp`,
+        'Điều kiện',
+        'Mốc giới hạn',
+        'Giá trị hiện tại',
+        'Đơn vị',
+        'Trạng thái',
+        'Mốc do ai đặt',
+      ]),
+    );
     for (const thr of company.thresholds) {
       const isPct = thr.unit === '%' || thr.unit === 'ratio';
       const curVal = result.get(`thr.${thr.id}.value`);
@@ -984,9 +1011,14 @@ export function buildSheetDelimited(sheetIndex: number, company: CompanyT, resul
           isPct ? pctNum(thr.limit) : thr.limit,
           isPct ? pctNum(curVal) : exportMetricVal(curVal, thr.unit),
           isPct ? '%' : humanUnit(thr.unit),
-          ok ? 'Đạt ngưỡng' : 'Vi phạm ngưỡng',
+          THRESHOLD_VERDICT_LABEL[thresholdVerdict(ok, intake.facts)],
+          THRESHOLD_ORIGIN_LABEL[thresholdOrigin(intake, thr.id)],
         ]),
       );
+    }
+    const guessed = guessedMoneyFacts(intake.facts);
+    if (guessed.length > 0) {
+      lines.push(row([`Chưa đủ số để kết luận: đang ước ${joinFactNames(guessed)}`]));
     }
   }
   return '\uFEFF' + lines.join('\n');

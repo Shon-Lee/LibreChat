@@ -364,6 +364,7 @@ export default function SheetView({ standaloneSheet }: { standaloneSheet?: AopSh
     setExpandMonth,
     updateThresholdLimit,
     inspectNode,
+    intakeV2,
   } = useAopGraph();
 
   const viewSheet = standaloneSheet ?? activeSheet;
@@ -380,7 +381,7 @@ export default function SheetView({ standaloneSheet }: { standaloneSheet?: AopSh
 
   const handleExport = (ext: 'tsv' | 'csv') => {
     const sep = ext === 'tsv' ? '\t' : ',';
-    const content = buildSheetDelimited(viewSheet, company, result, sep);
+    const content = buildSheetDelimited(viewSheet, company, result, sep, intakeV2);
     const mime =
       ext === 'tsv' ? 'text/tab-separated-values;charset=utf-8' : 'text/csv;charset=utf-8';
     triggerTextDownload(
