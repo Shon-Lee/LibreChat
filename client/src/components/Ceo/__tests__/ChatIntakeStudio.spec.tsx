@@ -364,4 +364,109 @@ describe('CEO OS Chat-First Intake v2 & 11 Standalone Artifacts Studio (Client)'
       );
     });
   });
+
+  describe('corrections and questions typed in chat', () => {
+    const COMPOSER = 'Dán website, gửi file, hoặc kể về công ty anh/chị';
+    const SAVE = 'Lưu mô tả và hỏi tiếp phần số liệu';
+    const STUDIO_INPUT = 'Nhắn quân sư chỉnh số liệu hoặc hỏi dò mục tiêu';
+    const P03_STORY =
+      'SBS HOUSE ở Đà Nẵng, thiết kế và xây nhà trọn gói, làm nội thất cho gia đình và nhà đầu tư. Có khoảng 130 nhân sự, làm công trình ở nhiều tỉnh.';
+    const P07_FIRST =
+      'Cơ khí Minh Hùng ở Hải Phòng, gia công chi tiết máy, đồ gá và kết cấu thép cho nhà máy. Xưởng khoảng 30 người.';
+    const P08_FIRST =
+      'Công ty tôi phân phối hàng tiêu dùng cho các cửa hàng ở TP HCM và huyện lân cận, có đội xe giao hàng riêng.';
+    const P08_FIX =
+      'Phân phối mì gói, nước giải khát, bánh kẹo và đồ gia dụng cho tạp hóa, cửa hàng nhỏ và quán ăn ở TP HCM, có đội xe giao hàng riêng.';
+
+    function sendFrontDoor(text: string) {
+      const composer = screen.getByLabelText(COMPOSER);
+      fireEvent.change(composer, { target: { value: text } });
+      fireEvent.keyDown(composer, { key: 'Enter' });
+    }
+
+    function typeInStudio(text: string) {
+      const input = screen.getByLabelText(STUDIO_INPUT);
+      fireEvent.change(input, { target: { value: text } });
+      fireEvent.submit(input.closest('form') as HTMLFormElement);
+    }
+
+    it('p07: three corrections of name, region and head count typed in the studio chat each get a reply and change the shared profile', async () => {
+      renderIntakeApp();
+      sendFrontDoor(P07_FIRST);
+      await screen.findByLabelText(STUDIO_INPUT);
+
+      typeInStudio('Tên công ty là Cơ khí Minh Hùng, ở Hải Phòng. Khoảng 31 người.');
+      expect(
+        (await screen.findAllByText(/số nhân sự từ 30 người thành 31 người/)).length,
+      ).toBeGreaterThan(0);
+
+      typeInStudio('Sửa lại: xưởng gia công cơ khí ở Hải Phòng, khoảng 32 người.');
+      expect(
+        (await screen.findAllByText(/số nhân sự từ 31 người thành 32 người/)).length,
+      ).toBeGreaterThan(0);
+
+      typeInStudio(P07_FIRST);
+      expect(
+        (await screen.findAllByText(/số nhân sự từ 32 người thành 30 người/)).length,
+      ).toBeGreaterThan(0);
+    });
+
+    it('p08: the corrected description typed in the studio chat changes channel, customers and region together', async () => {
+      renderIntakeApp();
+      sendFrontDoor(P08_FIRST);
+      await screen.findByLabelText(STUDIO_INPUT);
+
+      typeInStudio(P08_FIX);
+      const replies = await screen.findAllByText(/nhóm khách/);
+      expect(replies.length).toBeGreaterThan(0);
+      expect(replies[0]).toHaveTextContent(/kênh bán/);
+      expect(replies[0]).toHaveTextContent(/tạp hóa/i);
+      expect(replies[0]).toHaveTextContent(/TP HCM/);
+    });
+
+    it('p03: a head count told in the first story is kept and shown as the owner said it, never asked again', async () => {
+      renderIntakeApp();
+      sendFrontDoor(P03_STORY);
+      await screen.findByLabelText(STUDIO_INPUT);
+      expect(screen.queryByText(/Mục đang hỏi: Tổng nhân sự hiện tại/)).not.toBeInTheDocument();
+
+      typeInStudio('Các số này lấy ở đâu?');
+      const sources = await screen.findAllByText(/Nguồn từng số hiện có/);
+      expect(sources[0]).toHaveTextContent(/nhân sự hiện tại: anh\/chị đã nói/);
+    });
+
+    it('a figure typed after the summary, like cash on hand, applies at once and says what changed', async () => {
+      renderIntakeApp();
+      sendFrontDoor('minhhung.vn');
+      fireEvent.click(await screen.findByRole('button', { name: SAVE }));
+      await screen.findByText(/Mục đang hỏi/);
+      const dock = document.querySelector('form input, form textarea') as HTMLInputElement;
+      fireEvent.change(dock, { target: { value: 'Tiền mặt hiện có khoảng 3,5 tỷ' } });
+      fireEvent.submit(dock.closest('form') as HTMLFormElement);
+      await waitFor(() => {
+        expect(screen.getByRole('status')).toHaveTextContent(/tiền mặt thành 3,5 tỷ/);
+      });
+      const cashRow = document.querySelector('[data-fact-key="cash"]') as HTMLElement;
+      expect(cashRow).toHaveTextContent(/3,5 tỷ/);
+    });
+
+    it('studio chat: a correction replies at once, and a why or where-from question gets the components and sources', async () => {
+      renderIntakeApp();
+      sendFrontDoor(P07_FIRST);
+      await screen.findByLabelText(STUDIO_INPUT);
+
+      typeInStudio('Xưởng có 31 người');
+      expect(
+        await screen.findByText(/Đã đổi số nhân sự (từ .+ )?thành 31 người/),
+      ).toBeInTheDocument();
+
+      typeInStudio('Khấu hao và lãi vay lấy từ đâu ra?');
+      expect(await screen.findByText(/gồm khấu hao tài sản hiện có/)).toBeInTheDocument();
+      expect(screen.getByText(/dư nợ vay/)).toBeInTheDocument();
+
+      typeInStudio('Thời tiết Hà Nội cuối tuần thế nào?');
+      expect(await screen.findByText(/Tôi chưa hiểu câu hỏi này/)).toBeInTheDocument();
+      expect(screen.queryByText(/Theo đúng bộ số đang mở/)).not.toBeInTheDocument();
+    });
+  });
 });

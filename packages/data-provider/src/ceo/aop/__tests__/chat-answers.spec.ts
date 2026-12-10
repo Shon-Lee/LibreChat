@@ -126,6 +126,21 @@ describe('mục 1: lời sửa được nhớ và áp dụng (parseCorrection)',
     expect(r.reply).toMatch(/kênh bán/);
   });
 
+  it('p08: cùng đoạn mô tả gõ trong khung chat của studio (không cần chữ "sửa lại") cũng đổi kênh bán, nhóm khách và vùng', () => {
+    const first = stateFrom(P08_FIRST);
+    const r = aop.parseCorrection(P08_FIX, first);
+    expect(r.changes.map((c) => c.field)).toEqual(expect.arrayContaining(['customers', 'channels']));
+    expect(r.profile.customers.toLowerCase()).toContain('tạp hóa');
+    expect(r.profile.location).toBe('TP HCM');
+    expect(aop.parseCorrection('Bán hàng cho khách lẻ thì tuần này chị nên làm gì?', first).changes).toHaveLength(0);
+  });
+
+  it('p03: "Có khoảng 130 nhân sự," trong lời kể đầu tiên được đọc thành 130 người, không để app tự ước', () => {
+    const told = stateFrom(P03_STORY);
+    expect(told.facts.staff).toMatchObject({ value: 130 });
+    expect(told.facts.staff.source).not.toMatch(/Ước/);
+  });
+
   it('nhận tiền mặt, công nợ, chi mỗi tháng và doanh thu gõ ở bất kỳ bước nào', () => {
     const base = stateFrom(P08_FIRST);
     const money = aop.parseCorrection('Doanh thu năm là 85 tỷ, tiền mặt 3,5 tỷ, chi cố định mỗi tháng 80 triệu', base);

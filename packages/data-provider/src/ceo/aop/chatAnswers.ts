@@ -494,7 +494,12 @@ export function parseCorrection(
     profile.location = location;
   }
 
-  const describing = new RegExp(VERBS, 'iu').test(body) && (whole || cued || /(ngành|lĩnh vực|làm|chuyển)/iu.test(body));
+  const statesBusiness =
+    !/\?\s*$/u.test(body) &&
+    new RegExp(String.raw`^\s*(?:(?:công ty|xưởng|bên|chúng)\s*(?:tôi|em|mình|ta)?\s*)?${VERBS}\s+\S+.*\scho\s`, 'iu').test(body);
+  const describing =
+    new RegExp(VERBS, 'iu').test(body) &&
+    (whole || cued || statesBusiness || (!/\?\s*$|làm gì/iu.test(body) && /(ngành|lĩnh vực|làm|chuyển)/iu.test(body)));
   const customers = extractCustomers(body, describing);
   if (customers && customers !== profile.customers.trim()) {
     changes.push({ field: 'customers', label: FIELD_LABEL.customers, before: shown(profile.customers), after: customers });

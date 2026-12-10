@@ -779,7 +779,9 @@ export function inferIntakeFromFreeText(cleanedRaw: string): {
     facts.name = { label: 'Tên doanh nghiệp', value: compName, unit: '', source: 'Từ lời kể' };
   }
 
-  const staffMatch = /(\d+(?:[.,]\d+)?)\s*(?:nhân viên|nhân sự|người|công nhân)\b/i.exec(cleaned);
+  const staffMatch = /(\d+(?:[.,]\d+)?)\s*(?:nhân viên|nhân sự|người|công nhân)(?![\p{L}])/iu.exec(
+    cleaned,
+  );
   if (staffMatch) {
     const n = parseVietnameseNumber(staffMatch[1]);
     if (n !== null) {
