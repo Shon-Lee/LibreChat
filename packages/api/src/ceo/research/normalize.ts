@@ -1,10 +1,14 @@
 import { aop } from 'librechat-data-provider';
+import { checkSourcePeriods, expiringUrl } from './sources';
 import { parseJsonReply } from '../ai/client';
 import { DEFAULT_AFFECTS } from './elements';
 
 type ElementId = aop.ElementId;
 
 const NO_SOURCE_NOTE = 'Chưa tìm được nguồn công khai kiểm chứng được cho mục này.';
+const EXPIRING_NOTE = 'Nguồn tìm được nằm ở địa chỉ có mã truy cập tạm, sẽ hết hạn nên không kiểm chứng lại được; chưa có nguồn bền cho mục này.';
+const PERIOD_NOTE = (dropped: readonly aop.DossierFigure[]): string =>
+  `Bỏ số kỳ ${[...new Set(dropped.map((f) => f.period))].join(', ')} vì nguồn trích ra đời trước kỳ đó (${dropped.map((f) => f.label).slice(0, 3).join('; ')}).`;
 const DATE = /^\d{4}(-\d{2}(-\d{2})?)?$/;
 
 const asRecord = (v: unknown): Record<string, unknown> | null =>
@@ -65,7 +69,7 @@ function cleanSources(raw: unknown, observed: ObservedUrls): aop.DossierSource[]
   for (const entry of raw) {
     const r = asRecord(entry);
     const url = asString(r?.url, 2000);
-    if (!r || !url || !observed.has(url)) continue;
+    if (!r || !url || !observed.has(url) || expiringUrl(url)) continue;
     let cleaned: { url: string; page?: number };
     try {
       cleaned = cleanUrl(url);
@@ -351,6 +355,7 @@ export function normalizeSection(rawText: string, options: NormalizeOptions): No
     const entrySources = entries.flatMap((e) => ('sources' in e && e.sources ? e.sources : []));
     const sources = rankSources(cleanSources(r.sources, options.observed), options.host);
     for (const s of entrySources) if (!sources.some((x) => x.url === s.url)) sources.push(s);
+    const expired = Array.isArray(r.sources) && r.sources.some((x) => typeof asRecord(x)?.url === 'string' && expiringUrl(String(asRecord(x)?.url)));
     const basis = Array.isArray(r.basis) ? r.basis.map((b) => asString(b, 2000)).filter((b): b is string => Boolean(b)).slice(0, 20) : [];
     const asOf = asString(r.asOf, 32);
     const base = { elementId: id, summary: summary ?? NO_SOURCE_NOTE } as const;
@@ -358,8 +363,8 @@ export function normalizeSection(rawText: string, options: NormalizeOptions): No
     if (status === 'sourced' && sources.length === 0) {
       // Tự nhận có nguồn mà không đối chiếu được: không giữ lại chữ hay số nào của dòng đó.
       stats.downgraded += 1;
-      rejected.push({ elementId: id, rule: 'no_source' });
-      item = { ...base, status: 'missing', summary: NO_SOURCE_NOTE };
+      rejected.push({ elementId: id, rule: expired ? 'page' : 'no_source' });
+      item = { ...base, status: 'missing', summary: expired ? EXPIRING_NOTE : NO_SOURCE_NOTE };
     } else if (status === 'inferred' && basis.length === 0) {
       stats.downgraded += 1;
       rejected.push({ elementId: id, rule: 'no_basis' });
@@ -367,16 +372,20 @@ export function normalizeSection(rawText: string, options: NormalizeOptions): No
     } else if (status === 'missing') {
       item = { ...base, status: 'missing' };
     } else {
-      const figures = sources.length ? cleanFigures(r.figures) : [];
+      const checked = checkSourcePeriods(sources.length ? cleanFigures(r.figures) : [], sources);
+      const figures = checked.kept;
+      if (checked.dropped.length) rejected.push({ elementId: id, rule: 'source_period' });
       const affects = Array.isArray(r.affects)
         ? [...new Set(r.affects.filter((a): a is aop.AffectsLine => (aop.AFFECTS_LINES as readonly string[]).includes(String(a))))]
         : [];
       const fallbackAffects = DEFAULT_AFFECTS[id];
       const aged = status === 'sourced' && isStale(asOf, sources, id, now);
       if (aged) stats.aged += 1;
+      const aging = aged ? agedFields(summary ?? NO_SOURCE_NOTE, sources, asOf, now) : { status, summary: summary ?? NO_SOURCE_NOTE };
       item = {
         ...base,
-        ...(aged ? agedFields(summary ?? NO_SOURCE_NOTE, sources, asOf, now) : { status }),
+        ...aging,
+        ...(checked.dropped.length ? { summary: `${PERIOD_NOTE(checked.dropped)} ${aging.summary}`.slice(0, 1200) } : {}),
         ...(figures.length ? { figures } : {}),
         ...(sources.length ? { sources } : {}),
         ...(status === 'inferred' ? { basis } : {}),

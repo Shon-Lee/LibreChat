@@ -69,6 +69,7 @@ import { CeoAdvisorError } from './advisor/types';
 import { formatMoney } from './advisor/numbers';
 import { readSiteSeed } from './research/seed';
 import { fetchProbe } from './research/verify';
+import { fetchPages } from './research/pages';
 import { applyFlowsPatch } from './flows';
 import { getCeoMcpManifest } from './mcp';
 
@@ -1852,6 +1853,7 @@ export function createCeoHandlers(
         }
         const research: ResearchDeps = {
           verifyUrl: fetchProbe(),
+          readPages: fetchPages(),
           ...deps.research,
           readSite: (url) => readSiteSeed(url, { ai: deps.ai, siteCache: deps.siteCache }),
         };

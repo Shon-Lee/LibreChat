@@ -5,6 +5,7 @@ import type { ResearchClient, ResearchProgress } from './client';
 import type { ResearchTuning } from './tuning';
 import type { SelfIdentity } from './compete';
 import type { SectionKey } from './elements';
+import type { PageReader } from './sources';
 import type { UrlProbe } from './verify';
 import { SECTION_LABELS, companyPrompt, digestItems, industryPrompt, macroPrompt, notesPrompt, regulationPrompt, rejectionNote, synthesisPrompt, ownerDigest } from './prompts';
 import { LATEST_NOTE, hasLatest, latestQuarter, mergeNotes, notesTargets, settleSameDoc, statementUrls } from './notes';
@@ -16,6 +17,7 @@ import { competitorCount, withoutSelf } from './compete';
 import { buildOpenQuestions } from './questions';
 import { CeoAiError } from '../ai/types';
 import { verifyCited } from './verify';
+import { pagedItems } from './sources';
 import { slicesFor } from './tuning';
 
 export const WEEK_MS: number = 7 * 24 * 3_600_000;
@@ -44,6 +46,8 @@ export interface ResearchDeps {
   readSite?: (url: string) => Promise<SiteSeed | null>;
   /** Dò một địa chỉ mô hình nêu mà lượt tìm không báo đã mở; vắng thì chỉ nhận địa chỉ đã thấy. */
   verifyUrl?: UrlProbe;
+  /** Mở tệp nguồn thành chữ từng trang để kiểm số có đúng trang trích (`page`); vắng thì không kiểm. */
+  readPages?: PageReader;
   now?: () => Date;
   newId?: () => string;
   callTimeoutMs?: number;
@@ -275,6 +279,7 @@ export async function executeJob(deps: ResearchDeps, job: ResearchJob, emit: Res
     const rest = (['industry', 'company', 'regulation'] as const).map((key) => runSection(deps, state, key, now(), step, land));
     await Promise.all([macro, ...rest]);
     await readNotes(deps, state, now(), land, step);
+    await checkPageFigures(deps, state, land, step);
 
     // Tên công ty chỉ biết chắc sau lượt tìm công ty: đối chiếu lại đối thủ B10 lần cuối trước khi tổng hợp.
     const who = selfOf(state);
@@ -365,6 +370,19 @@ async function moreCompetitors(
  * Một lần đọc lại báo cáo tài chính hợp nhất và thuyết minh mà lượt công ty đã mở (`same_doc`), cho công ty niêm yết: C5, C6 (quý mới nhất, `latest`),
  * E1, E6, E7, D4, D5, D6, D8 được điền từ cùng tài liệu. Yếu tố vẫn vắng thì hoặc có câu "đã đọc <mục>, không có", hoặc được ghi là chưa đọc được để thử lại.
  */
+/** `page`: mỗi số có dẫn trang phải có trên trang đó; sửa trang liền kề, bỏ số không thấy ở đâu trong tệp, bản quét thì ghi chú. */
+async function checkPageFigures(deps: ResearchDeps, state: RunState, land: (items: readonly aop.DossierItem[]) => Promise<void>, step: StepFn): Promise<void> {
+  if (!deps.readPages || state.deadline - Date.now() < MIN_RETRY_MS) return;
+  try {
+    await step('Đang đối chiếu số với trang đã trích');
+    const paged = await pagedItems(state.job.items, deps.readPages);
+    for (const id of paged.dropped) console.error(JSON.stringify({ level: 'warn', msg: 'research item rejected', section: 'company', elementId: id, rule: 'page', attempt: 1 }));
+    if (paged.items.length) await land(paged.items);
+  } catch (error) {
+    console.error(JSON.stringify({ level: 'warn', msg: 'research page check failed', name: error instanceof Error ? error.name : 'unknown' }));
+  }
+}
+
 async function readNotes(deps: ResearchDeps, state: RunState, at: Date, land: (items: readonly aop.DossierItem[]) => Promise<void>, step: StepFn): Promise<void> {
   const { job } = state;
   if (!deps.client || !isListedCompany(state.company ?? job.companyMeta, job.items)) return;

@@ -95,3 +95,20 @@ describe('the statements pass in a run', () => {
     expect(map.get('D8')?.summary).toContain('chưa lấy được');
   });
 });
+
+describe('the page check in a run (rule page)', () => {
+  it('moves the dividend to the page that prints it, drops the figure printed nowhere, and keeps what is on its page', async () => {
+    const filler = 'Công ty cổ phần báo cáo tài chính hợp nhất cho kỳ kế toán kết thúc ngày 30 tháng 9 năm 2026 đơn vị tính tỷ đồng thuyết minh 1.111 2.222 3.333';
+    const pages = Array.from({ length: 22 }, (_, i) => `${filler} trang ${i + 1}${i === 3 ? ' doanh thu thuần 1.500' : ''}${i === 20 ? ' tạm ứng cổ tức đợt 1/2026 532,1' : ''}`);
+    const readPages = async (url: string) => (url === Q3 ? ({ kind: 'text', pages: pages.length, read: async (n: number) => pages[n - 1] ?? '' } as const) : null);
+    const events: ResearchEvent[] = [];
+    await startResearch({ client: client(), store: createMemoryResearchStore(), newId: () => 'job2', callTimeoutMs: 5_000, totalBudgetMs: 60_000, now: () => new Date('2026-12-11T00:00:00Z'), readPages }, { userId: 'u', companyId: 'c' }, { url: 'https://example.vn' }, (e) => events.push(e));
+    const last = events.at(-1);
+    if (last?.type !== 'done') throw new Error(`not done: ${last?.type}`);
+    const map = aop.dossierItemMap(last.dossier);
+    expect(map.get('C6')?.sources?.some((s) => s.page === 4)).toBe(true);
+    expect(map.get('E7')?.sources?.find((s) => s.url.startsWith(Q3))?.page).toBe(21);
+    expect(map.get('D6')?.figures ?? []).toEqual([]);
+    expect(map.get('D6')?.summary).toContain('Bỏ số không thấy trên trang đã trích');
+  });
+});
