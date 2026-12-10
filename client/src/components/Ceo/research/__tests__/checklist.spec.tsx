@@ -45,6 +45,14 @@ describe('the step checklist', () => {
     expect(new Set(all).size).toBe(all.length);
   });
 
+  it('takes its elements from the server sections, counting A15 and A16 under the macro step', () => {
+    const server = new Set(Object.values(aop.SECTION_ELEMENTS).flat());
+    expect(new Set(STEPS.flatMap((s) => STEP_ELEMENTS[s]))).toEqual(server);
+    expect(STEP_ELEMENTS.macro).toContain('A15');
+    expect(STEP_ELEMENTS.regulation).not.toContain('A15');
+    expect(STEP_ELEMENTS.regulation).toContain('E1');
+  });
+
   it('reads the steps in order from labels alone: waiting, working, done with a count', () => {
     const rec = fold([
       { type: 'step', label: LABELS.macro },

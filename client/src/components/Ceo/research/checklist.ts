@@ -15,21 +15,30 @@ export const STEP_NAMES: Readonly<Record<Step, string>> = {
   synthesis: 'Tổng hợp chiến lược',
 };
 
-const range = (letter: aop.ElementGroupLetter): aop.ElementId[] => aop.elementsOfGroup(letter);
-const REGULATION_B: aop.ElementId[] = ['B14', 'B15', 'B18'];
-
 /**
- * The elements each step looks for, as the research server splits them (its `SECTION_ELEMENTS`).
- * An element two steps touch counts once, under the first; the site read lands none of its own.
+ * The elements each step looks for, from the research server's own `SECTION_ELEMENTS`. An element two
+ * steps touch (A15 and A16, which the regulation step adds to) counts once, under the first; the site
+ * read lands none of its own.
  */
-export const STEP_ELEMENTS: Readonly<Record<Step, readonly aop.ElementId[]>> = {
-  site: [],
-  macro: range('A'),
-  industry: range('B').filter((id) => id !== 'B11' && !REGULATION_B.includes(id)),
-  company: [...range('C'), 'F2', 'F12'],
-  regulation: [...REGULATION_B, 'G4', 'D6', 'D8', 'E1', 'E2', 'E3', 'E4', 'E5', 'E7', 'E8'],
-  synthesis: ['F1', 'F4', 'G5', 'G7', 'D1', 'B11'],
-};
+function stepElements(): Record<Step, readonly aop.ElementId[]> {
+  const seen = new Set<aop.ElementId>();
+  const firstOnly = (ids: readonly aop.ElementId[]): aop.ElementId[] => {
+    const own = ids.filter((id) => !seen.has(id));
+    own.forEach((id) => seen.add(id));
+    return own;
+  };
+  const from = aop.SECTION_ELEMENTS;
+  return {
+    site: [],
+    macro: firstOnly(from.macro),
+    industry: firstOnly(from.industry),
+    company: firstOnly(from.company),
+    regulation: firstOnly(from.regulation),
+    synthesis: firstOnly(from.synthesis),
+  };
+}
+
+export const STEP_ELEMENTS: Readonly<Record<Step, readonly aop.ElementId[]>> = stepElements();
 
 const STEP_OF_ELEMENT = new Map<aop.ElementId, Step>(
   STEPS.flatMap((step) => STEP_ELEMENTS[step].map((id) => [id, step] as const)),
