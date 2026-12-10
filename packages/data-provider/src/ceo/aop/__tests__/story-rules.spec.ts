@@ -60,6 +60,10 @@ describe('rules reader: monthly sales and role nouns', () => {
     expect(out.facts.revenue.value).toBe(28);
     expect(out.profile.industry).toBe(base.profile.industry);
     expect(out.profile.customers.toLowerCase()).toContain('nhà máy ô tô');
+    const fix = parseCorrection('Sửa lại: xưởng 45 người, năm rồi bán được tầm hai mươi tám tỷ, khách chính là các nhà máy ô tô', state);
+    expect(fix.facts.staff.value).toBe(45);
+    expect(fix.facts.revenue.value).toBe(28);
+    expect(fix.profile.industry).toBe(base.profile.industry);
     expect(parseCorrection('có tám chục người', state).facts.staff.value).toBe(80);
     expect(inferIntakeFromFreeText('xưởng may có tám chục người, doanh thu hai mươi tám tỷ').facts.staff.value).toBe(80);
     expect(parseCorrection('mỗi tháng bán được ba trăm triệu', state).facts.revenue.value).toBeCloseTo(3.6, 3);
