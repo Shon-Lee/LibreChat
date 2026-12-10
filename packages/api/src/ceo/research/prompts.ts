@@ -199,6 +199,7 @@ const REJECT_HINTS: Readonly<Record<RejectRule, string>> = {
   unknown_with_figure: 'E1 or E2 has figures in FINDINGS: every option needs a real verdict ("ok" or "exceeds") on that constraint, with the figure quoted in the note, not "unknown" (except an option that needs a plant, equipment or a purchase whose cost is not in FINDINGS: "unknown" with the E1 ceiling in the note)',
   kinds_skipped: 'list all 9 kinds in "kindsConsidered", each with a line',
   absent: 'the item was missing from the reply; return it',
+  call_failed: 'the whole call failed or timed out, so no element of this slice was read (logged only; the dossier shows the element as missing with a reason)',
 };
 
 /** Nhắc lần thử lại: mục nào bị loại và vì quy tắc nào. Chỉ có mã mục và quy tắc, không có nội dung của lần trước. */

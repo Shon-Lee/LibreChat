@@ -11,8 +11,8 @@ import { MAX_LIVE_STEPS, PROGRESS_GAP_MS, describeProgress } from './progress';
 import { ObservedUrls, mergeAddendum, normalizeSection } from './normalize';
 import { ADDENDUM_ELEMENTS, SECTION_SLICES } from './elements';
 import { competitorCount, withoutSelf } from './compete';
+import { groundSynthesis, liquidityItem } from './synth';
 import { buildOpenQuestions } from './questions';
-import { groundSynthesis } from './synth';
 import { CeoAiError } from '../ai/types';
 import { verifyCited } from './verify';
 import { slicesFor } from './tuning';
@@ -21,11 +21,13 @@ export const WEEK_MS: number = 7 * 24 * 3_600_000;
 const LEASE_MS = 90_000;
 const HEARTBEAT_MS = 20_000;
 const DEFAULT_CALL_MS = 170_000;
+/** Lượt tổng hợp đọc cả hồ sơ rồi viết dài nên có hạn riêng (chủ chấp nhận chờ lâu để có chất lượng); lượt tìm vẫn giữ `DEFAULT_CALL_MS`. */
+export const DEFAULT_SYNTHESIS_MS = 300_000;
 /** Ngân sách cả việc: 15 phút. Chủ chấp nhận chờ lâu để có chất lượng; mỗi lượt gọi vẫn có hạn riêng và chỉ thử lại một lần. */
 export const DEFAULT_TOTAL_MS = 900_000;
 const MIN_RETRY_MS = 25_000;
-/** Thời gian chừa riêng cho lượt tổng hợp: các lượt tìm trước dùng hết ngân sách thì tổng hợp vẫn có một lượt đầy đủ và một lần thử lại. */
-const SYNTHESIS_RESERVE_MS = 330_000;
+/** Thời gian chừa riêng cho lượt tổng hợp: hai bước nối nhau (D1 rồi F4), mỗi bước một lượt tối đa `DEFAULT_SYNTHESIS_MS`; các lượt tìm trước dùng hết ngân sách thì vẫn đủ cho cả hai. */
+const SYNTHESIS_RESERVE_MS = 620_000;
 /** Danh sách đối thủ B10 cần ít nhất ngần này tên khác công ty; thiếu thì chạy thêm một lượt theo công ty. */
 const MIN_COMPETITORS = 3;
 
@@ -44,6 +46,8 @@ export interface ResearchDeps {
   now?: () => Date;
   newId?: () => string;
   callTimeoutMs?: number;
+  /** Hạn riêng của mỗi lượt tổng hợp; vắng thì `DEFAULT_SYNTHESIS_MS` (300 giây). */
+  synthesisTimeoutMs?: number;
   totalBudgetMs?: number;
   /** Núm giảm token: cỡ lát và lời nhắc ngắn. Vắng thì chạy như mặc định. */
   tuning?: ResearchTuning;
@@ -71,7 +75,7 @@ const SECTION_FAILED: Record<SectionKey, string> = {
   industry: 'Chưa đọc được thông tin ngành lần này, thử lại.',
   company: 'Chưa đọc được thông tin công ty lần này, thử lại.',
   regulation: 'Chưa đọc được quy định và rủi ro lần này, thử lại.',
-  synthesis: 'Chưa soạn được tầm nhìn và hướng đi lần này, thử lại.',
+  synthesis: 'Chưa kịp tổng hợp tầm nhìn và hướng đi lần này, bấm chạy lại phần này.',
 };
 const FINANCIALS_FAILED = 'Chưa đọc được báo cáo tài chính lần này, thử lại.';
 const LISTED_LOOKED = 'Đã tìm trong báo cáo thường niên, báo cáo tài chính và trang sở giao dịch chứng khoán nhưng chưa thấy mục này.';
@@ -291,6 +295,15 @@ export async function executeJob(deps: ResearchDeps, job: ResearchJob, emit: Res
       return;
     }
     if (!job.sectionsDone.includes('synthesis')) {
+      // E1 chưa có số tiền mà C6 đã đọc tiền và tiền gửi có kỳ hạn: dựng E1 từ C6 trước khi tổng hợp, để trần tiền tới mọi dòng kiểm E1 của F4.
+      const liquid = liquidityItem(job.items);
+      if (liquid) {
+        await land([liquid]);
+        job.failures = job.failures.flatMap((f) => {
+          const left = f.elementIds?.filter((id) => id !== 'E1');
+          return !f.elementIds || left?.length ? [left ? { ...f, elementIds: left } : f] : [];
+        });
+      }
       const haveBase = job.items.some((i) => i.status !== 'missing' && (i.elementId.startsWith('C') || i.elementId.startsWith('B')));
       if (haveBase) {
         state.deadline = Math.max(state.deadline, Date.now() + SYNTHESIS_RESERVE_MS);
@@ -424,7 +437,9 @@ async function runSection(
   results.forEach((result, at) => {
     const skipId = (id: aop.ElementId): boolean => key === 'regulation' && ADDENDUM_ELEMENTS.includes(id);
     if (!result) {
-      unread.push(...slices[at].filter((id) => !skipId(id)));
+      const lost = slices[at].filter((id) => !skipId(id));
+      unread.push(...lost);
+      for (const id of lost) console.error(JSON.stringify({ level: 'warn', msg: 'research item rejected', section: key, elementId: id, rule: 'call_failed', attempt: 0 }));
       return;
     }
     if (key === 'company') Object.assign(meta, { ...parseCompanyMeta(result.extra), ...meta });
@@ -550,8 +565,8 @@ async function attempt(
       digest = [digestItems(known), ownerDigest(owner)].filter(Boolean).join('\n\n');
       input = synthesisPrompt(now, job.host, seed, digest, lean, ids);
   }
-  const callMs = deps.callTimeoutMs ?? DEFAULT_CALL_MS;
   const synthesis = key === 'synthesis';
+  const callMs = synthesis ? (deps.synthesisTimeoutMs ?? DEFAULT_SYNTHESIS_MS) : (deps.callTimeoutMs ?? DEFAULT_CALL_MS);
   // Lượt tổng hợp mà F1 hay F4 bị loại: giữ kết quả lần đầu để ghép với lần thử lại, và nếu lần hai hỏng thì vẫn còn phần đã đạt.
   let first: NormalizedSection | null = null;
   let askIds = ids;
@@ -706,10 +721,24 @@ function unreadIds(failures: readonly aop.DossierFailure[]): Set<aop.ElementId> 
   return out;
 }
 
-/** Ráp hồ sơ từ các dòng đã có. Yếu tố chưa đọc được thì để vắng; yếu tố đã tìm mà không thấy thì ghi `missing` rõ ràng. */
+/** Lý do chưa đọc được của từng yếu tố: câu của dòng lỗi nhóm đó; lỗi cũ không ghi yếu tố thì câu chung của cả nhóm. */
+function unreadReasons(failures: readonly aop.DossierFailure[]): Map<aop.ElementId, string> {
+  const out = new Map<aop.ElementId, string>();
+  for (const f of failures) {
+    const ids = f.elementIds ?? (f.group in SECTION_SLICES ? groupIds(f.group as SectionKey) : []);
+    for (const id of ids) out.set(id, f.message);
+  }
+  return out;
+}
+
+/**
+ * Ráp hồ sơ từ các dòng đã có: luôn đủ 87 yếu tố. Yếu tố chưa đọc được (lượt của nhóm lỗi) và chưa có giá trị cũ thì ghi `missing`
+ * kèm lý do để màn hình nói "bấm chạy lại phần này"; dòng lỗi vẫn ghi nhóm và các yếu tố đó. Yếu tố đã tìm mà không thấy cũng ghi `missing`.
+ */
 export function assemble(job: ResearchJob, state: Pick<RunState, 'seed' | 'company'>, now: Date): aop.Dossier {
   const have = new Map(job.items.map((i) => [i.elementId, i]));
   const unread = unreadIds(job.failures);
+  const reasons = unreadReasons(job.failures);
   const listed = isListedCompany(state.company ?? job.companyMeta, job.items);
   const items = aop.ELEMENT_IDS.flatMap((id): aop.DossierItem[] => {
     const hit = have.get(id);
@@ -718,7 +747,7 @@ export function assemble(job: ResearchJob, state: Pick<RunState, 'seed' | 'compa
       if (publicFigure && hit.status === 'missing' && !hit.summary.includes(LISTED_LOOKED)) return [{ ...hit, summary: `${hit.summary} ${LISTED_LOOKED}`.slice(0, 1200) }];
       return [hit];
     }
-    if (unread.has(id)) return [];
+    if (unread.has(id)) return [{ elementId: id, status: 'missing', summary: (reasons.get(id) ?? NOTHING_FOUND).slice(0, 1200) }];
     return [{ elementId: id, status: 'missing', summary: publicFigure ? LISTED_LOOKED : NOTHING_FOUND }];
   });
   const skip = new Set(unread);

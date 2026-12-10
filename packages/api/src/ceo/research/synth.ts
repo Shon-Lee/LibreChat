@@ -285,6 +285,47 @@ export function e1Ceiling(items: readonly aop.DossierItem[]): Ceiling | undefine
   return { total, text: `${fmt(total)} ${unit} (${from}: ${how}${sub}, ${period})`, restricted: restrictedNote };
 }
 
+const ROMAN = ['', 'I', 'II', 'III', 'IV'] as const;
+
+/** Kỳ nói bằng lời: 'Q3/2026' thành "quý III/2026", '09/2026' thành "tháng 9/2026", '2025' thành "năm 2025". */
+function periodWords(period: string): string {
+  const q = /^Q([1-4])\/(\d{4})$/i.exec(period.trim());
+  if (q) return `quý ${ROMAN[Number(q[1])]}/${q[2]}`;
+  const m = /^(\d{1,2})\/(\d{4})$/.exec(period.trim());
+  if (m) return `tháng ${Number(m[1])}/${m[2]}`;
+  return /^\d{4}$/.test(period.trim()) ? `năm ${period.trim()}` : period.trim();
+}
+
+/**
+ * Dòng E1 do code dựng khi E1 chưa có số tiền mà C6 (báo cáo tài chính hợp nhất) đã có tiền và tiền gửi có kỳ hạn theo khóa: một số liệu đã đọc ở
+ * một mục thì mục kia không để "chưa tìm được nguồn". Chỉ kỳ mới nhất, nguồn là nguồn của C6; không có nguồn ở C6 thì không dựng.
+ */
+export function liquidityItem(items: readonly aop.DossierItem[]): aop.DossierItem | undefined {
+  const e1 = items.find((i) => i.elementId === 'E1');
+  const keyedOf = (i: aop.DossierItem | undefined): aop.DossierFigure[] => (i?.figures ?? []).filter((f) => f.value !== undefined && (f.key === 'cash' || f.key === 'term_deposits'));
+  if (keyedOf(e1).length > 0) return undefined;
+  const c6 = items.find((i) => i.elementId === 'C6');
+  const keyed = keyedOf(c6);
+  if (!c6 || c6.status === 'missing' || !c6.sources?.length || keyed.length === 0) return undefined;
+  const latest = Math.max(...keyed.map((f) => periodRank(f.period)));
+  const figures = keyed.filter((f) => periodRank(f.period) === latest);
+  const unit = figures[0].unit;
+  if (figures.some((f) => f.unit !== unit)) return undefined;
+  const cash = figures.find((f) => f.key === 'cash');
+  const deposits = figures.find((f) => f.key === 'term_deposits');
+  const total = figures.reduce((sum, f) => sum + (f.value as number), 0);
+  const parts = [cash && `tiền ${fmt(cash.value as number)}`, deposits && `tiền gửi có kỳ hạn ${fmt(deposits.value as number)}`].filter(Boolean);
+  const how = parts.length > 1 ? `${parts.join(' + ')} = ${fmt(total)} ${unit}` : `${parts[0]} ${unit}`;
+  return {
+    elementId: 'E1',
+    status: 'sourced',
+    summary: `Theo báo cáo hợp nhất ${periodWords(figures[0].period)}: ${how}.`,
+    figures: figures.map((f) => ({ ...f })),
+    sources: c6.sources.map((s) => ({ ...s })),
+    ...(c6.asOf ? { asOf: c6.asOf } : {}),
+  };
+}
+
 /** Ý của ghi chú mô hình viết mà không có số và không nêu trần: lý do chưa có giá. */
 function priceReason(note: string): string {
   const kept = note

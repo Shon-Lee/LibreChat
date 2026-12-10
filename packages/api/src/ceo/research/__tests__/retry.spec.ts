@@ -1,10 +1,12 @@
 import { aop } from 'librechat-data-provider';
 import type { ResearchDeps, ResearchEvent } from '../pipeline';
 import type { ResearchCall, ResearchClient } from '../client';
+import { DEFAULT_SYNTHESIS_MS, startResearch } from '../pipeline';
 import { SECTION_ELEMENTS, SECTION_SLICES } from '../elements';
 import { createMemoryResearchStore } from '../store';
-import { startResearch } from '../pipeline';
+import { CeoAiError } from '../../ai/types';
 import { rejectionNote } from '../prompts';
+import { liquidityItem } from '../synth';
 
 const URL_A = 'https://example.gov.vn/bao-cao-2025.pdf';
 const RULES = ['Các nguyên tắc kiểm được:', ...[1, 2, 3, 4, 5, 6].map((n) => `${n}. Quy tắc ${n}: kiểm một con số hay một văn bản.`)].join('\n');
@@ -210,8 +212,10 @@ describe('synthesis retry when F1 or F4 is rejected', () => {
     const c = client(() => bad);
     const d = await run(deps(c));
     expect(c.calls.filter(isF)).toHaveLength(2);
-    expect(f(d, 'F4')).toBeUndefined();
-    expect(f(d, 'F1')).toBeUndefined();
+    // Dossier luôn đủ 87 dòng: F4 và F1 là `missing` kèm lý do bấm chạy lại, không bịa gì.
+    expect(d.items).toHaveLength(aop.ELEMENT_IDS.length);
+    expect(f(d, 'F4')).toMatchObject({ status: 'missing', summary: expect.stringMatching(/bấm chạy lại phần này/) });
+    expect(f(d, 'F1')).toMatchObject({ status: 'missing', summary: expect.stringMatching(/bấm chạy lại phần này/) });
     const fail = d.failures.find((x) => x.group === 'synthesis');
     expect(fail?.elementIds).toEqual(expect.arrayContaining(['F4', 'F1']));
     // Lát G vẫn vào hồ sơ.
@@ -222,7 +226,7 @@ describe('synthesis retry when F1 or F4 is rejected', () => {
     const c = client((_a, attempt) => (attempt === 1 ? JSON.stringify({ items: [item('F1'), good(direction('Vùng mới', undefined))] }) : new Error('timeout')));
     const d = await run(deps(c));
     expect(f(d, 'F1')?.status).toBe('inferred');
-    expect(f(d, 'F4')).toBeUndefined();
+    expect(f(d, 'F4')?.status).toBe('missing');
     expect(d.failures.find((x) => x.group === 'synthesis')?.elementIds).toEqual(['F4']);
   });
 
@@ -286,5 +290,106 @@ describe('the two synthesis calls keep the same set of items', () => {
     const note = rejectionNote([{ elementId: 'F4', rule: 'missing_option' }]);
     expect(note).toMatch(/- F4: every direction needs all three options/);
     expect(note).not.toMatch(/\d{3}/);
+  });
+});
+
+describe('synthesis timeout', () => {
+  it('synthesis calls get their own 300 s while search calls keep theirs', async () => {
+    expect(DEFAULT_SYNTHESIS_MS).toBe(300_000);
+    const c = client(() => undefined);
+    await run(deps(c, { callTimeoutMs: 170_000, totalBudgetMs: 900_000 }));
+    for (const [tag, ms] of Object.entries(c.timeouts)) {
+      if (tag.startsWith('synthesis')) expect(ms).toBe(300_000);
+      else expect(ms).toBeLessThanOrEqual(170_000);
+    }
+  });
+
+  it('the synthesis timeout is configurable and leaves the search timeout alone', async () => {
+    const c = client(() => undefined);
+    await run(deps(c, { callTimeoutMs: 5_000, synthesisTimeoutMs: 42_000 }));
+    expect(c.timeouts['synthesis:F1,F4']).toBe(42_000);
+    expect(c.timeouts['macro:' + SECTION_ELEMENTS.macro.slice(0, 1).join(',')] ?? 5_000).toBeLessThanOrEqual(5_000);
+  });
+});
+
+describe('a failed synthesis never takes F1 and F4 out of the dossier', () => {
+  const timedOut: ResearchClient = {
+    async search() {
+      throw new CeoAiError('CEO_AI_TIMEOUT', '');
+    },
+  };
+
+  it('first run, synthesis times out: all 87 items, F1 and F4 missing with a reason the screen can show', async () => {
+    const real = client(() => undefined);
+    const wrapped: ResearchClient = { search: async (o) => (/SECTION: (general Vietnam macro|the industry|the company|regulation)/.test(o.input) ? real.search(o) : timedOut.search(o)) };
+    const d = await run(deps(wrapped));
+    expect(d.items).toHaveLength(aop.ELEMENT_IDS.length);
+    for (const id of ['F1', 'F4', 'D1', 'G5']) expect(f(d, id)).toMatchObject({ status: 'missing', summary: expect.stringMatching(/bấm chạy lại phần này/) });
+    expect(d.failures.find((x) => x.group === 'synthesis')?.elementIds).toEqual(expect.arrayContaining(['F1', 'F4']));
+    expect(logged()).toContainEqual(expect.objectContaining({ section: 'synthesis', elementId: 'F4', rule: 'call_failed' }));
+  });
+
+  it('retry whose synthesis times out: F1 and F4 stay exactly as they were, still 87 items, failure recorded', async () => {
+    const store = createMemoryResearchStore();
+    const first = await run(deps(client(() => undefined), { store }));
+    expect(f(first, 'F4')?.status).toBe('inferred');
+    const events: ResearchEvent[] = [];
+    await startResearch(deps(timedOut, { store, newId: () => 'job-retry' }), SCOPE, { url: 'https://mau.vn', retry: ['synthesis'] }, (e) => events.push(e));
+    const done = events.at(-1);
+    if (done?.type !== 'done') throw new Error('not done');
+    expect(done.dossier.items).toHaveLength(aop.ELEMENT_IDS.length);
+    expect(f(done.dossier, 'F1')).toEqual(f(first, 'F1'));
+    expect(f(done.dossier, 'F4')).toEqual(f(first, 'F4'));
+    expect(done.dossier.failures.find((x) => x.group === 'synthesis')).toBeDefined();
+  });
+});
+
+describe('E1 comes from C6 when the statements hold the cash', () => {
+  const c6 = (extra: Record<string, unknown> = {}) =>
+    item('C6', {
+      figures: [
+        { label: 'Tiền và tương đương tiền', value: 1242.214, unit: 'tỷ đồng', period: 'Q3/2026', key: 'cash', consolidated: true },
+        { label: 'Tiền gửi có kỳ hạn', value: 82.583, unit: 'tỷ đồng', period: 'Q3/2026', key: 'term_deposits', consolidated: true },
+        { label: 'Tiền và tương đương tiền', value: 900, unit: 'tỷ đồng', period: '2025', key: 'cash', consolidated: true },
+      ],
+      ...extra,
+    });
+
+  it('liquidityItem fills only the latest period, with the sources of C6', () => {
+    const e1 = liquidityItem([c6() as aop.DossierItem, { elementId: 'E1', status: 'missing', summary: 'Chưa tìm được nguồn.' }]);
+    expect(e1).toMatchObject({ elementId: 'E1', status: 'sourced' });
+    expect(e1?.summary).toBe('Theo báo cáo hợp nhất quý III/2026: tiền 1.242,21 + tiền gửi có kỳ hạn 82,58 = 1.324,8 tỷ đồng.');
+    expect(e1?.figures?.map((x) => `${x.key}:${x.period}:${x.value}`)).toEqual(['cash:Q3/2026:1242.214', 'term_deposits:Q3/2026:82.583']);
+    expect(e1?.sources).toEqual((c6() as aop.DossierItem).sources);
+    expect(liquidityItem([c6() as aop.DossierItem])?.elementId).toBe('E1');
+  });
+
+  it('does not touch an E1 that has its own cash figures, or a C6 with no source', () => {
+    const own = { elementId: 'E1', status: 'sourced', summary: 'Có số.', figures: [{ label: 'Tiền', value: 10, unit: 'tỷ đồng', period: 'Q3/2026', key: 'cash' }], sources: [{ title: 'x', url: URL_A }] } as aop.DossierItem;
+    expect(liquidityItem([c6() as aop.DossierItem, own])).toBeUndefined();
+    expect(liquidityItem([c6({ sources: undefined }) as aop.DossierItem])).toBeUndefined();
+    expect(liquidityItem([c6({ status: 'missing' }) as aop.DossierItem])).toBeUndefined();
+  });
+
+  it('a dossier with E1 missing and C6 keyed: E1 is filled, and every E1 check of options A and B carries the ceiling', async () => {
+    const store = createMemoryResearchStore();
+    await run(deps(client(() => undefined), { store }));
+    const job = [...store.jobs.values()][0];
+    job.items = job.items.map((i) => (i.elementId === 'C6' ? (c6() as aop.DossierItem) : i.elementId === 'E1' ? { elementId: 'E1', status: 'missing', summary: 'Chưa tìm được nguồn.' } : i));
+    job.failures = [{ group: 'regulation', message: 'Chưa đọc được quy định và rủi ro lần này, thử lại.', elementIds: ['E1', 'E2'] }];
+    await store.saveJob(job);
+    const unknown = direction('Vùng mới: miền Trung', 'region').map((o) => ({ ...o, constraintChecks: [{ elementId: 'E1', verdict: 'unknown', note: 'Chưa có trần E1.' }] }));
+    const c = client(() => JSON.stringify({ items: [item('F1'), good(unknown)] }));
+    const events: ResearchEvent[] = [];
+    await startResearch(deps(c, { store, newId: () => 'job-retry' }), SCOPE, { url: 'https://mau.vn', retry: ['synthesis'] }, (e) => events.push(e));
+    const done = events.at(-1);
+    if (done?.type !== 'done') throw new Error('not done');
+    const e1 = f(done.dossier, 'E1');
+    expect(e1?.status).toBe('sourced');
+    expect(e1?.summary).toMatch(/quý III\/2026: tiền 1\.242,21 \+ tiền gửi có kỳ hạn 82,58 = 1\.324,8 tỷ đồng/);
+    expect(done.dossier.failures.flatMap((x) => x.elementIds ?? [])).not.toContain('E1');
+    const checks = (f(done.dossier, 'F4')?.entries ?? []).flatMap((e) => (e.kind === 'option' && e.option !== '0' ? e.constraintChecks.filter((x) => x.elementId === 'E1') : []));
+    expect(checks).toHaveLength(2);
+    for (const x of checks) expect(x.note).toMatch(/Trần tiền dùng được khoảng 1\.324,8 tỷ đồng/);
   });
 });

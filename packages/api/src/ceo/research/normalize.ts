@@ -264,6 +264,7 @@ export const REJECT_RULES = [
   'too_few_rules',
   'no_watch_figure',
   'absent',
+  'call_failed',
 ] as const;
 export type RejectRule = (typeof REJECT_RULES)[number];
 

@@ -58,13 +58,13 @@ describe('statements the model read but the search tool did not report', () => {
 
   it('a cited file that does not open is refused, and C6 is "unread, try again" rather than "not public"', async () => {
     const dossier = await run(async () => false);
-    expect(aop.dossierItemMap(dossier).get('C6')).toBeUndefined();
+    expect(aop.dossierItemMap(dossier).get('C6')?.status).toBe('missing');
     expect(dossier.failures.some((f) => f.group === 'company' && f.elementIds?.includes('C6'))).toBe(true);
   });
 
   it('without a probe nothing unseen is accepted, and the statements are unread, not "not public"', async () => {
     const dossier = await run();
-    expect(aop.dossierItemMap(dossier).get('C6')).toBeUndefined();
+    expect(aop.dossierItemMap(dossier).get('C6')?.status).toBe('missing');
     expect(dossier.failures.some((f) => f.elementIds?.includes('C6'))).toBe(true);
   });
 });

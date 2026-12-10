@@ -261,7 +261,9 @@ describe('research pipeline', () => {
     expect(done.type).toBe('done');
     expect(done.dossier.failures.map((f) => f.group)).toContain('industry');
     const items = aop.dossierItemMap(done.dossier);
-    expect(SECTION_ELEMENTS.industry.every((id) => !items.has(id))).toBe(true);
+    // Luôn đủ 87 dòng: yếu tố chưa đọc được là `missing` kèm lý do, không bịa gì.
+    expect(done.dossier.items).toHaveLength(aop.ELEMENT_IDS.length);
+    expect(SECTION_ELEMENTS.industry.every((id) => items.get(id)?.status === 'missing' && /thử lại/.test(items.get(id)?.summary ?? ''))).toBe(true);
   });
 
   it('keeps the slices that worked when one slice of a section fails, and records the failure', async () => {
@@ -470,8 +472,8 @@ describe('a failed read is not "not public"', () => {
     expect(failure).toMatchObject({ message: FINANCIALS_LINE });
     expect(failure?.elementIds).toEqual(expect.arrayContaining(['C5', 'C6', 'C8']));
     expect(failure?.elementIds).not.toContain('C1');
-    // Chưa đọc: yếu tố vắng, không phải một dòng "chưa tìm thấy".
-    expect(aop.dossierItemMap(dossier).has('C6')).toBe(false);
+    // Chưa đọc: dòng `missing` mang lý do "thử lại", không phải câu "chưa tìm thấy".
+    expect(aop.dossierItemMap(dossier).get('C6')).toMatchObject({ status: 'missing', summary: FINANCIALS_LINE });
     expect(aop.dossierItemMap(dossier).get('C3')?.status).toBe('sourced');
   });
 
@@ -480,7 +482,9 @@ describe('a failed read is not "not public"', () => {
     const dossier = doneOf(await run(deps(client), 'https://hoaphat.com.vn'));
     expect(dossier.openQuestions.filter((q) => OWNER_FIGURES.includes(q.elementId))).toEqual([]);
     expect(dossier.failures.find((f) => f.group === 'company')).toMatchObject({ message: FINANCIALS_LINE });
-    for (const id of ['C1', 'C2', 'C3', 'C6', 'C13']) expect(aop.dossierItemMap(dossier).has(id as aop.ElementId)).toBe(false);
+    expect(dossier.items).toHaveLength(aop.ELEMENT_IDS.length);
+    for (const id of ['C1', 'C2', 'C3', 'C6', 'C13']) expect(aop.dossierItemMap(dossier).get(id as aop.ElementId)?.status).toBe('missing');
+    expect(aop.dossierItemMap(dossier).get('C6')?.summary).toBe(FINANCIALS_LINE);
   });
 
   it('listed company, financial statements read but C6 not found: no question, and the line says where it looked', async () => {
@@ -532,7 +536,8 @@ describe('a failed read is not "not public"', () => {
     job.failures = job.failures.map(({ group, message }) => ({ group, message }));
     const { assemble } = await import('../pipeline');
     const dossier = assemble(job, {}, new Date());
-    expect(aop.dossierItemMap(dossier).has('C6')).toBe(false);
+    expect(aop.dossierItemMap(dossier).get('C6')?.status).toBe('missing');
+    expect(aop.dossierItemMap(dossier).get('C6')?.summary).toMatch(/thử lại/);
     expect(dossier.openQuestions.filter((q) => OWNER_FIGURES.includes(q.elementId))).toEqual([]);
   });
 });
@@ -545,7 +550,7 @@ describe('partial retry', () => {
     const first = sliceClient(failC6, LISTED_META);
     const firstEvents = await run(deps(first, store), 'https://hoaphat.com.vn');
     const firstDossier = doneOf(firstEvents);
-    expect(aop.dossierItemMap(firstDossier).has('C6')).toBe(false);
+    expect(aop.dossierItemMap(firstDossier).get('C6')?.status).toBe('missing');
 
     const second = sliceClient(() => undefined, LISTED_META);
     const events: ResearchEvent[] = [];

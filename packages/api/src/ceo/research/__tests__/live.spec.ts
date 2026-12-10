@@ -2,7 +2,7 @@
  * Opt-in live retry of one group on a saved dossier, no full run (about 40k tokens for synthesis):
  * `LIVE_RESEARCH_URL=https://binhminhplastic.com.vn LIVE_RETRY=synthesis npx jest src/ceo/research/__tests__/live.spec.ts`.
  * Loads .audit/research/<host>.json, seeds a finished job from it and runs only that group through the real partial-retry path.
- * The result goes to .audit/research/<host>.retry-<group>.json; the saved dossier is not overwritten.
+ * The result goes to .audit/research/<host>.retry-<group>.json (.retry-<group>.failed.json when the run failed); the saved dossier is not overwritten.
  *
  * Opt-in live run against the real provider: `LIVE_RESEARCH_URL=https://hoaphat.com.vn npx jest src/ceo/research/__tests__/live.spec.ts`.
  * Reads the provider settings from deploy/cloudflare/.dev.vars (never printed) and writes the dossier to .audit/research/<host>.json.
@@ -135,7 +135,10 @@ function readVars(): Record<string, string> {
     const wall = (Date.now() - t0) / 1000;
     const last = events.at(-1);
     const after = last?.type === 'done' ? last.dossier : null;
-    fs.writeFileSync(path.join(root, '.audit/research', `${host}.retry-${retryGroup}.json`), JSON.stringify({ wallSeconds: wall, stats, last, dossier: after }, null, 2));
+    // Lượt hỏng (không xong, hay nhóm vừa chạy vẫn ghi lỗi) thì ghi sang `.failed.json`: không đè kết quả tốt đã lưu.
+    const failed = !after || after.failures.some((f) => f.group === retryGroup) || stats.calls === 0;
+    const out = path.join(root, '.audit/research', `${host}.retry-${retryGroup}${failed ? '.failed' : ''}.json`);
+    fs.writeFileSync(out, JSON.stringify({ wallSeconds: wall, stats, last, dossier: after }, null, 2));
     const pick = (id: string) => after?.items.find((i) => i.elementId === id);
     const f4 = pick('F4');
     const summary = {
@@ -155,5 +158,5 @@ function readVars(): Record<string, string> {
     };
     console.log(JSON.stringify(summary, null, 1));
     expect(last?.type).toBe('done');
-  }, 600_000);
+  }, 900_000);
 });
