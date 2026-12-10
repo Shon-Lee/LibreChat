@@ -199,6 +199,8 @@ export interface StudioChatTurn {
   role: 'advisor' | 'user';
   text: string;
   artifactId?: ArtifactId;
+  /** Dấu của bộ số lúc quân sư trả lời; khác dấu hiện tại thì câu trả lời là số cũ. */
+  basis?: string;
 }
 
 export interface IntakeV2SessionState {
@@ -215,7 +217,31 @@ export interface IntakeV2SessionState {
   activeArtifactId: ArtifactId;
   scenarioId: ScenarioId;
   showGoalSeekCard: boolean;
+  /**
+   * Câu trả lời cho "Tiền tháng này", tính bằng đồng. `null` là chủ nói "chưa biết";
+   * thiếu khóa là chưa hỏi tới.
+   */
+  monthCash?: Partial<Record<MonthCashKey, number | null>>;
+  /** Ngưỡng chủ đã tự đặt hoặc tự chọn; ngưỡng còn lại là ngưỡng gợi ý theo ngành. */
+  ownerThresholdIds?: string[];
+  /** Các mục hồ sơ (ví dụ ngành) do chính anh/chị sửa, không còn là điều app đoán. */
+  ownerProfileFields?: OwnerProfileField[];
 }
+
+/** Bốn con số của câu trả lời "Tiền tháng này". */
+export const MONTH_CASH_KEYS = ['cash', 'spend', 'receivable', 'payable'] as const;
+export type MonthCashKey = (typeof MONTH_CASH_KEYS)[number];
+
+/** Các mục hồ sơ anh/chị có thể tự sửa; mục đã sửa thôi được ghi là app đoán. */
+export const OWNER_PROFILE_FIELDS = [
+  'name',
+  'industry',
+  'products',
+  'channels',
+  'customers',
+  'location',
+] as const;
+export type OwnerProfileField = (typeof OWNER_PROFILE_FIELDS)[number];
 
 const FactEntrySchema = z.object({
   label: z.string(),
@@ -273,6 +299,7 @@ export const IntakeV2SessionSchema: z.ZodType<IntakeV2SessionState> = z.object({
       role: z.enum(['advisor', 'user']),
       text: z.string(),
       artifactId: z.enum(ARTIFACT_IDS).optional(),
+      basis: z.string().max(32).optional(),
     }),
   ),
   artifacts: z.object({
@@ -291,6 +318,9 @@ export const IntakeV2SessionSchema: z.ZodType<IntakeV2SessionState> = z.object({
   activeArtifactId: z.enum(ARTIFACT_IDS),
   scenarioId: z.enum(SCENARIO_IDS),
   showGoalSeekCard: z.boolean(),
+  monthCash: z.record(z.enum(MONTH_CASH_KEYS), z.number().nonnegative().nullable()).optional(),
+  ownerThresholdIds: z.array(z.string()).optional(),
+  ownerProfileFields: z.array(z.enum(OWNER_PROFILE_FIELDS)).optional(),
 });
 
 export function makeDefaultArtifactsMap(): Record<ArtifactId, ArtifactState> {

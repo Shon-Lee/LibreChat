@@ -625,7 +625,7 @@ export default function SheetView({ standaloneSheet }: { standaloneSheet?: AopSh
                 const val = values[i];
                 return (
                   <tr key={comp}>
-                    <td className="al-l">{aop.bridgeLabel(comp, company.archetype)}</td>
+                    <td className="al-l">{aop.bridgeLabel(comp, company.archetype, company.sector)}</td>
                     <td className={val > 0 ? 'aop-pos' : val < 0 ? 'aop-neg' : ''}>
                       <NodeNumber
                         nodeId={`bridge.${comp}`}

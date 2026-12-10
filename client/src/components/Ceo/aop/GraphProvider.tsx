@@ -19,6 +19,16 @@ import type {
   ScenarioId,
 } from './companyBridge';
 import {
+  OWNER_SOURCE,
+  ESTIMATE_CHIP_TEXT,
+  RANGE_SOURCE_PREFIX,
+  changedThresholdIds,
+  withOwnerThresholds,
+  changedOrPickedThresholds,
+  planBasis,
+  stampTurns,
+} from './evidence';
+import {
   ARCHETYPE_LABELS,
   applyEightNumbers,
   applyTabularRows,
@@ -110,15 +120,23 @@ export interface AopGraphContextValue {
   confirmIntakeSummary: () => void;
   updateIntakeSummaryProfile: (patch: Partial<aop.IntakeCompanyProfile>) => void;
   applyIntakeSummaryFreeText: (rawText: string) => string;
+  /** Free text typed at any later step: applies a correction to the shared profile and returns the one-sentence reply, or '' when it is not a correction. */
+  applyIntakeCorrection: (rawText: string) => string;
   answerIntakeQuestion: (
     key: aop.FactKey,
     val: number | string,
     answerLabel: string,
     isEstimate: boolean,
+    /** Set when a range chip was picked, so the figure reads "range, đang tính tạm X". */
+    rangeLabel?: string,
   ) => void;
   rewindIntakeQuestion: (key: aop.FactKey) => void;
   estimateMissingIntakeFacts: () => void;
-  editIntakeFactInline: (key: aop.FactKey, val: number | string) => void;
+  editIntakeFactInline: (key: aop.FactKey, val: number | string, source?: string) => void;
+  /** Records one "Tiền tháng này" answer in đồng; null is "chưa biết". */
+  answerMonthCash: (key: aop.MonthCashKey, dong: number | null) => void;
+  /** The owner corrects what the app understood (trade, name...); the field stops reading as a guess. */
+  editIntakeProfile: (field: aop.OwnerProfileField, value: string) => void;
   openIntakeEditorFromStudio: () => void;
   returnToStudioFromIntakeEditor: () => void;
   selectStudioArtifact: (artifactId: aop.ArtifactId) => void;
@@ -182,6 +200,32 @@ function withTabularRows(
 
 const confirmedDocCount = (intake: aop.IntakeV2SessionState): number =>
   aop.countConfirmedArtifacts(intake.artifacts);
+
+/** Fills every missing fact with the industry estimate, labelled as such, and logs the answer. */
+function estimateMissingFacts(
+  profile: aop.IntakeCompanyProfile,
+  facts: Record<aop.FactKey, aop.FactEntry>,
+  log: aop.AnswerLogItem[] = [],
+): { facts: Record<aop.FactKey, aop.FactEntry>; log: aop.AnswerLogItem[] } {
+  const nextFacts: Record<aop.FactKey, aop.FactEntry> = { ...facts };
+  let nextLog = [...log];
+  for (const key of aop.getMissingFactKeys(facts)) {
+    const spec = aop.getIntakeQuestionSpec(key, profile, nextFacts);
+    const estimate = spec.chips.find((ch) => ch.isEstimate) ?? spec.chips[0];
+    if (!estimate) {
+      continue;
+    }
+    nextFacts[key] = {
+      ...nextFacts[key],
+      value: estimate.value,
+      source: aop.INDUSTRY_ESTIMATE_SOURCE,
+    };
+    nextLog = nextLog
+      .filter((a) => a.key !== key)
+      .concat({ key, questionShort: facts[key].label, answer: estimate.label });
+  }
+  return { facts: nextFacts, log: nextLog };
+}
 
 const todayVN = (): string => {
   const formatted = aop.fmtDateVN(new Date().toISOString());
@@ -478,7 +522,7 @@ export function AopGraphProvider({
   const company = bundle.company;
   const batches = bundle.batches;
   const intakeV2 = bundle.intakeV2;
-  const adapter = useMemo(() => aop.getAdapter(company.archetype), [company.archetype]);
+  const adapter = useMemo(() => aop.adapterFor(company), [company]);
 
   const result = useMemo(() => aop.evaluateCompany(company, { scenarioId }), [company, scenarioId]);
   const baseResult = useMemo(() => aop.evaluateCompany(company, { scenarioId: 'base' }), [company]);
@@ -527,6 +571,7 @@ export function AopGraphProvider({
       }
       const syncedIntake: aop.IntakeV2SessionState = {
         ...nextIntake,
+        studioTurns: stampTurns(nextIntake.studioTurns, planBasis(nextCompany, nextScenario)),
         scenarioId: nextScenario,
         savedAt: todayVN(),
       };
@@ -626,9 +671,13 @@ export function AopGraphProvider({
       const nextThresholds = company.thresholds.map((thr) =>
         thr.id === thresholdId ? aop.withThresholdLimit(thr, nextLimit) : thr,
       );
-      commitNext({ ...company, thresholds: nextThresholds }, batches);
+      // A limit the owner types is theirs from now on, no longer the industry's suggestion.
+      persistAll({ ...company, thresholds: nextThresholds }, batches, {
+        ...intakeV2,
+        ownerThresholdIds: withOwnerThresholds(intakeV2.ownerThresholdIds, [thresholdId]),
+      });
     },
-    [company, batches, commitNext],
+    [company, batches, intakeV2, persistAll],
   );
 
   const toggleRiskOpp = useCallback(
@@ -1358,6 +1407,16 @@ export function AopGraphProvider({
         }
       }
 
+      // Straight to "Hôm nay": what is not known yet is estimated by industry and labelled so; each
+      // document asks for its own numbers later. Only a link we could not read, with nothing said
+      // about the company, still stops at the description form.
+      const knowsCompany = !nextProfile.unreachableUrl || frontStory.trim() !== '';
+      let answersLog: aop.AnswerLogItem[] = [];
+      if (knowsCompany) {
+        ({ facts: nextFacts, log: answersLog } = estimateMissingFacts(nextProfile, nextFacts));
+        nextProfile = { ...nextProfile, unreachableUrl: false };
+      }
+
       const nextCompany = aop.buildCompanyFromIntakeFacts(
         nextProfile,
         nextFacts,
@@ -1375,7 +1434,7 @@ export function AopGraphProvider({
         strippedCategories: mergedStripped,
         profile: nextProfile,
         facts: nextFacts,
-        answersLog: [],
+        answersLog,
         studioTurns: [],
         artifacts: aop.makeDefaultArtifactsMap(),
         activeArtifactId: 'today',
@@ -1383,8 +1442,8 @@ export function AopGraphProvider({
         showGoalSeekCard: true,
       };
 
-      if (summaryConfirmed && aop.getMissingFactKeys(nextFacts).length === 0) {
-        nextIntake = buildStudioEntryIntake(nextCompany, nextIntake, false);
+      if (knowsCompany) {
+        nextIntake = { ...buildStudioEntryIntake(nextCompany, nextIntake, false), studioTurns: [] };
       }
 
       persistAll(nextCompany, batches, nextIntake, 'base', true);
@@ -1449,11 +1508,21 @@ export function AopGraphProvider({
 
   const applyIntakeSummaryFreeText = useCallback(
     (rawText: string): string => {
-      const res = aop.applySummaryTextCorrectionToProfile(
-        intakeV2.profile,
-        intakeV2.facts,
-        rawText,
+      const stripped = aop.stripPersonalInfo(rawText);
+      const fix = aop.parseCorrection(
+        stripped.cleaned,
+        { profile: intakeV2.profile, facts: intakeV2.facts },
+        { whole: true },
       );
+      const res =
+        fix.changes.length > 0
+          ? {
+              profile: fix.profile,
+              facts: fix.facts,
+              strippedCategories: stripped.strippedCategories,
+              notice: fix.reply,
+            }
+          : aop.applySummaryTextCorrectionToProfile(intakeV2.profile, intakeV2.facts, rawText);
       const mergedStripped = [
         ...new Set([...intakeV2.strippedCategories, ...res.strippedCategories]),
       ];
@@ -1475,15 +1544,53 @@ export function AopGraphProvider({
     [intakeV2, company, batches, persistAll],
   );
 
+  const applyIntakeCorrection = useCallback(
+    (rawText: string): string => {
+      const fix = aop.parseCorrection(aop.stripPersonalInfo(rawText).cleaned, {
+        profile: intakeV2.profile,
+        facts: intakeV2.facts,
+      });
+      if (fix.changes.length === 0) {
+        return '';
+      }
+      const nextCompany = aop.buildCompanyFromIntakeFacts(
+        fix.profile,
+        fix.facts,
+        tabularRowsRef.current,
+        (arch, nm) => ({ ...buildStarterForArchetype(arch, nm), id: company.id }),
+        company,
+      );
+      let nextIntake: aop.IntakeV2SessionState = {
+        ...intakeV2,
+        profile: fix.profile,
+        facts: fix.facts,
+      };
+      if (intakeV2.summaryConfirmed && aop.getMissingFactKeys(fix.facts).length === 0) {
+        nextIntake = buildStudioEntryIntake(nextCompany, nextIntake, false);
+      }
+      persistAll(nextCompany, batches, nextIntake, scenarioId, true);
+      return fix.reply;
+    },
+    [intakeV2, company, batches, scenarioId, buildStudioEntryIntake, persistAll],
+  );
+
   const answerIntakeQuestion = useCallback(
-    (key: aop.FactKey, val: number | string, answerLabel: string, isEstimate: boolean) => {
+    (
+      key: aop.FactKey,
+      val: number | string,
+      answerLabel: string,
+      isEstimate: boolean,
+      rangeLabel?: string,
+    ) => {
+      let source = OWNER_SOURCE;
+      if (isEstimate) {
+        source = aop.INDUSTRY_ESTIMATE_SOURCE;
+      } else if (rangeLabel) {
+        source = `${RANGE_SOURCE_PREFIX}${rangeLabel}`;
+      }
       const nextFacts: Record<aop.FactKey, aop.FactEntry> = {
         ...intakeV2.facts,
-        [key]: {
-          ...intakeV2.facts[key],
-          value: val,
-          source: isEstimate ? aop.INDUSTRY_ESTIMATE_SOURCE : 'Anh/chị chọn',
-        },
+        [key]: { ...intakeV2.facts[key], value: val, source },
       };
       const nextProfile: aop.IntakeCompanyProfile =
         key === 'name' && typeof val === 'string' && val.trim()
@@ -1525,27 +1632,14 @@ export function AopGraphProvider({
   );
 
   const estimateMissingIntakeFacts = useCallback(() => {
-    const missing = aop.getMissingFactKeys(intakeV2.facts);
-    if (missing.length === 0) {
+    if (aop.getMissingFactKeys(intakeV2.facts).length === 0) {
       return;
     }
-    const nextFacts: Record<aop.FactKey, aop.FactEntry> = { ...intakeV2.facts };
-    let nextLog = [...intakeV2.answersLog];
-    for (const key of missing) {
-      const spec = aop.getIntakeQuestionSpec(key, intakeV2.profile, nextFacts);
-      const estimate = spec.chips.find((ch) => ch.isEstimate) ?? spec.chips[0];
-      if (!estimate) {
-        continue;
-      }
-      nextFacts[key] = {
-        ...nextFacts[key],
-        value: estimate.value,
-        source: aop.INDUSTRY_ESTIMATE_SOURCE,
-      };
-      nextLog = nextLog
-        .filter((a) => a.key !== key)
-        .concat({ key, questionShort: intakeV2.facts[key].label, answer: estimate.label });
-    }
+    const { facts: nextFacts, log: nextLog } = estimateMissingFacts(
+      intakeV2.profile,
+      intakeV2.facts,
+      intakeV2.answersLog,
+    );
     setForcedIntakeQuestionKey(null);
     const nextCompany = aop.buildCompanyFromIntakeFacts(
       intakeV2.profile,
@@ -1589,14 +1683,10 @@ export function AopGraphProvider({
   );
 
   const editIntakeFactInline = useCallback(
-    (key: aop.FactKey, val: number | string) => {
+    (key: aop.FactKey, val: number | string, source = 'Anh/chị sửa') => {
       const nextFacts: Record<aop.FactKey, aop.FactEntry> = {
         ...intakeV2.facts,
-        [key]: {
-          ...intakeV2.facts[key],
-          value: val,
-          source: 'Anh/chị sửa',
-        },
+        [key]: { ...intakeV2.facts[key], value: val, source },
       };
       const nextProfile: aop.IntakeCompanyProfile =
         key === 'name' && typeof val === 'string' && val.trim()
@@ -1629,6 +1719,71 @@ export function AopGraphProvider({
       persistAll(nextCompany, batches, nextIntake, scenarioId, true);
     },
     [intakeV2, company, batches, scenarioId, buildStudioEntryIntake, persistAll],
+  );
+
+  const answerMonthCash = useCallback(
+    (key: aop.MonthCashKey, dong: number | null) => {
+      const monthCash = { ...(intakeV2.monthCash ?? {}), [key]: dong };
+      // Cash and monthly spend are also the model's opening cash and fixed cost, so every document agrees.
+      const factKey: aop.FactKey | null =
+        key === 'cash' ? 'cash' : key === 'spend' ? 'fixedCost' : null;
+      if (factKey == null || dong == null) {
+        persistAll(company, batches, { ...intakeV2, monthCash }, scenarioId, true);
+        return;
+      }
+      const nextFacts: Record<aop.FactKey, aop.FactEntry> = {
+        ...intakeV2.facts,
+        [factKey]: {
+          ...intakeV2.facts[factKey],
+          value: Math.round(dong / 1e3) / 1e6,
+          source: OWNER_SOURCE,
+        },
+      };
+      const nextCompany = aop.buildCompanyFromIntakeFacts(
+        intakeV2.profile,
+        nextFacts,
+        tabularRowsRef.current,
+        (arch, nm) => ({ ...buildStarterForArchetype(arch, nm), id: company.id }),
+        company,
+      );
+      persistAll(nextCompany, batches, { ...intakeV2, facts: nextFacts, monthCash }, scenarioId);
+    },
+    [intakeV2, company, batches, scenarioId, persistAll],
+  );
+
+  const editIntakeProfile = useCallback(
+    (field: aop.OwnerProfileField, value: string) => {
+      const text = value.trim();
+      if (!text) {
+        return;
+      }
+      const nextProfile: aop.IntakeCompanyProfile = { ...intakeV2.profile, [field]: text };
+      const nextFacts: Record<aop.FactKey, aop.FactEntry> =
+        field === 'name'
+          ? {
+              ...intakeV2.facts,
+              name: { ...intakeV2.facts.name, value: text, source: OWNER_SOURCE },
+            }
+          : intakeV2.facts;
+      const nextCompany = aop.buildCompanyFromIntakeFacts(
+        nextProfile,
+        nextFacts,
+        tabularRowsRef.current,
+        (arch, nm) => ({ ...buildStarterForArchetype(arch, nm), id: company.id }),
+        company,
+      );
+      const ownerProfileFields = Array.from(
+        new Set([...(intakeV2.ownerProfileFields ?? []), field]),
+      );
+      persistAll(
+        nextCompany,
+        batches,
+        { ...intakeV2, profile: nextProfile, facts: nextFacts, ownerProfileFields },
+        scenarioId,
+        true,
+      );
+    },
+    [intakeV2, company, batches, scenarioId, persistAll],
   );
 
   const openIntakeEditorFromStudio = useCallback(() => {
@@ -1702,11 +1857,18 @@ export function AopGraphProvider({
         code,
         label,
       );
+      const pickedByOwner = label !== ESTIMATE_CHIP_TEXT;
       persistAll(
         mutated.company,
         batches,
         {
           ...intakeV2,
+          ownerThresholdIds: pickedByOwner
+            ? withOwnerThresholds(
+                intakeV2.ownerThresholdIds,
+                changedOrPickedThresholds(code, company.thresholds, mutated.company.thresholds),
+              )
+            : intakeV2.ownerThresholdIds,
           stage: 'studio',
           isUserSaved: true,
           activeArtifactId: artifactId,
@@ -1729,6 +1891,69 @@ export function AopGraphProvider({
       }
       const baseIntake =
         intakeV2.stage === 'returning' ? { ...intakeV2, stage: 'studio' as const } : intakeV2;
+      const turnsWith = (reply: string): aop.StudioChatTurn[] => [
+        ...baseIntake.studioTurns,
+        { role: 'user', artifactId: baseIntake.activeArtifactId, text: trimmed },
+        { role: 'advisor', artifactId: baseIntake.activeArtifactId, text: reply },
+      ];
+      const fix = aop.parseCorrection(aop.stripPersonalInfo(trimmed).cleaned, {
+        profile: baseIntake.profile,
+        facts: baseIntake.facts,
+      });
+      if (fix.changes.length > 0) {
+        const fixedCompany = aop.buildCompanyFromIntakeFacts(
+          fix.profile,
+          fix.facts,
+          tabularRowsRef.current,
+          (arch, nm) => ({ ...buildStarterForArchetype(arch, nm), id: company.id }),
+          company,
+        );
+        persistAll(
+          fixedCompany,
+          batches,
+          {
+            ...baseIntake,
+            profile: fix.profile,
+            facts: fix.facts,
+            stage: 'studio',
+            isUserSaved: true,
+            studioTurns: turnsWith(fix.reply),
+          },
+          scenarioId,
+          true,
+        );
+        return;
+      }
+      const asked = aop.answerQuestion(
+        trimmed,
+        company,
+        aop.evaluateCompany(company, { scenarioId }),
+        baseIntake.facts,
+      );
+      if (asked?.understood) {
+        persistAll(
+          company,
+          batches,
+          {
+            ...baseIntake,
+            stage: 'studio',
+            isUserSaved: true,
+            studioTurns: turnsWith(asked.text),
+          },
+          scenarioId,
+        );
+        return;
+      }
+      // A typed question with no figure in it is never an answer to the open build question.
+      if (asked && !asked.understood && /\?\s*$/.test(trimmed) && !/\d/.test(trimmed)) {
+        persistAll(
+          company,
+          batches,
+          { ...baseIntake, stage: 'studio', isUserSaved: true, studioTurns: turnsWith(asked.text) },
+          scenarioId,
+        );
+        return;
+      }
       const mutated = aop.interpretStudioChatMessage(
         {
           company,
@@ -1740,15 +1965,28 @@ export function AopGraphProvider({
         },
         trimmed,
       );
+      // A question nobody understood must say so, not read the summary back.
+      const lastTurn = mutated.studioTurns[mutated.studioTurns.length - 1];
+      const readSummaryBack =
+        asked != null &&
+        !asked.understood &&
+        lastTurn?.role === 'advisor' &&
+        lastTurn.text.startsWith(aop.SUMMARY_READBACK_PREFIX);
       persistAll(
         mutated.company,
         batches,
         {
           ...baseIntake,
+          ownerThresholdIds: withOwnerThresholds(
+            baseIntake.ownerThresholdIds,
+            changedThresholdIds(company.thresholds, mutated.company.thresholds),
+          ),
           stage: 'studio',
           isUserSaved: true,
           artifacts: mutated.artifacts,
-          studioTurns: mutated.studioTurns,
+          studioTurns: readSummaryBack
+            ? [...mutated.studioTurns.slice(0, -1), { ...lastTurn, text: asked.text }]
+            : mutated.studioTurns,
           showGoalSeekCard: mutated.showGoalSeekCard,
           scenarioId: mutated.scenarioId,
         },
@@ -1895,9 +2133,12 @@ export function AopGraphProvider({
       intakeV2: effectiveIntakeV2,
       startNewIntakeReset,
       submitFrontDoorInput,
+      answerMonthCash,
+      editIntakeProfile,
       confirmIntakeSummary,
       updateIntakeSummaryProfile,
       applyIntakeSummaryFreeText,
+      applyIntakeCorrection,
       answerIntakeQuestion,
       rewindIntakeQuestion,
       estimateMissingIntakeFacts,
@@ -1951,9 +2192,12 @@ export function AopGraphProvider({
       effectiveIntakeV2,
       startNewIntakeReset,
       submitFrontDoorInput,
+      answerMonthCash,
+      editIntakeProfile,
       confirmIntakeSummary,
       updateIntakeSummaryProfile,
       applyIntakeSummaryFreeText,
+      applyIntakeCorrection,
       answerIntakeQuestion,
       rewindIntakeQuestion,
       estimateMissingIntakeFacts,

@@ -461,7 +461,7 @@ test.describe('CEO OS chat-first intake v2', () => {
     await itemOf(page, 'sheet-7').click();
     await answerWith(page, ESTIMATE_CHIP).click();
     const t4 = page.locator('tr[data-threshold-id="t4"]');
-    await expect(t4).toContainText('Phụ thuộc một sàn/kênh ngoài');
+    await expect(t4).toContainText('Phụ thuộc kênh bán trực tuyến');
     // Every money figure is still the industry estimate: no verdict yet, and the limit is a suggestion
     await expect(t4).toContainText('Chưa đủ số để kết luận');
     await expect(t4).toContainText('ngưỡng gợi ý theo ngành');
@@ -488,7 +488,7 @@ test.describe('CEO OS chat-first intake v2', () => {
       buffer: Buffer.from(csv, 'utf8'),
     });
     await page.getByRole('button', { name: 'Đọc sổ và mở tài liệu' }).click();
-    await expect(page.locator('tr[data-threshold-id="t4"]')).toContainText('39,2%');
+    await expect(page.locator('tr[data-threshold-id="t4"]')).toContainText('39,6%');
     expect(errors).toEqual([]);
   });
 
@@ -499,7 +499,7 @@ test.describe('CEO OS chat-first intake v2', () => {
       archetype: 'giáo dục và dịch vụ',
       t4: /Học phí thu trước không vượt/,
     },
-    { link: 'lời kể mẫu', archetype: 'bán lẻ', t4: /Phụ thuộc một sàn\/kênh ngoài/ },
+    { link: 'lời kể mẫu', archetype: 'bán lẻ', t4: /Phụ thuộc kênh bán trực tuyến/ },
   ];
   for (const sample of SAMPLES) {
     test(`sample link "${sample.link}" builds the ${sample.archetype} model`, async ({ page }) => {

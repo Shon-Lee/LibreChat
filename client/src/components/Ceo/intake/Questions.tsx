@@ -8,6 +8,7 @@ import {
   formatFactValue,
   isComposing,
   isIndustryEstimate,
+  sourceLabel,
   sourceTone,
 } from './parts';
 import { useResetGuard } from './ResetGuard';
@@ -57,6 +58,7 @@ export default function Questions() {
     confirmIntakeSummary,
     updateIntakeSummaryProfile,
     applyIntakeSummaryFreeText,
+    applyIntakeCorrection,
     answerIntakeQuestion,
     rewindIntakeQuestion,
     estimateMissingIntakeFacts,
@@ -120,6 +122,13 @@ export default function Questions() {
       setSummaryNotice(applyIntakeSummaryFreeText(trimmed));
       setSummaryForm(null);
       setDockDraft('');
+      return;
+    }
+    const corrected = applyIntakeCorrection(trimmed);
+    if (corrected) {
+      setSummaryNotice(corrected);
+      setDockDraft('');
+      setQuestionError(null);
       return;
     }
     if (!activeKey) {
@@ -401,6 +410,7 @@ export default function Questions() {
                               chip.value,
                               chip.label,
                               Boolean(chip.isEstimate),
+                              activeKey === 'name' || chip.isEstimate ? undefined : chip.label,
                             );
                           }}
                         >
@@ -467,7 +477,11 @@ export default function Questions() {
             {RAIL_ORDER.map((key) => {
               const entry = intakeV2.facts[key];
               const filled = entry.value !== null && entry.value !== '';
-              const editLabel = !filled ? 'Điền luôn' : isIndustryEstimate(entry) ? 'Nhập số thật' : 'Sửa';
+              const editLabel = !filled
+                ? 'Điền luôn'
+                : isIndustryEstimate(entry)
+                  ? 'Nhập số thật'
+                  : 'Sửa';
               if (editingKey === key) {
                 return (
                   <div key={key} className="ci-fact-item" data-editing="true" data-fact-key={key}>
@@ -538,7 +552,7 @@ export default function Questions() {
                     <span className="ci-fact-label">{entry.label}</span>
                     {filled ? (
                       <span className="ci-pill" data-tone={sourceTone(entry.source)}>
-                        {entry.source}
+                        {sourceLabel(entry.source)}
                       </span>
                     ) : (
                       <span className="ci-fact-missing">Còn thiếu</span>

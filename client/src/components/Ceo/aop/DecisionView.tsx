@@ -444,7 +444,7 @@ export default function DecisionView({
                       className="aop-badge"
                       data-tone={val > 0 ? 'good' : val < 0 ? 'bad' : undefined}
                     >
-                      {aop.bridgeLabel(comp, company.archetype)}: <NodeNumber nodeId={id} signed />
+                      {aop.bridgeLabel(comp, company.archetype, company.sector)}: <NodeNumber nodeId={id} signed />
                     </span>
                   );
                 })}

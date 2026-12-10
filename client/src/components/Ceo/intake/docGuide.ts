@@ -558,7 +558,7 @@ function adviseItems(ctx: DocContext): DocAdvice {
 }
 
 function adviseBridge(ctx: DocContext): DocAdvice {
-  const { result, adapter, scenarioId } = ctx;
+  const { company, result, adapter, scenarioId } = ctx;
   const base = get(result, 'bridge.base');
   const total = get(result, 'bridge.total');
   const parts = aop.BRIDGE_COMPONENTS[adapter.bridgeKind]
@@ -575,7 +575,7 @@ function adviseBridge(ctx: DocContext): DocAdvice {
     const part = total !== 0 ? Math.abs(top.v / total) : 0;
     const partText = part > 0 && part <= 1 ? `, khoảng ${aop.fmtPct(part, 0)} phần thay đổi` : '';
     notes.push(
-      `Phần lớn nhất ${aop.bridgeLabel(top.c, adapter.archetype).toLowerCase()}: ${money(top.v, true)}${partText}.`,
+      `Phần lớn nhất ${aop.bridgeLabel(top.c, adapter.archetype, company.sector).toLowerCase()}: ${money(top.v, true)}${partText}.`,
     );
   }
   const actions: DocAction[] = [];
