@@ -108,6 +108,30 @@ describe('page: a figure must be on the page it cites', () => {
     expect(v.figures.map((f) => f.value)).toEqual([945.6]);
   });
 
+  it('PNJ B1: 15,1 tấn (2023) cited to the Full Year 2025 report is printed in the Full Year 2024 report the run has read: the source is moved there, the figure stays', async () => {
+    const WGC24 = 'https://pnj.com.vn/files/wgc-gold-demand-2024.pdf';
+    const files = { [PNJ_WGC]: doc([page('nhu cầu 2024 13,2'), page('nhu cầu 2025 11,9'), page('trang trí')]), [WGC24]: doc([page('bìa'), page('bảng 2 Việt Nam 2023 15,1 2024 13,2'), page('hết')]) };
+    const mk = (id: string, url: string, p: number, figures: Fig[]): aop.DossierItem => ({ elementId: id, status: 'sourced', summary: `Dòng ${id}.`, figures, sources: [{ title: id === 'B1' ? 'WGC Full Year 2025' : 'WGC Full Year 2024', url: `${url}#page=${p}`, page: p }] }) as aop.DossierItem;
+    const items = [mk('B1', PNJ_WGC, 2, [fig('Nhu cầu vàng trang sức Việt Nam năm 2023', 15.1, '2023', 'tấn')]), mk('B2', WGC24, 2, [fig('Nhu cầu vàng trang sức Việt Nam năm 2024', 13.2, '2024', 'tấn')])];
+    const out = await pagedItems(items, new Book(reader(files)));
+    const b1 = out.items.find((i) => i.elementId === 'B1');
+    expect(out.dropped).toEqual([]);
+    expect(out.recited).toBe(1);
+    expect(b1?.figures?.map((f) => f.value)).toEqual([15.1]);
+    expect(b1?.sources?.some((s) => s.url === `${WGC24}#page=2` && s.page === 2 && s.title === 'WGC Full Year 2024')).toBe(true);
+    expect(b1?.summary).toContain('nguồn đã chuyển sang đó');
+  });
+
+  it('the year must be on the page too: 15,1 printed beside other years elsewhere is not a re-cite', async () => {
+    const WGC24 = 'https://pnj.com.vn/files/wgc-gold-demand-2024.pdf';
+    const files = { [PNJ_WGC]: doc([page('nhu cầu 2024 13,2'), page('trang')]), [WGC24]: doc([page('bảng 2020 15,1 2021 9,9')]) };
+    const book = new Book(reader(files));
+    await book.file(WGC24);
+    const v = await checkPages([fig('Nhu cầu 2023', 15.1, '2023', 'tấn')], [{ title: 'WGC', url: `${PNJ_WGC}#page=1`, page: 1 }], book);
+    expect(v.dropped).toHaveLength(1);
+    expect(v.recited).toEqual([]);
+  });
+
   it('a file that cannot be opened proves nothing: figures stay', async () => {
     const v = await checkPages([fig('Doanh thu', 100, '2025')], [{ title: 'x', url: `${BMP_AR}#page=2`, page: 2 }], reader({}));
     expect(v.dropped).toEqual([]);

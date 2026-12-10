@@ -132,6 +132,8 @@ export interface PageVerdict {
   corrected: number;
   /** Số con số nằm trên trang không có lớp chữ dùng được (bản quét hay lớp chữ hỏng): giữ nguyên và báo `SCAN_NOTE`. */
   unchecked: number;
+  /** Số không có ở tệp đã trích nhưng có ở một tệp khác mà lần chạy đã mở: nguồn được chuyển sang tệp đó. */
+  recited: { figure: Fig; title: string; page: number }[];
 }
 
 type PageState = { text: string } | 'scan' | 'unreadable';
@@ -140,7 +142,24 @@ type PageState = { text: string } | 'scan' | 'unreadable';
 export class Book {
   private readonly files = new Map<string, PageText>();
   private readonly pages = new Map<string, PageState>();
+  private readonly titles = new Map<string, string>();
   constructor(private readonly reader: PageReader) {}
+
+  /** Tên hiển thị của một tệp, lấy từ các nguồn đã trích trong hồ sơ, để ghi lại nguồn khi một số được chuyển sang tệp khác. */
+  name(url: string, title: string): void {
+    const key = url.split('#')[0];
+    if (!this.titles.has(key)) this.titles.set(key, title);
+  }
+
+  title(url: string): string | undefined {
+    return this.titles.get(url.split('#')[0]);
+  }
+
+  /** Các tệp có lớp chữ mà lần chạy này đã mở (ngoài các tệp được nêu), để tìm nguồn thật của một số trích sai tệp. */
+  opened(except: readonly string[]): string[] {
+    const skip = new Set(except.map((u) => u.split('#')[0]));
+    return [...this.files].filter(([url, f]) => f?.kind === 'text' && !skip.has(url)).map(([url]) => url);
+  }
 
   async file(url: string): Promise<PageText> {
     const key = url.split('#')[0];
@@ -182,7 +201,7 @@ export class Book {
  * Tệp không mở được thì giữ nguyên; trang quét hay lớp chữ hỏng thì giữ số và đếm vào `unchecked`; còn trang hỏng trong tệp thì không kết luận "không có ở trang nào".
  */
 export async function checkPages(figures: readonly Fig[], sources: readonly Src[], readerOrBook: PageReader | Book): Promise<PageVerdict> {
-  const out: PageVerdict = { figures: [...figures], sources: sources.map((s) => ({ ...s })), dropped: [], corrected: 0, unchecked: 0 };
+  const out: PageVerdict = { figures: [...figures], sources: sources.map((s) => ({ ...s })), dropped: [], corrected: 0, unchecked: 0, recited: [] };
   const book = readerOrBook instanceof Book ? readerOrBook : new Book(readerOrBook);
   const fileOf = (url: string): Promise<PageText> => book.file(url);
   const pageOf = (url: string, page: number): Promise<PageState> => book.page(url, page);
@@ -246,6 +265,19 @@ export async function checkPages(figures: readonly Fig[], sources: readonly Src[
         if (found) break;
       }
       if (!found && conclusive) {
+        // Số in ở tệp khác mà lần chạy đã mở (báo cáo năm trước của cùng một nguồn): chuyển nguồn sang đó, không bỏ số.
+        const year = /\b(?:19|20)\d{2}\b/.exec(fig.period)?.[0];
+        for (const url of book.opened(cited.map((c) => c.url))) {
+          const at = await book.find(url, (text) => figureOnPage(fig, text) && (!year || text.includes(year)));
+          if (typeof at !== 'number') continue;
+          const title = book.title(url) ?? 'Nguồn đã đọc';
+          out.sources.push({ title, url: `${url}#page=${at}`, page: at });
+          out.recited.push({ figure: fig, title, page: at });
+          found = true;
+          break;
+        }
+      }
+      if (!found && conclusive) {
         out.dropped.push(fig);
         continue;
       }
@@ -263,6 +295,7 @@ export interface PagedItems {
   dropped: aop.ElementId[];
   corrected: number;
   unchecked: number;
+  recited: number;
 }
 
 const droppedNote = (dropped: readonly Fig[]): string =>
@@ -271,16 +304,20 @@ const droppedNote = (dropped: readonly Fig[]): string =>
 /** `page` cho cả hồ sơ: chỉ trả các mục đã đổi (số trang sửa, số bị bỏ, hay ghi chú bản quét). */
 export async function pagedItems(items: readonly aop.DossierItem[], readerOrBook: PageReader | Book): Promise<PagedItems> {
   const book = readerOrBook instanceof Book ? readerOrBook : new Book(readerOrBook);
-  const out: PagedItems = { items: [], dropped: [], corrected: 0, unchecked: 0 };
+  const out: PagedItems = { items: [], dropped: [], corrected: 0, unchecked: 0, recited: 0 };
+  for (const item of items) for (const src of item.sources ?? []) book.name(src.url, src.title);
+  // Mở trước mọi tệp đã trích có số trang, để một số trích sai tệp tìm được nguồn thật dù mục của tệp đó đứng sau.
+  for (const item of items) if (item.status !== 'missing' && item.figures?.length) for (const src of item.sources ?? []) if (src.page) await book.file(src.url);
   for (const item of items) {
     if (item.status === 'missing' || !item.figures?.length || !item.sources?.some((s) => s.page)) continue;
     const v = await checkPages(item.figures, item.sources, book);
-    if (!v.dropped.length && !v.corrected && !v.unchecked) continue;
-    const notes = [v.dropped.length ? droppedNote(v.dropped) : '', v.unchecked && !item.summary.includes(SCAN_NOTE) ? `Số trên trang là ${SCAN_NOTE}.` : ''].filter(Boolean);
+    if (!v.dropped.length && !v.corrected && !v.unchecked && !v.recited.length) continue;
+    const notes = [v.dropped.length ? droppedNote(v.dropped) : '', ...v.recited.map((r) => `Số "${r.figure.label}" nằm ở ${r.title}, trang ${r.page}; nguồn đã chuyển sang đó.`), v.unchecked && !item.summary.includes(SCAN_NOTE) ? `Số trên trang là ${SCAN_NOTE}.` : ''].filter(Boolean);
     out.items.push({ ...item, figures: v.figures, sources: v.sources, summary: `${item.summary} ${notes.join(' ')}`.trim().slice(0, 1200) });
     if (v.dropped.length) out.dropped.push(item.elementId);
     out.corrected += v.corrected;
     out.unchecked += v.unchecked;
+    out.recited += v.recited.length;
   }
   return out;
 }
