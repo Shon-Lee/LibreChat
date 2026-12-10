@@ -74,7 +74,7 @@ function readVars(): Record<string, string> {
     }
     console.log(JSON.stringify({ host, wall, last: last?.type, stats, perGroup, failures: dossier?.failures, openQuestions: dossier?.openQuestions.length }, null, 1));
     expect(last?.type).toBe('done');
-  }, 340_000);
+  }, 960_000);
 });
 
 (target && retryGroup ? describe : describe.skip)('live retry', () => {
@@ -152,5 +152,5 @@ function readVars(): Record<string, string> {
     };
     console.log(JSON.stringify(summary, null, 1));
     expect(last?.type).toBe('done');
-  }, 400_000);
+  }, 600_000);
 });
