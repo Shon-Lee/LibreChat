@@ -293,7 +293,8 @@ function groundDirections(result: NormalizedSection, known: ReadonlySet<aop.Elem
           firstStep = true;
           return unpriced('Chưa có giá nguồn cho phương án này.');
         }
-        if (heavy && c.verdict === 'unknown') return unpriced(priceReason(c.note));
+        // Phương án A/B mà E1 là "chưa rõ" vẫn là một khoản cam kết chưa có giá: code ghi trần, không để mô hình tự chọn một con số làm trần.
+        if (o.option !== '0' && c.verdict === 'unknown') return unpriced(priceReason(c.note));
       }
       if (c.verdict === 'unknown') flat = true;
       return c;

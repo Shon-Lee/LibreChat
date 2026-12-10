@@ -309,8 +309,19 @@ describe('F4: constraint checks judge the whole option, not its first step', () 
     expect(r.rules).not.toContain('unknown_with_figure');
   });
 
-  it('"unknown" with no figure on an option with no big commitment is still flagged', () => {
-    expect(withB('Chưa rõ.', 'unknown', 'Tăng bán cho đại lý hiện có ở miền Bắc.').rules).toContain('unknown_with_figure');
+  it('"unknown" on any A/B option gets the code ceiling and is not sent back, even when the option text names no big commitment', () => {
+    const r = withB('Chưa rõ. Trần tham chiếu là 1435,646 tỷ đồng tiền gửi.', 'unknown', 'Tăng bán cho đại lý hiện có ở miền Bắc.');
+    expect(e1(r.f4)?.verdict).toBe('unknown');
+    expect(e1(r.f4)?.note).toMatch(/Trần tiền dùng được khoảng 2\.057 tỷ đồng/);
+    expect(e1(r.f4)?.note).not.toContain('Trần tham chiếu');
+    expect(r.rules).not.toContain('unknown_with_figure');
+  });
+
+  it('"unknown" on option 0 has no price to wait for and is still flagged', () => {
+    const entries = direction('Vùng mới: miền Bắc', 'region', ['B10']).map((o) =>
+      o.option === '0' ? { ...o, constraintChecks: [{ elementId: 'E1', verdict: 'unknown', note: 'Chưa rõ.' }, { elementId: 'E2', verdict: 'ok', note: 'Công suất 150000 tấn còn dư.' }] } : o,
+    );
+    expect(ground(f4({ kindsConsidered: [real, ...ALL_DROPPED(['region'])], entries })).rules).toContain('unknown_with_figure');
   });
 
   it('an option that needs no big commitment keeps "ok" on a cheap move', () => {
