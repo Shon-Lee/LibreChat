@@ -74,3 +74,13 @@ describe('period helpers', () => {
     expect(datesIn('duyệt ngày 28/10/2026, chi tháng 12/2026 và quý IV/2026')).toEqual([202610, 202612, 202612]);
   });
 });
+
+describe('a plan that says there will be no cash dividend subtracts nothing', () => {
+  it('PNJ C12: "không chia cổ tức tiền mặt" approved 21/10/2026 is not a pending payout', () => {
+    const items = PNJ();
+    items.push(item('C12', 'Ngày 21/10/2026, đại hội cổ đông bất thường thông qua kế hoạch điều chỉnh năm 2026: lỗ sau thuế 6.270,554 tỷ đồng và không chia cổ tức tiền mặt.'));
+    const c = e1Ceiling(items);
+    expect(c?.total).toBeCloseTo(1324.8, 1);
+    expect(c?.restricted).not.toContain('chưa trừ khoản chi đã duyệt');
+  });
+});

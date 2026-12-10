@@ -372,7 +372,7 @@ export function normalizeSection(rawText: string, options: NormalizeOptions): No
     } else if (status === 'missing') {
       item = { ...base, status: 'missing' };
     } else {
-      const checked = checkSourcePeriods(sources.length ? cleanFigures(r.figures) : [], sources);
+      const checked = checkSourcePeriods(sources.length ? cleanFigures(r.figures) : [], sources, id);
       const figures = checked.kept;
       if (checked.dropped.length) rejected.push({ elementId: id, rule: 'source_period' });
       const affects = Array.isArray(r.affects)

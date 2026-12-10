@@ -1,7 +1,8 @@
 import type { aop } from 'librechat-data-provider';
 import type { PageText } from '../sources';
-import { SCAN_NOTE, checkPages, checkSourcePeriods, expiringUrl, figureOnPage, garbled, pagedItems, publishedRank } from '../sources';
+import { Book, SCAN_NOTE, checkPages, checkSourcePeriods, expiringUrl, figureOnPage, garbled, pagedItems, publishedRank } from '../sources';
 import { ObservedUrls, normalizeSection } from '../normalize';
+import { askedItems, askedPages } from '../asked';
 import { fetchPages } from '../pages';
 
 type Fig = aop.DossierFigure;
@@ -52,6 +53,13 @@ describe('source_period', () => {
     const quarter = { title: 'BCTC quý 3', url: 'https://binhminhplastic.com.vn/files/bctc-quy-3-2026.pdf' };
     expect(checkSourcePeriods([fig('Tiền', 713, 'Q3/2026')], [{ title: 'BCTN 2025', url: BMP_AR }, quarter]).dropped).toEqual([]);
     expect(checkSourcePeriods([fig('Tiền', 713, 'Q3/2026')], [{ title: 'trang', url: 'https://x.vn/page' }]).dropped).toEqual([]);
+  });
+
+  it('a rule in force from a future month (minimum wage from 01/2027) is not a reported period and is never dropped', () => {
+    const wage = [fig('Lương tối thiểu tháng vùng I', 5310000, '01/2027', 'đồng')];
+    const src = [{ title: 'Nghị định 399', url: 'https://x.vn/nd399.htm', publishedAt: '2026-11' }];
+    expect(checkSourcePeriods(wage, src, 'A11').dropped).toEqual([]);
+    expect(checkSourcePeriods([fig('Tiền', 713, 'Q3/2026')], [{ title: 'BCTN 2025', url: BMP_AR }], 'E1').dropped).toHaveLength(1);
   });
 
   it('normalizeSection drops the figure, says so in the summary and logs source_period', () => {
@@ -166,5 +174,42 @@ describe('fetchPages (the real reader, with a fake network and a fake PDF extrac
     expect(await fetchPages(fetchOf(res('x', 'application/pdf')), async () => ['', ' '])('https://x.vn/s.pdf')).toEqual({ kind: 'scan' });
     expect(await fetchPages(fetchOf(res('no', 'text/html', false)), async () => ['a'])('https://x.vn/n.pdf')).toBeNull();
     expect(await fetchPages(fetchOf(res('<p>', 'text/html')), async () => ['a'])('https://x.vn/page')).toBeNull();
+  });
+});
+
+describe('sourced_or_asked: a number in the words must be on the cited page, in figures, or in the basis', () => {
+  const sentence = 'Nhu cầu vàng Việt Nam năm 2023 là 15,1 tấn. Nhu cầu đầu tư là 945,6 tấn.';
+  const item = (summary: string): aop.DossierItem => ({ elementId: 'B1', status: 'sourced', summary, figures: [fig('Nhu cầu đầu tư', 945.6, '2023', 'tấn')], sources: [{ title: 'WGC', url: `${PNJ_WGC}#page=2`, page: 2 }] });
+
+  it('PNJ B1: the sentence with 15,1 tấn, printed on no page of the whole file, is cut and the cut is said', async () => {
+    const files = { [PNJ_WGC]: doc([page('a 1.200'), page('đầu tư 945,6'), page('b 2.001')]) };
+    const out = await askedPages([item(sentence)], new Book(reader(files)));
+    expect(out.touched).toEqual(['B1']);
+    expect(out.items[0].summary).toContain('Nhu cầu đầu tư là 945,6 tấn.');
+    expect(out.items[0].summary).not.toContain('15,1');
+    expect(out.items[0].summary).toContain('Một câu');
+  });
+
+  it('keeps the sentence when the number is on any page of the file, when the file cannot be read, or when a page is a scan', async () => {
+    const onPage = { [PNJ_WGC]: doc([page('a 15,1'), page('b'), page('c')]) };
+    expect((await askedPages([item(sentence)], new Book(reader(onPage)))).touched).toEqual([]);
+    expect((await askedPages([item(sentence)], new Book(reader({})))).touched).toEqual([]);
+    const withScan = { [PNJ_WGC]: doc([page('a'), HPG_GARBLED, page('c')]) };
+    expect((await askedPages([item(sentence)], new Book(reader(withScan)))).touched).toEqual([]);
+  });
+
+  it('an inferred line may only repeat numbers that its basis lines carry', () => {
+    const basis: aop.DossierItem = { elementId: 'B1', status: 'sourced', summary: 'Nhu cầu 380.000 tấn năm 2025.', figures: [fig('Sản lượng', 380000, '2025', 'tấn')], sources: [{ title: 's', url: 'https://x.vn/a' }] };
+    const inferred: aop.DossierItem = { elementId: 'B2', status: 'inferred', basis: ['B1'], summary: 'Cầu tăng theo sản lượng 380.000 tấn. Mức tiêu thụ thực tế là 91.234 tấn.' };
+    const out = askedItems([basis, inferred]);
+    expect(out.touched).toEqual(['B2']);
+    expect(out.items[0].summary).toContain('380.000 tấn');
+    expect(out.items[0].summary).not.toContain('91.234');
+  });
+
+  it('a sentence that writes its arithmetic from grounded figures is left alone', () => {
+    const basis: aop.DossierItem = { elementId: 'B1', status: 'sourced', summary: 'x', figures: [fig('Sản lượng', 380000, '2025', 'tấn')], sources: [{ title: 's', url: 'https://x.vn/a' }] };
+    const inferred: aop.DossierItem = { elementId: 'B2', status: 'inferred', basis: ['B1'], summary: 'Nhà ở: 380.000 x 70% = 266.000 tấn.' };
+    expect(askedItems([basis, inferred]).touched).toEqual([]);
   });
 });

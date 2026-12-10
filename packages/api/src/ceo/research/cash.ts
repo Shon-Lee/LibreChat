@@ -7,6 +7,8 @@ const RESTRICTED = /hạn chế|phong tỏa|ký quỹ|ký cược|cầm cố|th�
 /** Khoản chi tiền đã được quyết sau ngày chốt số dư: cổ tức, mua lại cổ phiếu, hoàn trả, bồi thường, khoản chi đã duyệt. */
 const PAYOUT = /co tuc|mua lai co phieu|co phieu quy|da duyet chi|da quyet chi|hoan tra|boi thuong/;
 const PAYOUT_SENTENCE = /co tuc|mua lai co phieu|co phieu quy/;
+/** Câu phủ định ("không chia cổ tức tiền mặt"): không có khoản chi nào để trừ. */
+const NO_PAYOUT = /(khong|chua|huy|dung) (chia|chi|tra|mua lai|tam ung)/;
 const SHORT_DEBT = /^(tong |du no )*(no )?vay( va no thue tai chinh)? ngan han/;
 const RATE_LABEL = /vay|lai suat|tin chap|the chap/;
 const FROM: readonly aop.ElementId[] = ['E7', 'E1', 'C6', 'C12'];
@@ -46,7 +48,7 @@ function payoutWithoutFigure(items: readonly aop.DossierItem[], latest: number):
     const item = itemOf(items, id);
     if (!usable(item)) continue;
     for (const sentence of item.summary.split(/(?<=[.;])\s+/)) {
-      if (!PAYOUT_SENTENCE.test(fold(sentence))) continue;
+      if (!PAYOUT_SENTENCE.test(fold(sentence)) || NO_PAYOUT.test(fold(sentence))) continue;
       const when = Math.max(0, ...datesIn(sentence));
       if (when > latest) return { id, when };
     }

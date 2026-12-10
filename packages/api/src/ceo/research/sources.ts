@@ -44,10 +44,16 @@ export function publishedRank(source: Src): number {
 const shortPeriod = (period: string): boolean => /^(Q[1-4]|\d{1,2})\/\d{4}$/i.test(period.trim());
 
 /**
+ * Yếu tố nói về số đã báo cáo của một kỳ đã qua (báo cáo tài chính, số đối thủ); kỳ của các yếu tố quy định (lương tối thiểu, thuế suất) là kỳ có hiệu lực nên có thể ở tương lai so với văn bản.
+ */
+export const REPORTED: readonly string[] = ['B10', 'B19', 'C5', 'C6', 'C12', 'D4', 'D5', 'D6', 'D8', 'E1', 'E6', 'E7', 'E8'];
+
+/**
  * `source_period`: nguồn không thể ra đời trước kỳ của con số. Số kỳ quý hay tháng mà không nguồn nào của dòng ra đời sau cuối kỳ đó thì bị bỏ.
  * Nguồn không rõ ngày thì không bác số nào (chưa biết thì không kết luận). Trả số còn lại và các số đã bỏ.
  */
-export function checkSourcePeriods(figures: readonly Fig[], sources: readonly Src[]): { kept: Fig[]; dropped: Fig[] } {
+export function checkSourcePeriods(figures: readonly Fig[], sources: readonly Src[], id?: string): { kept: Fig[]; dropped: Fig[] } {
+  if (id !== undefined && !REPORTED.includes(id)) return { kept: [...figures], dropped: [] };
   const published = sources.map(publishedRank);
   if (!sources.length || published.some((p) => p === 0)) return { kept: [...figures], dropped: [] };
   const kept: Fig[] = [];
@@ -70,6 +76,14 @@ export function numbersOn(text: string): number[] {
     if (Number.isFinite(en) && en !== vi) out.push(en);
   }
   return out;
+}
+
+/** Một chuỗi số viết trong lời (như "15,1" hay "1.324,8") có trên trang, theo cả hai cách đọc dấu; so chính xác đến chữ số cuối đã viết. */
+export function numberOnPage(raw: string, pageText: string): boolean {
+  const wanted = numbersOn(raw);
+  const decimals = Math.max(...wanted.map(decimalsOf));
+  const half = 0.5 * 10 ** -decimals;
+  return numbersOn(pageText).some((t) => wanted.some((w) => Math.abs(t - w) <= half + 1e-9));
 }
 
 const decimalsOf = (v: number): number => (String(v).split('.')[1] ?? '').length;
@@ -122,33 +136,56 @@ export interface PageVerdict {
 
 type PageState = { text: string } | 'scan' | 'unreadable';
 
-/**
- * `page` cho một dòng: mỗi số phải có trên đúng trang được trích. Thấy ở trang liền kề (±1) thì sửa số trang; không thấy ở trang nào của tệp thì bỏ số.
- * Tệp không mở được thì giữ nguyên; trang quét hay lớp chữ hỏng thì giữ số và đếm vào `unchecked`; còn trang hỏng trong tệp thì không kết luận "không có ở trang nào".
- */
-export async function checkPages(figures: readonly Fig[], sources: readonly Src[], reader: PageReader): Promise<PageVerdict> {
-  const out: PageVerdict = { figures: [...figures], sources: sources.map((s) => ({ ...s })), dropped: [], corrected: 0, unchecked: 0 };
-  const files = new Map<string, PageText>();
-  const pages = new Map<string, PageState>();
-  const fileOf = async (url: string): Promise<PageText> => {
+/** Các tệp đã mở và chữ từng trang của chúng, nhớ lại để một lượt kiểm không mở một tệp hai lần. */
+export class Book {
+  private readonly files = new Map<string, PageText>();
+  private readonly pages = new Map<string, PageState>();
+  constructor(private readonly reader: PageReader) {}
+
+  async file(url: string): Promise<PageText> {
     const key = url.split('#')[0];
-    if (!files.has(key)) files.set(key, await reader(key).catch(() => null));
-    return files.get(key) ?? null;
-  };
-  const pageOf = async (url: string, page: number): Promise<PageState> => {
+    if (!this.files.has(key)) this.files.set(key, await this.reader(key).catch(() => null));
+    return this.files.get(key) ?? null;
+  }
+
+  async page(url: string, page: number): Promise<PageState> {
     const key = `${url.split('#')[0]}#${page}`;
-    const cached = pages.get(key);
+    const cached = this.pages.get(key);
     if (cached) return cached;
-    const file = await fileOf(url);
+    const file = await this.file(url);
     let state: PageState = 'unreadable';
     if (file?.kind === 'scan') state = 'scan';
     else if (file?.kind === 'text' && page >= 1 && page <= file.pages) {
       const text = await file.read(page).catch(() => null);
       state = text === null ? 'unreadable' : garbled(text) ? 'scan' : { text };
     }
-    pages.set(key, state);
+    this.pages.set(key, state);
     return state;
-  };
+  }
+
+  /** Trang đầu tiên của tệp có số này; `none` khi đọc hết mà không có; `unknown` khi còn trang hỏng hay chưa đọc được nên chưa kết luận. */
+  async find(url: string, has: (text: string) => boolean): Promise<number | 'none' | 'unknown'> {
+    const file = await this.file(url);
+    if (file?.kind !== 'text') return 'unknown';
+    let blind = false;
+    for (let p = 1; p <= file.pages; p++) {
+      const state = await this.page(url, p);
+      if (typeof state === 'string') blind = true;
+      else if (has(state.text)) return p;
+    }
+    return blind ? 'unknown' : 'none';
+  }
+}
+
+/**
+ * `page` cho một dòng: mỗi số phải có trên đúng trang được trích. Thấy ở trang liền kề (±1) thì sửa số trang; không thấy ở trang nào của tệp thì bỏ số.
+ * Tệp không mở được thì giữ nguyên; trang quét hay lớp chữ hỏng thì giữ số và đếm vào `unchecked`; còn trang hỏng trong tệp thì không kết luận "không có ở trang nào".
+ */
+export async function checkPages(figures: readonly Fig[], sources: readonly Src[], readerOrBook: PageReader | Book): Promise<PageVerdict> {
+  const out: PageVerdict = { figures: [...figures], sources: sources.map((s) => ({ ...s })), dropped: [], corrected: 0, unchecked: 0 };
+  const book = readerOrBook instanceof Book ? readerOrBook : new Book(readerOrBook);
+  const fileOf = (url: string): Promise<PageText> => book.file(url);
+  const pageOf = (url: string, page: number): Promise<PageState> => book.page(url, page);
   const cited = out.sources.filter((s) => s.page);
   if (!cited.length) return out;
   const kept: Fig[] = [];
@@ -232,11 +269,12 @@ const droppedNote = (dropped: readonly Fig[]): string =>
   `Bỏ số không thấy trên trang đã trích: ${dropped.map((f) => f.label).slice(0, 3).join('; ')}.`;
 
 /** `page` cho cả hồ sơ: chỉ trả các mục đã đổi (số trang sửa, số bị bỏ, hay ghi chú bản quét). */
-export async function pagedItems(items: readonly aop.DossierItem[], reader: PageReader): Promise<PagedItems> {
+export async function pagedItems(items: readonly aop.DossierItem[], readerOrBook: PageReader | Book): Promise<PagedItems> {
+  const book = readerOrBook instanceof Book ? readerOrBook : new Book(readerOrBook);
   const out: PagedItems = { items: [], dropped: [], corrected: 0, unchecked: 0 };
   for (const item of items) {
     if (item.status === 'missing' || !item.figures?.length || !item.sources?.some((s) => s.page)) continue;
-    const v = await checkPages(item.figures, item.sources, reader);
+    const v = await checkPages(item.figures, item.sources, book);
     if (!v.dropped.length && !v.corrected && !v.unchecked) continue;
     const notes = [v.dropped.length ? droppedNote(v.dropped) : '', v.unchecked && !item.summary.includes(SCAN_NOTE) ? `Số trên trang là ${SCAN_NOTE}.` : ''].filter(Boolean);
     out.items.push({ ...item, figures: v.figures, sources: v.sources, summary: `${item.summary} ${notes.join(' ')}`.trim().slice(0, 1200) });

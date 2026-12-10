@@ -17,7 +17,8 @@ import { competitorCount, withoutSelf } from './compete';
 import { buildOpenQuestions } from './questions';
 import { CeoAiError } from '../ai/types';
 import { verifyCited } from './verify';
-import { pagedItems } from './sources';
+import { askedItems, askedPages } from './asked';
+import { Book, pagedItems } from './sources';
 import { slicesFor } from './tuning';
 
 export const WEEK_MS: number = 7 * 24 * 3_600_000;
@@ -280,6 +281,9 @@ export async function executeJob(deps: ResearchDeps, job: ResearchJob, emit: Res
     await Promise.all([macro, ...rest]);
     await readNotes(deps, state, now(), land, step);
     await checkPageFigures(deps, state, land, step);
+    const inferred = askedItems(job.items);
+    for (const id of inferred.touched) console.error(JSON.stringify({ level: 'warn', msg: 'research item rejected', section: 'company', elementId: id, rule: 'sourced_or_asked', attempt: 1 }));
+    if (inferred.items.length) await land(inferred.items);
 
     // Tên công ty chỉ biết chắc sau lượt tìm công ty: đối chiếu lại đối thủ B10 lần cuối trước khi tổng hợp.
     const who = selfOf(state);
@@ -375,9 +379,13 @@ async function checkPageFigures(deps: ResearchDeps, state: RunState, land: (item
   if (!deps.readPages || state.deadline - Date.now() < MIN_RETRY_MS) return;
   try {
     await step('Đang đối chiếu số với trang đã trích');
-    const paged = await pagedItems(state.job.items, deps.readPages);
+    const book = new Book(deps.readPages);
+    const paged = await pagedItems(state.job.items, book);
     for (const id of paged.dropped) console.error(JSON.stringify({ level: 'warn', msg: 'research item rejected', section: 'company', elementId: id, rule: 'page', attempt: 1 }));
     if (paged.items.length) await land(paged.items);
+    const asked = await askedPages(state.job.items, book);
+    for (const id of asked.touched) console.error(JSON.stringify({ level: 'warn', msg: 'research item rejected', section: 'company', elementId: id, rule: 'sourced_or_asked', attempt: 1 }));
+    if (asked.items.length) await land(asked.items);
   } catch (error) {
     console.error(JSON.stringify({ level: 'warn', msg: 'research page check failed', name: error instanceof Error ? error.name : 'unknown' }));
   }
