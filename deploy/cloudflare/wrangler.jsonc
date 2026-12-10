@@ -28,6 +28,7 @@
   "vars": {
     "ALLOW_DEMO_SESSION": "true",
     "CEO_OS_DEMO_EMAIL": "demo@ceo-os.local",
+    "CEO_OS_MODEL": "gpt-6.2-astra",
     "CEO_OS_WORKERS_AI_MODEL": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
     "CEO_OS_EMBED_MODEL": "@cf/baai/bge-m3"
   }

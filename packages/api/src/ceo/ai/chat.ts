@@ -1,0 +1,157 @@
+import { aop } from 'librechat-data-provider';
+import type { CeoAiClient } from './types';
+import { CeoAiError } from './types';
+
+export const UNDERSTAND_AI_TIMEOUT_MS = 60_000;
+
+type Facts = Record<aop.FactKey, aop.FactEntry>;
+
+export const UNDERSTAND_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['intent', 'updates', 'question'],
+  properties: {
+    intent: { type: 'string', enum: [...aop.AI_INTENTS] },
+    updates: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['key', 'value', 'quote'],
+        properties: {
+          key: { type: 'string', enum: [...aop.AI_FACT_KEYS, ...aop.AI_PROFILE_KEYS.filter((k) => k !== 'name')] },
+          value: { type: ['number', 'string'] },
+          quote: { type: 'string' },
+        },
+      },
+    },
+    question: { type: ['string', 'null'] },
+  },
+};
+
+const SYSTEM = `You read one message typed by the owner of a small Vietnamese business into the chat of a planning app, and say what it means.
+intent: "answer" (it answers the question the app just asked), "correction" (it fixes something already recorded: "thật ra...", "sửa lại..."), "story" (it tells more about the company), "question" (it asks why, where from, how it is computed, or what to do), "other".
+updates: the facts the message states. key is one of:
+- revenue (last year's revenue, in billions of dong), cash (cash on hand, billions), wc (receivables or stock, billions), fixedCost (fixed cost per MONTH, billions), grossMargin (percent, 0 to 100), staff (head count, integer), volume (last year's output in the unit of the current volume field);
+- name, industry, products, channels, customers, location (plain Vietnamese text), sectorId (only when the message clearly says the trade; one of: ${aop.SECTOR_IDS.join(', ')}).
+Money value is in BILLIONS of dong: "28 tỷ" is 28, "1,5 tỷ" is 1.5, "450 triệu" is 0.45, "tám chục người" staff is 80. Percent as a plain number: "40%" is 40.
+Each update needs "quote": the exact words from the message that state it (copied character for character). Only include what the message really says; never infer a number that is not written; if the app just asked about one field and the message is a bare number, that number answers that field.
+For intent "question", updates is [] and "question" is the question made clear in one sentence. Otherwise question is null.
+Reply with one JSON object only.`;
+
+const label = (k: aop.FactKey): string => aop.SHORT_FACT_NAMES[k];
+
+function currentState(profile: aop.IntakeCompanyProfile, facts: Facts): string {
+  const f = (Object.keys(facts) as aop.FactKey[])
+    .map((k) => `${k} (${facts[k].label}, unit ${facts[k].unit || 'text'}): ${facts[k].value ?? 'not known'}`)
+    .join('\n');
+  return [
+    `Company: ${profile.name}`,
+    `industry: ${profile.industry}; products: ${profile.products}; channels: ${profile.channels}; customers: ${profile.customers}; location: ${profile.location}`,
+    f,
+  ].join('\n');
+}
+
+const fmtValue = (k: aop.AiUpdateKey, v: number | string): string => {
+  if (typeof v === 'string') return v;
+  if (k === 'staff') return `${v} người`;
+  if (k === 'grossMargin') return `${String(v).replace('.', ',')}%`;
+  return aop.fmtBillions(v);
+};
+
+/** One plain sentence that says what was recorded, from the validated updates only. */
+export function replyFor(updates: aop.AiUpdate[]): string {
+  if (!updates.length) return '';
+  const parts = updates.map((u) => {
+    const name = (aop.AI_FACT_KEYS as readonly string[]).includes(u.key) ? label(u.key as aop.FactKey) : (OWNER_LABEL[u.key] ?? u.key);
+    return `${name} ${fmtValue(u.key, u.value)}`;
+  });
+  return `Đã ghi ${parts.join(', ')}.`;
+}
+const OWNER_LABEL: Record<string, string> = {
+  industry: 'ngành',
+  products: 'sản phẩm',
+  channels: 'kênh bán',
+  customers: 'nhóm khách',
+  location: 'khu vực',
+  sectorId: 'nhóm ngành',
+};
+
+const QUESTION_WORDS = /(\?|vì sao|tại sao|làm sao|thế nào|bao nhiêu|có nên|nên làm|là gì|từ đâu|ở đâu)/iu;
+
+/** Rule-based reading, used when the model is unavailable: the same code the client runs locally. */
+export function understandByRules(
+  text: string,
+  profile: aop.IntakeCompanyProfile,
+  facts: Facts,
+  lastKey?: aop.FactKey,
+): aop.AiUnderstandResponse {
+  const updates: aop.AiUpdate[] = [];
+  let intent: aop.AiIntent = 'other';
+  if (lastKey && lastKey !== 'name') {
+    const v = aop.parseFactAnswer(lastKey, text, profile);
+    if (v !== null) {
+      updates.push({ key: lastKey, value: v, quote: text.trim().slice(0, 200) });
+      intent = 'answer';
+    }
+  }
+  if (!updates.length) {
+    const fixed = aop.parseCorrection(text, { profile, facts });
+    for (const k of Object.keys(facts) as aop.FactKey[]) {
+      if (fixed.facts[k].value !== facts[k].value && fixed.facts[k].value !== null) {
+        updates.push({ key: k, value: fixed.facts[k].value as number | string, quote: text.trim().slice(0, 200) });
+      }
+    }
+    for (const k of ['industry', 'products', 'channels', 'customers', 'location'] as const) {
+      if (fixed.profile[k] !== profile[k] && fixed.profile[k]) {
+        updates.push({ key: k, value: fixed.profile[k], quote: text.trim().slice(0, 200) });
+      }
+    }
+    if (updates.length) intent = 'correction';
+  }
+  if (!updates.length && QUESTION_WORDS.test(text)) {
+    return { intent: 'question', updates: [], question: text.trim().slice(0, 400), source: 'rules' };
+  }
+  return { intent, updates, reply: replyFor(updates), source: 'rules' };
+}
+
+export async function understandMessage(
+  ai: CeoAiClient | undefined,
+  req: aop.AiUnderstandRequest,
+  timeoutMs = UNDERSTAND_AI_TIMEOUT_MS,
+): Promise<aop.AiUnderstandResponse> {
+  const rules = () => understandByRules(req.text, req.profile, req.facts, req.lastQuestion?.factKey);
+  if (!ai) return rules();
+  try {
+    const { cleaned } = aop.stripPersonalInfo(req.text);
+    const run = await ai.json({
+      system: SYSTEM,
+      user: [
+        'CURRENT RECORD:',
+        currentState(req.profile, req.facts),
+        req.lastQuestion
+          ? `\nThe app just asked${req.lastQuestion.factKey ? ` about ${req.lastQuestion.factKey}` : ''}: ${req.lastQuestion.text}`
+          : '',
+        `\nOWNER MESSAGE:\n${cleaned}`,
+      ].join('\n'),
+      schema: UNDERSTAND_SCHEMA,
+      maxTokens: 700,
+      timeoutMs,
+      effort: 'low',
+    });
+    const g = aop.groundUnderstanding(run.value, cleaned);
+    if (!g) return rules();
+    if (g.intent === 'question') {
+      return { intent: 'question', updates: [], question: g.question ?? req.text.trim().slice(0, 400), source: 'ai', model: run.model };
+    }
+    if (!g.updates.length && g.intent !== 'other') {
+      // The model named a change but none of it survived the checks: the rules get the final word.
+      const fallback = rules();
+      if (fallback.updates.length) return fallback;
+    }
+    return { intent: g.intent, updates: g.updates, reply: replyFor(g.updates), source: 'ai', model: run.model };
+  } catch (error) {
+    if (!(error instanceof CeoAiError)) throw error;
+    return rules();
+  }
+}

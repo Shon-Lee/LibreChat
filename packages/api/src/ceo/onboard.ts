@@ -5,6 +5,8 @@ import type { CeoDomainKey } from './advisor/domain';
 import { domainToArchetype, resolveDomainProfile } from './advisor/domain';
 import { parseCompanyNumbers } from './advisor/numbers';
 import { resolveHostnameSSRF } from '../auth/domain';
+import type { CeoAiDeps } from './ai/types';
+import { readWebsite } from './ai/website';
 
 export interface OnboardProfile {
   name: string;
@@ -91,6 +93,7 @@ export type PublicWebsiteIntakeResult =
       profile: aop.IntakeCompanyProfile;
       facts: Record<aop.FactKey, aop.FactEntry>;
       strippedCategories: string[];
+      ai?: aop.AiWebsiteMeta;
     }
   | {
       ok: false;
@@ -106,10 +109,11 @@ export type PublicWebsiteIntakeResult =
 export async function inspectPublicWebsiteForIntake(
   rawInput: string,
   fetchImpl: typeof fetch | undefined = globalThis.fetch,
+  aiDeps: CeoAiDeps = {},
 ): Promise<PublicWebsiteIntakeResult> {
   const { cleaned, strippedCategories } = aop.stripPersonalInfo(rawInput);
   const { url, story } = aop.splitIntakeInput(cleaned);
-  const result = await inspectPublicWebsiteUrl(url ?? cleaned, fetchImpl);
+  const result = await inspectPublicWebsiteUrl(url ?? cleaned, fetchImpl, aiDeps);
   if (!result.ok) {
     return result;
   }
@@ -121,55 +125,14 @@ export async function inspectPublicWebsiteForIntake(
     profile: merged.profile,
     facts: merged.facts,
     strippedCategories: [...new Set([...strippedCategories, ...result.strippedCategories])],
+    ...(result.ai ? { ai: result.ai } : {}),
   };
-}
-
-const WEBSITE_FETCH_TIMEOUT_MS = 8000;
-const WEBSITE_MAX_REDIRECTS = 3;
-
-/**
- * Fetches a public page and follows at most three redirects by hand. Every hop is checked with
- * findBlockedUrlHost before it is requested, so a public address cannot bounce the reader into an
- * internal one. `redirect: 'manual'` is also the only redirect mode workerd accepts besides 'follow'.
- */
-async function fetchFollowingRedirects(
-  startUrl: string,
-  fetchImpl: typeof fetch,
-  signal: AbortSignal,
-): Promise<Response | 'blocked'> {
-  let url = startUrl;
-  for (let hop = 0; ; hop++) {
-    const response = await fetchImpl(url, {
-      method: 'GET',
-      redirect: 'manual',
-      signal,
-      headers: {
-        Accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.1',
-        'User-Agent': 'SoDieuHanh-PublicCompanyReader/1.0',
-      },
-    });
-    const location = response.status >= 300 && response.status < 400 ? response.headers.get('location') : null;
-    if (!location) {
-      return response;
-    }
-    await response.body?.cancel().catch(() => undefined);
-    if (hop >= WEBSITE_MAX_REDIRECTS) {
-      throw new Error('too many redirects');
-    }
-    const next = new URL(location, url);
-    if (next.protocol !== 'https:' && next.protocol !== 'http:') {
-      throw new Error('unsupported redirect');
-    }
-    if (await findBlockedUrlHost(next.href)) {
-      return 'blocked';
-    }
-    url = next.href;
-  }
 }
 
 async function inspectPublicWebsiteUrl(
   rawInput: string,
   fetchImpl: typeof fetch | undefined,
+  aiDeps: CeoAiDeps,
 ): Promise<PublicWebsiteIntakeResult> {
   const { cleaned, strippedCategories: inputStripped } = aop.stripPersonalInfo(rawInput);
   const trimmed = cleaned.trim();
@@ -222,36 +185,31 @@ async function inspectPublicWebsiteUrl(
     return { ok: true, ...fallback, strippedCategories: inputStripped };
   }
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), WEBSITE_FETCH_TIMEOUT_MS);
-  try {
-    const fetched = await fetchFollowingRedirects(withProto, fetchImpl, controller.signal);
-    if (fetched === 'blocked') {
-      return {
-        ok: false,
-        code: 'CEO_BLOCKED_URL',
-        message: 'Địa chỉ mạng nội bộ hoặc máy chủ riêng tư không được phép đọc.',
-      };
-    }
-    const response = fetched;
-    const contentType = (response.headers.get('content-type') ?? '').toLowerCase();
-    if (!response.ok || (!contentType.includes('text/html') && !contentType.includes('xhtml'))) {
-      const fallback = aop.buildUnreachableUrlIntake(trimmed);
-      return { ok: true, ...fallback, strippedCategories: inputStripped };
-    }
-    const rawHtml = (await response.text()).slice(0, 250_000);
-    const extracted = aop.inferIntakeFromWebsiteHtml(trimmed, rawHtml);
-    const mergedCats = [...new Set([...inputStripped, ...extracted.strippedCategories])];
+  const outcome = await readWebsite({
+    ...aiDeps,
+    url: withProto,
+    host,
+    input: trimmed,
+    fetchImpl,
+    blockedHost: (u) => findBlockedUrlHost(u),
+    rules: (html) => ({ ...aop.inferIntakeFromWebsiteHtml(trimmed, html) }),
+  }).catch(() => ({ kind: 'unreachable' as const }));
+  if (outcome.kind === 'blocked') {
     return {
-      ok: true,
-      profile: extracted.profile,
-      facts: extracted.facts,
-      strippedCategories: mergedCats,
+      ok: false,
+      code: 'CEO_BLOCKED_URL',
+      message: 'Địa chỉ mạng nội bộ hoặc máy chủ riêng tư không được phép đọc.',
     };
-  } catch {
+  }
+  if (outcome.kind === 'unreachable') {
     const fallback = aop.buildUnreachableUrlIntake(trimmed);
     return { ok: true, ...fallback, strippedCategories: inputStripped };
-  } finally {
-    clearTimeout(timer);
   }
+  return {
+    ok: true,
+    profile: outcome.profile,
+    facts: outcome.facts,
+    strippedCategories: [...new Set([...inputStripped, ...outcome.strippedCategories])],
+    ...(outcome.ai ? { ai: outcome.ai } : {}),
+  };
 }

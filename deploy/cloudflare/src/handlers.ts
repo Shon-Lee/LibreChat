@@ -2,6 +2,7 @@ import { createCeoHandlers } from '../vendor/ceo/handlers';
 import type { CeoOperation } from '../vendor/ceo/handlers';
 import { createD1CeoDb } from './d1-ceo-db';
 import { createEdgeAdvisor } from './edge-advisor';
+import { createD1SiteCache, createEdgeAiClient } from './edge-ai';
 
 /** Per-request handler factory: no module-level state, bindings arrive through `env`. */
 export function buildHandlers(env: Env, advisor = createEdgeAdvisor(env)) {
@@ -11,6 +12,8 @@ export function buildHandlers(env: Env, advisor = createEdgeAdvisor(env)) {
     handlers: createCeoHandlers({
       db,
       advisor,
+      ai: createEdgeAiClient(env),
+      siteCache: createD1SiteCache(env.DB),
       uploadDir: '/tmp/ceo',
       logger: {
         error: (message, meta) =>

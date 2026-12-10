@@ -1,0 +1,86 @@
+import { aop } from 'librechat-data-provider';
+import type { CeoAiClient } from './types';
+import { CeoAiError } from './types';
+
+export const ADVISE_AI_TIMEOUT_MS = 60_000;
+
+const SYSTEM = `Bạn là quân sư cho chủ một doanh nghiệp nhỏ ở Việt Nam. Trả lời câu hỏi của chủ bằng tiếng Việt thường, ngắn gọn (tối đa 120 từ), xưng "tôi", gọi "anh/chị".
+Cấu trúc: một câu nói câu hỏi này nhằm mục đích gì; 2 hoặc 3 hướng làm, mỗi hướng một dòng bắt đầu bằng dấu gạch ngang; một câu cuối nói nên xem tiếp điều gì.
+Quy tắc cứng:
+- CHỈ được dùng các con số có trong BỘ SỐ bên dưới, viết đúng như trong đó. Không tự tính thêm, không làm tròn, không thêm số mới, không nêu năm.
+- Không dùng chữ viết tắt như KPI, OKR, ROI, SWOT. Không dùng biểu tượng cảm xúc.
+- Nếu bộ số chưa đủ để trả lời, nói rõ còn thiếu số nào.`;
+
+export interface AdviseOutcome {
+  answer: string;
+  source: 'ai' | 'template';
+  model?: string;
+}
+
+const ACRONYM = /\b(?:KPI|OKR|ROI|SWOT)\b/;
+
+function contextText(ctx: aop.AiAdviseContext): string {
+  return [
+    'BỘ SỐ (do động cơ tính):',
+    ...ctx.numbers.map((n) => `- ${n.label}: ${n.text}`),
+    ctx.trace.length ? '\nCÁCH TÍNH:' : '',
+    ...ctx.trace.map((t) => `- ${t}`),
+    ctx.sources.length ? '\nNGUỒN CỦA SỐ:' : '',
+    ...ctx.sources.map((s) => `- ${s}`),
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+/** Plain template from the context alone, for when neither the model nor the table answer has anything. */
+export function contextTemplate(ctx: aop.AiAdviseContext): string {
+  const head = ctx.numbers.slice(0, 3).map((n) => `${n.label} ${n.text}`);
+  return head.length
+    ? `Theo bộ số đang mở: ${head.join('; ')}. Anh/chị hỏi cụ thể hơn về một khoản để tôi chỉ rõ cách tính và nguồn của nó.`
+    : 'Tôi chưa có đủ số để trả lời câu này. Anh/chị cho tôi biết doanh thu, chi phí cố định và tiền mặt trước nhé.';
+}
+
+/**
+ * The model writes the answer from the engine's numbers only; any number it adds that is not in the context
+ * or the question gets one retry, then the table answer (`template`) replaces it.
+ */
+export async function adviseGrounded(
+  ai: CeoAiClient | undefined,
+  req: aop.AiAdviseRequest,
+  template: () => string,
+  timeoutMs = ADVISE_AI_TIMEOUT_MS,
+): Promise<AdviseOutcome> {
+  const fallback = (): AdviseOutcome => ({ answer: template(), source: 'template' });
+  if (!ai) return fallback();
+  const allowed = [
+    req.question,
+    ...req.context.numbers.flatMap((n) => [n.label, n.text]),
+    ...req.context.trace,
+    ...req.context.sources,
+  ];
+  const deadline = Date.now() + timeoutMs;
+  let note = '';
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const left = deadline - Date.now();
+    if (left < 3000) break;
+    try {
+      const run = await ai.text({
+        system: SYSTEM,
+        user: `${contextText(req.context)}\n\nCÂU HỎI CỦA CHỦ: ${req.question}${note}`,
+        maxTokens: 500,
+        timeoutMs: attempt === 0 ? Math.floor(left * 0.6) : left,
+        effort: 'medium',
+      });
+      const answer = run.value.trim();
+      const bad = answer ? aop.ungroundedNumbers(answer, allowed) : [0];
+      if (answer && !bad.length && !ACRONYM.test(answer)) {
+        return { answer, source: 'ai', model: run.model };
+      }
+      note = `\n\nLần trước bạn nêu số không có trong bộ số (${bad.slice(0, 4).join(', ')}) hoặc dùng chữ viết tắt. Viết lại, chỉ dùng số trong BỘ SỐ.`;
+    } catch (error) {
+      if (!(error instanceof CeoAiError)) throw error;
+      break;
+    }
+  }
+  return fallback();
+}

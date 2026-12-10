@@ -58,9 +58,13 @@ const ROUTES: Route[] = [
   ['POST', '/companies/:companyId/aop', 'aopSave'],
   ['POST', '/companies/:companyId/aop/ingest', 'aopIngest'],
   ['POST', '/companies/:companyId/aop/override', 'aopOverride'],
+  ['POST', '/companies/:companyId/aop/understand', 'aopUnderstand'],
+  ['POST', '/companies/:companyId/aop/advise', 'aopAdvise'],
   ['GET', '/company/:companyId/graph', 'aopGet'],
   ['POST', '/company/:companyId/ingest', 'aopIngest'],
   ['POST', '/company/:companyId/override', 'aopOverride'],
+  ['POST', '/company/:companyId/understand', 'aopUnderstand'],
+  ['POST', '/company/:companyId/advise', 'aopAdvise'],
 ];
 
 const DOSSIER_OPS = new Set<CeoOperation>(['message', 'docLock', 'fastOnboard']);

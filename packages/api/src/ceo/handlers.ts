@@ -40,6 +40,8 @@ import type { Request, Response, RequestHandler, ErrorRequestHandler } from 'exp
 import type { CeoScope, CeoMethods, CeoAopBundle } from '@librechat/data-schemas';
 import type { AdvisorTurn, CeoAdvisor } from './advisor/types';
 import type { PdfTextExtractor } from './files';
+import type { CeoAiClient, CeoSiteCache } from './ai/types';
+import { adviseGrounded, contextTemplate, understandMessage } from './ai';
 import { assignPlanIds, assignWeeklyIds, planTitle, weeklyTitle } from './content';
 import { checkCeoUpload, parseCeoFile, ceoFilePath, storeCeoFile } from './files';
 import { executeConsultingPlaybook, routeConsultingSkill } from './skills';
@@ -99,7 +101,9 @@ export type CeoOperation =
   | 'aopGet'
   | 'aopSave'
   | 'aopIngest'
-  | 'aopOverride';
+  | 'aopOverride'
+  | 'aopUnderstand'
+  | 'aopAdvise';
 
 export interface CeoLogger {
   error(message: string, meta?: Record<string, unknown>): void;
@@ -113,6 +117,10 @@ export interface CeoHandlerDependencies {
   logger: CeoLogger;
   now?: () => Date;
   extractPdf?: PdfTextExtractor;
+  /** Model client for website reading, chat understanding and grounded advice; absent means rules only. */
+  ai?: CeoAiClient;
+  /** Per-host cache of finished website readings. */
+  siteCache?: CeoSiteCache;
 }
 
 /** `req.file` comes from the multer instance the route wiring installs. */
@@ -1695,7 +1703,10 @@ export function createCeoHandlers(
         const body = (req.body ?? {}) as Record<string, unknown>;
         if (body.kind === 'website') {
           const rawUrl = typeof body.url === 'string' ? body.url : '';
-          const inspected = await inspectPublicWebsiteForIntake(rawUrl);
+          const inspected = await inspectPublicWebsiteForIntake(rawUrl, undefined, {
+            ai: deps.ai,
+            siteCache: deps.siteCache,
+          });
           if (!inspected.ok) {
             throw new CeoHttpError(400, inspected.code, inspected.message);
           }
@@ -1778,6 +1789,51 @@ export function createCeoHandlers(
           firstInsight: outcome.value.firstInsight,
           explanations: outcome.value.explanations,
         });
+        return;
+      }
+      case 'aopUnderstand': {
+        const hostCompany = await requireCompany(scope);
+        const parsed = aop.AiUnderstandRequestSchema.safeParse(req.body);
+        if (!parsed.success) {
+          throw invalid();
+        }
+        const current = await readAopBundle(scope, hostCompany);
+        const stored = current.intakeV2;
+        const profile = {
+          ...(stored?.profile ?? {}),
+          ...(parsed.data.profile as Partial<aop.IntakeCompanyProfile>),
+        } as aop.IntakeCompanyProfile;
+        const facts = {
+          ...(stored?.facts ?? aop.makeEmptyFacts()),
+          ...(parsed.data.facts as Partial<Record<aop.FactKey, aop.FactEntry>>),
+        } as Record<aop.FactKey, aop.FactEntry>;
+        res.status(200).json(
+          await understandMessage(deps.ai, {
+            text: parsed.data.text,
+            profile,
+            facts,
+            lastQuestion: parsed.data.lastQuestion,
+          }),
+        );
+        return;
+      }
+      case 'aopAdvise': {
+        const hostCompany = await requireCompany(scope);
+        const parsed = aop.AiAdviseRequestSchema.safeParse(req.body);
+        if (!parsed.success) {
+          throw invalid();
+        }
+        const current = await readAopBundle(scope, hostCompany);
+        const template = (): string => {
+          const answer = aop.answerQuestion(
+            parsed.data.question,
+            current.company,
+            aop.evaluateCompany(current.company),
+            current.intakeV2?.facts,
+          );
+          return answer?.understood ? answer.text : contextTemplate(parsed.data.context);
+        };
+        res.status(200).json(await adviseGrounded(deps.ai, parsed.data, template));
         return;
       }
       case 'aopOverride': {

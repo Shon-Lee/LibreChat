@@ -26,7 +26,7 @@ export function resolveProvider(env: Env): ProviderConfig | null {
       kind: 'external',
       baseUrl: env.AIXING_BASE_URL,
       apiKey: env.AIXING_API_KEY,
-      model: env.CEO_OS_MODEL || 'gpt-6-sol',
+      model: env.CEO_OS_MODEL || 'gpt-6.2-astra',
     };
   }
   if (env.CEO_OS_API_KEY && env.CEO_OS_BASE_URL) {
@@ -34,7 +34,7 @@ export function resolveProvider(env: Env): ProviderConfig | null {
       kind: 'external',
       baseUrl: env.CEO_OS_BASE_URL,
       apiKey: env.CEO_OS_API_KEY,
-      model: env.CEO_OS_MODEL || 'gpt-6-sol',
+      model: env.CEO_OS_MODEL || 'gpt-6.2-astra',
     };
   }
   if (env.AI) {

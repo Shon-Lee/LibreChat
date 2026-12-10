@@ -1,6 +1,7 @@
 import type { FactKey } from './intake';
 import type { AiEvidence, AiScaleHint, AiWebsiteExtraction, AiUpdate, AiUpdateKey, AiIntent } from './ai';
 import { AI_FACT_KEYS, AI_INTENTS, AI_PROFILE_KEYS, AI_WEBSITE_FIELDS } from './ai';
+import type { SectorId } from './sector';
 import { SECTOR_IDS } from './sector';
 import { ARCHETYPES } from './schema';
 import { parseVietnameseNumber } from './intake';
@@ -189,7 +190,7 @@ export function numberIsInText(key: FactKey, value: number, text: string): boole
 
 export interface GroundedWebsite {
   name: string | null;
-  sectorId: AiWebsiteExtraction['sectorId'];
+  sectorId: SectorId | null;
   archetype: AiWebsiteExtraction['archetype'];
   industry: string | null;
   products: string[];
@@ -230,7 +231,7 @@ export function groundWebsiteExtraction(raw: unknown, pageText: string): Grounde
   const sector = str(r.sectorId, 40);
   const sectorId =
     sector && (SECTOR_IDS as readonly string[]).includes(sector) && backed('sectorId')
-      ? (sector as GroundedWebsite['sectorId'])
+      ? (sector as SectorId)
       : null;
   const arch = str(r.archetype, 40);
   const archetype =
