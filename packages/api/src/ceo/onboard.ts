@@ -124,6 +124,49 @@ export async function inspectPublicWebsiteForIntake(
   };
 }
 
+const WEBSITE_FETCH_TIMEOUT_MS = 8000;
+const WEBSITE_MAX_REDIRECTS = 3;
+
+/**
+ * Fetches a public page and follows at most three redirects by hand. Every hop is checked with
+ * findBlockedUrlHost before it is requested, so a public address cannot bounce the reader into an
+ * internal one. `redirect: 'manual'` is also the only redirect mode workerd accepts besides 'follow'.
+ */
+async function fetchFollowingRedirects(
+  startUrl: string,
+  fetchImpl: typeof fetch,
+  signal: AbortSignal,
+): Promise<Response | 'blocked'> {
+  let url = startUrl;
+  for (let hop = 0; ; hop++) {
+    const response = await fetchImpl(url, {
+      method: 'GET',
+      redirect: 'manual',
+      signal,
+      headers: {
+        Accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.1',
+        'User-Agent': 'SoDieuHanh-PublicCompanyReader/1.0',
+      },
+    });
+    const location = response.status >= 300 && response.status < 400 ? response.headers.get('location') : null;
+    if (!location) {
+      return response;
+    }
+    await response.body?.cancel().catch(() => undefined);
+    if (hop >= WEBSITE_MAX_REDIRECTS) {
+      throw new Error('too many redirects');
+    }
+    const next = new URL(location, url);
+    if (next.protocol !== 'https:' && next.protocol !== 'http:') {
+      throw new Error('unsupported redirect');
+    }
+    if (await findBlockedUrlHost(next.href)) {
+      return 'blocked';
+    }
+    url = next.href;
+  }
+}
+
 async function inspectPublicWebsiteUrl(
   rawInput: string,
   fetchImpl: typeof fetch | undefined,
@@ -180,17 +223,17 @@ async function inspectPublicWebsiteUrl(
   }
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 4500);
+  const timer = setTimeout(() => controller.abort(), WEBSITE_FETCH_TIMEOUT_MS);
   try {
-    const response = await fetchImpl(withProto, {
-      method: 'GET',
-      redirect: 'error',
-      signal: controller.signal,
-      headers: {
-        Accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.1',
-        'User-Agent': 'SoDieuHanh-PublicCompanyReader/1.0',
-      },
-    });
+    const fetched = await fetchFollowingRedirects(withProto, fetchImpl, controller.signal);
+    if (fetched === 'blocked') {
+      return {
+        ok: false,
+        code: 'CEO_BLOCKED_URL',
+        message: 'Địa chỉ mạng nội bộ hoặc máy chủ riêng tư không được phép đọc.',
+      };
+    }
+    const response = fetched;
     const contentType = (response.headers.get('content-type') ?? '').toLowerCase();
     if (!response.ok || (!contentType.includes('text/html') && !contentType.includes('xhtml'))) {
       const fallback = aop.buildUnreachableUrlIntake(trimmed);

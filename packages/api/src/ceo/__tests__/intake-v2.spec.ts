@@ -147,4 +147,56 @@ describe('CEO OS Chat-First Intake v2 API layer (0-value preservation, SSRF & PI
       expect(aop.getMissingFactKeys(res.facts)).not.toContain('staff');
     }
   });
+  describe('redirects', () => {
+    const html =
+      '<html><head><title>TVP Food | Nhân bánh mì</title></head><body><h1>TVP Food</h1></body></html>';
+    const page = () =>
+      new Response(html, { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } });
+    const redirect = (to: string, status = 301) =>
+      new Response(null, { status, headers: { location: to } });
+
+    it('asks for redirects by hand (workerd rejects redirect: "error") and follows them', async () => {
+      const calls: Array<{ url: string; redirect?: RequestRedirect }> = [];
+      const fakeFetch = (async (url: string, init?: RequestInit) => {
+        calls.push({ url: String(url), redirect: init?.redirect });
+        return calls.length === 1 ? redirect('https://www.tvpfood.example.com/vi') : page();
+      }) as unknown as typeof fetch;
+      const res = await inspectPublicWebsiteForIntake('tvpfood.example.com', fakeFetch);
+      expect(calls.map((c) => c.url)).toEqual([
+        'https://tvpfood.example.com',
+        'https://www.tvpfood.example.com/vi',
+      ]);
+      expect(calls.every((c) => c.redirect === 'manual')).toBe(true);
+      expect(res.ok).toBe(true);
+      if (res.ok) {
+        expect(res.profile.unreachableUrl).toBe(false);
+        expect(res.profile.name).toBe('TVP Food');
+      }
+    });
+
+    it('refuses a redirect that lands on an internal address', async () => {
+      const seen: string[] = [];
+      const fakeFetch = (async (url: string) => {
+        seen.push(String(url));
+        return redirect('http://localhost:8080/admin');
+      }) as unknown as typeof fetch;
+      const res = await inspectPublicWebsiteForIntake('tvpfood.example.com', fakeFetch);
+      expect(seen).toEqual(['https://tvpfood.example.com']);
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.code).toBe('CEO_BLOCKED_URL');
+      }
+    });
+
+    it('stops after three redirects and falls back to the description form', async () => {
+      let n = 0;
+      const fakeFetch = (async () => redirect(`https://hop${++n}.example.com/`)) as unknown as typeof fetch;
+      const res = await inspectPublicWebsiteForIntake('tvpfood.example.com', fakeFetch);
+      expect(n).toBe(4);
+      expect(res.ok).toBe(true);
+      if (res.ok) {
+        expect(res.profile.unreachableUrl).toBe(true);
+      }
+    });
+  });
 });
