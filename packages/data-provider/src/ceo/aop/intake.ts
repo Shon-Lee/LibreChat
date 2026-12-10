@@ -934,7 +934,7 @@ export function inferIntakeFromFreeText(cleanedRaw: string): {
 }
 
 const GENERIC_TITLE_SEGMENT =
-  /^(?:trang\s*chủ|trang\s*chu|home(?:\s*page)?|welcome|chào\s*mừng|index|official\s*site|website\s*chính\s*thức)$/i;
+  /^(?:trang\s*chủ|trang\s*chu|home(?:\s*page)?|welcome|chào\s*mừng|index|official\s*site|website\s*chính\s*thức|(?:this\s+)?(?:page|site|website)\s+(?:is\s+)?(?:currently\s+)?(?:unavailable|not\s+found|under\s+construction|suspended)|(?:error\s+)?(?:403|404|500|502|503)(?:\s+[a-z ]+)?|(?:403\s+)?forbidden|access\s+denied|just\s+a\s+moment\.*|attention\s+required.*|coming\s+soon|account\s+(?:suspended|disabled)|domain\s+(?:for\s+sale|expired|parked)|index\s+of(?:\s*\/)?|default\s+web\s+site\s+page|welcome\s+to\s+(?:nginx|iis|apache)[a-z!. ]*|(?:trang|website)\s+(?:không\s+tồn\s+tại|đang\s+bảo\s+trì|không\s+tìm\s+thấy))$/i;
 const NAV_NOISE =
   /(?<![\p{L}])(?:skip to (?:main )?content|chuyển đến nội dung|bỏ qua nội dung|search for:?|tìm kiếm|menu|đăng nhập|đăng ký)(?![\p{L}])/giu;
 

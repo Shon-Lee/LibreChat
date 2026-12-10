@@ -24,4 +24,11 @@ describe('inferIntakeFromWebsiteHtml name and products', () => {
     const home = `<head><title>Welcome</title></head>`;
     expect(inferIntakeFromWebsiteHtml('x.vn', home).profile.name).toBe('x.vn');
   });
+
+  it('does not take the name from an error or placeholder page', () => {
+    for (const t of ['This page is currently unavailable', '404 Not Found', 'Just a moment...', 'Account Suspended']) {
+      const name = inferIntakeFromWebsiteHtml('nhahang.vn', `<head><title>${t}</title></head>`).profile.name;
+      expect(name).toBe('nhahang.vn');
+    }
+  });
 });
