@@ -1,4 +1,4 @@
-import { createChainedAiClient, createOpenAiCompatibleClient, CeoAiError, parseJsonReply } from '../vendor/ceo/ai';
+import { createChainedAiClient, createOpenAiCompatibleClient, CeoAiError, logAiUsage, parseJsonReply } from '../vendor/ceo/ai';
 import type { AiCallOptions, AiResult, CeoAiClient, CeoSiteCache } from '../vendor/ceo/ai';
 
 export const DEFAULT_PRIMARY_MODEL = 'gpt-6.2-astra';
@@ -24,6 +24,7 @@ export function createWorkersAiClient(env: Env, model: string): CeoAiClient {
     };
     if (json && o.schema) options.response_format = { type: 'json_schema', json_schema: o.schema };
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const startedAt = Date.now();
     try {
       const result = (await Promise.race([
         env.AI.run(model as keyof AiModels, options as never),
@@ -35,11 +36,9 @@ export function createWorkersAiClient(env: Env, model: string): CeoAiClient {
       // With a JSON schema Workers AI may hand back an already parsed object.
       const content = typeof raw === 'string' ? raw : JSON.stringify(raw ?? '');
       if (!content || content === '""') throw new CeoAiError('CEO_AI_INVALID', 'empty reply');
-      return {
-        value: content,
-        model,
-        usage: { input: result.usage?.prompt_tokens ?? 0, output: result.usage?.completion_tokens ?? 0 },
-      };
+      const usage = { input: result.usage?.prompt_tokens ?? 0, output: result.usage?.completion_tokens ?? 0 };
+      logAiUsage('workers-ai', model, usage, startedAt);
+      return { value: content, model, usage };
     } catch (error) {
       if (error instanceof CeoAiError) throw error;
       throw new CeoAiError('CEO_AI_UNAVAILABLE', String((error as Error)?.message).slice(0, 120));

@@ -1,4 +1,5 @@
 import { groundUnderstanding } from '../grounding';
+import { isSiteCount, readSiteCounts, withSites } from '../sites';
 import { parseCorrection } from '../chatAnswers';
 import { inferIntakeFromFreeText, makeEmptyFacts } from '../intake';
 
@@ -83,5 +84,31 @@ describe('rules reader: monthly sales and role nouns', () => {
       text,
     );
     expect(g?.updates.map((u) => u.key).sort()).toEqual(['revenue', 'staff']);
+  });
+});
+
+describe('a count of premises is a scale, not a location', () => {
+  it('reads and writes the counts', () => {
+    expect(readSiteCounts('trung tâm có 2 cơ sở')).toBe('2 cơ sở');
+    expect(readSiteCounts('3 chi nhánh và 1 xưởng')).toBe('3 chi nhánh và 1 xưởng');
+    expect(readSiteCounts('xưởng 45 người')).toBeNull();
+    expect(isSiteCount('2 cơ sở')).toBe(true);
+    expect(isSiteCount('có 3 chi nhánh')).toBe(true);
+    expect(isSiteCount('Cầu Giấy')).toBe(false);
+    expect(withSites('Tuyển sinh và phục vụ trực tiếp tại cơ sở', '2 cơ sở')).toBe('Tuyển sinh và phục vụ trực tiếp tại 2 cơ sở');
+    expect(withSites('Bán qua đại lý', '3 chi nhánh')).toBe('Bán qua đại lý; 3 chi nhánh');
+  });
+
+  it('the story reading keeps "2 cơ sở" out of the location and in the profile', () => {
+    const { profile } = inferIntakeFromFreeText('Tôi mở trung tâm học thêm, 15 giáo viên, 2 cơ sở');
+    expect(profile.location).not.toMatch(/cơ sở|trung tâm/iu);
+    expect(profile.channels).toContain('2 cơ sở');
+  });
+
+  it('a correction naming "2 cơ sở" never changes the location', () => {
+    const start = inferIntakeFromFreeText('Trung tâm học thêm ở Cầu Giấy');
+    const out = parseCorrection('sửa lại: ở 2 cơ sở', { profile: start.profile, facts: start.facts });
+    expect(out.profile.location).toBe(start.profile.location);
+    expect(out.profile.channels).toContain('2 cơ sở');
   });
 });

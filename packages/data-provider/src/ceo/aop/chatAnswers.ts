@@ -6,6 +6,7 @@ import { capFirst, describeCashShort, fmtMoney, fmtMonths, fmtNumber, fmtPct } f
 import { DEFAULT_COMPANY_NAME, extractCompanyName } from './chatName';
 import { itemKey } from './core';
 import { spokenToDigits } from './spoken';
+import { isSiteCount, readSiteCounts, withSites } from './sites';
 
 /** Nhãn nguồn của mọi số do anh/chị gõ đính chính trong lúc trò chuyện. */
 export const CORRECTION_SOURCE = 'Anh/chị sửa';
@@ -530,7 +531,7 @@ export function parseCorrection(
   }
 
   const location = extractLocation(body, whole);
-  if (location && location !== profile.location.trim()) {
+  if (location && !isSiteCount(location) && location !== profile.location.trim()) {
     changes.push({ field: 'location', label: FIELD_LABEL.location, before: shown(profile.location), after: location });
     profile.location = location;
   }
@@ -546,7 +547,9 @@ export function parseCorrection(
     changes.push({ field: 'customers', label: FIELD_LABEL.customers, before: shown(profile.customers), after: customers });
     profile.customers = customers;
   }
-  const channels = describing || /kênh/iu.test(body) ? extractChannels(body, customers) : null;
+  const told = describing || /kênh/iu.test(body) ? extractChannels(body, customers) : null;
+  const sites = readSiteCounts(body);
+  const channels = sites ? withSites(told ?? profile.channels, sites) : told;
   if (channels && channels !== profile.channels.trim()) {
     changes.push({ field: 'channels', label: FIELD_LABEL.channels, before: shown(profile.channels), after: channels });
     profile.channels = channels;

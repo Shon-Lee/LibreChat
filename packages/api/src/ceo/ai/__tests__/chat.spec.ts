@@ -64,6 +64,25 @@ describe('understandMessage', () => {
     expect(out.updates[0]).toMatchObject({ key: 'revenue', value: 1.5 });
   });
 
+  it('turns a count of premises the model put under location into a channels update', async () => {
+    const out = await understandMessage(
+      json({ intent: 'story', updates: [{ key: 'location', value: '2 cơ sở', quote: '2 cơ sở' }], question: null }),
+      reqOf('trung tâm có 2 cơ sở'),
+    );
+    expect(out.source).toBe('ai');
+    expect(out.updates.some((u) => u.key === 'location')).toBe(false);
+    const channels = out.updates.find((u) => u.key === 'channels');
+    expect(String(channels?.value)).toContain('2 cơ sở');
+  });
+
+  it('keeps a real place under location', async () => {
+    const out = await understandMessage(
+      json({ intent: 'story', updates: [{ key: 'location', value: 'Cầu Giấy', quote: 'Cầu Giấy' }], question: null }),
+      reqOf('mở ở Cầu Giấy'),
+    );
+    expect(out.updates).toEqual([{ key: 'location', value: 'Cầu Giấy', quote: 'Cầu Giấy' }]);
+  });
+
   it('keeps a question as a question', async () => {
     const out = await understandMessage(json({ intent: 'question', updates: [], question: 'Vì sao lỗ?' }), reqOf('vì sao tôi lỗ?'));
     expect(out).toMatchObject({ intent: 'question', updates: [], question: 'Vì sao lỗ?' });
@@ -101,6 +120,26 @@ describe('adviseGrounded', () => {
     expect(await adviseGrounded(undefined, req, () => 'mẫu')).toEqual({ answer: 'mẫu', source: 'template' });
     expect(await adviseGrounded(textAi('Theo KPI thì 3,2 tháng'), req, () => 'mẫu')).toMatchObject({ source: 'template' });
   });
+  it('tells the model to name the period of every number and to write lists as "- " lines', async () => {
+    const seen: Array<{ system: string; user: string }> = [];
+    const ai: CeoAiClient = {
+      json: async () => ({ value: {}, model: 'm' }),
+      text: async (o) => (seen.push({ system: o.system, user: o.user }), { value: 'Tiền mặt 450 triệu.', model: 'm' }),
+    };
+    const periods = {
+      ...context,
+      numbers: [
+        { label: 'Doanh thu năm kế hoạch', text: '29,4 tỷ' },
+        { label: 'Doanh thu năm trước', text: '28 tỷ' },
+      ],
+    };
+    await adviseGrounded(ai, { question: 'Doanh thu có tăng không?', context: periods }, () => 'mẫu');
+    expect(seen[0].system).toContain('doanh thu năm kế hoạch 29,4 tỷ');
+    expect(seen[0].system).toContain('"- "');
+    expect(seen[0].user).toContain('- Doanh thu năm kế hoạch: 29,4 tỷ');
+    expect(seen[0].user).toContain('- Doanh thu năm trước: 28 tỷ');
+  });
+
   describe('a question with a false premise', () => {
     const planContext = {
       numbers: [{ label: 'Lãi ròng', text: '631,2 triệu' }, { label: 'Doanh thu', text: '12 tỷ' }],

@@ -123,6 +123,37 @@ describe('readWebsite', () => {
     expect(out.ai?.evidence.some((e) => e.field === 'channels')).toBe(false);
   });
 
+  it('never takes a count of premises as the location, and records it in the channels', async () => {
+    const home = `<html><head><title>Trung tâm Sao Mai</title></head><body><p>Trung tâm Sao Mai dạy thêm có 2 cơ sở tại Cầu Giấy, 15 giáo viên.</p></body></html>`;
+    const pages = pageFetch({ 'https://saomai.vn/': html(home) });
+    const read = {
+      ...answer,
+      name: 'Trung tâm Sao Mai',
+      sectorId: null,
+      archetype: 'service_education',
+      industry: 'dạy thêm',
+      products: [],
+      customers: null,
+      location: '2 cơ sở',
+      channels: 'dạy trực tiếp tại cơ sở',
+      scaleHints: [
+        { kind: 'branches', value: 2, floor: false, quote: 'có 2 cơ sở tại Cầu Giấy' },
+        { kind: 'staff', value: 15, floor: false, quote: '15 giáo viên' },
+      ],
+      evidence: [
+        { field: 'name', quote: 'Trung tâm Sao Mai' },
+        { field: 'industry', quote: 'Trung tâm Sao Mai dạy thêm' },
+        { field: 'channels', quote: 'có 2 cơ sở tại Cầu Giấy' },
+        { field: 'location', quote: '2 cơ sở' },
+      ],
+    };
+    const out = await readWebsite({ ...base, url: 'https://saomai.vn/', host: 'saomai.vn', input: 'saomai.vn', fetchImpl: pages, ai: aiReturning(read) });
+    if (out.kind !== 'ok') throw new Error('expected ok');
+    expect(out.profile.location).not.toContain('cơ sở');
+    expect(out.profile.channels).toContain('2 cơ sở');
+    expect(out.facts.staff.value).toBe(15);
+  });
+
   it.each([
     ['throws', { json: async () => { throw new CeoAiError('CEO_AI_TIMEOUT'); }, text: async () => ({ value: '', model: 'x' }) } as CeoAiClient],
     ['returns junk', aiReturning('not an object')],

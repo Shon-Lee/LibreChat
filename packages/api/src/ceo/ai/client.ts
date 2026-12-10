@@ -14,6 +14,16 @@ interface ChatResponse {
   usage?: { prompt_tokens?: number; completion_tokens?: number };
 }
 
+/**
+ * One structured line per model call, for `wrangler tail` and the server log: which provider and model, the tokens
+ * in and out, and how long it took. It never carries the prompt, the reply, the key or the address.
+ */
+export function logAiUsage(provider: string, model: string, usage: { input: number; output: number }, startedAt: number): void {
+  console.log(
+    JSON.stringify({ event: 'ceo_ai_usage', provider, model, tokensIn: usage.input, tokensOut: usage.output, ms: Date.now() - startedAt }),
+  );
+}
+
 /** Pulls the first JSON object out of a reply, tolerating code fences and a sentence before it. */
 export function parseJsonReply(raw: string): unknown {
   const text = raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
@@ -46,6 +56,7 @@ export function createOpenAiCompatibleClient(options: OpenAiCompatibleOptions): 
     const doFetch = options.fetchImpl ?? fetch;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), o.timeoutMs);
+    const startedAt = Date.now();
     try {
       const res = await doFetch(url, {
         method: 'POST',
@@ -70,14 +81,10 @@ export function createOpenAiCompatibleClient(options: OpenAiCompatibleOptions): 
       if (typeof content !== 'string' || !content.trim()) {
         throw new CeoAiError('CEO_AI_INVALID', 'empty reply');
       }
-      return {
-        value: content,
-        model: body.model || options.model,
-        usage: {
-          input: body.usage?.prompt_tokens ?? 0,
-          output: body.usage?.completion_tokens ?? 0,
-        },
-      };
+      const usage = { input: body.usage?.prompt_tokens ?? 0, output: body.usage?.completion_tokens ?? 0 };
+      const model = body.model || options.model;
+      logAiUsage('aixing', model, usage, startedAt);
+      return { value: content, model, usage };
     } catch (error) {
       if (error instanceof CeoAiError) throw error;
       const aborted = (error as Error)?.name === 'AbortError';

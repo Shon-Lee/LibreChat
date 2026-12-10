@@ -33,7 +33,7 @@ const SYSTEM = `You read one message typed by the owner of a small Vietnamese bu
 intent: "answer" (it answers the question the app just asked), "correction" (it fixes something already recorded: "thật ra...", "sửa lại..."), "story" (it tells more about the company), "question" (it asks why, where from, how it is computed, or what to do), "other".
 updates: the facts the message states. key is one of:
 - revenue (last year's revenue, in billions of dong), cash (cash on hand, billions), wc (receivables or stock, billions), fixedCost (fixed cost per MONTH, billions), grossMargin (percent, 0 to 100), staff (head count, integer), volume (last year's output in the unit of the current volume field);
-- name, industry, products, channels, customers, location (plain Vietnamese text), sectorId (only when the message clearly says the trade; one of: ${aop.SECTOR_IDS.join(', ')}).
+- name, industry, products, channels, customers, location (a city or province in plain Vietnamese text, never a count: "2 cơ sở", "3 chi nhánh", "4 cửa hàng" or "2 xưởng" is the size of the business and goes into channels as that same text, for example channels "Bán tại 2 cơ sở"), sectorId (only when the message clearly says the trade; one of: ${aop.SECTOR_IDS.join(', ')}).
 Money value is in BILLIONS of dong: "28 tỷ" is 28, "1,5 tỷ" is 1.5, "450 triệu" is 0.45, "tám chục người" staff is 80. Percent as a plain number: "40%" is 40.
 Monthly sales: "mỗi tháng bán khoảng 300 triệu" is yearly revenue 3.6 (the monthly figure times 12); the quote must be the sentence with the monthly figure. Staff counts also come as role nouns: "15 giáo viên", "6 đầu bếp", "12 thợ", "8 kỹ sư", "3 tư vấn viên" are staff 15, 6, 12, 8, 3.
 Each update needs "quote": the exact words from the message that state it (copied character for character). Only include what the message really says; never infer a number that is not written; if the app just asked about one field and the message is a bare number, that number answers that field.
@@ -116,6 +116,17 @@ export function understandByRules(
   return { intent, updates, reply: replyFor(updates), source: 'rules' };
 }
 
+/** A count of premises the model put under "location" is recorded as the channel text instead: it is a size, not a place. */
+function premisesNotLocation(updates: aop.AiUpdate[], profile: aop.IntakeCompanyProfile): aop.AiUpdate[] {
+  return updates.flatMap((u): aop.AiUpdate[] => {
+    if (u.key !== 'location' || typeof u.value !== 'string' || !aop.isSiteCount(u.value)) return [u];
+    const sites = aop.readSiteCounts(u.value);
+    const told = updates.find((o) => o.key === 'channels' && typeof o.value === 'string');
+    if (!sites || told) return [];
+    return [{ key: 'channels', value: aop.withSites(profile.channels, sites), quote: u.quote }];
+  });
+}
+
 export async function understandMessage(
   ai: CeoAiClient | undefined,
   req: aop.AiUnderstandRequest,
@@ -140,7 +151,8 @@ export async function understandMessage(
       timeoutMs,
       effort: 'low',
     });
-    const g = aop.groundUnderstanding(run.value, cleaned);
+    const grounded = aop.groundUnderstanding(run.value, cleaned);
+    const g = grounded && { ...grounded, updates: premisesNotLocation(grounded.updates, req.profile) };
     if (!g) return rules();
     if (g.intent === 'question') {
       return { intent: 'question', updates: [], question: g.question ?? req.text.trim().slice(0, 400), source: 'ai', model: run.model };

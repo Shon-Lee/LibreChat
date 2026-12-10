@@ -12,6 +12,7 @@ import { MONTHS, itemKey, monthCum, monthId, quarterId } from './core';
 import { Archetype, Company, SCENARIO_IDS } from './schema';
 import { goalForward, goalSeek } from './goalseek';
 import { spokenToDigits } from './spoken';
+import { isSiteCount, readSiteCounts, withSites } from './sites';
 import { DEFAULT_COMPANY_NAME, describeBusinessName, extractCompanyName } from './chatName';
 import { withThresholdLimit } from './adapters';
 import { genericStarter, withEstimateTag, withoutEstimateTag } from './generic';
@@ -784,10 +785,10 @@ export function inferIntakeFromFreeText(cleanedRaw: string): {
 
   let location = 'Chưa rõ khu vực (bấm Sửa lại để bổ sung)';
   const locMatch =
-    /\b(?:ở|tại|khu vực)\s+([A-ZÀ-Ỹa-zà-ỹ0-9\s]{2,28}?)(?=[,.;]|(?:\s+(?:có|với|gồm|khoảng|doanh thu|nhân viên|nhân sự|bán|chuyên))|$)/i.exec(
+    /(?<![\p{L}])(?:ở|tại|khu vực)\s+([A-ZÀ-Ỹa-zà-ỹ0-9\s]{2,28}?)(?=[,.;]|(?:\s+(?:có|với|gồm|khoảng|doanh thu|nhân viên|nhân sự|bán|chuyên))|$)/iu.exec(
       cleaned,
     );
-  if (locMatch && locMatch[1].trim()) {
+  if (locMatch && locMatch[1].trim() && !isSiteCount(locMatch[1])) {
     location = capFirst(locMatch[1].trim());
   }
 
@@ -898,13 +899,15 @@ export function inferIntakeFromFreeText(cleanedRaw: string): {
     }
   }
 
-  const channels = sector
+  const baseChannels = sector
     ? sector.channels
     : archetype === 'trade_retail'
       ? 'Bán trực tiếp tại điểm bán của anh/chị'
       : archetype === 'service_education'
         ? 'Tuyển sinh và phục vụ trực tiếp tại cơ sở'
         : 'Bán trực tiếp theo đơn hàng cho khách';
+  const sites = readSiteCounts(cleaned);
+  const channels = sites ? withSites(baseChannels, sites) : baseChannels;
 
   const customers = sector
     ? sector.customers
@@ -1421,7 +1424,7 @@ export function applySummaryTextCorrectionToProfile(
   const locM = /(?:khu vực(?:\s+hoạt động)?|địa điểm|địa chỉ|ở|tại)\s*(?:là|:)\s*([^,.;\n]+)/i.exec(
     cleaned,
   );
-  if (locM && locM[1].trim()) {
+  if (locM && locM[1].trim() && !isSiteCount(locM[1])) {
     nextProfile.location = locM[1].trim();
     updatedFields.push(`Khu vực: ${nextProfile.location}`);
   }

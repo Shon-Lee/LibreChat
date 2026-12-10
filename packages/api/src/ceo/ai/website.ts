@@ -73,8 +73,8 @@ ${SECTOR_LIST}
 - archetype: manufacturing_b2b (makes or processes goods), trade_retail (buys and sells goods, restaurants, shops), service_education (services, schooling, health, beauty), project_agency (project work: construction, design, agency), saas (software).
 - industry: what the business does, as a short plain Vietnamese phrase of at most 12 words, for example "sản xuất bánh mì và bột mì".
 - products: up to 8 main products or services, short Vietnamese phrases as the page names them.
-- channels: how it sells (shops, distributors, online, direct orders), plain Vietnamese. customers: who buys, plain Vietnamese. location: city or province of the head office or main site.
-- scaleHints: only counts the page states about staff, branches, factories, stores or years in operation. "value" is the number as written; floor is true when the page says "130+" or "hơn 130". Each needs its own quote containing that number and its label. A staff count must be labelled nhân sự, nhân viên, công nhân or similar; "600+ đối tác" or "50+ công trình" is not staff.
+- channels: how it sells (shops, distributors, online, direct orders), plain Vietnamese. customers: who buys, plain Vietnamese. location: city or province of the head office or main site, never a count of sites.
+- scaleHints: only counts the page states about staff, branches (chi nhánh, cơ sở), factories (xưởng), stores (cửa hàng) or years in operation. A count of cơ sở, chi nhánh, cửa hàng or xưởng is a scale hint, never a location. "value" is the number as written; floor is true when the page says "130+" or "hơn 130". Each needs its own quote containing that number and its label. A staff count must be labelled nhân sự, nhân viên, công nhân or similar; "600+ đối tác" or "50+ công trình" is not staff.
 Write the answer values in Vietnamese. Reply with one JSON object only.`;
 
 /** Titles, descriptions and the readable text of up to three pages, capped at 12k characters. */
@@ -84,6 +84,12 @@ export function composePageText(pages: readonly PageText[]): string {
   );
   return parts.join('\n\n').slice(0, AI_TEXT_CAP);
 }
+
+const SITE_LABEL: Record<'branches' | 'factories' | 'stores', string> = {
+  branches: 'chi nhánh',
+  factories: 'xưởng',
+  stores: 'cửa hàng',
+};
 
 function applyGrounded(
   rules: WebsiteReading,
@@ -126,6 +132,10 @@ function applyGrounded(
         : aop.AI_WEBSITE_SOURCE,
     };
   }
+  const channels = g.channels ?? (g.sectorId ? aop.SECTORS[g.sectorId].channels : base.channels);
+  const premises = g.scaleHints
+    .filter((h) => h.kind === 'branches' || h.kind === 'factories' || h.kind === 'stores')
+    .map((h) => aop.readSiteCounts(h.quote) ?? `${h.value} ${SITE_LABEL[h.kind as 'branches' | 'factories' | 'stores']}`)[0];
   return {
     profile: {
       ...base,
@@ -136,7 +146,7 @@ function applyGrounded(
       unitName,
       wcLabel,
       products: g.products.length ? g.products.join(', ') : base.products,
-      channels: g.channels ?? (g.sectorId ? aop.SECTORS[g.sectorId].channels : base.channels),
+      channels: premises ? aop.withSites(channels, premises) : channels,
       customers: g.customers ?? (g.sectorId ? aop.SECTORS[g.sectorId].customers : base.customers),
       location: g.location ?? base.location,
     },

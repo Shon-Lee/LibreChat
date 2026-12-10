@@ -6,6 +6,7 @@ import { SECTOR_IDS } from './sector';
 import { ARCHETYPES } from './schema';
 import { parseVietnameseNumber } from './intake';
 import { COUNT_UNITS, UNIT_RE, WORD_RUN_RE, vietnameseWordsToNumber } from './spoken';
+import { isSiteCount } from './sites';
 
 export { vietnameseWordsToNumber };
 
@@ -148,7 +149,7 @@ export interface GroundedWebsite {
 }
 
 const SCALE_KINDS = ['staff', 'branches', 'factories', 'stores', 'years'];
-const STAFF_WORD = /(?<![\p{L}])(?:nhân sự|nhân viên|cán bộ|công nhân|lao động|chuyên gia|kỹ sư|thành viên|staff|employees?|people|team members?)(?![\p{L}])/iu;
+const STAFF_WORD = /(?<![\p{L}])(?:nhân sự|nhân viên|cán bộ|công nhân|lao động|chuyên gia|kỹ sư|giáo viên|giảng viên|đầu bếp|bác sĩ|tư vấn viên|thợ|thành viên|staff|employees?|people|team members?)(?![\p{L}])/iu;
 const NOT_STAFF_WORD = /(?<![\p{L}])(?:đối tác|khách hàng|công trình|dự án|cửa hàng|chi nhánh|nhà máy|năm kinh nghiệm|partners?|customers?|clients?|projects?)(?![\p{L}])/iu;
 /** A staff count is only believed when its own label names people; "600+ đối tác" is not staff. */
 function labelsStaff(quote: string, value: number): boolean {
@@ -228,7 +229,7 @@ export function groundWebsiteExtraction(raw: unknown, pageText: string): Grounde
     products: backed('products') ? products : [],
     channels: text('channels', 300),
     customers: text('customers', 300),
-    location: text('location', 160),
+    location: ((l) => (l && !isSiteCount(l) ? l : null))(text('location', 160)),
     scaleHints: scaleHints.slice(0, 8),
     evidence: evidence.filter((e) => (AI_WEBSITE_FIELDS as readonly string[]).includes(e.field) || SCALE_KINDS.includes(e.field)),
   };
