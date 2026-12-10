@@ -2,7 +2,7 @@ import { aop } from 'librechat-data-provider';
 import type { ResearchDeps, ResearchEvent } from '../pipeline';
 import type { ResearchCall, ResearchClient } from '../client';
 import type { SiteSeed } from '../store';
-import { attachResearch, executeJob, industryKey, isListedCompany, isoWeekKey, startResearch } from '../pipeline';
+import { attachResearch, executeJob, industryKey, isListedCompany, isoWeekKey, snapshotJob, startResearch } from '../pipeline';
 import { SECTION_ELEMENTS, SECTION_SLICES } from '../elements';
 import { ObservedUrls, normalizeSection } from '../normalize';
 import { researchTuningFromEnv, slicesFor } from '../tuning';
@@ -312,6 +312,17 @@ describe('research pipeline', () => {
     expect(job.items).toEqual([]);
     expect(job.failures.map((f) => f.group).sort()).toEqual(['company', 'industry', 'macro', 'regulation']);
     expect(job.dossier?.items.every((i) => i.status === 'missing' && !i.figures && !i.sources)).toBe(true);
+  });
+
+  it('a failed job snapshot carries its reason as errorMessage, and still as message for older clients', async () => {
+    const down = (): Error => new CeoAiError('CEO_AI_UNAVAILABLE', 'http 503');
+    const client = fakeClient({ macro: down, industry: down, company: down, regulation: down, synthesis: down });
+    const store = createMemoryResearchStore();
+    await run(deps(client, store), 'https://mau.vn');
+    const snap = snapshotJob([...store.jobs.values()][0]);
+    expect(snap.status).toBe('error');
+    expect(snap.errorMessage).toBeTruthy();
+    expect(snap.message).toBe(snap.errorMessage);
   });
 
   it('with no search provider configured it fails every section and invents nothing', async () => {

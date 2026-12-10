@@ -550,5 +550,8 @@ export interface ResearchJobSnapshot {
   items: DossierItem[];
   failures: DossierFailure[];
   dossier?: Dossier;
+  /** Lý do việc nghiên cứu lỗi (status 'error'), cùng tên với lúc lưu việc. */
+  errorMessage?: string;
+  /** Cùng nội dung với `errorMessage`, giữ cho các bản giao diện cũ đọc `message`. */
   message?: string;
 }

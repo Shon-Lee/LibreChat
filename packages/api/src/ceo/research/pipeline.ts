@@ -807,6 +807,6 @@ export function snapshotJob(job: ResearchJob): aop.ResearchJobSnapshot {
     items: job.items,
     failures: job.failures,
     ...(job.dossier ? { dossier: job.dossier } : {}),
-    ...(job.errorMessage ? { message: job.errorMessage } : {}),
+    ...(job.errorMessage ? { errorMessage: job.errorMessage, message: job.errorMessage } : {}),
   };
 }

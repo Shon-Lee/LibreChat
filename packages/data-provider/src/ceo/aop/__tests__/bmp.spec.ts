@@ -76,14 +76,14 @@ describe('hồ sơ BMP vào bộ máy', () => {
   it('tăng trưởng sản lượng lấy số của ngành (B2), không lấy GDP, bán lẻ hay đầu tư của mục A', () => {
     const growth = assumption(bmp, 'existing_growth_delta');
     expect(growth?.value).toBeCloseTo(0.24, 5);
-    expect(growth?.prov.cite).toBe('B2');
+    expect(growth?.prov?.cite).toBe('B2');
   });
 
   it('tiền đầu kỳ là tiền cộng tiền gửi của E1 tại 30/09/2026, mới hơn cuối năm 2025 của C6', () => {
     const cash = assumption(bmp, 'opening_cash');
     expect(cash?.value).toBeCloseTo(2148.801833920e9, -3);
-    expect(cash?.prov.cite).toBe('E1');
-    expect(cash?.prov.basis).toContain('30/09/2026');
+    expect(cash?.prov?.cite).toBe('E1');
+    expect(cash?.prov?.basis).toContain('30/09/2026');
     expect(cash?.note).toContain('30/09/2026');
     expect(companyFromDossier(bmp).report.some((l) => l.elementId === 'E1' && /30\/09\/2026/.test(l.text))).toBe(true);
   });
