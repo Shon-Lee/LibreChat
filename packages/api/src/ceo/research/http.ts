@@ -13,7 +13,7 @@ export interface Stream {
   stop: () => void;
 }
 
-export function openStream(res: Response, keepaliveMs = KEEPALIVE_MS): Stream {
+export function openStream(res: Response, keepaliveMs: number = KEEPALIVE_MS): Stream {
   res.status(200);
   res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache, no-transform');

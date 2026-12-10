@@ -1,0 +1,815 @@
+{
+ "id": "bmp-fixture",
+ "companyName": "Công ty Cổ phần Nhựa Bình Minh",
+ "industry": {
+  "label": "Sản xuất ống và phụ tùng ống nhựa",
+  "archetype": "manufacturing_b2b"
+ },
+ "items": [
+  {
+   "elementId": "A1",
+   "status": "sourced",
+   "summary": "GDP Việt Nam quý III/2026 ước tăng 9,95% so với cùng kỳ năm trước. Chính phủ đặt mục tiêu tăng trưởng GDP năm 2027 từ 10% trở lên. Ngày 09/1",
+   "affects": [
+    "revenue.volume",
+    "capacity"
+   ],
+   "sources": [
+    {
+     "title": "Họp tổ điều hành thị trường trong nước quý III năm 2026",
+     "url": "https://baochinhphu.vn/hop-to-dieu-hanh-thi-truong-trong-nuoc-quy-iii-nam-2026-102261117153007171.htm",
+     "publishedAt": "2026-10-09"
+    }
+   ],
+   "figures": [
+    {
+     "label": "Tăng trưởng GDP ước tính so với cùng kỳ",
+     "unit": "%",
+     "period": "Q3/2026",
+     "value": 9.95,
+     "consolidated": false
+    },
+    {
+     "label": "Mức tăng trưởng GDP tối thiểu Chính phủ phấn đấu đạt",
+     "unit": "%",
+     "period": "2027",
+     "value": 10,
+     "consolidated": false
+    },
+    {
+     "label": "Tăng trưởng GDP theo dự báo của Ngân hàng Thế giới",
+     "unit": "%",
+     "period": "2027",
+     "value": 8.6,
+     "consolidated": false
+    }
+   ]
+  },
+  {
+   "elementId": "A2",
+   "status": "sourced",
+   "summary": "Tháng 11/2026, chỉ số giá tiêu dùng cả nước giảm 1,41% so với tháng trước và tăng 3,14% so với cùng kỳ năm trước. So với tháng 10, giá nhóm ",
+   "affects": [
+    "revenue.price",
+    "cost.input",
+    "cost.energy"
+   ],
+   "sources": [
+    {
+     "title": "Chỉ số giá tiêu dùng, chỉ số giá vàng và chỉ số giá đô la Mỹ tháng Mười Một và mười một tháng năm 2026",
+     "url": "https://www.nso.gov.vn/tin-tuc-thong-ke/2026/12/chi-so-gia-tieu-dung-chi-so-gia-vang-va-chi-so-gia-do-la-my-thang-muoi-mot-va-muoi-mot-thang-nam-2026/",
+     "publishedAt": "2026-12-03"
+    }
+   ],
+   "figures": [
+    {
+     "label": "Chỉ số giá tiêu dùng so với tháng trước",
+     "unit": "%",
+     "period": "11/2026",
+     "value": -1.41,
+     "consolidated": false
+    },
+    {
+     "label": "Chỉ số giá tiêu dùng so với cùng kỳ năm trước",
+     "unit": "%",
+     "period": "11/2026",
+     "value": 3.14,
+     "consolidated": false
+    },
+    {
+     "label": "Giá nhóm giao thông so với tháng trước",
+     "unit": "%",
+     "period": "11/2026",
+     "value": -10.51,
+     "consolidated": false
+    },
+    {
+     "label": "Giá nhóm hàng ăn và dịch vụ ăn uống so với tháng trước",
+     "unit": "%",
+     "period": "11/2026",
+     "value": -0.78,
+     "consolidated": false
+    },
+    {
+     "label": "Giá nhóm nhà ở, điện nước, chất đốt và vật liệu xây dựng so với tháng trước",
+     "unit": "%",
+     "period": "11/2026",
+     "value": -0.17,
+     "consolidated": false
+    }
+   ]
+  },
+  {
+   "elementId": "A3",
+   "status": "sourced",
+   "summary": "Tháng 11/2026, lãi suất cho vay bình quân của các ngân hàng thương mại trong nước là 8,4–10,9%/năm, còn mức trần cho vay ngắn hạn bằng đồng ",
+   "affects": [
+    "finance.interest"
+   ],
+   "sources": [
+    {
+     "title": "Chi ngân sách địa phương của Hà Nội tăng 71,4%, dư nợ tín dụng tăng 20,22%",
+     "url": "https://thanglong.chinhphu.vn/ngan-sach-thanh-pho-danh-uu-tien-cho-dau-tu-phat-trien-103261207085151173.htm",
+     "publishedAt": "2026-12-07"
+    }
+   ],
+   "figures": [
+    {
+     "label": "Lãi suất cho vay bình quân của ngân hàng thương mại trong nước, tính theo năm",
+     "unit": "%",
+     "period": "11/2026",
+     "low": 8.4,
+     "high": 10.9,
+     "consolidated": false
+    },
+    {
+     "label": "Lãi suất tối đa cho khoản vay ngắn hạn bằng đồng Việt Nam thuộc lĩnh vực ưu tiên, khoảng, tính theo năm",
+     "unit": "%",
+     "period": "11/2026",
+     "value": 4,
+     "consolidated": false
+    },
+    {
+     "label": "Tăng trưởng dư nợ tín dụng toàn hệ thống so với cuối năm 2025",
+     "unit": "%",
+     "period": "11/2026",
+     "value": 14.4,
+     "consolidated": false
+    }
+   ]
+  },
+  {
+   "elementId": "A5",
+   "status": "sourced",
+   "summary": "Tháng 11/2026, tổng mức bán lẻ hàng hóa và doanh thu dịch vụ tiêu dùng ước đạt 718.000 tỷ đồng, tăng 16,7% so với cùng kỳ. Tính chung 11 thá",
+   "affects": [
+    "revenue.volume",
+    "revenue.price"
+   ],
+   "sources": [
+    {
+     "title": "Cục Thống kê – Báo cáo tình hình kinh tế – xã hội tháng Mười Một và 11 tháng năm 2026",
+     "url": "https://www.nso.gov.vn/bai-top/2026/12/bao-cao-tinh-hinh-kinh-te-xa-hoi-thang-muoi-mot-va-11-thang-nam-2026/",
+     "publishedAt": "2026-12"
+    }
+   ],
+   "figures": [
+    {
+     "label": "Tổng mức bán lẻ hàng hóa và doanh thu dịch vụ tiêu dùng trong tháng, ước tính",
+     "unit": "tỷ đồng",
+     "period": "11/2026",
+     "value": 718000,
+     "consolidated": false
+    },
+    {
+     "label": "Tăng trưởng doanh thu trong tháng so với cùng kỳ",
+     "unit": "%",
+     "period": "11/2026",
+     "value": 16.7,
+     "consolidated": false
+    },
+    {
+     "label": "Tổng mức bán lẻ hàng hóa và doanh thu dịch vụ tiêu dùng lũy kế 11 tháng, ước tính",
+     "unit": "tỷ đồng",
+     "period": "11/2026",
+     "value": 7343000,
+     "consolidated": false
+    },
+    {
+     "label": "Tăng trưởng lũy kế 11 tháng so với cùng kỳ theo giá hiện hành",
+     "unit": "%",
+     "period": "11/2026",
+     "value": 13.9,
+     "consolidated": false
+    },
+    {
+     "label": "Tăng trưởng lũy kế 11 tháng so với cùng kỳ sau khi loại trừ ảnh hưởng của giá",
+     "unit": "%",
+     "period": "11/2026",
+     "value": 8.4,
+     "consolidated": false
+    }
+   ]
+  },
+  {
+   "elementId": "A6",
+   "status": "sourced",
+   "summary": "Từ 15 giờ ngày 10/12/2026, giá tối đa của xăng E10 RON95-III tăng 151 đồng lên 18.733 đồng/lít, còn dầu diesel 0,05S giảm 982 đồng xuống 23.",
+   "affects": [
+    "cost.energy",
+    "cost.input"
+   ],
+   "sources": [
+    {
+     "title": "Cục Thống kê – Chỉ số giá tiêu dùng, chỉ số giá vàng và chỉ số giá đô la Mỹ tháng Mười và 10 tháng năm 2026",
+     "url": "https://www.nso.gov.vn/wp-content/uploads/2026/11/CPI-chi-so-gia-vang-va-chi-so-gia-do-la-My-thang-Muoi-va-10-thang-nam-2026.pdf#page=3",
+     "page": 3,
+     "publishedAt": "2026-11"
+    }
+   ],
+   "figures": [
+    {
+     "label": "Thay đổi giá bán lẻ điện bình quân từ ngày 01/11 so với mức trước điều chỉnh",
+     "unit": "%",
+     "period": "11/2026",
+     "value": -2,
+     "consolidated": false
+    },
+    {
+     "label": "Thay đổi giá gas trong nước so với tháng trước",
+     "unit": "%",
+     "period": "10/2026",
+     "value": 10.35,
+     "consolidated": false
+    }
+   ]
+  },
+  {
+   "elementId": "A10",
+   "status": "sourced",
+   "summary": "Từ ngày 29/10/2026, doanh nghiệp đủ điều kiện có doanh thu năm không quá 10 tỷ đồng được giảm 30% số thuế thu nhập doanh nghiệp phải nộp cho",
+   "affects": [
+    "finance.tax",
+    "calendar"
+   ],
+   "sources": [
+    {
+     "title": "Cổng Thông tin điện tử Chính phủ – Nghị định 398/2026/NĐ-CP về giảm thuế thu nhập cá nhân, thuế thu nhập doanh nghiệp",
+     "url": "https://xaydungchinhsach.chinhphu.vn/toan-van-nghi-dinh-398-2026-nd-cp-ve-giam-thue-thu-nhap-ca-nhan-thue-thu-nhap-doanh-nghiep-doi-voi-ca-nhan-va-doanh-nghiep-119261031044659307.htm",
+     "publishedAt": "2026-10"
+    }
+   ],
+   "figures": [
+    {
+     "label": "Mức giảm trên số thuế thu nhập doanh nghiệp phải nộp nếu đủ điều kiện",
+     "unit": "%",
+     "period": "2026",
+     "value": 30,
+     "consolidated": false
+    },
+    {
+     "label": "Trần doanh thu năm để xét giảm thuế thu nhập doanh nghiệp theo Nghị định 398",
+     "unit": "tỷ đồng",
+     "period": "2026",
+     "value": 10,
+     "consolidated": false
+    },
+    {
+     "label": "Thuế suất giá trị gia tăng của hàng hóa, dịch vụ thuộc diện giảm",
+     "unit": "%",
+     "period": "2026",
+     "value": 8,
+     "consolidated": false
+    }
+   ]
+  },
+  {
+   "elementId": "A11",
+   "status": "sourced",
+   "summary": "Ngày 10/12/2026, lương tối thiểu tháng tại vùng I, II, III và IV lần lượt là 5,31 triệu, 4,73 triệu, 4,14 triệu và 3,70 triệu đồng. Từ ngày ",
+   "affects": [
+    "cost.wage",
+    "capacity",
+    "calendar"
+   ],
+   "sources": [
+    {
+     "title": "Cổng Thông tin điện tử Chính phủ – Nghị định 399/2026/NĐ-CP quy định mức lương tối thiểu từ 01/01/2027, kèm bảng đối chiếu mức đang áp dụng",
+     "url": "https://xaydungchinhsach.chinhphu.vn/nghi-dinh-so-399-2026-nd-cp-quy-dinh-muc-luong-toi-thieu-tu-01-01-2027-11926110315241276.htm",
+     "publishedAt": "2026-11"
+    }
+   ],
+   "figures": [
+    {
+     "label": "Lương tối thiểu tháng vùng I",
+     "unit": "tỷ đồng",
+     "period": "12/2026",
+     "value": 0.00531,
+     "consolidated": false
+    },
+    {
+     "label": "Lương tối thiểu tháng vùng II",
+     "unit": "tỷ đồng",
+     "period": "12/2026",
+     "value": 0.00473,
+     "consolidated": false
+    },
+    {
+     "label": "Lương tối thiểu tháng vùng III",
+     "unit": "tỷ đồng",
+     "period": "12/2026",
+     "value": 0.00414,
+     "consolidated": false
+    },
+    {
+     "label": "Lương tối thiểu tháng vùng IV",
+     "unit": "tỷ đồng",
+     "period": "12/2026",
+     "value": 0.0037,
+     "consolidated": false
+    },
+    {
+     "label": "Tỷ lệ thiếu việc làm trong độ tuổi lao động",
+     "unit": "%",
+     "period": "Q3/2026",
+     "value": 1.31,
+     "consolidated": false
+    },
+    {
+     "label": "Thu nhập bình quân mỗi lao động trong một tháng",
+     "unit": "tỷ đồng",
+     "period": "Q3/2026",
+     "value": 0.0092,
+     "consolidated": false
+    },
+    {
+     "label": "Mức tăng thu nhập bình quân tháng của người lao động so với cùng kỳ",
+     "unit": "tỷ đồng",
+     "period": "Q3/2026",
+     "value": 0.0008238,
+     "consolidated": false
+    }
+   ]
+  },
+  {
+   "elementId": "B2",
+   "status": "sourced",
+   "summary": "Trong 9 tháng đầu năm 2025, xây dựng nhà ở và hạ tầng cùng phục hồi, giúp lượng ống nhựa tiêu thụ trong nước tăng khoảng 24% so với cùng kỳ.",
+   "affects": [
+    "revenue.volume",
+    "capacity"
+   ],
+   "sources": [
+    {
+     "title": "Cục Thống kê: Báo cáo tình hình kinh tế – xã hội tháng Mười Một và 11 tháng năm 2026",
+     "url": "https://www.nso.gov.vn/bai-top/2026/12/bao-cao-tinh-hinh-kinh-te-xa-hoi-thang-muoi-mot-va-11-thang-nam-2026/",
+     "publishedAt": "2026-12"
+    }
+   ],
+   "figures": [
+    {
+     "label": "Mức tăng lượng ống nhựa tiêu thụ trong 9 tháng đầu năm so với cùng kỳ, xấp xỉ",
+     "unit": "%",
+     "period": "09/2025",
+     "value": 24,
+     "consolidated": false
+    },
+    {
+     "label": "Mức tăng vốn đầu tư thực hiện từ ngân sách nhà nước trong 11 tháng so với cùng kỳ",
+     "unit": "%",
+     "period": "11/2026",
+     "value": 20.1,
+     "consolidated": false
+    }
+   ]
+  },
+  {
+   "elementId": "B5",
+   "status": "sourced",
+   "summary": "Ba nguyên liệu chính của ngành là PVC, PP và HDPE. Bình quân tháng 7–8/2026, giá nhập khẩu tại Đông Nam Á lần lượt đạt 773, 1.137 và 1.171 U",
+   "affects": [
+    "cost.input",
+    "finance.fx"
+   ],
+   "sources": [
+    {
+     "title": "FPT Securities – Cập nhật ngành nhựa xây dựng Việt Nam, giá hạt nhựa nhập khẩu tại Đông Nam Á",
+     "url": "https://finance.vietstock.vn/downloadedoc/22441#page=4",
+     "page": 4,
+     "publishedAt": "2026-10-05"
+    }
+   ],
+   "figures": [
+    {
+     "label": "Giá PVC bình quân tháng 7–8 so với cùng kỳ",
+     "unit": "%",
+     "period": "07–08/2026",
+     "value": 10.4,
+     "consolidated": false
+    },
+    {
+     "label": "Giá PP bình quân tháng 7–8 so với cùng kỳ",
+     "unit": "%",
+     "period": "07–08/2026",
+     "value": 16.5,
+     "consolidated": false
+    },
+    {
+     "label": "Giá HDPE bình quân tháng 7–8 so với cùng kỳ",
+     "unit": "%",
+     "period": "07–08/2026",
+     "value": 24.1,
+     "consolidated": false
+    }
+   ]
+  },
+  {
+   "elementId": "C3",
+   "status": "sourced",
+   "summary": "Số nhân viên hợp nhất của BMP tại ngày 31/12 lần lượt là 1.318 người năm 2023, 1.299 người năm 2024 và 1.300 người năm 2025. Cuối năm 2025, ",
+   "affects": [
+    "cost.wage",
+    "capacity",
+    "revenue.volume"
+   ],
+   "sources": [
+    {
+     "title": "Báo cáo thường niên 2025: Tổ chức và nhân sự",
+     "url": "https://binhminhplastic.com.vn/Data/Sites/1/media/co-dong/bctn/20260414---bmp---bctn-nam-2025-tieng-viet.pdf#page=32",
+     "page": 32,
+     "publishedAt": "2026-04"
+    }
+   ],
+   "figures": [
+    {
+     "label": "Nhân viên cuối năm",
+     "unit": "người",
+     "period": "2023",
+     "value": 1318,
+     "consolidated": true
+    },
+    {
+     "label": "Nhân viên cuối năm",
+     "unit": "người",
+     "period": "2024",
+     "value": 1299,
+     "consolidated": true
+    },
+    {
+     "label": "Nhân viên cuối năm",
+     "unit": "người",
+     "period": "2025",
+     "value": 1300,
+     "consolidated": true
+    },
+    {
+     "label": "Nhà máy sản xuất của toàn nhóm",
+     "unit": "nhà máy",
+     "period": "2025",
+     "value": 3,
+     "consolidated": true
+    }
+   ]
+  },
+  {
+   "elementId": "C6",
+   "status": "sourced",
+   "summary": "Sau khi giảm trong năm 2024, doanh thu thuần và lãi sau thuế hợp nhất năm 2025 đều vượt mức năm 2023, đạt lần lượt 5.509,58 và 1.228,74 tỷ đ",
+   "affects": [
+    "revenue.volume",
+    "revenue.price",
+    "cost.input",
+    "finance.interest",
+    "capacity",
+    "risk"
+   ],
+   "sources": [
+    {
+     "title": "Báo cáo thường niên 2025, tài sản hợp nhất",
+     "url": "https://binhminhplastic.com.vn/Data/Sites/1/media/co-dong/bctn/20260414---bmp---bctn-nam-2025-tieng-viet.pdf#page=92",
+     "page": 92,
+     "publishedAt": "2026-04-14"
+    }
+   ],
+   "figures": [
+    {
+     "label": "Doanh thu thuần",
+     "unit": "tỷ đồng",
+     "period": "2023",
+     "value": 5156.984370216,
+     "consolidated": true
+    },
+    {
+     "label": "Lãi gộp",
+     "unit": "tỷ đồng",
+     "period": "2023",
+     "value": 2116.419970158,
+     "consolidated": true
+    },
+    {
+     "label": "Lãi sau thuế",
+     "unit": "tỷ đồng",
+     "period": "2023",
+     "value": 1041.006333282,
+     "consolidated": true
+    },
+    {
+     "label": "Nợ vay và nợ thuê tài chính cuối năm",
+     "unit": "tỷ đồng",
+     "period": "2023",
+     "value": 55.17,
+     "consolidated": true
+    },
+    {
+     "label": "Dòng tiền thuần từ hoạt động kinh doanh",
+     "unit": "tỷ đồng",
+     "period": "2023",
+     "value": 1602.839085529,
+     "consolidated": true
+    },
+    {
+     "label": "Hàng tồn kho sau dự phòng cuối năm",
+     "unit": "tỷ đồng",
+     "period": "2023",
+     "value": 364.225974474,
+     "consolidated": true
+    },
+    {
+     "label": "Các khoản phải thu ngắn hạn cuối năm",
+     "unit": "tỷ đồng",
+     "period": "2023",
+     "value": 174.027942449,
+     "consolidated": true
+    },
+    {
+     "label": "Các khoản phải thu dài hạn cuối năm",
+     "unit": "tỷ đồng",
+     "period": "2023",
+     "value": 20,
+     "consolidated": true
+    },
+    {
+     "label": "Tiền và tương đương tiền",
+     "key": "cash",
+     "unit": "tỷ đồng",
+     "period": "2023",
+     "value": 821.414457106,
+     "consolidated": true
+    },
+    {
+     "label": "Tiền gửi có kỳ hạn và đầu tư ngắn hạn giữ đến đáo hạn",
+     "key": "term_deposits",
+     "unit": "tỷ đồng",
+     "period": "2023",
+     "value": 1190,
+     "consolidated": true
+    },
+    {
+     "label": "Doanh thu thuần",
+     "unit": "tỷ đồng",
+     "period": "2024",
+     "value": 4615.678655546,
+     "consolidated": true
+    },
+    {
+     "label": "Lãi gộp",
+     "unit": "tỷ đồng",
+     "period": "2024",
+     "value": 1988.626867992,
+     "consolidated": true
+    },
+    {
+     "label": "Lãi sau thuế",
+     "unit": "tỷ đồng",
+     "period": "2024",
+     "value": 990.761729138,
+     "consolidated": true
+    },
+    {
+     "label": "Nợ vay và nợ thuê tài chính cuối năm",
+     "unit": "tỷ đồng",
+     "period": "2024",
+     "value": 54.9,
+     "consolidated": true
+    },
+    {
+     "label": "Dòng tiền thuần từ hoạt động kinh doanh",
+     "unit": "tỷ đồng",
+     "period": "2024",
+     "value": 900.554973918,
+     "consolidated": true
+    },
+    {
+     "label": "Hàng tồn kho sau dự phòng cuối năm",
+     "unit": "tỷ đồng",
+     "period": "2024",
+     "value": 463.583886225,
+     "consolidated": true
+    },
+    {
+     "label": "Các khoản phải thu ngắn hạn cuối năm",
+     "unit": "tỷ đồng",
+     "period": "2024",
+     "value": 177.752774225,
+     "consolidated": true
+    },
+    {
+     "label": "Các khoản phải thu dài hạn cuối năm",
+     "unit": "tỷ đồng",
+     "period": "2024",
+     "value": 20,
+     "consolidated": true
+    },
+    {
+     "label": "Tiền và tương đương tiền",
+     "key": "cash",
+     "unit": "tỷ đồng",
+     "period": "2024",
+     "value": 504.17268555,
+     "consolidated": true
+    },
+    {
+     "label": "Tiền gửi có kỳ hạn và đầu tư ngắn hạn giữ đến đáo hạn",
+     "key": "term_deposits",
+     "unit": "tỷ đồng",
+     "period": "2024",
+     "value": 1410,
+     "consolidated": true
+    },
+    {
+     "label": "Doanh thu thuần",
+     "unit": "tỷ đồng",
+     "period": "2025",
+     "value": 5509.577971238,
+     "consolidated": true
+    },
+    {
+     "label": "Lãi gộp",
+     "unit": "tỷ đồng",
+     "period": "2025",
+     "value": 2539.564177427,
+     "consolidated": true
+    },
+    {
+     "label": "Lãi sau thuế",
+     "unit": "tỷ đồng",
+     "period": "2025",
+     "value": 1228.735173562,
+     "consolidated": true
+    },
+    {
+     "label": "Nợ vay và nợ thuê tài chính cuối năm",
+     "unit": "tỷ đồng",
+     "period": "2025",
+     "value": 54.9,
+     "consolidated": true
+    },
+    {
+     "label": "Dòng tiền thuần từ hoạt động kinh doanh",
+     "unit": "tỷ đồng",
+     "period": "2025",
+     "value": 1218.889664898,
+     "consolidated": true
+    },
+    {
+     "label": "Hàng tồn kho sau dự phòng cuối năm",
+     "unit": "tỷ đồng",
+     "period": "2025",
+     "value": 524.731511069,
+     "consolidated": true
+    },
+    {
+     "label": "Các khoản phải thu ngắn hạn cuối năm",
+     "unit": "tỷ đồng",
+     "period": "2025",
+     "value": 129.176827955,
+     "consolidated": true
+    },
+    {
+     "label": "Các khoản phải thu dài hạn cuối năm",
+     "unit": "tỷ đồng",
+     "period": "2025",
+     "value": 20,
+     "consolidated": true
+    },
+    {
+     "label": "Tiền và tương đương tiền",
+     "key": "cash",
+     "unit": "tỷ đồng",
+     "period": "2025",
+     "value": 297.407970324,
+     "consolidated": true
+    },
+    {
+     "label": "Tiền gửi có kỳ hạn và đầu tư ngắn hạn giữ đến đáo hạn",
+     "key": "term_deposits",
+     "unit": "tỷ đồng",
+     "period": "2025",
+     "value": 1760,
+     "consolidated": true
+    }
+   ]
+  },
+  {
+   "elementId": "C7",
+   "status": "sourced",
+   "summary": "Trong các năm 2023, 2024 và 2025, tổng công suất hợp nhất của Nhựa Bình Minh đều là 150.000 tấn/năm. Báo cáo năm 2025 ghi nhận ba nhà máy tạ",
+   "affects": [
+    "capacity",
+    "revenue.volume"
+   ],
+   "sources": [
+    {
+     "title": "Báo cáo thường niên 2025, Ngành nghề và địa bàn kinh doanh",
+     "url": "https://binhminhplastic.com.vn/Data/Sites/1/media/co-dong/bctn/20260414---bmp---bctn-nam-2025-tieng-viet.pdf#page=10",
+     "page": 10,
+     "publishedAt": "2026-04"
+    }
+   ],
+   "figures": [
+    {
+     "label": "Tổng công suất sản xuất",
+     "unit": "tấn/năm",
+     "period": "2025",
+     "value": 150000,
+     "consolidated": true
+    },
+    {
+     "label": "Tổng công suất sản xuất",
+     "unit": "tấn/năm",
+     "period": "2024",
+     "value": 150000,
+     "consolidated": true
+    },
+    {
+     "label": "Tổng công suất sản xuất",
+     "unit": "tấn/năm",
+     "period": "2023",
+     "value": 150000,
+     "consolidated": true
+    }
+   ]
+  },
+  {
+   "elementId": "E1",
+   "status": "sourced",
+   "summary": "Ngày 30/09/2026, báo cáo hợp nhất ghi nhận 713,156 tỷ đồng tiền và tương đương tiền, trong đó 600 tỷ đồng là tiền gửi kỳ hạn không quá ba th",
+   "affects": [
+    "finance.interest",
+    "capacity",
+    "risk"
+   ],
+   "sources": [
+    {
+     "title": "Báo cáo thường niên 2025, thuyết minh hợp nhất về tiền gửi bị hạn chế sử dụng",
+     "url": "https://binhminhplastic.com.vn/Data/Sites/1/media/co-dong/bctn/20260414---bmp---bctn-nam-2025-tieng-anh.pdf#page=100",
+     "page": 100,
+     "publishedAt": "2026-04-14"
+    }
+   ],
+   "figures": [
+    {
+     "label": "Tiền và tương đương tiền",
+     "key": "cash",
+     "unit": "tỷ đồng",
+     "period": "Q3/2026",
+     "value": 713.155875013,
+     "consolidated": true
+    },
+    {
+     "label": "Tiền gửi có kỳ hạn ghi ở đầu tư ngắn hạn",
+     "key": "term_deposits",
+     "unit": "tỷ đồng",
+     "period": "Q3/2026",
+     "value": 1435.645958907,
+     "consolidated": true
+    }
+   ]
+  },
+  {
+   "elementId": "E3",
+   "status": "sourced",
+   "summary": "Ngày 31/12/2025, Nhựa Bình Minh có 1.300 nhân viên theo báo cáo tài chính hợp nhất. Trong tháng 12/2026, công ty đăng tuyển 5 lao động phổ t",
+   "affects": [
+    "cost.wage",
+    "capacity"
+   ],
+   "sources": [
+    {
+     "title": "Nhựa Bình Minh – Báo cáo thường niên 2025, thuyết minh báo cáo tài chính hợp nhất",
+     "url": "https://binhminhplastic.com.vn/Data/Sites/1/media/co-dong/bctn/20260414---bmp---bctn-nam-2025-tieng-viet.pdf#page=96",
+     "page": 96,
+     "publishedAt": "2026-04"
+    }
+   ],
+   "figures": [
+    {
+     "label": "Nhân viên tại ngày 31/12",
+     "unit": "người",
+     "period": "2025",
+     "value": 1300,
+     "consolidated": true
+    },
+    {
+     "label": "Lao động phổ thông đang tuyển tại nhà máy Bình Dương và Long An",
+     "unit": "người",
+     "period": "12/2026",
+     "value": 5,
+     "consolidated": false
+    },
+    {
+     "label": "Nhân viên mua hàng, đào tạo và cơ sở hạ tầng đang tuyển",
+     "unit": "người",
+     "period": "12/2026",
+     "value": 3,
+     "consolidated": false
+    }
+   ]
+  }
+ ],
+ "openQuestions": [],
+ "failures": [],
+ "host": "binhminhplastic.com.vn",
+ "createdAt": "2026-12-10T15:29:52.029Z",
+ "cached": {}
+}

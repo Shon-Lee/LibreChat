@@ -21,22 +21,26 @@ import { Company } from './schema';
  * Quy ước nhãn số liệu (DossierFigure.label) mà hồ sơ cần theo để động cơ đọc được, không phân biệt hoa thường và dấu:
  *  - C6, mỗi năm một kỳ ("2024"): "Doanh thu", "Lợi nhuận gộp", "Lợi nhuận trước lãi vay và thuế", "Lợi nhuận sau thuế",
  *    "Chi phí lãi vay", "Nợ vay", "Vốn chủ sở hữu", "Tiền và tương đương tiền". `consolidated: false` cho số riêng công ty mẹ.
- *  - C3: "Số nhân sự" (người, có thể là khoảng), "Số nhà máy", "Số chi nhánh" (hoặc cửa hàng).
+ *  - C3: nhân sự cuối kỳ ("Số nhân sự", "Nhân viên cuối năm", "Lao động toàn tập đoàn cuối năm"; người, có thể là khoảng; nhãn có tập đoàn,
+ *    toàn công ty hay hợp nhất thắng nhãn của một đơn vị con), "Số nhà máy", "Số chi nhánh" (hoặc cửa hàng).
  *  - C5 và C2: dòng `segment` có `revenue` kèm đơn vị ("62.140 tỷ đồng") hoặc `share` ("45%").
  *  - C7: "Mức sử dụng công suất" (%).
  *  - C10 hay mục C bất kỳ: "Khách hàng lớn nhất" (% doanh thu).
  *  - C12: "Kế hoạch doanh thu", "Kế hoạch lợi nhuận sau thuế", kỳ là năm kế hoạch.
- *  - A và B, đơn vị "%": giá trị chạm dòng nào theo `affects` của mục và theo nhãn: "Lãi suất cho vay" (finance.interest),
- *    "Giá nguyên liệu ... thay đổi" (cost.input), "Tăng lương" (cost.wage), "Giá điện, năng lượng thay đổi" (cost.energy),
- *    "Tỷ giá thay đổi" (finance.fx), "Giá bán ngành thay đổi" (revenue.price), "Tăng trưởng sản lượng ngành" (revenue.volume),
- *    "Thuế suất" (finance.tax). Tỷ trọng đi kèm: "Tỷ trọng hàng nhập khẩu trong giá vốn", "Tỷ trọng năng lượng trong giá vốn".
+ *  - A và B, đơn vị "%": giá trị chạm dòng nào theo `affects` của mục và theo nhãn: "Lãi suất cho vay" (finance.interest; không lấy trần ưu tiên,
+ *    lãi suất tiền gửi), "Giá nguyên liệu ... thay đổi" (cost.input), "Tăng lương" (cost.wage; không lấy số người hay tỷ lệ thiếu việc làm),
+ *    "Giá điện, năng lượng thay đổi" (cost.energy), "Tỷ giá thay đổi" (finance.fx), "Giá bán ngành thay đổi" (revenue.price),
+ *    "Tăng trưởng sản lượng ngành" (revenue.volume; GDP, đầu tư, bán lẻ không phải sản lượng ngành),
+ *    "Thuế suất thuế thu nhập doanh nghiệp" (finance.tax; nhãn phải có cả "thuế suất" và "thu nhập doanh nghiệp", không lấy mức giảm, ưu đãi, thuế giá trị gia tăng).
+ *    Tỷ trọng đi kèm: "Tỷ trọng hàng nhập khẩu trong giá vốn", "Tỷ trọng năng lượng trong giá vốn".
  *  - B3 và B7: khoảng low và high của tăng trưởng ngành là biên của kịch bản thận trọng và bứt phá.
  *  - B4: "Tỷ trọng quý 1" đến "quý 4" (hoặc "tháng 1" đến "tháng 12"), cộng lại bằng 1.
  *  - B19: "Biên lãi gộp trung vị", "Biên lãi ròng", "Nợ vay trên lãi trước lãi vay", "Nợ vay trên vốn chủ",
  *    "Số tháng tiền mặt", "Khách hàng lớn nhất".
  *  - D (chỉ mục do chủ nói thì thành mức chủ chốt): "Mức lỗ tối đa", "Số tháng tiền mặt tối thiểu", "Nợ vay tối đa (lần lãi trước lãi vay)",
  *    "Một khách tối đa (% doanh thu)".
- *  - E1: "Tiền dùng được", "Hạn mức vay còn lại", "Vốn gọi thêm". E3: "Số người tuyển thêm tối đa".
+ *  - E1: "Tiền dùng được", "Hạn mức vay còn lại", "Vốn gọi thêm". Tiền và tiền gửi có kỳ hạn của kỳ mới nhất, đặt `key` "cash" và "term_deposits":
+ *    nếu kỳ đó mới hơn cuối năm của C6 thì là tiền đầu kỳ (ghi ngày số dư). E3: "Số người tuyển thêm tối đa".
  *    E5: mỗi khoảng một số liệu, low là tháng bắt đầu, high là tháng kết thúc, nhãn mở đầu "Không chi đầu tư" hoặc "Không khởi động việc mới".
  *    E9: "Số việc lớn làm ngay tối đa".
  */
@@ -309,6 +313,111 @@ function latest(found: Array<{ item: DossierItem; fig: DossierFigure }>): { item
 
 const FIND_C: ElementId[] = ['C3', 'C1', 'C2', 'C6', 'C5', 'C7', 'C4'];
 
+const HEADCOUNT = /nhan su|nhan vien|lao dong|cbcnv|can bo cong nhan/;
+// Số người nhưng không phải tổng nhân sự: đang tuyển, tỷ lệ, thu nhập, năng suất, cơ cấu.
+const NOT_HEADCOUNT = /ty le|ty trong|thieu viec|that nghiep|tuyen|thu nhap|luong|doanh thu|nang suat|binh quan|bao hiem|dao tao|\bnu\b|nam gioi|nghi viec|them\b|tang\b|giam\b|trinh do|dai hoc|co cau|so voi|phan loai|chi phi|tren moi|moi lao dong/;
+const GROUP_SCOPE = /tap doan|toan cong ty|hop nhat|toan he thong|toan nhom|toan bo/;
+const PARENT_ONLY = /cong ty me|rieng le|rieng cong ty|chi nhanh|nha may\b/;
+const PEOPLE_UNIT = /^$|nguoi|nhan su|nhan vien|lao dong|count|person/;
+
+/** Số nhân sự cuối kỳ mới nhất. Nhãn toàn tập đoàn, toàn công ty hay hợp nhất thắng nhãn của một đơn vị con khi cùng kỳ. */
+export function headcountOf(dossier: Dossier): { item: DossierItem; fig: DossierFigure; amount: Amount } | null {
+  const map = dossierItemMap(dossier);
+  const found: Array<{ item: DossierItem; fig: DossierFigure; amount: Amount; rank: number; year: number; order: number }> = [];
+  FIND_C.forEach((id, order) => {
+    const item = map.get(id);
+    if (!usable(item)) {
+      return;
+    }
+    for (const fig of item.figures ?? []) {
+      const l = fold(fig.label);
+      if (!HEADCOUNT.test(l) || NOT_HEADCOUNT.test(l) || !PEOPLE_UNIT.test(fold(fig.unit)) || isPercent(fig.unit)) {
+        continue;
+      }
+      const amount = asCount(fig);
+      if (!amount || amount.value <= 0) {
+        continue;
+      }
+      const rank = GROUP_SCOPE.test(l) ? 0 : PARENT_ONLY.test(l) ? 2 : 1;
+      found.push({ item, fig, amount, rank, year: yearOf(fig.period) ?? 0, order });
+    }
+  });
+  found.sort((a, b) => b.year - a.year || a.rank - b.rank || a.order - b.order);
+  return found[0] ?? null;
+}
+
+const pad2 = (n: number): string => String(n).padStart(2, '0');
+
+/** Ngày cuối của kỳ ghi trong số liệu: "30/09/2026", "Q3/2026", "09/2026", "2026". Không đọc được thì không đoán. */
+export function periodEnd(period: string): { time: number; text: string } | null {
+  const p = fold(period);
+  const mk = (y: number, m: number, d?: number): { time: number; text: string } => {
+    const day = d ?? new Date(Date.UTC(y, m, 0)).getUTCDate();
+    return { time: Date.UTC(y, m - 1, day), text: `${pad2(day)}/${pad2(m)}/${y}` };
+  };
+  let m = /(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(p);
+  if (m) {
+    return mk(Number(m[3]), Number(m[2]), Number(m[1]));
+  }
+  m = /q([1-4])\D{0,3}(\d{4})/.exec(p) ?? /quy\s*([1-4])\D{0,3}(\d{4})/.exec(p);
+  if (m) {
+    return mk(Number(m[2]), Number(m[1]) * 3);
+  }
+  m = /(?:^|\D)(\d{1,2})\/(\d{4})(?:\D|$)/.exec(p);
+  if (m && Number(m[1]) >= 1 && Number(m[1]) <= 12) {
+    return mk(Number(m[2]), Number(m[1]));
+  }
+  m = /(?:^|\D)(\d{4})(?:\D|$)/.exec(p);
+  return m ? mk(Number(m[1]), 12, 31) : null;
+}
+
+export interface LiquidNow {
+  /** Đồng nguyên: tiền cộng tiền gửi có kỳ hạn của cùng một kỳ. */
+  value: number;
+  /** Ngày số dư, ví dụ "30/09/2026". */
+  date: string;
+  time: number;
+  text: string;
+  item: DossierItem;
+}
+
+/** Tiền dùng được mới nhất ở E1: tiền cộng tiền gửi có kỳ hạn theo `key`, cùng kỳ mới nhất. */
+export function liquidNow(dossier: Dossier): LiquidNow | null {
+  const e1 = dossierItemMap(dossier).get('E1');
+  if (!usable(e1)) {
+    return null;
+  }
+  const byPeriod = new Map<string, { cash?: number; deposits?: number; end: { time: number; text: string } }>();
+  for (const fig of e1.figures ?? []) {
+    const field = finFieldOf(fig);
+    if (field !== 'cash' && field !== 'deposits') {
+      continue;
+    }
+    // Chỉ lấy số có khóa: nhãn "tiền" mơ hồ trong E1 có thể là số riêng lẻ hay số đã gồm tiền gửi.
+    if (fig.key !== 'cash' && fig.key !== 'term_deposits') {
+      continue;
+    }
+    const end = periodEnd(fig.period);
+    const money = asMoney(fig);
+    if (!end || !money || fig.value === undefined) {
+      continue;
+    }
+    const row = byPeriod.get(end.text) ?? { end };
+    row[field] = money.value;
+    byPeriod.set(end.text, row);
+  }
+  const latestRow = [...byPeriod.values()].sort((a, b) => b.end.time - a.end.time)[0];
+  if (!latestRow) {
+    return null;
+  }
+  const value = (latestRow.cash ?? 0) + (latestRow.deposits ?? 0);
+  const parts = [
+    latestRow.cash !== undefined ? `tiền ${fmtMoney(latestRow.cash)}` : null,
+    latestRow.deposits !== undefined ? `tiền gửi có kỳ hạn ${fmtMoney(latestRow.deposits)}` : null,
+  ].filter(Boolean);
+  return { value, date: latestRow.end.text, time: latestRow.end.time, text: `${parts.join(' cộng ')} tại ${latestRow.end.text}`, item: e1 };
+}
+
 function scaleHints(dossier: Dossier): ScaleHints {
   const map = dossierItemMap(dossier);
   const c1 = map.get('C1');
@@ -448,22 +557,92 @@ function peakUse(c: CompanyT, lift: number): number {
 interface DriverRule {
   line: string;
   assumption: string;
+  /** Nhãn (đã bỏ dấu) phải khớp. */
   label: RegExp;
+  /** Nhãn khớp luật này thì không bao giờ lấy: số cùng từ khóa nhưng nói chuyện khác (giảm thuế, trần lãi suất ưu tiên, tỷ lệ thiếu việc làm). */
+  deny: RegExp;
   unitLabel: string;
   element?: RegExp;
   worse: 'low' | 'high';
-  /** Mức lên là xấu cho kế hoạch (lãi, giá vốn, lương): kịch bản thận trọng lấy đầu cao. */
+  /** Mục A (kinh tế chung) chỉ được lấy khi nhãn nói rõ là của ngành. Mục B vốn đã là của ngành. */
+  industryOnlyFromA?: boolean;
+  /** Mức hợp lý; ngoài khoảng này là nhầm số (ví dụ 30% giảm thuế đọc thành thuế suất). */
+  sane?: [number, number];
 }
 
 const DRIVERS: DriverRule[] = [
-  { line: 'finance.interest', assumption: 'interest_rate', label: /lai suat/, unitLabel: 'Lãi suất vay', worse: 'high' },
-  { line: 'cost.input', assumption: 'input_cost_delta', label: /gia.*(nguyen|dau vao|than|quang|phoi)|nguyen lieu|dau vao/, unitLabel: 'Giá nguyên liệu tăng', worse: 'high' },
-  { line: 'cost.wage', assumption: 'payroll_delta', label: /luong|nhan cong|lao dong/, unitLabel: 'Chênh quỹ lương', worse: 'high' },
-  { line: 'cost.energy', assumption: 'energy_cost_delta', label: /dien|nang luong|xang/, unitLabel: 'Giá điện và năng lượng thay đổi', worse: 'high' },
-  { line: 'finance.fx', assumption: 'fx_delta', label: /ty gia|usd/, unitLabel: 'Tỷ giá thay đổi', worse: 'high' },
-  { line: 'revenue.price', assumption: 'price_delta', label: /gia ban/, unitLabel: 'Chênh giá bán so với năm gốc', worse: 'low' },
-  { line: 'revenue.volume', assumption: 'existing_growth_delta', label: /san luong|tang truong|nhu cau|tieu thu/, unitLabel: 'Tăng trưởng sản lượng so với năm gốc', worse: 'low' },
-  { line: 'finance.tax', assumption: 'tax_rate', label: /thue/, unitLabel: 'Thuế thu nhập doanh nghiệp', worse: 'high' },
+  {
+    line: 'finance.interest',
+    assumption: 'interest_rate',
+    label: /lai suat/,
+    // Lãi suất vay thị trường; không lấy trần ưu tiên, lãi suất tiền gửi, lãi suất điều hành, tăng trưởng tín dụng.
+    deny: /toi da|uu tien|tran\b|huy dong|tiet kiem|tien gui|gui\b|dieu hanh|tai cap|tai chiet|tai cap von|qua dem|trai phieu|tang truong|du no|\bgiam\b|ho tro/,
+    unitLabel: 'Lãi suất vay',
+    worse: 'high',
+    sane: [0, 0.3],
+  },
+  {
+    line: 'cost.input',
+    assumption: 'input_cost_delta',
+    label: /gia.*(nguyen|dau vao|\bthan\b|quang|phoi)|nguyen lieu|dau vao/,
+    deny: /ty trong|ty le|san luong|ton kho|quang cao|phan phoi|gia ban|gia thanh/,
+    unitLabel: 'Giá nguyên liệu tăng',
+    worse: 'high',
+  },
+  {
+    line: 'cost.wage',
+    assumption: 'payroll_delta',
+    // Mức tăng của lương, thu nhập hoặc tiền công; không phải số người, tỷ lệ thiếu việc làm hay cơ cấu lao động.
+    label: /(tang|thay doi|dieu chinh|bien dong).*(luong|tien cong|nhan cong|thu nhap)|(luong|tien cong|nhan cong|thu nhap).*(tang|thay doi|dieu chinh|bien dong)/,
+    deny: /ty le|ty trong|thieu viec|that nghiep|co cau|so nguoi|so lao dong|nhan su|nhan vien|dan so|dau nguoi|\bdao tao\b|tuyen|\bnu\b|gioi tinh|bao hiem|doanh thu|nang suat|tong so/,
+    unitLabel: 'Chênh quỹ lương',
+    worse: 'high',
+    sane: [-0.5, 0.5],
+  },
+  {
+    line: 'cost.energy',
+    assumption: 'energy_cost_delta',
+    label: /\bdien\b|nang luong|xang/,
+    deny: /dien tich|dien thoai|dien tu|dien mat troi|ty trong|ty le|san luong|cong suat|dau tu|tieu thu dien/,
+    unitLabel: 'Giá điện và năng lượng thay đổi',
+    worse: 'high',
+  },
+  {
+    line: 'finance.fx',
+    assumption: 'fx_delta',
+    label: /ty gia|usd/,
+    deny: /kim ngach|xuat khau|nhap khau|von dau tu|\bfdi\b|ty trong|du tru|chi so gia/,
+    unitLabel: 'Tỷ giá thay đổi',
+    worse: 'high',
+  },
+  {
+    line: 'revenue.price',
+    assumption: 'price_delta',
+    label: /gia ban/,
+    deny: /dien|xang|\bgas\b|nguyen lieu|dau vao|nhap khau|dai ly|chiet khau|ty trong|ty le/,
+    unitLabel: 'Chênh giá bán so với năm gốc',
+    worse: 'low',
+  },
+  {
+    line: 'revenue.volume',
+    assumption: 'existing_growth_delta',
+    label: /san luong|tang truong|nhu cau|tieu thu/,
+    // Tăng trưởng kinh tế chung, đầu tư, bán lẻ, dân số không phải sản lượng của ngành này.
+    deny: /gdp|tong san pham|dan so|von dau tu|\bfdi\b|ngan sach|xuat nhap khau|xuat khau|nhap khau|kim ngach|ban le|dich vu|tieu dung|tin dung|du no|chi so gia|\bcpi\b|tien te|lai suat|ty gia|thu nhap|lao dong|thuong mai dien tu|giai ngan/,
+    unitLabel: 'Tăng trưởng sản lượng so với năm gốc',
+    worse: 'low',
+    industryOnlyFromA: true,
+  },
+  {
+    line: 'finance.tax',
+    assumption: 'tax_rate',
+    // Thuế suất thuế thu nhập doanh nghiệp, cả hai cụm từ phải có; không lấy mức giảm, miễn, ưu đãi, hoàn, thuế giá trị gia tăng, thuế nhập khẩu, trần doanh thu để xét giảm.
+    label: /(thue suat|muc thue).*(thu nhap doanh nghiep|tndn)|(thu nhap doanh nghiep|tndn).*(thue suat|muc thue)/,
+    deny: /giam|mien|uu dai|hoan|gia tang|gtgt|\bvat\b|nhap khau|xuat khau|bo sung|muc 301|tieu thu dac biet|ca nhan|tran |nguong|chiu thue|cong ty me/,
+    unitLabel: 'Thuế thu nhập doanh nghiệp',
+    worse: 'high',
+    sane: [0.05, 0.4],
+  },
 ];
 
 const DRIVER_ORDER: ElementId[] = ['B3', 'B5', 'B6', 'B7', 'A2', 'A3', 'A4', 'A6', 'A11', 'A5', 'A1', 'A7', 'A8', 'A9', 'A10', 'A12', 'A13', 'A14', 'A15', 'A16', 'B1', 'B2', 'B4', 'B8', 'B9', 'B10', 'B11', 'B12', 'B13', 'B14', 'B15', 'B16', 'B17', 'B18'];
@@ -473,6 +652,15 @@ interface DriverHit {
   fig: DossierFigure;
   amount: Amount;
 }
+
+const saneAmount = (rule: DriverRule, a: Amount): boolean => {
+  if (!rule.sane) {
+    return true;
+  }
+  const [lo, hi] = rule.sane;
+  const ends = a.range ? [a.range.low, a.range.high] : [a.value];
+  return ends.every((v) => v >= lo && v <= hi);
+};
 
 function findDriver(dossier: Dossier, rule: DriverRule): DriverHit | null {
   const map = dossierItemMap(dossier);
@@ -484,11 +672,14 @@ function findDriver(dossier: Dossier, rule: DriverRule): DriverHit | null {
     }
     for (const fig of item.figures ?? []) {
       const l = fold(fig.label);
-      if (!rule.label.test(l) || /ty trong|thang \d|quy \d/.test(l)) {
+      if (!rule.label.test(l) || rule.deny.test(l) || /ty trong|thang \d|quy \d/.test(l)) {
+        continue;
+      }
+      if (rule.industryOnlyFromA && id.startsWith('A') && !/nganh/.test(l)) {
         continue;
       }
       const amount = asRatio(fig);
-      if (amount) {
+      if (amount && saneAmount(rule, amount)) {
         hits.push({ item, fig, amount });
       }
     }
@@ -692,8 +883,8 @@ export function companyFromDossier(dossier: Dossier, opts: DossierBridgeOptions 
   const revProv = lastYear ? lastYear.prov : revFound ? provOf(revFound.item) : undefined;
   const revYear = lastYear?.year ?? (revFound ? yearOf(revFound.fig.period) : null);
 
-  const staffFound = latest(figuresOf(dossier, FIND_C, /^so (nhan su|nhan vien|lao dong)|^nhan su|^tong so (nhan|lao)|^quy mo nhan su/));
-  const staffAmount = staffFound ? asCount(staffFound.fig) : null;
+  const staffFound = headcountOf(dossier);
+  const staffAmount = staffFound ? staffFound.amount : null;
 
   const gm =
     lastYear && lastYear.revenue && lastYear.grossProfit !== undefined && lastYear.revenue > 0
@@ -927,7 +1118,7 @@ export function companyFromDossier(dossier: Dossier, opts: DossierBridgeOptions 
     const liquid = liquidCash(lastYear);
     if (liquid !== undefined) {
       // Tiền gửi có kỳ hạn là tiền công ty có: đếm cùng tiền mặt, không để số tiền bị hiểu là nhỏ đi nhiều lần.
-      setAssumption(c, 'opening_cash', { value: liquid, prov: lastYear.prov });
+      setAssumption(c, 'opening_cash', { value: liquid, prov: lastYear.prov, note: `Số dư cuối năm ${lastYear.year} (31/12/${lastYear.year}), báo cáo tài chính C6` });
     }
     if (lastYear.interest !== undefined && lastYear.debt !== undefined && lastYear.debt > 0) {
       const implied = lastYear.interest / lastYear.debt;
@@ -966,6 +1157,18 @@ export function companyFromDossier(dossier: Dossier, opts: DossierBridgeOptions 
       });
       report.push({ elementId: 'C6', target: 'Bảng 5', text: `chi phí vận hành cố định ${fmtMoney(target)}, tính từ lãi gộp trừ lãi trước lãi vay và thuế năm ${lastYear.year}` });
     }
+  }
+
+  // Tiền đầu kỳ: số dư E1 mới hơn cuối năm của C6 thì lấy số mới, ghi rõ ngày.
+  const now = liquidNow(dossier);
+  if (now && (!lastYear || now.time > Date.UTC(lastYear.year, 11, 31))) {
+    setAssumption(
+      c,
+      'opening_cash',
+      { value: now.value, prov: provOf(now.item, `số dư ${now.text}`), note: `Số dư ${now.date}: ${now.text.replace(/ tại .*$/, '')} (E1)` },
+      () => newAssumption('opening_cash', 'Tiền mặt đầu năm', 'dong', 0, Math.max(now.value * 4, 1)),
+    );
+    report.push({ elementId: 'E1', target: 'Bảng 6', text: `tiền đầu kỳ ${fmtMoney(now.value)} tại ${now.date} (${now.text.replace(/ tại .*$/, '')}), mới hơn cuối năm C6` });
   }
 
   // Khách hàng lớn nhất (nếu công bố) thì đo được ngưỡng tập trung.

@@ -15,7 +15,7 @@ import { MAX_LIVE_STEPS, PROGRESS_GAP_MS, describeProgress } from './progress';
 import { competitorCount, withoutSelf } from './compete';
 import { slicesFor } from './tuning';
 
-export const WEEK_MS = 7 * 24 * 3_600_000;
+export const WEEK_MS: number = 7 * 24 * 3_600_000;
 const LEASE_MS = 90_000;
 const HEARTBEAT_MS = 20_000;
 const DEFAULT_CALL_MS = 170_000;
