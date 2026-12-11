@@ -70,14 +70,14 @@ describe('normalizeSection on a macro row', () => {
     JSON.stringify({ items: [{ elementId: 'A3', status: 'sourced', summary: 'Tín dụng tăng 11,2%.', asOf, figures, sources: [{ title: 'NHNN', url: URL }] }] });
 
   it('logs rule latest and writes the late period into the row, keeping the figure', () => {
-    const out = normalizeSection(reply([fig('Tăng trưởng tín dụng', 11.2, '09/2026')], '2026-09'), { allowed: ['A3'], observed: new ObservedUrls([URL]), now: NOW });
+    const out = normalizeSection(reply([fig('Tăng trưởng tín dụng từ đầu năm', 11.2, '09/2026')], '2026-09'), { allowed: ['A3'], observed: new ObservedUrls([URL]), now: NOW });
     expect(out.rejected).toEqual([{ elementId: 'A3', rule: 'latest' }]);
     expect(out.items[0].summary).toContain('tháng 9/2026');
     expect(out.items[0].figures).toHaveLength(1);
   });
 
   it('a current row has no rejection and no note', () => {
-    const out = normalizeSection(reply([fig('Tăng trưởng tín dụng', 13.1, '11/2026')], '2026-11'), { allowed: ['A3'], observed: new ObservedUrls([URL]), now: NOW });
+    const out = normalizeSection(reply([fig('Tăng trưởng tín dụng từ đầu năm', 13.1, '11/2026')], '2026-11'), { allowed: ['A3'], observed: new ObservedUrls([URL]), now: NOW });
     expect(out.rejected).toEqual([]);
     expect(out.items[0].summary).not.toContain('chưa tìm được kỳ mới hơn');
   });
@@ -93,7 +93,7 @@ function client(inputs: string[]): ResearchClient {
       const retry = input.includes('Your previous reply for these elements was rejected');
       const items = asked.map((id) =>
         macro && id === 'A3'
-          ? { elementId: 'A3', status: 'sourced', summary: retry ? 'Tín dụng đến cuối tháng 11/2026.' : 'Tín dụng đến cuối tháng 9/2026.', asOf: retry ? '2026-11' : '2026-09', figures: [fig('Tăng trưởng tín dụng', retry ? 13.1 : 11.2, retry ? '11/2026' : '09/2026')], sources: [{ title: 'NHNN', url: URL }] }
+          ? { elementId: 'A3', status: 'sourced', summary: retry ? 'Tín dụng đến cuối tháng 11/2026.' : 'Tín dụng đến cuối tháng 9/2026.', asOf: retry ? '2026-11' : '2026-09', figures: [fig('Tăng trưởng tín dụng từ đầu năm', retry ? 13.1 : 11.2, retry ? '11/2026' : '09/2026')], sources: [{ title: 'NHNN', url: URL }] }
           : { elementId: id, status: 'missing', summary: 'Chưa tìm thấy.' },
       );
       return { text: JSON.stringify({ items, company: { name: 'Công ty Mẫu', industryLabel: 'ống nhựa', archetype: 'manufacturing_b2b' } }), observedUrls: [URL], model: 'fake', usage: { input: 10, output: 5 } };

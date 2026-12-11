@@ -1,4 +1,5 @@
 import { aop } from 'librechat-data-provider';
+import { RATE_NOTE, SHARE_NOTE, checkRates, checkShares, completeShares, keepPrecision } from './figure';
 import { OWNER_NOTE, OWNER_ONLY, THRESHOLD_NOTE, ownerFigures } from './owner';
 import { SCOPE_ELEMENTS, unstatedNote, unstatedRevenue } from './scope';
 import { lateNote, lateSeries, pairNote, unpaired } from './cadence';
@@ -111,6 +112,10 @@ function cleanFigures(raw: unknown): aop.DossierFigure[] {
       ...(asNumber(r.low) !== undefined ? { low: asNumber(r.low) } : {}),
       ...(asNumber(r.high) !== undefined ? { high: asNumber(r.high) } : {}),
       ...(typeof r.consolidated === 'boolean' ? { consolidated: r.consolidated } : {}),
+      ...((aop.FIGURE_HOWS as readonly string[]).includes(String(r.how)) ? { how: r.how as aop.FigureHow } : {}),
+      ...((aop.FIGURE_SPANS as readonly string[]).includes(String(r.span)) ? { span: r.span as aop.FigureSpan } : {}),
+      ...(asString(r.of, 200) ? { of: asString(r.of, 200) } : {}),
+      ...(asString(r.shown, 80) ? { shown: asString(r.shown, 80) } : {}),
     };
     if (aop.DossierFigureSchema.safeParse(fig).success) out.push(fig);
   }
@@ -309,6 +314,9 @@ export const REJECT_RULES = [
   'owner_call',
   // Số lấy từ trang không ghi ngày (tuyển dụng, liệt kê) mang kỳ "không rõ ngày", không đặt kỳ cho số.
   'undated',
+  // Tỷ lệ không nói so với gì hay từ lúc nào; phần trăm không nói là phần của cái gì.
+  'rate_span',
+  'share_base',
 ] as const;
 export type RejectRule = (typeof REJECT_RULES)[number];
 
@@ -374,7 +382,7 @@ export function normalizeSection(rawText: string, options: NormalizeOptions): No
       status = Array.isArray(r.basis) && r.basis.length > 0 ? 'inferred' : 'missing';
       if (status === 'missing') ownerNote = OWNER_NOTE;
     }
-    let entries = cleanEntries(id, r.entries, options.observed);
+    let entries = completeShares(cleanEntries(id, r.entries, options.observed));
     const reviews = id === 'F4' ? cleanReviews(r.kindsConsidered) : [];
     if (id === 'G4') {
       // Mỗi dòng rủi ro phải có cách giảm; dòng thiếu thì bỏ, và không còn dòng nào thì cả mục chưa đọc được.
@@ -410,7 +418,11 @@ export function normalizeSection(rawText: string, options: NormalizeOptions): No
     } else {
       const units = checkUnits(sources.length ? cleanFigures(r.figures) : [], summary ?? '');
       if (units.converted.length || units.dropped.length) rejected.push({ elementId: id, rule: 'unit' });
-      const checked = checkSourcePeriods(units.figures, sources, id);
+      const rated = checkRates(units.figures);
+      const shared = checkShares(rated.figures);
+      const checked = checkSourcePeriods(keepPrecision(shared.figures), sources, id);
+      if (rated.dropped.length) rejected.push({ elementId: id, rule: 'rate_span' });
+      if (shared.dropped.length) rejected.push({ elementId: id, rule: 'share_base' });
       const owned = ownerFigures(id, checked.kept);
       if (owned.dropped.length) rejected.push({ elementId: id, rule: 'owner_call' });
       const scaled = ownScaleFigures(id, owned.figures);
@@ -432,7 +444,7 @@ export function normalizeSection(rawText: string, options: NormalizeOptions): No
       if (late || missingPair) rejected.push({ elementId: id, rule: 'latest' });
       const unstated = SCOPE_ELEMENTS.includes(id) ? unstatedRevenue(figures) : [];
       if (unstated.length) rejected.push({ elementId: id, rule: 'scope' });
-      const notes = [owned.dropped.length ? THRESHOLD_NOTE(owned.dropped) : '', scaled.dropped.length ? OUTSIDE_NOTE(scaled.dropped) : '', dated.undated.length ? UNDATED_NOTE : '', late ? lateNote(late) : '', missingPair ? pairNote(missingPair) : '', checked.dropped.length ? PERIOD_NOTE(checked.dropped) : '', units.dropped.length ? UNIT_NOTE(units.dropped) : '', unstated.length ? unstatedNote(unstated) : ''].filter(Boolean);
+      const notes = [owned.dropped.length ? THRESHOLD_NOTE(owned.dropped) : '', scaled.dropped.length ? OUTSIDE_NOTE(scaled.dropped) : '', dated.undated.length ? UNDATED_NOTE : '', late ? lateNote(late) : '', missingPair ? pairNote(missingPair) : '', checked.dropped.length ? PERIOD_NOTE(checked.dropped) : '', units.dropped.length ? UNIT_NOTE(units.dropped) : '', rated.dropped.length ? RATE_NOTE(rated.dropped) : '', shared.dropped.length ? SHARE_NOTE(shared.dropped) : '', unstated.length ? unstatedNote(unstated) : ''].filter(Boolean);
       item = {
         ...base,
         ...aging,
