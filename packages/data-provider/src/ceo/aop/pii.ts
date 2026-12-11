@@ -441,26 +441,25 @@ const HONORIFIC_COMPOUND_TAILS = new Map<string, ReadonlySet<string>>([
   ['nhân', new Set(['viên', 'sự', 'công', 'lực', 'khẩu', 'loại', 'dân'])],
   ['ngân', new Set(['hàng', 'sách', 'quỹ'])],
   ['công', new Set(['ty', 'nhân', 'trình', 'việc', 'nghệ', 'nợ', 'suất', 'đoàn', 'cụ', 'tác'])],
-  ['bảo', new Set(['hiểm', 'hành', 'vệ', 'mật', 'trì', 'quản', 'đảm', 'lãnh'])],
-  ['tài', new Set(['khoản', 'chính', 'sản', 'xế', 'liệu', 'nguyên', 'năng', 'trợ', 'vụ'])],
+  ['bảo', new Set(['hiểm', 'hành', 'vệ', 'mật', 'trì', 'quản'])],
+  ['tài', new Set(['khoản', 'chính', 'sản', 'xế', 'liệu', 'nguyên', 'năng', 'vụ'])],
   ['thành', new Set(['viên', 'phần', 'phẩm', 'phố', 'lập', 'công', 'tích', 'quả', 'tựu'])],
-  ['an', new Set(['toàn', 'ninh', 'tâm'])],
-  ['tâm', new Set(['lý', 'điểm', 'trạng', 'huyết'])],
-  ['minh', new Set(['bạch'])],
+  ['an', new Set(['toàn', 'ninh'])],
+  ['tâm', new Set(['lý', 'điểm', 'trạng'])],
   ['tiến', new Set(['độ', 'triển'])],
-  ['thu', new Set(['nhập', 'hồi', 'chi', 'mua', 'ngân', 'phí', 'thuế', 'gom'])],
-  ['đông', new Set(['lạnh', 'nam', 'đảo', 'Nam', 'Anh'])],
+  ['thu', new Set(['nhập', 'hồi', 'chi', 'mua', 'ngân', 'phí', 'thuế'])],
+  ['đông', new Set(['nam', 'Nam', 'Anh'])],
   ['hằng', new Set(['ngày', 'tháng', 'năm'])],
   ['hải', new Set(['quan', 'sản', 'cảng', 'phận', 'đảo', 'ngoại', 'quân', 'Phòng', 'Dương'])],
   ['lợi', new Set(['nhuận', 'ích', 'thế', 'tức', 'suất'])],
   ['hoa', new Set(['hồng', 'quả', 'màu', 'tiêu', 'Kỳ', 'Sen'])],
-  ['bình', new Set(['quân', 'thường', 'đẳng', 'Dương', 'Thuận', 'Định', 'Phước'])],
+  ['bình', new Set(['quân', 'Dương', 'Thuận', 'Định', 'Phước'])],
   ['phong', new Set(['cách', 'bì', 'tục', 'Điền'])],
-  ['tín', new Set(['dụng', 'hiệu', 'nhiệm', 'chấp', 'thác'])],
+  ['tín', new Set(['dụng', 'hiệu', 'chấp', 'thác'])],
   ['nghĩa', new Set(['vụ'])],
   ['thắng', new Set(['lợi'])],
   ['hạnh', new Set(['phúc'])],
-  ['phúc', new Set(['lợi', 'thẩm'])],
+  ['phúc', new Set(['lợi'])],
   ['trung', new Set(['tâm', 'bình', 'ương', 'gian', 'Quốc'])],
   ['nhật', new Set(['Bản'])],
   ['hòa', new Set(['vốn', 'Bình', 'Phát'])],
@@ -469,12 +468,11 @@ const HONORIFIC_COMPOUND_TAILS = new Map<string, ReadonlySet<string>>([
   ['phát', new Set(['triển', 'hành'])],
   ['mỹ', new Set(['phẩm', 'thuật', 'nghệ', 'Tho'])],
   ['lâm', new Set(['sản', 'nghiệp', 'Đồng'])],
-  ['nam', new Set(['giới', 'bộ', 'Định', 'Á'])],
+  ['nam', new Set(['giới', 'Bộ', 'Định', 'Á'])],
   ['long', new Set(['An', 'Thành'])],
   ['quang', new Set(['học', 'Trung'])],
   ['quân', new Set(['đội', 'sự', 'nhân'])],
   ['văn', new Set(['phòng', 'hóa', 'bản', 'kiện', 'phẩm'])],
-  ['vinh', new Set(['dự'])],
   ['xuân', new Set(['Thủy'])],
   ['yến', new Set(['sào'])],
   ['đức', new Set(['Giang', 'Quốc'])],
@@ -482,15 +480,13 @@ const HONORIFIC_COMPOUND_TAILS = new Map<string, ReadonlySet<string>>([
   ['quyết', new Set(['toán', 'nghị'])],
   ['kim', new Set(['loại', 'ngạch'])],
   ['lan', new Set(['can'])],
-  ['dũng', new Set(['cảm'])],
   ['linh', new Set(['kiện'])],
   ['nguyên', new Set(['tắc', 'liệu', 'nhân'])],
   ['phương', new Set(['án', 'pháp', 'tiện'])],
   ['khoa', new Set(['học'])],
   ['sơn', new Set(['La', 'Hà'])],
   ['thảo', new Set(['mộc', 'dược'])],
-  ['trang', new Set(['thiết', 'trại', 'web'])],
-  ['hùng', new Set(['dân'])],
+  ['trang', new Set(['trại', 'web'])],
 ]);
 
 /** Chỉ dùng khi CẢ hai từ liên tiếp đều viết không dấu ASCII ("chi nhan vien", "anh ngan hang", "van ban"). */
@@ -498,17 +494,16 @@ const ASCII_COMPOUND_TAILS = new Map<string, ReadonlySet<string>>([
   ['nhan', new Set(['vien', 'su', 'cong', 'luc', 'khau', 'loai', 'dan'])],
   ['ngan', new Set(['hang', 'sach', 'quy'])],
   ['cong', new Set(['ty', 'nhan', 'trinh', 'viec', 'nghe', 'no', 'suat', 'doan', 'cu', 'tac'])],
-  ['bao', new Set(['hiem', 'hanh', 've', 'mat', 'tri', 'quan', 'dam', 'lanh'])],
-  ['tai', new Set(['khoan', 'chinh', 'san', 'xe', 'lieu', 'nguyen', 'tro', 'vu'])],
+  ['bao', new Set(['hiem', 'hanh', 've', 'mat', 'tri', 'quan'])],
+  ['tai', new Set(['khoan', 'chinh', 'san', 'xe', 'lieu', 'nguyen', 'vu'])],
   ['thanh', new Set(['vien', 'phan', 'pham', 'pho', 'lap', 'cong'])],
-  ['an', new Set(['toan', 'ninh', 'tam'])],
-  ['tam', new Set(['ly', 'diem', 'trang', 'huyet'])],
-  ['minh', new Set(['bach'])],
+  ['an', new Set(['toan', 'ninh'])],
+  ['tam', new Set(['ly', 'diem', 'trang'])],
   ['thu', new Set(['nhap', 'hoi'])],
   ['hai', new Set(['quan', 'san', 'cang'])],
   ['loi', new Set(['nhuan', 'ich', 'the'])],
   ['hoa', new Set(['hong', 'qua'])],
-  ['binh', new Set(['quan', 'thuong', 'dang'])],
+  ['binh', new Set(['quan'])],
   ['phong', new Set(['cach'])],
   ['tin', new Set(['dung', 'hieu'])],
   ['nghia', new Set(['vu'])],
@@ -1406,6 +1401,13 @@ export function createPiiMasker(directory: PiiDirectory = {}): PiiMasker {
         return full;
       }
       const afterText = whole.slice(offset + full.length, offset + full.length + 20);
+      if (
+        leadLastLower === 'anh' &&
+        lower === 'hùng' &&
+        /^[ \t]+dân(?![\p{L}\p{N}])/iu.test(afterText)
+      ) {
+        return full;
+      }
       if (hasCompoundBusinessTail(nameTrimmed, afterText)) {
         return full;
       }

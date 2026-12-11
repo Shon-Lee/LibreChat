@@ -1185,6 +1185,17 @@
   color: var(--ci-muted);
 }
 
+/* Báo một dòng khi máy chủ chưa sẵn sàng hỏi dịch vụ AI (ceo_seed_unavailable). */
+.cos .ci-seed-notice {
+  margin: 8px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--ci-line);
+  border-radius: 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ci-muted);
+}
+
 .cos .ci-chot {
   display: flex;
   align-items: center;

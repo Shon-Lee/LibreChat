@@ -1608,6 +1608,7 @@
   "com_cos_send": "Gửi",
   "com_cos_send_error": "Chưa gửi được tin nhắn. Câu hỏi của anh/chị vẫn còn trong ô nhập — bấm Thử lại để gửi tiếp.",
   "com_cos_send_error_invalid": "Trợ lý chưa tính xong câu trả lời nên kế hoạch chưa thay đổi. Anh/chị bấm Thử lại nhé.",
+  "com_cos_send_error_seed_unavailable": "Máy chủ chưa sẵn sàng để hỏi trợ lý an toàn. Câu hỏi vẫn còn trong ô nhập, anh/chị bấm Thử lại sau ít phút.",
   "com_cos_send_error_unavailable": "Trợ lý đang bận xử lý. Câu hỏi vẫn còn trong ô nhập — anh/chị bấm Thử lại sau ít giây nhé.",
   "com_cos_send_wait_upload": "Đang tải tệp lên, xong sẽ gửi được ngay",
   "com_cos_settings": "Cài đặt",

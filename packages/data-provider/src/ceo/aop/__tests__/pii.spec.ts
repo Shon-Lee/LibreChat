@@ -884,4 +884,64 @@ describe('CEO OS An Thái 9-class outbound PII pseudonymizer (pii.ts)', () => {
       expect(createPiiMasker().mask(roleOnly)).toBe(roleOnly);
     }
   });
+
+  it('Round 7 M-1: removes dũng:cảm and remaining adjective/verb-colliding tails so issued/directory Dũng and peers mask before predicates while honorific control and lowercase prose stay intact', () => {
+    const dungSentences = [
+      'Dũng cảm ơn anh',
+      'Dũng cảm thấy mệt',
+      'Dũng cảm nhận',
+      'Dũng cảm kích',
+      'Dũng cảm động',
+      'Dũng cảm tử',
+    ] as const;
+
+    // 1. Issued Dũng via earlier full-name mention
+    const issuedMasker = createPiiMasker();
+    issuedMasker.mask('Nguyễn Văn Dũng là nhân viên');
+    for (const s of dungSentences) {
+      const out = issuedMasker.mask(s);
+      expect(out.startsWith('[KH_')).toBe(true);
+      expect(out).not.toContain('Dũng');
+      expect(issuedMasker.restore(out)).toBe(s);
+    }
+
+    // 2. Directory Dũng + honorific control
+    const dirMasker = createPiiMasker({ names: ['Dũng'] });
+    for (const s of dungSentences) {
+      const out = dirMasker.mask(s);
+      expect(out.startsWith('[KH_')).toBe(true);
+      expect(out).not.toContain('Dũng');
+    }
+    const honOut = createPiiMasker().mask('Anh Dũng cảm ơn');
+    expect(honOut).toBe('Anh [KH_1] cảm ơn');
+
+    // Lowercase adjective in normal prose stays untouched even when Dũng is in directory
+    expect(
+      createPiiMasker({ names: ['Hoa', 'Lan', 'Dũng'] }).mask('hoa hồng, lan can, dũng cảm'),
+    ).toBe('hoa hồng, lan can, dũng cảm');
+
+    // 3. Extra adjective/verb-colliding tails removed in Round 7 audit also mask cleanly
+    for (const [given, sentence] of [
+      ['Bình', 'Bình thường đi làm sớm'],
+      ['Bình', 'Bình thường xuyên kiểm kho'],
+      ['Vinh', 'Vinh dự họp với khách'],
+      ['Vinh', 'Vinh dự kiến giao hàng thứ sáu'],
+      ['Trang', 'Trang thiết kế mẫu hộp mới'],
+      ['Bảo', 'Bảo đảm nhận dự án'],
+      ['Bảo', 'Bảo lãnh lương tháng này'],
+      ['Tài', 'Tài trợ giúp khách hàng'],
+      ['Thu', 'Thu gom hàng trong kho'],
+      ['Tín', 'Tín nhiệm vụ kiểm kho'],
+      ['Nam', 'Nam bộ phận kho'],
+    ] as const) {
+      const m = createPiiMasker();
+      m.mask(`Nguyễn Văn ${given} là nhân viên`);
+      const out = m.mask(sentence);
+      expect(out.startsWith('[KH_')).toBe(true);
+      expect(m.restore(out)).toBe(sentence);
+    }
+    expect(createPiiMasker({ names: ['Nguyễn Văn Nam'] }).mask('Nam Bộ xuất khẩu')).toBe(
+      'Nam Bộ xuất khẩu',
+    );
+  });
 });

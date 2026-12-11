@@ -15,12 +15,13 @@ export type ChatHttpOutcome = 'ok' | 'invalid';
 type Context = Pick<ChatDeps, 'ai' | 'now'> & {
   research?: ResearchDeps;
   directory?: aop.PiiDirectory;
+  companyJobs?: ResearchJob[];
 };
 
 /**
- * Hồ sơ mới nhất của công ty và danh bạ tên riêng rút từ các yêu cầu nghiên cứu đã lưu (M1):
- * chạy lượt nhận diện tên trên `request.text` và `request.ownerAnswers`, bỏ chuỗi đầu ra và chỉ lấy tên người đã phát
- * làm hạt giống cho masker riêng của lượt chat này (mã giả danh không bao giờ dùng chung giữa hai masker).
+ * Hồ sơ mới nhất của công ty và danh bạ tên riêng rút từ các yêu cầu nghiên cứu đã lưu (M1 & M-4):
+ * tái sử dụng danh sách job đã đọc ở tầng handler để không đọc lại lần hai hoặc nuốt lỗi ngầm;
+ * khi được gọi độc lập mà chưa có `preloadedJobs`, đọc trực tiếp và để lỗi nổi lên (fail closed).
  */
 async function loadDossierAndSeededDirectory(
   research: ResearchDeps | undefined,
@@ -28,11 +29,12 @@ async function loadDossierAndSeededDirectory(
   jobId?: string,
   host?: string,
   baseDirectory?: aop.PiiDirectory,
+  preloadedJobs?: ResearchJob[],
 ): Promise<{ dossier: ChatDeps['dossier']; directory?: aop.PiiDirectory }> {
   if (!research) return { dossier: null, directory: baseDirectory };
   const hostName = host ? normalizeHost(host) : null;
   const companyJobs: ResearchJob[] =
-    (await research.store.listCompanyJobs?.(scope).catch(() => [])) ?? [];
+    preloadedJobs ?? (research.store.listCompanyJobs ? await research.store.listCompanyJobs(scope) : []);
   const job = jobId
     ? await research.store.getJob(scope, jobId)
     : hostName
@@ -151,6 +153,7 @@ export async function chatPost(
     precheck.data.jobId,
     precheck.data.host,
     ctx.directory,
+    ctx.companyJobs,
   );
   const input = parseChatRequest(req.body, directory);
   if (!input) return 'invalid';

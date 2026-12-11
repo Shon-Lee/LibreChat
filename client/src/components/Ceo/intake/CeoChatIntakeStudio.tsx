@@ -8,14 +8,35 @@ import '../research/research.css';
 
 /** Picks the chat-intake screen for the current stage; every screen reads the same evaluated company. */
 export default function CeoChatIntakeStudio() {
-  const { intakeV2 } = useAopGraph();
+  const { intakeV2, aiSeedNotice } = useAopGraph();
+  const nonStudioNotice =
+    intakeV2.stage !== 'studio' && aiSeedNotice ? (
+      <p className="ci-seed-notice" role="status" aria-live="polite">
+        {aiSeedNotice}
+      </p>
+    ) : null;
   switch (intakeV2.stage) {
     case 'start':
-      return <Start />;
+      return (
+        <>
+          {nonStudioNotice}
+          <Start />
+        </>
+      );
     case 'intake':
-      return <Questions />;
+      return (
+        <>
+          {nonStudioNotice}
+          <Questions />
+        </>
+      );
     case 'returning':
-      return <Returning />;
+      return (
+        <>
+          {nonStudioNotice}
+          <Returning />
+        </>
+      );
     default:
       return <Studio />;
   }

@@ -318,9 +318,13 @@ describe('dossier share lifecycle', () => {
     expect(ceoStrategyDossierSchema.safeParse(open.body.dossier).success).toBe(true);
     expect(open.body.company.name).toBe('Bao Bì Phú An');
     const wire = JSON.stringify(open.body);
+    const fullToken = String(first.body.token);
+    const secretPart = fullToken.slice(docId.length + 1);
+    expect(secretPart).toHaveLength(16);
     expect(wire).not.toContain(user);
     expect(wire).not.toContain('dossierShareSecret');
-    expect(wire).not.toContain(String(first.body.token).split('_')[1]);
+    expect(wire).not.toContain(fullToken);
+    expect(wire).not.toContain(secretPart);
     expect(wire).not.toContain('storagePath');
 
     await request(owner).post(`${base}/docs/${docId}/lock`).expect(200);

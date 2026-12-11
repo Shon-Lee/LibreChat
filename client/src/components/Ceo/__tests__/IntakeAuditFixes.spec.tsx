@@ -8,7 +8,9 @@ import type { CeoCompany, CeoCompanyInput, CeoCompanyPatch } from 'librechat-dat
 import { AopGraphProvider } from '../aop';
 import { CeoChatIntakeStudio } from '../intake';
 import LiquidSidebar from '../LiquidSidebar';
+import ChatScreen from '../chat/ChatScreen';
 import { CeoProvider } from '../context';
+import { SEED_UNAVAILABLE_INTAKE_NOTICE } from '../aop/ai';
 import mockViTranslations from '~/locales/vi/translation.json';
 import CeoApp from '../index';
 
@@ -468,5 +470,176 @@ describe('CEO OS intake audit fixes Round 2 (Start entry, Decision 1 own-data pe
     });
     expect(screen.getByText(/Đang xem bộ mẫu minh họa/)).toBeInTheDocument();
     expect(aopSaves).toHaveLength(0);
+  });
+
+  it('Round 7 M-2: shows the Vietnamese ceo_seed_unavailable text with Retry and preserved draft in ChatScreen, and shows the intake fallback notice on 503 ceo_seed_unavailable while keeping other errors silent', async () => {
+    const host: CeoCompany = {
+      id: '65f000000000000000000099',
+      name: 'Bao Bì Phú An',
+      industry: 'manufacturing',
+      region: 'TP.HCM',
+      headcount: 40,
+      revenueLastYear: 30_000_000_000,
+      cashOnHand: 3_000_000_000,
+      monthlyFixedCost: 400_000_000,
+      description: 'Sản xuất thùng carton',
+      roles: [],
+      createdAt: '2026-12-10T00:00:00.000Z',
+      updatedAt: '2026-12-10T00:00:00.000Z',
+    };
+    const threadId = '65f0000000000000000000aa';
+
+    jest.spyOn(request, 'get').mockImplementation(async (url: string) => {
+      if (url.endsWith('/threads')) {
+        return {
+          items: [
+            {
+              id: threadId,
+              companyId: host.id,
+              title: 'Hỏi quân sư',
+              messages: [
+                {
+                  id: 'm0',
+                  role: 'advisor',
+                  text: 'Chào anh/chị.',
+                  fileIds: [],
+                  createdAt: '2026-12-10T00:00:00.000Z',
+                },
+              ],
+              createdAt: '2026-12-10T00:00:00.000Z',
+              updatedAt: '2026-12-10T00:00:00.000Z',
+            },
+          ],
+        } as never;
+      }
+      if (url.endsWith(`/threads/${threadId}`)) {
+        return {
+          id: threadId,
+          companyId: host.id,
+          title: 'Hỏi quân sư',
+          messages: [
+            {
+              id: 'm0',
+              role: 'advisor',
+              text: 'Chào anh/chị.',
+              fileIds: [],
+              createdAt: '2026-12-10T00:00:00.000Z',
+            },
+          ],
+          createdAt: '2026-12-10T00:00:00.000Z',
+          updatedAt: '2026-12-10T00:00:00.000Z',
+        } as never;
+      }
+      return { company: host, plan: null, pendingPlan: null, weekly: null } as never;
+    });
+
+    // 1. ChatScreen path: stream returns 503 { code: 'ceo_seed_unavailable' } (message omitted to prove client translation key mapping)
+    let streamCalls = 0;
+    (global as unknown as { fetch: unknown }).fetch = jest.fn(async () => {
+      streamCalls += 1;
+      return {
+        ok: false,
+        status: 503,
+        json: async () => ({ code: 'ceo_seed_unavailable' }),
+      } as Response;
+    });
+
+    const qcChat = makeQueryClient();
+    const { unmount: unmountChat } = render(
+      <QueryClientProvider client={qcChat}>
+        <MemoryRouter initialEntries={[`/chat/${threadId}`]}>
+          <CeoProvider
+            company={host}
+            mode="ai"
+            askAdvisor={jest.fn()}
+            attachFile={jest.fn()}
+            theme="light"
+            setTheme={jest.fn()}
+            toggleTheme={jest.fn()}
+          >
+            <ChatScreen
+              threadId={threadId}
+              historyOpen={false}
+              onHistoryOpen={jest.fn()}
+              takePending={() => null}
+            />
+          </CeoProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    const chatBox = await screen.findByRole('textbox');
+    fireEvent.change(chatBox, { target: { value: 'Kiểm tra dòng tiền quý 1' } });
+    fireEvent.click(screen.getByRole('button', { name: mockViTranslations.com_cos_send }));
+
+    const alertBanner = await screen.findByRole('alert');
+    expect(alertBanner).toHaveTextContent(
+      'Máy chủ chưa sẵn sàng để hỏi trợ lý an toàn. Câu hỏi vẫn còn trong ô nhập, anh/chị bấm Thử lại sau ít phút.',
+    );
+    expect((chatBox as HTMLTextAreaElement).value).toBe('Kiểm tra dòng tiền quý 1');
+    const retryBtn = within(alertBanner).getByRole('button', {
+      name: mockViTranslations.com_cos_retry,
+    });
+    expect(retryBtn).toBeInTheDocument();
+    fireEvent.click(retryBtn);
+    await waitFor(() => expect(streamCalls).toBe(2));
+    unmountChat();
+
+    // 2. Intake / Studio path: 500 stays silent; 503 ceo_seed_unavailable shows SEED_UNAVAILABLE_INTAKE_NOTICE
+    let intakeStatus = 500;
+    let intakeCode = 'CEO_INTERNAL';
+    jest.spyOn(request, 'authenticatedFetch').mockImplementation(async (url) => {
+      if (url.endsWith('/aop/understand') || url.endsWith('/aop/advise')) {
+        return {
+          ok: false,
+          status: intakeStatus,
+          json: async () => ({ code: intakeCode }),
+        } as Response;
+      }
+      return { ok: true, status: 200, json: async () => ({}) } as Response;
+    });
+
+    const qcIntake = makeQueryClient();
+    render(
+      <QueryClientProvider client={qcIntake}>
+        <MemoryRouter initialEntries={['/chat']}>
+          <CeoProvider
+            company={host}
+            mode="demo"
+            askAdvisor={jest.fn()}
+            attachFile={jest.fn()}
+            theme="light"
+            setTheme={jest.fn()}
+            toggleTheme={jest.fn()}
+          >
+            <AopGraphProvider hostCompany={host} onSyncHostCompany={jest.fn(async () => host)}>
+              <CeoChatIntakeStudio />
+            </AopGraphProvider>
+          </CeoProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    fireEvent.change(screen.getByLabelText(COMPOSER), {
+      target: { value: 'Bao Bì Phú An ở TP.HCM, xưởng 40 người' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Bắt đầu cùng quân sư' }));
+    const studioInput = await screen.findByLabelText(STUDIO_INPUT);
+
+    // 500 error -> silent fallback, no seed notice
+    await act(async () => {
+      fireEvent.change(studioInput, { target: { value: 'Có nên mua thêm máy in mới không?' } });
+      fireEvent.submit(studioInput.closest('form') as HTMLFormElement);
+    });
+    expect(screen.queryByText(SEED_UNAVAILABLE_INTAKE_NOTICE)).not.toBeInTheDocument();
+
+    // 503 ceo_seed_unavailable -> shows plain fallback notice
+    intakeStatus = 503;
+    intakeCode = 'ceo_seed_unavailable';
+    await act(async () => {
+      fireEvent.change(studioInput, { target: { value: 'Có nên mở thêm kho mới không?' } });
+      fireEvent.submit(studioInput.closest('form') as HTMLFormElement);
+    });
+    expect(await screen.findByText(SEED_UNAVAILABLE_INTAKE_NOTICE)).toBeInTheDocument();
   });
 });

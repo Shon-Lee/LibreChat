@@ -89,6 +89,7 @@ export default function Studio() {
     aiUndoTurn,
     undoAiUnderstanding,
     hostCompanyId,
+    aiSeedNotice,
   } = useAopGraph();
   const research = useResearch();
   const [draft, setDraft] = useState('');
@@ -471,6 +472,12 @@ export default function Studio() {
                     </div>
                   </div>
                 )
+              )}
+
+              {aiSeedNotice && (
+                <p className="ci-seed-notice" role="status" aria-live="polite">
+                  {aiSeedNotice}
+                </p>
               )}
 
               {showAdvice && advice.next && (

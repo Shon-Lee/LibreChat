@@ -1120,6 +1120,7 @@ describe('CEO OS Chat-First Intake v2 API layer (0-value preservation, SSRF & PI
         const warnLogs: Array<{ msg: string; meta?: Record<string, unknown> }> = [];
         let advisorCalled = 0;
         let aiCalled = 0;
+        let researchClientCalled = 0;
 
         const dbMock: Partial<CeoMethods> = {
           getCeoCompany: async () => hostCompany,
@@ -1165,6 +1166,17 @@ describe('CEO OS Chat-First Intake v2 API layer (0-value preservation, SSRF & PI
             },
           },
           research: {
+            client: {
+              search: async () => {
+                researchClientCalled += 1;
+                return {
+                  text: '',
+                  observedUrls: [],
+                  model: 'test-search',
+                  usage: { input: 0, output: 0 },
+                };
+              },
+            },
             store: {
               ...createMemoryResearchStore(),
               listCompanyJobs: async () => {
@@ -1184,7 +1196,7 @@ describe('CEO OS Chat-First Intake v2 API layer (0-value preservation, SSRF & PI
         });
 
         const callOp = async (
-          op: 'message' | 'messageStream' | 'aopUnderstand' | 'aopAdvise',
+          op: 'message' | 'messageStream' | 'aopUnderstand' | 'aopAdvise' | 'aopResearch',
           body: Record<string, unknown>,
         ) => {
           resetBarrier();
@@ -1230,7 +1242,7 @@ describe('CEO OS Chat-First Intake v2 API layer (0-value preservation, SSRF & PI
         expect(msgRes.statusCode).toBe(503);
         expect(msgRes.jsonBody).toEqual({
           code: 'ceo_seed_unavailable',
-          message: expect.stringContaining('danh mục dữ liệu bảo mật'),
+          message: expect.stringContaining('chưa sẵn sàng để hỏi dịch vụ AI an toàn'),
         });
 
         const streamRes = await callOp('messageStream', { text: 'Bảo kiểm tra tồn kho' });
@@ -1238,7 +1250,7 @@ describe('CEO OS Chat-First Intake v2 API layer (0-value preservation, SSRF & PI
         expect(streamRes.statusCode).toBe(503);
         expect(streamRes.jsonBody).toEqual({
           code: 'ceo_seed_unavailable',
-          message: expect.stringContaining('danh mục dữ liệu bảo mật'),
+          message: expect.stringContaining('chưa sẵn sàng để hỏi dịch vụ AI an toàn'),
         });
 
         const baseIntake = aop.createInitialIntakeV2State(aop.buildPreset('phu-an'));
@@ -1263,9 +1275,15 @@ describe('CEO OS Chat-First Intake v2 API layer (0-value preservation, SSRF & PI
         expect(adviseRes.statusCode).toBe(503);
         expect((adviseRes.jsonBody as { code?: string })?.code).toBe('ceo_seed_unavailable');
 
+        const researchRes = await callOp('aopResearch', { url: 'https://baobiphuan.vn' });
+        expect(startOrder).toEqual(['aop', 'researchJobs']);
+        expect(researchRes.statusCode).toBe(503);
+        expect((researchRes.jsonBody as { code?: string })?.code).toBe('ceo_seed_unavailable');
+
         expect(advisorCalled).toBe(0);
         expect(aiCalled).toBe(0);
-        expect(warnLogs.length).toBeGreaterThanOrEqual(4);
+        expect(researchClientCalled).toBe(0);
+        expect(warnLogs.length).toBeGreaterThanOrEqual(5);
         const serializedLogs = JSON.stringify(warnLogs);
         expect(serializedLogs).not.toContain('Nguyễn Văn Mật');
         expect(serializedLogs).not.toContain('0909123456');
@@ -1280,6 +1298,176 @@ describe('CEO OS Chat-First Intake v2 API layer (0-value preservation, SSRF & PI
 
       await runFailClosedScenario('aop');
       await runFailClosedScenario('researchJobs');
+    });
+
+    it('Round 7 M-4 & M-5: reuses preloaded research jobs in chatPost (single listCompanyJobs read, fail-closed when standalone) and seeds aopIngest kind:website with research names', async () => {
+      const hostCompany = ceoTestCompany();
+      const memStore = createMemoryResearchStore();
+      const createdR7 = createJob(
+        { store: memStore } as never,
+        { userId: 'u-r7', companyId: hostCompany.id },
+        {
+          url: 'https://baobiphuan.vn',
+          text: 'Cố vấn Lê Quốc Dũng phụ trách dự án',
+          ownerAnswers: [{ directionKind: 'export', answer: 'Gặp chị Thảo kho 2' }],
+        },
+      );
+      expect(createdR7.ok).toBe(true);
+      if (createdR7.ok) {
+        await memStore.saveJob(createdR7.job);
+      }
+
+      let listCompanyJobsCount = 0;
+      const seenAiUsers: string[] = [];
+      const originalFetch = global.fetch;
+      global.fetch = (async () =>
+        new Response(
+          '<html><head><title>Bao Bì Phú An</title></head><body><p>Dũng điều phối xuất khẩu sang Việt Nam, Thảo nhận đơn thùng carton.</p></body></html>',
+          { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } },
+        )) as unknown as typeof fetch;
+
+      try {
+        const handlers = createCeoHandlers({
+          db: {
+            getCeoCompany: async () => hostCompany,
+            getCeoAopModel: async () => null,
+          } as unknown as CeoMethods,
+          advisor: createCeoAdvisor({ env: {}, promptPath: 'config/ceo-os/advisor-prompt.md' }),
+          uploadDir: 'uploads/test-ceo',
+          logger: { error: () => undefined, warn: () => undefined },
+          ai: {
+            json: async (opts) => {
+              seenAiUsers.push(opts.user);
+              return {
+                value: {
+                  industry: 'Sản xuất bao bì carton',
+                  sectorId: 'packaging',
+                  archetype: 'manufacturing_b2b',
+                  products: ['Thùng carton'],
+                  channels: 'Bán trực tiếp B2B',
+                  customers: 'Xưởng thực phẩm',
+                  location: 'TP.HCM',
+                  evidence: [{ field: 'products', quote: 'thùng carton' }],
+                },
+                model: 'test-web-model',
+              };
+            },
+            text: async (opts) => {
+              seenAiUsers.push(opts.user);
+              return { value: 'Trả lời thử nghiệm', model: 'test-chat-model' };
+            },
+          },
+          research: {
+            store: {
+              ...memStore,
+              listCompanyJobs: async (sc) => {
+                listCompanyJobsCount += 1;
+                return (await memStore.listCompanyJobs?.(sc)) ?? [];
+              },
+            },
+          },
+        });
+
+        // M-5: aopIngest kind:'website' on a real company uses loadBundleAndSeededDirectory (masks research-seeded Dũng & Thảo, keeps Việt Nam)
+        let webStatus = 200;
+        let webJson: unknown = null;
+        const webRes = {
+          headersSent: false,
+          status(c: number) {
+            webStatus = c;
+            return webRes;
+          },
+          json(p: unknown) {
+            webJson = p;
+            webRes.headersSent = true;
+            return webRes;
+          },
+        };
+        await handlers('aopIngest')(
+          {
+            user: { id: 'u-r7' },
+            params: { companyId: hostCompany.id },
+            body: { kind: 'website', url: 'https://xuongthungphuan.example.com' },
+          } as never,
+          webRes as never,
+          (() => undefined) as never,
+        );
+        expect(webStatus).toBe(200);
+        expect((webJson as { ok?: boolean })?.ok).toBe(true);
+        expect(listCompanyJobsCount).toBe(1);
+        expect(seenAiUsers.length).toBeGreaterThanOrEqual(1);
+        expect(seenAiUsers[0]).not.toContain('Dũng điều phối');
+        expect(seenAiUsers[0]).not.toContain('Thảo nhận đơn');
+        expect(seenAiUsers[0]).toContain('Việt Nam');
+
+        // M-4: aopAdvise chat request reads listCompanyJobs ONLY ONCE (reusing storedJobs in chatPost)
+        listCompanyJobsCount = 0;
+        const sseChunks: string[] = [];
+        const chatResMock = {
+          headersSent: false,
+          writableEnded: false,
+          status() {
+            return chatResMock;
+          },
+          setHeader() {
+            return chatResMock;
+          },
+          flushHeaders() {
+            chatResMock.headersSent = true;
+          },
+          write(chunk: string) {
+            sseChunks.push(chunk);
+            return true;
+          },
+          end() {
+            chatResMock.writableEnded = true;
+          },
+          json() {
+            chatResMock.headersSent = true;
+            return chatResMock;
+          },
+        };
+        await handlers('aopAdvise')(
+          {
+            user: { id: 'u-r7' },
+            params: { companyId: hostCompany.id },
+            body: {
+              stream: true,
+              question: 'Tình hình tiền mặt tháng này thế nào?',
+            },
+            on: () => undefined,
+          } as never,
+          chatResMock as never,
+          (() => undefined) as never,
+        );
+        expect(listCompanyJobsCount).toBe(1);
+
+        // Standalone chatPost without preloadedJobs fails closed (rejects) if listCompanyJobs fails
+        await expect(
+          chatPost(
+            {
+              research: {
+                store: {
+                  ...memStore,
+                  listCompanyJobs: async () => {
+                    throw new Error('store down');
+                  },
+                },
+              } as never,
+            },
+            {
+              body: {
+                stream: true,
+                question: 'Hỏi thử',
+              },
+            } as never,
+            {} as never,
+            { userId: 'u-r7', companyId: hostCompany.id },
+          ),
+        ).rejects.toThrow('store down');
+      } finally {
+        global.fetch = originalFetch;
+      }
     });
   });
 });

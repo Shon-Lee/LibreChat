@@ -23,6 +23,7 @@ import { useLocalize } from '~/hooks';
 import {
   CHAT_OFFLINE_TEXT,
   CHAT_TIMEOUT_MS,
+  ChatHttpError,
   chatFailureText,
   chatTarget,
   streamChat,
@@ -39,6 +40,8 @@ import {
   markAskAnswered,
 } from './chat';
 import {
+  SEED_UNAVAILABLE_CODE,
+  SEED_UNAVAILABLE_INTAKE_NOTICE,
   UNDERSTAND_TIMEOUT_MS,
   WEBSITE_READ_TIMEOUT_MS,
   aiUrl,
@@ -226,6 +229,8 @@ export interface AopGraphContextValue {
   undoAiUnderstanding: () => void;
   /** The owner's answer to ask `ask` of the chat answer at turn `idx`; the question goes again. */
   answerChatAsk: (idx: number, ask: number, value: string) => void;
+  /** Short plain notice shown when the server returns 503 ceo_seed_unavailable on an intake AI call. */
+  aiSeedNotice: string | null;
 }
 
 const AopGraphContext = createContext<AopGraphContextValue | null>(null);
@@ -590,6 +595,7 @@ export function AopGraphProvider({
   );
   const localize = useLocalize();
   const [aiUndo, setAiUndo] = useState<{ turnIdx: number; merge: AiMerge } | null>(null);
+  const [aiSeedNotice, setAiSeedNotice] = useState<string | null>(null);
   /** Bumped whenever the company in progress is replaced, so a late model answer is dropped. */
   const aiEpochRef = useRef(0);
   const aiAskSeqRef = useRef(0);
@@ -615,6 +621,7 @@ export function AopGraphProvider({
       setWebsiteReadState(loadWebsiteRead(hostCompany.id));
       setAiThinking(null);
       setAiUndo(null);
+      setAiSeedNotice(null);
       return;
     }
     const prevHost = hostRef.current;
@@ -1081,91 +1088,98 @@ export function AopGraphProvider({
         facts: pre.facts,
         ...(lastQuestion ? { lastQuestion: { text: lastQuestion.trim().slice(0, 400) } } : {}),
       };
-      void postAi<unknown>(aiUrl(targetHostId, 'understand'), body, UNDERSTAND_TIMEOUT_MS).then(
-        (raw) => {
-          const understood = readUnderstanding(raw);
-          if (!understood || epoch !== aiEpochRef.current) {
-            return;
-          }
-          if (understood.code === aop.AI_QUOTA_CODE) {
-            sayPause(artifactId);
-            return;
-          }
-          if (understood.source !== 'ai') {
-            return;
-          }
-          noteResume(hostCompany.id);
-          if (understood.intent === 'question') {
-            onQuestion?.();
-            return;
-          }
-          const latest = bundleRef.current;
-          const intake = latest.intakeV2;
-          let merge: AiMerge;
-          let turns: aop.StudioChatTurn[];
-          let turnIdx: number;
-          if (turn) {
-            const reading = reconcileRulesTurn({
-              pre,
-              rules: turn.rules,
-              latest: intake,
-              understood,
-            });
-            if (!reading) {
-              return;
-            }
-            merge = reading.merge;
-            const reply = intake.studioTurns[turn.replyIdx];
-            if (reply?.role === 'advisor' && reply.text === turn.replyText) {
-              turnIdx = turn.replyIdx;
-              // The reply is rewritten on the new numbers, so it takes their basis afresh.
-              turns = intake.studioTurns.map((t, i) => {
-                if (i !== turnIdx) {
-                  return t;
-                }
-                const { basis: _basis, ...rest } = t;
-                return { ...rest, text: reading.line };
-              });
-            } else {
-              turns = [...intake.studioTurns, { role: 'advisor', artifactId, text: reading.line }];
-              turnIdx = turns.length - 1;
-            }
-          } else {
-            merge = mergeAiUpdates(intake, understood);
-            if (merge.phrases.length === 0) {
-              return;
-            }
-            turns = [
-              ...intake.studioTurns,
-              { role: 'advisor', artifactId, text: aiUnderstoodLine(merge.phrases) },
-            ];
-            turnIdx = turns.length - 1;
-          }
-          const nextCompany = aop.buildCompanyFromIntakeFacts(
-            merge.profile,
-            merge.facts,
-            tabularRowsRef.current,
-            (arch, nm) => ({ ...buildStarterForArchetype(arch, nm), id: latest.company.id }),
-            latest.company,
-          );
-          persistRef.current(
-            nextCompany,
-            latest.batches,
-            {
-              ...intake,
-              profile: merge.profile,
-              facts: merge.facts,
-              ownerProfileFields: merge.ownerProfileFields,
-              studioTurns: turns,
-            },
-            intake.scenarioId,
-            true,
-          );
-          if (merge.phrases.length > 0) {
-            setAiUndo({ turnIdx, merge });
+      void postAi<unknown>(aiUrl(targetHostId, 'understand'), body, UNDERSTAND_TIMEOUT_MS, {
+        onSeedUnavailable: () => {
+          if (epoch === aiEpochRef.current) {
+            setAiSeedNotice(SEED_UNAVAILABLE_INTAKE_NOTICE);
           }
         },
-      );
+      }).then((raw) => {
+        if (raw && epoch === aiEpochRef.current) {
+          setAiSeedNotice(null);
+        }
+        const understood = readUnderstanding(raw);
+        if (!understood || epoch !== aiEpochRef.current) {
+          return;
+        }
+        if (understood.code === aop.AI_QUOTA_CODE) {
+          sayPause(artifactId);
+          return;
+        }
+        if (understood.source !== 'ai') {
+          return;
+        }
+        noteResume(hostCompany.id);
+        if (understood.intent === 'question') {
+          onQuestion?.();
+          return;
+        }
+        const latest = bundleRef.current;
+        const intake = latest.intakeV2;
+        let merge: AiMerge;
+        let turns: aop.StudioChatTurn[];
+        let turnIdx: number;
+        if (turn) {
+          const reading = reconcileRulesTurn({
+            pre,
+            rules: turn.rules,
+            latest: intake,
+            understood,
+          });
+          if (!reading) {
+            return;
+          }
+          merge = reading.merge;
+          const reply = intake.studioTurns[turn.replyIdx];
+          if (reply?.role === 'advisor' && reply.text === turn.replyText) {
+            turnIdx = turn.replyIdx;
+            // The reply is rewritten on the new numbers, so it takes their basis afresh.
+            turns = intake.studioTurns.map((t, i) => {
+              if (i !== turnIdx) {
+                return t;
+              }
+              const { basis: _basis, ...rest } = t;
+              return { ...rest, text: reading.line };
+            });
+          } else {
+            turns = [...intake.studioTurns, { role: 'advisor', artifactId, text: reading.line }];
+            turnIdx = turns.length - 1;
+          }
+        } else {
+          merge = mergeAiUpdates(intake, understood);
+          if (merge.phrases.length === 0) {
+            return;
+          }
+          turns = [
+            ...intake.studioTurns,
+            { role: 'advisor', artifactId, text: aiUnderstoodLine(merge.phrases) },
+          ];
+          turnIdx = turns.length - 1;
+        }
+        const nextCompany = aop.buildCompanyFromIntakeFacts(
+          merge.profile,
+          merge.facts,
+          tabularRowsRef.current,
+          (arch, nm) => ({ ...buildStarterForArchetype(arch, nm), id: latest.company.id }),
+          latest.company,
+        );
+        persistRef.current(
+          nextCompany,
+          latest.batches,
+          {
+            ...intake,
+            profile: merge.profile,
+            facts: merge.facts,
+            ownerProfileFields: merge.ownerProfileFields,
+            studioTurns: turns,
+          },
+          intake.scenarioId,
+          true,
+        );
+        if (merge.phrases.length > 0) {
+          setAiUndo({ turnIdx, merge });
+        }
+      });
     },
     [hostCompany.id, sayPause],
   );
@@ -1221,6 +1235,9 @@ export function AopGraphProvider({
         }
         if (!current()) {
           return;
+        }
+        if (done) {
+          setAiSeedNotice(null);
         }
         // The pause is said in this answer, so a rule reading right after does not say it again; a
         // question asked after the notice is answered with the short line only.
@@ -1306,7 +1323,19 @@ export function AopGraphProvider({
         },
         ctrl.signal,
       )
-        .catch(() => undefined)
+        .catch((err) => {
+          if (
+            err instanceof ChatHttpError &&
+            err.status === 503 &&
+            err.code === SEED_UNAVAILABLE_CODE
+          ) {
+            refused = true;
+            refusedCode = SEED_UNAVAILABLE_CODE;
+            if (current()) {
+              setAiSeedNotice(SEED_UNAVAILABLE_INTAKE_NOTICE);
+            }
+          }
+        })
         .finally(finish);
     },
     [hostCompany.id],
@@ -2331,6 +2360,9 @@ export function AopGraphProvider({
                   data.message ??
                   'Địa chỉ mạng nội bộ hoặc máy chủ riêng tư không được phép truy cập.',
               };
+            }
+            if (!res.ok && res.status === 503 && data.code === SEED_UNAVAILABLE_CODE) {
+              setAiSeedNotice(SEED_UNAVAILABLE_INTAKE_NOTICE);
             }
             if (res.ok && data.profile && data.facts) {
               nextProfile = data.profile;
@@ -3367,6 +3399,7 @@ export function AopGraphProvider({
       aiUndoTurn: aiUndo?.turnIdx ?? null,
       undoAiUnderstanding,
       answerChatAsk,
+      aiSeedNotice,
     }),
     [
       company,
@@ -3435,6 +3468,7 @@ export function AopGraphProvider({
       aiUndo,
       undoAiUnderstanding,
       answerChatAsk,
+      aiSeedNotice,
     ],
   );
 

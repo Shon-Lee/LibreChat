@@ -3,7 +3,7 @@ import { atom, getDefaultStore, useAtomValue } from 'jotai';
 import { createStorageAtom } from '~/store/jotai-utils';
 import { readStream } from '../research/stream';
 import { readRecord } from '../research/store';
-import { aiUrl } from './ai';
+import { aiUrl, SEED_UNAVAILABLE_CODE } from './ai';
 
 /**
  * The free chat (AI-CONTRACT §3b): a typed question goes to `/aop/advise` with `stream: true`, the
@@ -15,12 +15,18 @@ import { aiUrl } from './ai';
 /** Shown for `CEO_CHAT_FAILED`, any other code, and a stream that ends without an answer. */
 export const CHAT_FAILED_TEXT = 'Quân sư chưa trả lời được lần này, anh/chị hỏi lại sau.';
 
+export const CHAT_SEED_UNAVAILABLE_TEXT =
+  'Câu này cần dịch vụ AI, máy chủ chưa sẵn sàng để hỏi an toàn. Anh/chị hỏi lại sau ít phút.';
+
 /**
  * What a failed question says. The paused AI service names itself: the one notice when the pause is
  * first seen (`first`), else the short answer, so the same fact never shows twice in a row. Anything
  * else is the general line.
  */
 export const chatFailureText = (code?: string, first = false): string => {
+  if (code === SEED_UNAVAILABLE_CODE) {
+    return CHAT_SEED_UNAVAILABLE_TEXT;
+  }
   if (code !== aop.AI_QUOTA_CODE) {
     return CHAT_FAILED_TEXT;
   }
@@ -323,7 +329,10 @@ export function readChatEvent(raw: unknown): aop.AiChatEvent | null {
 }
 
 export class ChatHttpError extends Error {
-  constructor(readonly status: number) {
+  constructor(
+    readonly status: number,
+    readonly code?: string,
+  ) {
     super(`chat ${status}`);
   }
 }
@@ -343,7 +352,14 @@ export async function streamChat(
     signal,
   });
   if (!res.ok) {
-    throw new ChatHttpError(res.status);
+    let code: string | undefined;
+    if (res.status === 503) {
+      const errBody = (await res.json().catch(() => null)) as { code?: unknown } | null;
+      if (typeof errBody?.code === 'string') {
+        code = errBody.code;
+      }
+    }
+    throw new ChatHttpError(res.status, code);
   }
   await readStream<{ type: string }>(res, (raw) => {
     const event = readChatEvent(raw);
