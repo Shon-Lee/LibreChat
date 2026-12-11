@@ -157,15 +157,20 @@ export async function understandMessage(
     });
     const grounded = aop.groundUnderstanding(run.value, cleaned);
     const g = grounded && { ...grounded, updates: premisesNotLocation(grounded.updates, req.profile) };
-    if (!g) return rules();
+    // A fallback model answered after the account was refused: whatever the rules say carries the pause.
+    const paused = (r: UnderstandOutcome): UnderstandOutcome =>
+      run.afterRefusal ? { ...r, reply: withPause(r.reply ?? '', false, aop.AI_QUOTA_NOTICE), code: aop.AI_QUOTA_CODE } : r;
+    if (!g) return paused(rules());
     if (g.intent === 'question') {
       return { intent: 'question', updates: [], question: g.question ?? req.text.trim().slice(0, 400), source: 'ai', model: run.model };
     }
     if (!g.updates.length && g.intent !== 'other') {
       // The model named a change but none of it survived the checks: the rules get the final word.
       const fallback = rules();
-      if (fallback.updates.length) return fallback;
+      if (fallback.updates.length) return paused(fallback);
     }
+    // The fallback model understood nothing after the refusal: the pause is the honest answer, not a blank one.
+    if (!g.updates.length) return paused(rules());
     return { intent: g.intent, updates: g.updates, reply: replyFor(g.updates), source: 'ai', model: run.model };
   } catch (error) {
     if (!(error instanceof CeoAiError)) throw error;

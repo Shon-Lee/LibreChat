@@ -82,6 +82,7 @@ export async function adviseGrounded(
   let note = premise
     ? `\n\nKIỂM TIỀN ĐỀ: câu hỏi cho rằng kế hoạch lỗ, nhưng bộ số ghi ${premise.replace(/^Kế hoạch hiện không lỗ: /, '').replace(/\.$/, '')}. Mở đầu câu trả lời đúng bằng: "${premise}" rồi mới giải thích.`
     : '';
+  let afterRefusal = false;
   for (let attempt = 0; attempt < 2; attempt++) {
     const left = deadline - Date.now();
     if (left < 3000) break;
@@ -93,6 +94,7 @@ export async function adviseGrounded(
         timeoutMs: attempt === 0 ? Math.floor(left * 0.6) : left,
         effort: 'medium',
       });
+      afterRefusal = afterRefusal || Boolean(run.afterRefusal);
       const answer = run.value.trim();
       const bad = answer ? aop.ungroundedNumbers(answer, allowed) : [0];
       const missesPremise = Boolean(premise) && !/không lỗ|không phải lỗ|chưa lỗ|không âm/iu.test(answer.slice(0, 160));
@@ -106,5 +108,6 @@ export async function adviseGrounded(
       break;
     }
   }
-  return fallback();
+  // The fallback model answered after the account was refused but nothing usable came of it: the pause is the reason.
+  return afterRefusal ? { ...fallback(), answer: withPause(fallback().answer), code: aop.AI_QUOTA_CODE } : fallback();
 }

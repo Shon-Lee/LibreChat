@@ -21,6 +21,12 @@ export interface WebsiteReading {
   ai?: WebsiteMeta;
 }
 /** The reading's AI block; `code` and `notice` appear once when the AI service refused the account and the rules reading was used. */
+/** The quick read, marked as read because the AI service is paused, not because the model was slow. */
+function paused(fallback: WebsiteOutcome, pagesRead: string[]): WebsiteOutcome {
+  if (fallback.kind !== 'ok') return fallback;
+  return { ...fallback, ai: { model: 'rules', evidence: [], pagesRead, code: aop.AI_QUOTA_CODE, notice: aop.AI_QUOTA_REASON } };
+}
+
 export type WebsiteMeta = aop.AiWebsiteMeta & { code?: 'CEO_AI_QUOTA'; notice?: string };
 export type WebsiteOutcome = ({ kind: 'ok' } & WebsiteReading) | { kind: 'blocked' } | { kind: 'unreachable' };
 
@@ -215,7 +221,7 @@ export async function readWebsite(args: ReadWebsiteArgs): Promise<WebsiteOutcome
       effort: 'low',
     });
     const grounded = aop.groundWebsiteExtraction(run.value, cleaned);
-    if (!grounded) return fallback;
+    if (!grounded) return run.afterRefusal ? paused(fallback, pagesRead) : fallback;
     const merged = applyGrounded(rules, grounded, input);
     const reading: WebsiteReading = {
       ...merged,
@@ -233,10 +239,7 @@ export async function readWebsite(args: ReadWebsiteArgs): Promise<WebsiteOutcome
     return { kind: 'ok', ...reading };
   } catch (error) {
     if (!(error instanceof CeoAiError)) throw error;
-    if (isQuota(error) && fallback.kind === 'ok') {
-      return { ...fallback, ai: { model: 'rules', evidence: [], pagesRead, code: aop.AI_QUOTA_CODE, notice: aop.AI_QUOTA_REASON } };
-    }
-    return fallback;
+    return isQuota(error) ? paused(fallback, pagesRead) : fallback;
   }
 }
 

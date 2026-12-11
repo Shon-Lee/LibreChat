@@ -116,7 +116,8 @@ export function createChainedAiClient(clients: readonly CeoAiClient[]): CeoAiCli
       const left = deadline - Date.now();
       if (left < 1500) break;
       try {
-        return await pick(client, { ...o, timeoutMs: left });
+        const result = await pick(client, { ...o, timeoutMs: left });
+        return refused ? { ...result, afterRefusal: true as const } : result;
       } catch (error) {
         last = error;
         if (isQuota(error)) refused = error;

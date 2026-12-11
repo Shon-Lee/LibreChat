@@ -3,6 +3,8 @@ export interface AiResult<T> {
   value: T;
   model: string;
   usage?: { input: number; output: number };
+  /** An earlier client in the chain refused the account (balance, key); this answer is the fallback's. */
+  afterRefusal?: true;
 }
 
 export interface AiCallOptions {
