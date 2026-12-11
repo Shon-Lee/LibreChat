@@ -66,12 +66,8 @@ export async function findBlockedUrlHost(text: string): Promise<string | null> {
 
 /** Offline, deterministic reading of a one-box intro; never fetches the website it mentions. */
 export function readOnboardInput(input: string): OnboardProfile {
-  const sanitized = aop.stripPersonalInfo(input).cleaned;
-  const text = sanitized
-    .replace(URL_RE, ' ')
-    .replace(/\[đã lược[^\]]*\]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+  const sanitized = String(input ?? '');
+  const text = sanitized.replace(URL_RE, ' ').replace(/\s+/g, ' ').trim();
   const named = /(?:cong ty|cty|thuong hieu|ten)\s+([^,.;:\n]{2,60})/i.exec(text);
   const first = text.split(/[,.;:\n]/)[0]?.trim() ?? '';
   const name = (named?.[1] ?? first ?? '').trim().slice(0, 120) || 'Công ty của tôi';
@@ -111,9 +107,8 @@ export async function inspectPublicWebsiteForIntake(
   fetchImpl: typeof fetch | undefined = globalThis.fetch,
   aiDeps: CeoAiDeps = {},
 ): Promise<PublicWebsiteIntakeResult> {
-  const { cleaned, strippedCategories } = aop.stripPersonalInfo(rawInput);
-  const { url, story } = aop.splitIntakeInput(cleaned);
-  const result = await inspectPublicWebsiteUrl(url ?? cleaned, fetchImpl, aiDeps);
+  const { url, story } = aop.splitIntakeInput(String(rawInput ?? '').trim());
+  const result = await inspectPublicWebsiteUrl(url ?? String(rawInput ?? ''), fetchImpl, aiDeps);
   if (!result.ok) {
     return result;
   }
@@ -124,7 +119,7 @@ export async function inspectPublicWebsiteForIntake(
     ok: true,
     profile: merged.profile,
     facts: merged.facts,
-    strippedCategories: [...new Set([...strippedCategories, ...result.strippedCategories])],
+    strippedCategories: result.strippedCategories,
     ...(result.ai ? { ai: result.ai } : {}),
   };
 }
@@ -195,7 +190,9 @@ async function inspectPublicWebsiteUrl(
     rules: (html) => ({ ...aop.inferIntakeFromWebsiteHtml(trimmed, html) }),
   }).catch((error: unknown) => {
     // Name only: the message can carry the submitted address.
-    console.error(JSON.stringify({ level: 'warn', msg: 'website read failed', name: (error as Error)?.name }));
+    console.error(
+      JSON.stringify({ level: 'warn', msg: 'website read failed', name: (error as Error)?.name }),
+    );
     return { kind: 'unreachable' as const };
   });
   if (outcome.kind === 'blocked') {

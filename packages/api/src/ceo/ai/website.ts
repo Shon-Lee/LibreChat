@@ -19,7 +19,10 @@ export interface WebsiteReading {
   strippedCategories: string[];
   ai?: aop.AiWebsiteMeta;
 }
-export type WebsiteOutcome = ({ kind: 'ok' } & WebsiteReading) | { kind: 'blocked' } | { kind: 'unreachable' };
+export type WebsiteOutcome =
+  | ({ kind: 'ok' } & WebsiteReading)
+  | { kind: 'blocked' }
+  | { kind: 'unreachable' };
 
 const SECTOR_LIST = aop.SECTOR_IDS.map((id) => `${id}: ${aop.SECTORS[id].industry}`).join('\n');
 
@@ -27,7 +30,18 @@ const str = { type: ['string', 'null'] };
 export const WEBSITE_SCHEMA: Record<string, unknown> = {
   type: 'object',
   additionalProperties: false,
-  required: ['name', 'sectorId', 'archetype', 'industry', 'products', 'channels', 'customers', 'location', 'scaleHints', 'evidence'],
+  required: [
+    'name',
+    'sectorId',
+    'archetype',
+    'industry',
+    'products',
+    'channels',
+    'customers',
+    'location',
+    'scaleHints',
+    'evidence',
+  ],
   properties: {
     name: str,
     sectorId: { type: ['string', 'null'], enum: [...aop.SECTOR_IDS, null] },
@@ -80,7 +94,9 @@ Write the answer values in Vietnamese. Reply with one JSON object only.`;
 /** Titles, descriptions and the readable text of up to three pages, capped at 12k characters. */
 export function composePageText(pages: readonly PageText[]): string {
   const parts = pages.map((p, i) =>
-    [`[Trang ${p.url}]`, p.head, p.body.slice(0, i === 0 ? HOME_BODY_CAP : SUB_BODY_CAP)].filter(Boolean).join('\n'),
+    [`[Trang ${p.url}]`, p.head, p.body.slice(0, i === 0 ? HOME_BODY_CAP : SUB_BODY_CAP)]
+      .filter(Boolean)
+      .join('\n'),
   );
   return parts.join('\n\n').slice(0, AI_TEXT_CAP);
 }
@@ -97,7 +113,9 @@ function applyGrounded(
   sourceInput: string,
 ): { profile: aop.IntakeCompanyProfile; facts: Facts } {
   const base = rules.profile;
-  const archetype = g.sectorId ? aop.SECTORS[g.sectorId].archetype : (g.archetype ?? base.archetype);
+  const archetype = g.sectorId
+    ? aop.SECTORS[g.sectorId].archetype
+    : (g.archetype ?? base.archetype);
   const sector = g.sectorId
     ? aop.SECTORS[g.sectorId]
     : archetype !== base.archetype
@@ -135,7 +153,11 @@ function applyGrounded(
   const channels = g.channels ?? (g.sectorId ? aop.SECTORS[g.sectorId].channels : base.channels);
   const premises = g.scaleHints
     .filter((h) => h.kind === 'branches' || h.kind === 'factories' || h.kind === 'stores')
-    .map((h) => aop.readSiteCounts(h.quote) ?? `${h.value} ${SITE_LABEL[h.kind as 'branches' | 'factories' | 'stores']}`)[0];
+    .map(
+      (h) =>
+        aop.readSiteCounts(h.quote) ??
+        `${h.value} ${SITE_LABEL[h.kind as 'branches' | 'factories' | 'stores']}`,
+    )[0];
   return {
     profile: {
       ...base,
@@ -167,7 +189,9 @@ export interface ReadWebsiteArgs extends CeoAiDeps {
 
 const isReading = (v: unknown): v is WebsiteReading => {
   const r = v as WebsiteReading | null;
-  return Boolean(r && typeof r.profile?.name === 'string' && r.facts && Array.isArray(r.strippedCategories));
+  return Boolean(
+    r && typeof r.profile?.name === 'string' && r.facts && Array.isArray(r.strippedCategories),
+  );
 };
 
 /** Reads a business website: robust fetch, up to two more pages, model extraction checked against the page text. */
@@ -177,7 +201,12 @@ export async function readWebsite(args: ReadWebsiteArgs): Promise<WebsiteOutcome
   if (ai && siteCache) {
     const hit = await siteCache.get(host).catch(() => null);
     if (isReading(hit) && hit.ai) {
-      return { kind: 'ok', ...hit, profile: { ...hit.profile, sourceInput: input }, ai: { ...hit.ai, cached: true } };
+      return {
+        kind: 'ok',
+        ...hit,
+        profile: { ...hit.profile, sourceInput: input },
+        ai: { ...hit.ai, cached: true },
+      };
     }
   }
   const deps: PageFetchDeps = {
@@ -194,7 +223,9 @@ export async function readWebsite(args: ReadWebsiteArgs): Promise<WebsiteOutcome
   const extra = await Promise.all(findSubpages(home.html, home.url).map((u) => fetchPage(u, deps)));
   const pages = [homePage, ...extra.flatMap((p) => (p.ok ? [readPage(p.url, p.html)] : []))];
   const pagesRead = pages.map((p) => p.url);
-  const { cleaned, strippedCategories } = aop.stripPersonalInfo(composePageText(pages));
+  const { cleaned, strippedCategories } = aop.stripPersonalInfo(composePageText(pages), {
+    companyNames: rules.profile.name ? [rules.profile.name] : [],
+  });
   const cats = [...new Set([...rules.strippedCategories, ...strippedCategories])];
   const fallback: WebsiteOutcome = {
     kind: 'ok',

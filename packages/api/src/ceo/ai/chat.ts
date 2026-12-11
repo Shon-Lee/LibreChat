@@ -19,7 +19,10 @@ export const UNDERSTAND_SCHEMA: Record<string, unknown> = {
         additionalProperties: false,
         required: ['key', 'value', 'quote'],
         properties: {
-          key: { type: 'string', enum: [...aop.AI_FACT_KEYS, ...aop.AI_PROFILE_KEYS.filter((k) => k !== 'name')] },
+          key: {
+            type: 'string',
+            enum: [...aop.AI_FACT_KEYS, ...aop.AI_PROFILE_KEYS.filter((k) => k !== 'name')],
+          },
           value: { type: ['number', 'string'] },
           quote: { type: 'string' },
         },
@@ -44,7 +47,10 @@ const label = (k: aop.FactKey): string => aop.SHORT_FACT_NAMES[k];
 
 function currentState(profile: aop.IntakeCompanyProfile, facts: Facts): string {
   const f = (Object.keys(facts) as aop.FactKey[])
-    .map((k) => `${k} (${facts[k].label}, unit ${facts[k].unit || 'text'}): ${facts[k].value ?? 'not known'}`)
+    .map(
+      (k) =>
+        `${k} (${facts[k].label}, unit ${facts[k].unit || 'text'}): ${facts[k].value ?? 'not known'}`,
+    )
     .join('\n');
   return [
     `Company: ${profile.name}`,
@@ -64,7 +70,9 @@ const fmtValue = (k: aop.AiUpdateKey, v: number | string): string => {
 export function replyFor(updates: aop.AiUpdate[]): string {
   if (!updates.length) return '';
   const parts = updates.map((u) => {
-    const name = (aop.AI_FACT_KEYS as readonly string[]).includes(u.key) ? label(u.key as aop.FactKey) : (OWNER_LABEL[u.key] ?? u.key);
+    const name = (aop.AI_FACT_KEYS as readonly string[]).includes(u.key)
+      ? label(u.key as aop.FactKey)
+      : (OWNER_LABEL[u.key] ?? u.key);
     return `${name} ${fmtValue(u.key, u.value)}`;
   });
   return `Đã ghi ${parts.join(', ')}.`;
@@ -78,7 +86,8 @@ const OWNER_LABEL: Record<string, string> = {
   sectorId: 'nhóm ngành',
 };
 
-const QUESTION_WORDS = /(\?|vì sao|tại sao|làm sao|thế nào|bao nhiêu|có nên|nên làm|là gì|từ đâu|ở đâu)/iu;
+const QUESTION_WORDS =
+  /(\?|vì sao|tại sao|làm sao|thế nào|bao nhiêu|có nên|nên làm|là gì|từ đâu|ở đâu)/iu;
 
 /** Rule-based reading, used when the model is unavailable: the same code the client runs locally. */
 export function understandByRules(
@@ -100,7 +109,11 @@ export function understandByRules(
     const fixed = aop.parseCorrection(text, { profile, facts });
     for (const k of Object.keys(facts) as aop.FactKey[]) {
       if (fixed.facts[k].value !== facts[k].value && fixed.facts[k].value !== null) {
-        updates.push({ key: k, value: fixed.facts[k].value as number | string, quote: text.trim().slice(0, 200) });
+        updates.push({
+          key: k,
+          value: fixed.facts[k].value as number | string,
+          quote: text.trim().slice(0, 200),
+        });
       }
     }
     for (const k of ['industry', 'products', 'channels', 'customers', 'location'] as const) {
@@ -111,15 +124,24 @@ export function understandByRules(
     if (updates.length) intent = 'correction';
   }
   if (!updates.length && QUESTION_WORDS.test(text)) {
-    return { intent: 'question', updates: [], question: text.trim().slice(0, 400), source: 'rules' };
+    return {
+      intent: 'question',
+      updates: [],
+      question: text.trim().slice(0, 400),
+      source: 'rules',
+    };
   }
   return { intent, updates, reply: replyFor(updates), source: 'rules' };
 }
 
 /** A count of premises the model put under "location" is recorded as the channel text instead: it is a size, not a place. */
-function premisesNotLocation(updates: aop.AiUpdate[], profile: aop.IntakeCompanyProfile): aop.AiUpdate[] {
+function premisesNotLocation(
+  updates: aop.AiUpdate[],
+  profile: aop.IntakeCompanyProfile,
+): aop.AiUpdate[] {
   return updates.flatMap((u): aop.AiUpdate[] => {
-    if (u.key !== 'location' || typeof u.value !== 'string' || !aop.isSiteCount(u.value)) return [u];
+    if (u.key !== 'location' || typeof u.value !== 'string' || !aop.isSiteCount(u.value))
+      return [u];
     const sites = aop.readSiteCounts(u.value);
     const told = updates.find((o) => o.key === 'channels' && typeof o.value === 'string');
     if (!sites || told) return [];
@@ -131,18 +153,49 @@ export async function understandMessage(
   ai: CeoAiClient | undefined,
   req: aop.AiUnderstandRequest,
   timeoutMs: number = UNDERSTAND_AI_TIMEOUT_MS,
+  directory?: aop.PiiDirectory,
 ): Promise<aop.AiUnderstandResponse> {
-  const rules = () => understandByRules(req.text, req.profile, req.facts, req.lastQuestion?.factKey);
+  const rules = () =>
+    understandByRules(req.text, req.profile, req.facts, req.lastQuestion?.factKey);
   if (!ai) return rules();
   try {
-    const { cleaned } = aop.stripPersonalInfo(req.text);
+    const masker = aop.createPiiMasker(directory);
+    const maskedProfile: aop.IntakeCompanyProfile = {
+      ...req.profile,
+      sourceInput: masker.mask(req.profile.sourceInput),
+      ...(req.profile.story !== undefined ? { story: masker.mask(req.profile.story) } : {}),
+      name: masker.mask(req.profile.name),
+      industry: masker.mask(req.profile.industry),
+      products: masker.mask(req.profile.products),
+      channels: masker.mask(req.profile.channels),
+      customers: masker.mask(req.profile.customers),
+      location: masker.mask(req.profile.location),
+    };
+    const maskedFacts = Object.fromEntries(
+      (Object.keys(req.facts) as aop.FactKey[]).map((k) => {
+        const entry = req.facts[k];
+        return [
+          k,
+          {
+            ...entry,
+            label: masker.mask(entry.label),
+            value: typeof entry.value === 'string' ? masker.mask(entry.value) : entry.value,
+          },
+        ];
+      }),
+    ) as Facts;
+    const maskedLastQuestion = req.lastQuestion
+      ? { ...req.lastQuestion, text: masker.mask(req.lastQuestion.text) }
+      : undefined;
+    const cleaned = masker.mask(req.text);
+    aop.logScrub('ceo_understand', masker);
     const run = await ai.json({
       system: SYSTEM,
       user: [
         'CURRENT RECORD:',
-        currentState(req.profile, req.facts),
-        req.lastQuestion
-          ? `\nThe app just asked${req.lastQuestion.factKey ? ` about ${req.lastQuestion.factKey}` : ''}: ${req.lastQuestion.text}`
+        currentState(maskedProfile, maskedFacts),
+        maskedLastQuestion
+          ? `\nThe app just asked${maskedLastQuestion.factKey ? ` about ${maskedLastQuestion.factKey}` : ''}: ${maskedLastQuestion.text}`
           : '',
         `\nOWNER MESSAGE:\n${cleaned}`,
       ].join('\n'),
@@ -152,17 +205,40 @@ export async function understandMessage(
       effort: 'low',
     });
     const grounded = aop.groundUnderstanding(run.value, cleaned);
-    const g = grounded && { ...grounded, updates: premisesNotLocation(grounded.updates, req.profile) };
+    const g = grounded && {
+      ...grounded,
+      updates: premisesNotLocation(grounded.updates, req.profile),
+    };
     if (!g) return rules();
+    const restoredUpdates: aop.AiUpdate[] = g.updates.map((u) => ({
+      ...u,
+      value: typeof u.value === 'string' ? masker.restore(u.value) : u.value,
+      quote: masker.restore(u.quote),
+    }));
     if (g.intent === 'question') {
-      return { intent: 'question', updates: [], question: g.question ?? req.text.trim().slice(0, 400), source: 'ai', model: run.model };
+      const restoredQuestion = g.question
+        ? masker.restore(g.question)
+        : req.text.trim().slice(0, 400);
+      return {
+        intent: 'question',
+        updates: [],
+        question: restoredQuestion,
+        source: 'ai',
+        model: run.model,
+      };
     }
-    if (!g.updates.length && g.intent !== 'other') {
+    if (!restoredUpdates.length && g.intent !== 'other') {
       // The model named a change but none of it survived the checks: the rules get the final word.
       const fallback = rules();
       if (fallback.updates.length) return fallback;
     }
-    return { intent: g.intent, updates: g.updates, reply: replyFor(g.updates), source: 'ai', model: run.model };
+    return {
+      intent: g.intent,
+      updates: restoredUpdates,
+      reply: replyFor(restoredUpdates),
+      source: 'ai',
+      model: run.model,
+    };
   } catch (error) {
     if (!(error instanceof CeoAiError)) throw error;
     return rules();

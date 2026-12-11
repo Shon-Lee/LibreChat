@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  aop,
   CEO_FUNCTIONS,
   ceoPlanDraftSchema,
   ceoVisualBlockSchema,
@@ -556,10 +557,20 @@ export function createLlmAdvisor(options: LlmAdvisorOptions): CeoAdvisor {
           text: input.text,
           mode: executed?.skill ?? route.matchedSkill,
         }) ?? '';
-      const knowledgePrompt = (await options.knowledge?.(input)) ?? '';
+      const masker = aop.createPiiMasker({
+        companyNames: input.company.name ? [input.company.name] : [],
+      });
+      const maskedForKnowledge: AdvisorInput = {
+        ...input,
+        company: aop.maskValue(masker, input.company),
+        history: input.history.map((m) => ({ ...m, text: masker.mask(m.text) })),
+        files: input.files.map((f) => aop.maskValue(masker, f)),
+        text: masker.mask(input.text),
+      };
+      const knowledgePrompt = (await options.knowledge?.(maskedForKnowledge)) ?? '';
       const grillInterviewActive = executed?.skill === 'grill-me' && (route.grillBranch ?? 1) <= 4;
 
-      const messages: ChatMessage[] = [
+      const rawMessages: ChatMessage[] = [
         { role: 'system', content: `${options.systemPrompt}\n${CEO_OS_INSTRUCTION}` },
         { role: 'system', content: contextMessage(input) },
         ...(knowledgePrompt ? [{ role: 'system' as const, content: knowledgePrompt }] : []),
@@ -588,18 +599,25 @@ export function createLlmAdvisor(options: LlmAdvisorOptions): CeoAdvisor {
         ),
         { role: 'user', content: input.text },
       ];
+      const messages: ChatMessage[] = rawMessages.map((msg, idx) =>
+        idx === 0 ? msg : { ...msg, content: masker.mask(msg.content) },
+      );
+      aop.logScrub('ceo_advisor_llm', masker);
       for (let attempt = 0; attempt < 2; attempt++) {
-        const raw = await call(
-          attempt === 0
-            ? messages
-            : [
-                ...messages,
-                {
-                  role: 'system',
-                  content:
-                    'Lần trước JSON sai lược đồ "ceo_turn". Trả lại đúng 1 đối tượng JSON hợp lệ.',
-                },
-              ],
+        const raw = aop.restoreValue(
+          masker,
+          await call(
+            attempt === 0
+              ? messages
+              : [
+                  ...messages,
+                  {
+                    role: 'system',
+                    content:
+                      'Lần trước JSON sai lược đồ "ceo_turn". Trả lại đúng 1 đối tượng JSON hợp lệ.',
+                  },
+                ],
+          ),
         );
         const parsed = advisorTurnSchema.safeParse(raw);
         if (parsed.success) {

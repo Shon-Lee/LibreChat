@@ -808,13 +808,22 @@ export const ceoDossierCh2Schema = z.object({
     .min(2)
     .max(6),
   realityMatrix: z.object({
-    strengths: z.array(z.object({ title: nonempty(200), evidence: nonempty(400) })).min(1).max(6),
-    weaknesses: z.array(z.object({ title: nonempty(200), evidence: nonempty(400) })).min(1).max(6),
+    strengths: z
+      .array(z.object({ title: nonempty(200), evidence: nonempty(400) }))
+      .min(1)
+      .max(6),
+    weaknesses: z
+      .array(z.object({ title: nonempty(200), evidence: nonempty(400) }))
+      .min(1)
+      .max(6),
     opportunities: z
       .array(z.object({ title: nonempty(200), evidence: nonempty(400) }))
       .min(1)
       .max(6),
-    threats: z.array(z.object({ title: nonempty(200), evidence: nonempty(400) })).min(1).max(6),
+    threats: z
+      .array(z.object({ title: nonempty(200), evidence: nonempty(400) }))
+      .min(1)
+      .max(6),
     combinedMoves: z
       .array(
         z.object({
@@ -1234,7 +1243,7 @@ export const ceoTargetPatchSchema = z
   .refine((value) => Object.keys(value).length > 0, 'EMPTY_PATCH');
 export type CeoTargetPatch = z.infer<typeof ceoTargetPatchSchema>;
 
-export const ceoCompanyInputSchema = z.object({
+const ceoCompanyFieldsSchema = z.object({
   name: nonempty(160),
   industry: z.enum(CEO_INDUSTRIES),
   /** Exact business sector label the owner (or the intro reader) gave, e.g. "Vận tải container". */
@@ -1247,13 +1256,17 @@ export const ceoCompanyInputSchema = z.object({
   description: text(2000).default(''),
   roles: z.array(ceoRoleSchema).max(CEO_LIMITS.roles).default([]),
 });
+
+export const ceoCompanyInputSchema = ceoCompanyFieldsSchema.extend({
+  idempotencyKey: z.string().trim().min(1).max(120).optional(),
+});
 export type CeoCompanyInput = z.input<typeof ceoCompanyInputSchema>;
-export const ceoCompanyPatchSchema = ceoCompanyInputSchema
+export const ceoCompanyPatchSchema = ceoCompanyFieldsSchema
   .partial()
   .refine((value) => Object.keys(value).length > 0, 'EMPTY_PATCH');
 export type CeoCompanyPatch = z.input<typeof ceoCompanyPatchSchema>;
 
-export type CeoCompany = z.output<typeof ceoCompanyInputSchema> & {
+export type CeoCompany = z.output<typeof ceoCompanyFieldsSchema> & {
   id: string;
   createdAt: string;
   updatedAt: string;

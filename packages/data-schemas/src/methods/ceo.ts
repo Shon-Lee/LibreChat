@@ -319,7 +319,7 @@ function toFile(row: Lean<CeoFileStorage>): CeoFile {
   };
 }
 
-const companyFields = ceoCompanyInputSchema.partial();
+const companyFields = ceoCompanyInputSchema.omit({ idempotencyKey: true }).partial();
 
 export function createCeoMethods(mongoose: typeof import('mongoose')): CeoMethods {
   const { CeoCompany, CeoThread, CeoDoc, CeoFile, CeoAop } = createCeoModels(mongoose);
@@ -388,8 +388,31 @@ export function createCeoMethods(mongoose: typeof import('mongoose')): CeoMethod
     },
 
     async createCeoCompany(userId, data) {
-      const parsed = ceoCompanyInputSchema.parse(data);
-      const created = await CeoCompany.create({ ...parsed, user: userOf(userId) });
+      const { idempotencyKey, ...fields } = ceoCompanyInputSchema.parse(data);
+      if (idempotencyKey) {
+        try {
+          const row = await CeoCompany.findOneAndUpdate(
+            { user: userOf(userId), idempotencyKey },
+            { $setOnInsert: { ...fields, idempotencyKey, user: userOf(userId) } },
+            { upsert: true, new: true, setDefaultsOnInsert: true, runValidators: true },
+          ).lean<Lean<CeoCompanyStorage>>();
+          if (row) {
+            return toCompany(row);
+          }
+        } catch (err) {
+          if ((err as { code?: number } | null)?.code === 11000) {
+            const existing = await CeoCompany.findOne({
+              user: userOf(userId),
+              idempotencyKey,
+            }).lean<Lean<CeoCompanyStorage>>();
+            if (existing) {
+              return toCompany(existing);
+            }
+          }
+          throw err;
+        }
+      }
+      const created = await CeoCompany.create({ ...fields, user: userOf(userId) });
       return toCompany(created.toObject() as Lean<CeoCompanyStorage>);
     },
 
@@ -759,11 +782,9 @@ export function createCeoMethods(mongoose: typeof import('mongoose')): CeoMethod
     },
 
     async saveCeoAopModel(scope, data) {
-      const validCompany = aop.sanitizeCompanyPii(aop.Company.parse(data.company));
+      const validCompany = aop.Company.parse(data.company);
       const validIntake =
-        data.intakeV2 === undefined
-          ? undefined
-          : aop.sanitizeIntakeV2Session(aop.IntakeV2SessionSchema.parse(data.intakeV2));
+        data.intakeV2 === undefined ? undefined : aop.IntakeV2SessionSchema.parse(data.intakeV2);
       const cleanBatches = (data.batches ?? []).map(toBatch);
       const saved = await CeoAop.findOneAndUpdate(
         scoped(scope),

@@ -8,7 +8,15 @@ import {
   parseDelimitedAopText,
   parseTabularAopMatrix,
 } from './tabular';
-import { capFirst, describeCashRunway, fmtByUnit, fmtDateVN, fmtMoney, fmtMonths, fmtNumber } from './format';
+import {
+  capFirst,
+  describeCashRunway,
+  fmtByUnit,
+  fmtDateVN,
+  fmtMoney,
+  fmtMonths,
+  fmtNumber,
+} from './format';
 import { MONTHS, itemKey, monthCum, monthId, quarterId } from './core';
 import { Archetype, Company, SCENARIO_IDS } from './schema';
 import { goalForward, goalSeek } from './goalseek';
@@ -16,6 +24,7 @@ import { spokenToDigits } from './spoken';
 import { isSiteCount, readSiteCounts, withSites } from './sites';
 import { DEFAULT_COMPANY_NAME, describeBusinessName, extractCompanyName } from './chatName';
 import {
+  FILE_WITHHELD,
   ZERO_COMPANY_DRAFT_ID,
   isZeroCompanyDraftId,
   sanitizeAiAdviseRequest,
@@ -413,7 +422,9 @@ export {
 };
 
 export function parseVietnameseNumber(raw: string): number | null {
-  const s = String(raw ?? '').trim().toLowerCase();
+  const s = String(raw ?? '')
+    .trim()
+    .toLowerCase();
   if (!s) {
     return null;
   }
@@ -506,11 +517,16 @@ const MONEY_UNIT_TO_BILLIONS: Array<[RegExp, number]> = [
 
 /** Số tiền gõ tay: "80 triệu", "80tr", "1,2 tỷ", "80 triệu/tháng". Số trần đọc theo tỷ đồng; số lớn từ một triệu đồng trở lên đọc là đồng. */
 export function parseMoneyBillions(raw: string): number | null {
-  const s = String(raw ?? '').trim().toLowerCase();
+  const s = String(raw ?? '')
+    .trim()
+    .toLowerCase();
   if (!s || /(chưa tổng kết|chưa rõ|không rõ|không biết|chưa biết|chưa có|không nhớ)/.test(s)) {
     return null;
   }
-  const m = /(\d+(?:[.,]\d+)*)\s*(tỷ|tỉ|ty|ti|triệu|trieu|tr|nghìn|nghin|ngàn|ngan|k|m|b)?(?![a-zà-ỹ])/i.exec(s);
+  const m =
+    /(\d+(?:[.,]\d+)*)\s*(tỷ|tỉ|ty|ti|triệu|trieu|tr|nghìn|nghin|ngàn|ngan|k|m|b)?(?![a-zà-ỹ])/i.exec(
+      s,
+    );
   if (!m) {
     return null;
   }
@@ -554,9 +570,10 @@ export function parseFactAnswer(
       return v === null ? null : Math.round(v);
     }
     case 'volume': {
-      const m = /(\d+(?:[.,]\d+)*)\s*(kg|ký|kí|cân|tấn|tan|nghìn|ngàn|k|triệu|tr|tỷ)?(?![a-zà-ỹ])/i.exec(
-        String(raw ?? '').toLowerCase(),
-      );
+      const m =
+        /(\d+(?:[.,]\d+)*)\s*(kg|ký|kí|cân|tấn|tan|nghìn|ngàn|k|triệu|tr|tỷ)?(?![a-zà-ỹ])/i.exec(
+          String(raw ?? '').toLowerCase(),
+        );
       const n = m ? parseVietnameseNumber(m[1]) : null;
       if (n === null) {
         return null;
@@ -570,7 +587,11 @@ export function parseFactAnswer(
         return unit === 'kg' ? n * 1000 : n;
       }
       if (/^(nghìn|ngàn|k)$/.test(word)) {
-        return unit.startsWith('nghìn') ? n : unit.startsWith('triệu') ? roundSmall(n / 1000) : n * 1000;
+        return unit.startsWith('nghìn')
+          ? n
+          : unit.startsWith('triệu')
+            ? roundSmall(n / 1000)
+            : n * 1000;
       }
       if (/^(triệu|tr)$/.test(word)) {
         return unit.startsWith('triệu') ? n : unit.startsWith('nghìn') ? n * 1000 : n * 1e6;
@@ -614,7 +635,11 @@ export function parseFactRange(
 }
 
 /** Ghi một khoảng vào mục số liệu: `value` là điểm giữa, `range` giữ nguyên hai đầu để hiển thị. */
-export function withFactRange(entry: FactEntry, range: { low: number; high: number }, source: string): FactEntry {
+export function withFactRange(
+  entry: FactEntry,
+  range: { low: number; high: number },
+  source: string,
+): FactEntry {
   return { ...entry, value: (range.low + range.high) / 2, range, source };
 }
 
@@ -627,7 +652,9 @@ export function describeFact(entry: FactEntry): string {
   if (entry.range && entry.range.high > entry.range.low) {
     return `${fmtNumber(entry.range.low, 1).replace(/,0$/, '')}-${fmtNumber(entry.range.high, 1).replace(/,0$/, '')}${unit}`;
   }
-  return typeof entry.value === 'number' ? `${fmtNumber(entry.value, Number.isInteger(entry.value) ? 0 : 1)}${unit}` : String(entry.value);
+  return typeof entry.value === 'number'
+    ? `${fmtNumber(entry.value, Number.isInteger(entry.value) ? 0 : 1)}${unit}`
+    : String(entry.value);
 }
 
 export function detectCsvSeparator(headerLine: string): string {
@@ -845,11 +872,17 @@ export function inferIntakeFromFreeText(cleanedRaw: string): {
   profile: IntakeCompanyProfile;
   facts: Record<FactKey, FactEntry>;
 } {
-  const cleaned = spokenToDigits(cleanedRaw).replace(/\[đã lược[^\]]*\]/g, '').replace(/\s{2,}/g, ' ').trim();
+  const cleaned = spokenToDigits(cleanedRaw)
+    .replace(/\[đã lược[^\]]*\]/g, '')
+    .replace(/\[(?:KH|SDT|EMAIL|CCCD|MSTCN|STK|DIACHI|BSX|VIN)_\d+\]/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
   const lower = cleaned.toLowerCase();
   const detected = detectIndustryFromText(lower);
   const { archetype, unitName, wcLabel } = detected;
-  const sector = detected.matched ? sectorForProfile({ archetype, industry: detected.industry }) : null;
+  const sector = detected.matched
+    ? sectorForProfile({ archetype, industry: detected.industry })
+    : null;
 
   const facts = makeEmptyFacts(wcLabel, unitName);
 
@@ -881,9 +914,10 @@ export function inferIntakeFromFreeText(cleanedRaw: string): {
     facts.name = { label: 'Tên doanh nghiệp', value: compName, unit: '', source: 'Từ lời kể' };
   }
 
-  const staffMatch = /(\d+(?:[.,]\d+)?)\s*(?:nhân viên|nhân sự|người|công nhân|giáo viên|thợ|đầu bếp|kỹ sư|tư vấn viên)(?![\p{L}])/iu.exec(
-    cleaned,
-  );
+  const staffMatch =
+    /(\d+(?:[.,]\d+)?)\s*(?:nhân viên|nhân sự|người|công nhân|giáo viên|thợ|đầu bếp|kỹ sư|tư vấn viên)(?![\p{L}])/iu.exec(
+      cleaned,
+    );
   if (staffMatch) {
     const n = parseVietnameseNumber(staffMatch[1]);
     if (n !== null) {
@@ -925,8 +959,14 @@ export function inferIntakeFromFreeText(cleanedRaw: string): {
   const money = String.raw`(\d+(?:[.,]\d+)?\s*(?:tỷ|tỉ|triệu|tr)(?![\p{L}]))`;
   const perMonth = String.raw`(?:mỗi|một|hàng|1|/)\s*tháng`;
   const monthlyM =
-    new RegExp(String.raw`${perMonth}[^,;\n]*?(?:bán|thu|doanh số|doanh thu)[^,;\n]*?${money}`, 'iu').exec(cleaned) ??
-    new RegExp(String.raw`(?:bán|doanh số|doanh thu|thu về)[^,;\n]*?${money}[^,;\n]*?${perMonth}`, 'iu').exec(cleaned);
+    new RegExp(
+      String.raw`${perMonth}[^,;\n]*?(?:bán|thu|doanh số|doanh thu)[^,;\n]*?${money}`,
+      'iu',
+    ).exec(cleaned) ??
+    new RegExp(
+      String.raw`(?:bán|doanh số|doanh thu|thu về)[^,;\n]*?${money}[^,;\n]*?${perMonth}`,
+      'iu',
+    ).exec(cleaned);
   if (facts.revenue.value === null && monthlyM) {
     const monthly = parseMoneyBillions(monthlyM[1]);
     if (monthly !== null) {
@@ -961,7 +1001,9 @@ export function inferIntakeFromFreeText(cleanedRaw: string): {
       facts.fixedCost = { ...facts.fixedCost, value: f, source: 'Từ lời kể' };
     }
   }
-  const marginM = /(?:lãi gộp|biên lợi nhuận gộp|biên lãi|lãi)[^,;\n]*?(\d+(?:[.,]\d+)?)\s*%/i.exec(cleaned);
+  const marginM = /(?:lãi gộp|biên lợi nhuận gộp|biên lãi|lãi)[^,;\n]*?(\d+(?:[.,]\d+)?)\s*%/i.exec(
+    cleaned,
+  );
   if (marginM) {
     const g = parseVietnameseNumber(marginM[1]);
     if (g !== null && g <= 100) {
@@ -1013,7 +1055,10 @@ const NAV_NOISE =
 
 function cleanHtmlText(value: string): string {
   return value
+    .split(FILE_WITHHELD)
+    .join('')
     .replace(/\[đã lược[^\]]*\]/g, '')
+    .replace(/\[(?:KH|SDT|EMAIL|CCCD|MSTCN|STK|DIACHI|BSX|VIN)_\d+\]/g, '')
     .replace(/&amp;/gi, '&')
     .replace(/&nbsp;/gi, ' ')
     .replace(/&#0*39;|&apos;/gi, "'")
@@ -1055,7 +1100,10 @@ function readJsonLdOrganization(html: string): { name?: string; description?: st
     }
     const orgNode = nodes.find((n) => {
       const type = ([] as unknown[]).concat(n['@type'] ?? []).join(' ');
-      return /Organization|Corporation|LocalBusiness|Store|Restaurant|School|Company/i.test(type) && typeof n.name === 'string';
+      return (
+        /Organization|Corporation|LocalBusiness|Store|Restaurant|School|Company/i.test(type) &&
+        typeof n.name === 'string'
+      );
     });
     if (orgNode) {
       return {
@@ -1125,10 +1173,16 @@ export function inferIntakeFromWebsiteHtml(
 
   const rawDesc = cleanHtmlText(metaDescMatch?.[1] ?? org.description ?? '');
   // Phần mô tả dùng để đoán ngành: câu giới thiệu của chính trang, không lấy thanh menu ("Skip to content...").
-  const pitch = [descriptor, rawDesc, descriptor || rawDesc ? '' : stripNavNoise(plainBody).slice(0, 400)]
+  const pitch = [
+    descriptor,
+    rawDesc,
+    descriptor || rawDesc ? '' : stripNavNoise(plainBody).slice(0, 400),
+  ]
     .filter(Boolean)
     .join('. ');
-  const inferred = inferIntakeFromFreeText(`${finalName === host ? '' : finalName}. ${pitch}`.trim() || host);
+  const inferred = inferIntakeFromFreeText(
+    `${finalName === host ? '' : finalName}. ${pitch}`.trim() || host,
+  );
   const products = productsFromPitch(`${descriptor}. ${rawDesc}`);
 
   const facts = makeEmptyFacts(inferred.profile.wcLabel, inferred.profile.unitName);
@@ -1157,7 +1211,14 @@ export function inferIntakeFromWebsiteHtml(
   };
 }
 
-const GENERIC_STORY_FACTS: FactKey[] = ['revenue', 'grossMargin', 'fixedCost', 'cash', 'wc', 'staff'];
+const GENERIC_STORY_FACTS: FactKey[] = [
+  'revenue',
+  'grossMargin',
+  'fixedCost',
+  'cash',
+  'wc',
+  'staff',
+];
 
 /**
  * Phần lời kể đi kèm link ("gaithanh.com, công ty tôi bán tiêu, 12 người") trở thành thông tin có sẵn:
@@ -1209,7 +1270,8 @@ export function mergeStoryIntoIntake(
 
   const unreadable = base.profile.unreachableUrl;
   // Kênh bán, nhóm khách đoán theo loại hình được thay bằng lời của ngành anh/chị vừa kể.
-  const retold = (v: string): boolean => unreadable || !v || (useToldIndustry && GUESSED_PROFILE_TEXT.has(v));
+  const retold = (v: string): boolean =>
+    unreadable || !v || (useToldIndustry && GUESSED_PROFILE_TEXT.has(v));
   const profile: IntakeCompanyProfile = {
     ...base.profile,
     story: text,
@@ -1217,7 +1279,10 @@ export function mergeStoryIntoIntake(
     unitName,
     wcLabel,
     name: domainNamed ? told.profile.name : base.profile.name || told.profile.name,
-    industry: useToldIndustry && industry.industry ? industry.industry : base.profile.industry || told.profile.industry,
+    industry:
+      useToldIndustry && industry.industry
+        ? industry.industry
+        : base.profile.industry || told.profile.industry,
     products: base.profile.products || told.profile.products,
     channels: retold(base.profile.channels) ? told.profile.channels : base.profile.channels,
     customers: retold(base.profile.customers) ? told.profile.customers : base.profile.customers,
@@ -1306,7 +1371,11 @@ function ladderAround(base: number[], scale: number): [number, number, number] {
   return [padded[idx - 1], padded[idx], padded[idx + 1]];
 }
 
-function bandValues(bounds: [number, number, number], scale: number, round: (n: number) => number): number[] {
+function bandValues(
+  bounds: [number, number, number],
+  scale: number,
+  round: (n: number) => number,
+): number[] {
   const [b0, b1, b2] = bounds;
   const reps = [b0 * 0.6, Math.sqrt(b0 * b1), Math.sqrt(b1 * b2), b2 * 1.5].map(round);
   const band = scale < b0 ? 0 : scale < b1 ? 1 : scale < b2 ? 2 : 3;
@@ -1413,7 +1482,11 @@ const VOLUME_VERBS: Record<string, string> = {
   'gói thuê bao': 'bán được',
 };
 
-function volumeCopy(unitName: string): { title: (n: string) => string; example: string; label: string } {
+function volumeCopy(unitName: string): {
+  title: (n: string) => string;
+  example: string;
+  label: string;
+} {
   const u = unitName.trim().toLowerCase();
   const verb = VOLUME_VERBS[u];
   if (verb) {
@@ -1426,7 +1499,8 @@ function volumeCopy(unitName: string): { title: (n: string) => string; example: 
   if (GENERIC_UNITS.has(u)) {
     return {
       title: (n) => `Năm vừa rồi tổng sản lượng bán ra của ${n} khoảng bao nhiêu?`,
-      example: 'ví dụ: 120 tấn, 3000 đơn hàng hoặc 250 học viên, anh/chị gõ kèm đơn vị mình hay dùng',
+      example:
+        'ví dụ: 120 tấn, 3000 đơn hàng hoặc 250 học viên, anh/chị gõ kèm đơn vị mình hay dùng',
       label: '',
     };
   }
@@ -1462,7 +1536,11 @@ export function buildUnreachableUrlIntake(rawUrl: string): {
   profile: IntakeCompanyProfile;
   facts: Record<FactKey, FactEntry>;
 } {
-  const hostLabel = rawUrl.trim().replace(/^https?:\/\//i, '').split(/[/?#]/)[0] || rawUrl.trim();
+  const hostLabel =
+    rawUrl
+      .trim()
+      .replace(/^https?:\/\//i, '')
+      .split(/[/?#]/)[0] || rawUrl.trim();
   const facts = makeEmptyFacts('Công nợ khách chưa thu', 'đơn vị');
   facts.name = {
     label: 'Tên doanh nghiệp',
@@ -1499,7 +1577,8 @@ export function applySummaryTextCorrectionToProfile(
   strippedCategories: string[];
   notice: string;
 } {
-  const { cleaned, strippedCategories } = stripPersonalInfo(rawText);
+  const cleaned = String(rawText ?? '').trim();
+  const strippedCategories: string[] = [];
   const nextProfile: IntakeCompanyProfile = { ...profile, unreachableUrl: false };
   const nextFacts: Record<FactKey, FactEntry> = { ...facts };
   const updatedFields: string[] = [];
@@ -2115,8 +2194,7 @@ export function getIntakeQuestionSpec(
       const copy = volumeCopy(profile.unitName);
       const unitSuffix = copy.label ? ` ${copy.label}` : '';
       const perUnit = sectorRevenuePerUnit(profile) ?? revenuePerUnit(profile.unitName);
-      const knownVolume =
-        scale !== null && perUnit !== null ? scale / perUnit : null;
+      const knownVolume = scale !== null && perUnit !== null ? scale / perUnit : null;
       const legacyChips: IntakeQuestionChip[] = [
         { label: `Dưới 5${unitSuffix}`, value: 3 },
         { label: `5 đến 25${unitSuffix}`, value: 18.4 },
@@ -2166,7 +2244,10 @@ export function getArtifactBuildPrompt(id: ArtifactId, company: CompanyT): Artif
           question:
             'Để dựng màn "Hôm nay" và 5 ngưỡng kiểm soát, anh/chị muốn giữ ngưỡng an toàn tiền mặt của ngành như hiện tại hay siết chặt hơn?',
           chips: [
-            { label: `Giữ ngưỡng ngành hiện tại (${fmtByUnit(cur, t1?.unit ?? 'ratio')})`, code: `thr_cash:${cur}` },
+            {
+              label: `Giữ ngưỡng ngành hiện tại (${fmtByUnit(cur, t1?.unit ?? 'ratio')})`,
+              code: `thr_cash:${cur}`,
+            },
             { label: 'Không rõ, ước theo ngành giúp', code: `thr_cash:${cur}`, isEstimate: true },
           ],
         };
@@ -2194,7 +2275,9 @@ export function getArtifactBuildPrompt(id: ArtifactId, company: CompanyT): Artif
           { label: 'Thận trọng giảm 5%', code: 'growth_old:-0.05' },
           {
             label: 'Không rõ, ước theo ngành giúp',
-            code: company.sector ? `growth_old:${getSector(company.sector, company.archetype).growth}:est` : 'growth_old:0',
+            code: company.sector
+              ? `growth_old:${getSector(company.sector, company.archetype).growth}:est`
+              : 'growth_old:0',
             isEstimate: true,
           },
         ],
@@ -2221,9 +2304,9 @@ export function getArtifactBuildPrompt(id: ArtifactId, company: CompanyT): Artif
           ],
         };
       }
-      const wasteNode = WASTE_ASSUMPTION_IDS.map((id) => company.assumptions.find((a) => a.id === id)).find(
-        Boolean,
-      );
+      const wasteNode = WASTE_ASSUMPTION_IDS.map((id) =>
+        company.assumptions.find((a) => a.id === id),
+      ).find(Boolean);
       return {
         question:
           'Để dựng tài liệu "Rò rỉ lợi nhuận", anh/chị muốn đặt mục tiêu kiểm soát chi phí biến đổi ở mức nào?',
@@ -2353,7 +2436,10 @@ export function upsertQ1PriorityCalendar(
   explicitNodeId?: string,
 ): { company: CompanyT; summary: string } {
   const cleanLabel = rawPriorityText
-    .replace(/^(?:đổi|cập nhật|sửa|đặt)?\s*(?:ưu tiên|trọng tâm)(?:\s+phối hợp)?(?:\s+quý\s*1)?\s*(?:sang|thành|là|:)\s*/i, '')
+    .replace(
+      /^(?:đổi|cập nhật|sửa|đặt)?\s*(?:ưu tiên|trọng tâm)(?:\s+phối hợp)?(?:\s+quý\s*1)?\s*(?:sang|thành|là|:)\s*/i,
+      '',
+    )
     .trim();
   const finalLabel = capFirst(cleanLabel || rawPriorityText.trim() || 'Trọng tâm phối hợp Quý 1');
   const lower = finalLabel.toLowerCase();
@@ -2791,7 +2877,10 @@ function spreadHeadcount(staff: CompanyT['staff'], total: number): CompanyT['sta
     const share =
       idx === staff.length - 1
         ? Math.max(0, remaining)
-        : Math.min(remaining, Math.max(0, Math.round((d.headcountPlan / Math.max(1, curHeads)) * total)));
+        : Math.min(
+            remaining,
+            Math.max(0, Math.round((d.headcountPlan / Math.max(1, curHeads)) * total)),
+          );
     remaining -= share;
     return { ...d, headcountBase: share, headcountPlan: share };
   });
@@ -2805,7 +2894,11 @@ function currentGrossMargin(company: CompanyT): number {
 }
 
 /** Đưa ngân sách chi hoạt động về chi cố định mỗi tháng anh/chị nói; khoản đầu tư co giãn theo quy mô. */
-function fitBudgetToFixedCost(budget: CompanyT['budget'], fixedTy: number, scale: number): CompanyT['budget'] {
+function fitBudgetToFixedCost(
+  budget: CompanyT['budget'],
+  fixedTy: number,
+  scale: number,
+): CompanyT['budget'] {
   const targetAnnualOpex = Math.max(0, Math.round(fixedTy * 12 * 1e9));
   const curBudgetOpex = budget.filter((b) => !b.isCapex).reduce((s, b) => s + b.amount, 0);
   const opexScale = curBudgetOpex > 0 ? (targetAnnualOpex * OPEX_BUDGET_SHARE) / curBudgetOpex : 1;
@@ -2860,7 +2953,12 @@ export function buildCompanyFromIntakeFacts(
   let starter: CompanyT = usePrevBase
     ? structuredClone(prev as CompanyT)
     : freshGeneric
-      ? genericFromIntake(profile, facts, starterFactory(profile.archetype, companyName).id, companyName)
+      ? genericFromIntake(
+          profile,
+          facts,
+          starterFactory(profile.archetype, companyName).id,
+          companyName,
+        )
       : starterFactory(profile.archetype, companyName);
   const generic = Boolean(starter.sector);
 
@@ -2878,7 +2976,9 @@ export function buildCompanyFromIntakeFacts(
 
   if (!isExactDefaultPhuAn) {
     if (tabularRows && tabularRows.length > 0) {
-      starter = Company.parse(applyTabularItemsToCompany(starter, tabularRows, batchId ?? 'chat-intake-file'));
+      starter = Company.parse(
+        applyTabularItemsToCompany(starter, tabularRows, batchId ?? 'chat-intake-file'),
+      );
     } else if (freshGeneric) {
       // Khung chung đã dựng theo doanh thu, biên lãi, số người và lời kể; chỉ còn nối sản lượng và chi cố định đã nói.
       starter = applyVolumeFact(starter, facts.volume.value, profile.unitName);
@@ -2908,9 +3008,13 @@ export function buildCompanyFromIntakeFacts(
 
       starter.items = starter.items.map((it) => {
         const bVol =
-          it.base.volume === 0 ? 0 : Math.max(1, Math.round(it.base.volume * Math.max(0.001, scale)));
+          it.base.volume === 0
+            ? 0
+            : Math.max(1, Math.round(it.base.volume * Math.max(0.001, scale)));
         const pVol =
-          it.plan.volume === 0 ? 0 : Math.max(1, Math.round(it.plan.volume * Math.max(0.001, scale)));
+          it.plan.volume === 0
+            ? 0
+            : Math.max(1, Math.round(it.plan.volume * Math.max(0.001, scale)));
         const bCost = Math.max(1, Math.round(it.base.netPrice * (1 - gmRatio)));
         const pCost = Math.max(1, Math.round(it.plan.netPrice * (1 - gmRatio)));
         return {
@@ -3005,12 +3109,8 @@ export function buildCompanyFromIntakeFacts(
     starter.memory = {
       ...prev.memory,
       overrides: prev.memory.overrides.filter((o) => keepsNode(o.nodeId)),
-      notes: prev.memory.notes.map((n) =>
-        n.nodeId ? { ...n, nodeId: remap(n.nodeId) } : n,
-      ),
-      tasks: prev.memory.tasks.map((t) =>
-        t.fromNode ? { ...t, fromNode: remap(t.fromNode) } : t,
-      ),
+      notes: prev.memory.notes.map((n) => (n.nodeId ? { ...n, nodeId: remap(n.nodeId) } : n)),
+      tasks: prev.memory.tasks.map((t) => (t.fromNode ? { ...t, fromNode: remap(t.fromNode) } : t)),
     };
     starter.thresholds = prev.thresholds.map((t) => ({ ...t, nodeId: remap(t.nodeId) }));
     starter.riskOpps = prev.riskOpps.map((r) => ({
@@ -3066,7 +3166,10 @@ export function createInitialIntakeV2State(company?: CompanyT): IntakeV2SessionS
   return {
     stage: 'start',
     isUserSaved: false,
-    savedAt: fmtDateVN(baseCompany.asOf) !== 'Chưa có hạn hợp lệ' ? fmtDateVN(baseCompany.asOf) : '09/12/2026',
+    savedAt:
+      fmtDateVN(baseCompany.asOf) !== 'Chưa có hạn hợp lệ'
+        ? fmtDateVN(baseCompany.asOf)
+        : '09/12/2026',
     summaryConfirmed: false,
     strippedCategories: [],
     profile: {
@@ -3104,7 +3207,11 @@ export interface StudioTurnMutationResult {
   showGoalSeekCard: boolean;
 }
 
-function clampCompanyAssumption(company: CompanyT, assumptionId: string, nextVal: number): CompanyT {
+function clampCompanyAssumption(
+  company: CompanyT,
+  assumptionId: string,
+  nextVal: number,
+): CompanyT {
   return Company.parse({
     ...company,
     assumptions: company.assumptions.map((a) => {
@@ -3352,7 +3459,7 @@ export function interpretStudioChatMessage(
   input: StudioTurnMutationInput,
   rawUserText: string,
 ): StudioTurnMutationResult {
-  const userText = stripPersonalInfo(rawUserText).cleaned || '[đã lược dữ liệu cá nhân]';
+  const userText = String(rawUserText ?? '').trim();
   const activeId = input.activeArtifactId;
   const meta = getArtifactMeta(activeId);
   const curStatus = input.artifacts[activeId].status;
@@ -3513,7 +3620,9 @@ export function interpretStudioChatMessage(
   if (isExplicitQ1PrioCommand) {
     const upserted = upsertQ1PriorityCalendar(nextCompany, userText);
     nextCompany = upserted.company;
-    changesApplied.push(`cập nhật trọng tâm phối hợp Quý 1 trên Bảng 4 thành "${upserted.summary}"`);
+    changesApplied.push(
+      `cập nhật trọng tâm phối hợp Quý 1 trên Bảng 4 thành "${upserted.summary}"`,
+    );
   } else if (num !== null && /(thu tiền|thu nợ|khách trả|ngày giao|hạn nợ)/i.test(lower)) {
     nextCompany = clampCompanyAssumption(nextCompany, 'dso_days', num);
     changesApplied.push(`đặt số ngày khách trả tiền sau giao hàng thành ${fmtNumber(num, 0)} ngày`);
@@ -3527,7 +3636,9 @@ export function interpretStudioChatMessage(
         t.id === 't1' ? withThresholdLimit(t, num) : t,
       ),
     });
-    changesApplied.push(`cập nhật ngưỡng tiền mặt đủ chi tối thiểu thành ${fmtNumber(num, 1)} tháng`);
+    changesApplied.push(
+      `cập nhật ngưỡng tiền mặt đủ chi tối thiểu thành ${fmtNumber(num, 1)} tháng`,
+    );
   } else if (num !== null && /(giá bán|chênh giá)/i.test(lower)) {
     const signedNum = isNegative ? -Math.abs(num) : num;
     nextCompany = clampCompanyAssumption(nextCompany, 'price_delta', signedNum / 100);

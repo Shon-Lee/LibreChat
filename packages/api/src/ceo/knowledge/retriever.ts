@@ -1,3 +1,4 @@
+import { aop } from 'librechat-data-provider';
 import type { CeoCompany, CeoFile, CeoMessage, CeoPlanContent } from 'librechat-data-provider';
 import type { KnowledgeDoc } from './parse';
 import type { WeknoraClient } from './weknora';
@@ -25,7 +26,13 @@ export function createHybridRetriever(options: {
     index,
     async retrieve(query, topK = 5) {
       const local = index.search(query, topK * 2);
-      const remote = options.weknora ? await options.weknora.search(query, topK * 2) : [];
+      let remote: KnowledgeHit[] = [];
+      if (options.weknora) {
+        const masker = aop.createPiiMasker();
+        const safeQuery = masker.mask(query);
+        aop.logScrub('ceo_weknora_search', masker);
+        remote = await options.weknora.search(safeQuery, topK * 2);
+      }
       if (!remote.length) {
         return local.slice(0, topK);
       }

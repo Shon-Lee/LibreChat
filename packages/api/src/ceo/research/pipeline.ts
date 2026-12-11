@@ -7,8 +7,28 @@ import type { SelfIdentity } from './compete';
 import type { SectionKey } from './elements';
 import type { PageReader } from './sources';
 import type { UrlProbe } from './verify';
-import { SECTION_LABELS, companyPrompt, digestItems, industryPrompt, kindReviewText, macroPrompt, notesPrompt, regulationPrompt, rejectionNote, synthesisPrompt, ownerDigest } from './prompts';
-import { LATEST_NOTE, hasLatest, latestQuarter, mergeNotes, notesTargets, settleSameDoc, statementUrls } from './notes';
+import {
+  SECTION_LABELS,
+  companyPrompt,
+  digestItems,
+  industryPrompt,
+  kindReviewText,
+  macroPrompt,
+  notesPrompt,
+  regulationPrompt,
+  rejectionNote,
+  synthesisPrompt,
+  ownerDigest,
+} from './prompts';
+import {
+  LATEST_NOTE,
+  hasLatest,
+  latestQuarter,
+  mergeNotes,
+  notesTargets,
+  settleSameDoc,
+  statementUrls,
+} from './notes';
 import { MAX_LIVE_STEPS, PROGRESS_GAP_MS, describeProgress } from './progress';
 import { ObservedUrls, mergeAddendum, normalizeSection } from './normalize';
 import { ceilingItem, groundSynthesis, liquidityItem } from './synth';
@@ -77,13 +97,16 @@ export interface ResearchScope {
 
 /** Công ty đang nghiên cứu, để không liệt kê nó là đối thủ của chính nó. */
 function selfOf(state: Pick<RunState, 'seed' | 'company' | 'job'>): SelfIdentity {
-  const names = [state.company?.name, state.job.companyMeta?.name, state.seed?.companyName].filter((n): n is string => Boolean(n?.trim()));
+  const names = [state.company?.name, state.job.companyMeta?.name, state.seed?.companyName].filter(
+    (n): n is string => Boolean(n?.trim()),
+  );
   const ticker = state.company?.ticker ?? state.job.companyMeta?.ticker;
   return { host: state.job.host, names, ...(ticker ? { ticker } : {}) };
 }
 
 const NOTHING_FOUND = 'Chưa tìm thấy dữ kiện công khai cho mục này.';
-const ALL_FAILED = 'Chưa tìm kiếm được trên web lúc này nên hồ sơ chưa có dòng nào đáng tin. Anh/chị thử lại sau ít phút.';
+const ALL_FAILED =
+  'Chưa tìm kiếm được trên web lúc này nên hồ sơ chưa có dòng nào đáng tin. Anh/chị thử lại sau ít phút.';
 /** Lượt tìm lỗi không phải "không công khai": dòng này nói đúng việc đó và mời thử lại. */
 const SECTION_FAILED: Record<SectionKey, string> = {
   macro: 'Chưa đọc được số liệu kinh tế vĩ mô lần này, thử lại.',
@@ -93,7 +116,8 @@ const SECTION_FAILED: Record<SectionKey, string> = {
   synthesis: 'Chưa kịp tổng hợp tầm nhìn và hướng đi lần này, bấm chạy lại phần này.',
 };
 const FINANCIALS_FAILED = 'Chưa đọc được báo cáo tài chính lần này, thử lại.';
-const LISTED_LOOKED = 'Đã tìm trong báo cáo thường niên, báo cáo tài chính và trang sở giao dịch chứng khoán nhưng chưa thấy mục này.';
+const LISTED_LOOKED =
+  'Đã tìm trong báo cáo thường niên, báo cáo tài chính và trang sở giao dịch chứng khoán nhưng chưa thấy mục này.';
 /** Số người, cơ cấu doanh thu, số liệu tài chính: công ty niêm yết đã công bố nên không hỏi chủ. */
 const PUBLIC_FIGURES: readonly aop.ElementId[] = ['C3', 'C5', 'C6'];
 /** Các mục lấy từ báo cáo tài chính: bị hạ vì nguồn không đối chiếu được thì ghi chưa đọc được. */
@@ -101,11 +125,17 @@ const STATEMENT_ELEMENTS: readonly aop.ElementId[] = ['C5', 'C6', 'E1'];
 
 function failureFor(key: SectionKey, ids: readonly aop.ElementId[]): aop.DossierFailure {
   const financial = key === 'company' && ids.some((id) => PUBLIC_FIGURES.includes(id));
-  return { group: key, message: financial ? FINANCIALS_FAILED : SECTION_FAILED[key], elementIds: [...ids] };
+  return {
+    group: key,
+    message: financial ? FINANCIALS_FAILED : SECTION_FAILED[key],
+    elementIds: [...ids],
+  };
 }
 
 function groupIds(key: SectionKey): aop.ElementId[] {
-  return SECTION_SLICES[key].flat().filter((id) => !(key === 'regulation' && ADDENDUM_ELEMENTS.includes(id)));
+  return SECTION_SLICES[key]
+    .flat()
+    .filter((id) => !(key === 'regulation' && ADDENDUM_ELEMENTS.includes(id)));
 }
 
 /** Tuần ISO của một ngày, dạng "2026-W50": khóa bộ nhớ chung cho phần vĩ mô. */
@@ -126,7 +156,10 @@ export function vnWeekKey(date: Date): string {
 const INDUSTRY_NOISE = /\b(nganh|linh vuc|cong ty|tap doan|cung cap|kinh doanh)\b/g;
 /** Khóa ngành đã chuẩn hóa: bỏ dấu, chữ thường, bỏ chữ đệm; hai cách viết cùng một ngành ra cùng một khóa. */
 export function industryKey(label: string): string {
-  const folded = foldVietnamese(label).toLowerCase().replace(/[^a-z0-9]+/g, ' ').replace(INDUSTRY_NOISE, ' ');
+  const folded = foldVietnamese(label)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(INDUSTRY_NOISE, ' ');
   return folded.split(' ').filter(Boolean).join(' ') || 'chua ro';
 }
 
@@ -159,7 +192,11 @@ function requestHost(request: aop.ResearchRequest): string | null {
 }
 
 /** Tạo việc mới cho một yêu cầu; chưa chạy. */
-export function createJob(deps: ResearchDeps, scope: ResearchScope, request: aop.ResearchRequest): StartOutcome {
+export function createJob(
+  deps: ResearchDeps,
+  scope: ResearchScope,
+  request: aop.ResearchRequest,
+): StartOutcome {
   const url = request.url?.trim();
   const text = request.text?.trim();
   const host = requestHost(request);
@@ -179,7 +216,9 @@ export function createJob(deps: ResearchDeps, scope: ResearchScope, request: aop
         ...(request.refresh ? { refresh: true } : {}),
         ...(request.retry?.length ? { retry: [...request.retry] } : {}),
         ...(request.jobId ? { jobId: request.jobId } : {}),
-        ...(request.ownerAnswers?.length ? { ownerAnswers: request.ownerAnswers.map((a) => ({ ...a })) } : {}),
+        ...(request.ownerAnswers?.length
+          ? { ownerAnswers: request.ownerAnswers.map((a) => ({ ...a })) }
+          : {}),
       },
       steps: [],
       items: [],
@@ -231,10 +270,16 @@ function elementOrder(a: aop.DossierItem, b: aop.DossierItem): number {
 }
 
 /** Làm hoặc làm tiếp một việc đến khi xong; mỗi lượt xong được lưu và phát đi ngay. */
-export async function executeJob(given: ResearchDeps, job: ResearchJob, emit: ResearchEmit): Promise<void> {
+export async function executeJob(
+  given: ResearchDeps,
+  job: ResearchJob,
+  emit: ResearchEmit,
+): Promise<void> {
   // Nhà cung cấp từ chối vì tài khoản (hết số dư, hạn mức, khóa): lần gọi đầu báo, các lần sau không gọi nữa; phần đã xong giữ nguyên.
   const quota = { hit: false };
-  const deps: ResearchDeps = given.client ? { ...given, client: quotaGuard(given.client, quota, given.quotaProbeMs ?? QUOTA_PROBE_MS) } : given;
+  const deps: ResearchDeps = given.client
+    ? { ...given, client: quotaGuard(given.client, quota, given.quotaProbeMs ?? QUOTA_PROBE_MS) }
+    : given;
   const now = deps.now ?? (() => new Date());
   const commit = async (): Promise<void> => {
     job.updatedAt = Date.now();
@@ -246,7 +291,11 @@ export async function executeJob(given: ResearchDeps, job: ResearchJob, emit: Re
   const clock = deps.clock ?? Date.now;
   const record = (input: StepInput): aop.ResearchStep => {
     const base = typeof input === 'string' ? { label: input } : input;
-    const entry: aop.ResearchStep = { ...base, landed: job.items.length, total: aop.ELEMENT_IDS.length };
+    const entry: aop.ResearchStep = {
+      ...base,
+      landed: job.items.length,
+      total: aop.ELEMENT_IDS.length,
+    };
     job.steps.push(entry.label);
     (job.stepEvents ??= []).push(entry);
     emit({ type: 'step', ...entry });
@@ -261,7 +310,8 @@ export async function executeJob(given: ResearchDeps, job: ResearchJob, emit: Re
   let lastLiveSave = 0;
   const live = (section: SectionKey, progress: ResearchProgress): void => {
     const at = clock();
-    if (liveSteps >= MAX_LIVE_STEPS || at - (lastLive.get(section) ?? -Infinity) < PROGRESS_GAP_MS) return;
+    if (liveSteps >= MAX_LIVE_STEPS || at - (lastLive.get(section) ?? -Infinity) < PROGRESS_GAP_MS)
+      return;
     const told = describeProgress(progress);
     if (!told) return;
     lastLive.set(section, at);
@@ -273,7 +323,16 @@ export async function executeJob(given: ResearchDeps, job: ResearchJob, emit: Re
       void commit().catch(() => undefined);
     }
   };
-  const state: RunState = { job, emit, company: job.companyMeta, addenda: new Map(), deadline: Date.now() + (deps.totalBudgetMs ?? DEFAULT_TOTAL_MS), step, live, quota };
+  const state: RunState = {
+    job,
+    emit,
+    company: job.companyMeta,
+    addenda: new Map(),
+    deadline: Date.now() + (deps.totalBudgetMs ?? DEFAULT_TOTAL_MS),
+    step,
+    live,
+    quota,
+  };
   const timer = setInterval(() => void commit().catch(() => undefined), HEARTBEAT_MS);
   (timer as { unref?: () => void }).unref?.();
   const land = async (items: readonly aop.DossierItem[]): Promise<void> => {
@@ -296,12 +355,24 @@ export async function executeJob(given: ResearchDeps, job: ResearchJob, emit: Re
     } else {
       state.seed = job.seed;
     }
-    const rest = (['industry', 'company', 'regulation'] as const).map((key) => runSection(deps, state, key, now(), step, land));
+    const rest = (['industry', 'company', 'regulation'] as const).map((key) =>
+      runSection(deps, state, key, now(), step, land),
+    );
     await Promise.all([macro, ...rest]);
     await readNotes(deps, state, now(), land, step);
     await checkPageFigures(deps, state, land, step);
     const inferred = askedItems(job.items);
-    for (const id of inferred.touched) console.error(JSON.stringify({ level: 'warn', msg: 'research item rejected', section: 'company', elementId: id, rule: 'sourced_or_asked', attempt: 1 }));
+    for (const id of inferred.touched)
+      console.error(
+        JSON.stringify({
+          level: 'warn',
+          msg: 'research item rejected',
+          section: 'company',
+          elementId: id,
+          rule: 'sourced_or_asked',
+          attempt: 1,
+        }),
+      );
     if (inferred.items.length) await land(inferred.items);
 
     // Tên công ty chỉ biết chắc sau lượt tìm công ty: đối chiếu lại đối thủ B10 lần cuối trước khi tổng hợp.
@@ -309,7 +380,15 @@ export async function executeJob(given: ResearchDeps, job: ResearchJob, emit: Re
     const b10 = job.items.find((i) => i.elementId === 'B10');
     const b10Own = b10 ? withoutSelf(b10, who) : null;
     if (b10 && b10Own && b10Own !== b10) await land([b10Own]);
-    await moreCompetitors(deps, state, job.items.find((i) => i.elementId === 'B10'), b10, now(), land, step);
+    await moreCompetitors(
+      deps,
+      state,
+      job.items.find((i) => i.elementId === 'B10'),
+      b10,
+      now(),
+      land,
+      step,
+    );
 
     // Phần riêng của công ty trong A15, A16 nhập vào dòng chung sau khi cả hai lượt đã xong.
     const merged: aop.DossierItem[] = [];
@@ -339,14 +418,26 @@ export async function executeJob(given: ResearchDeps, job: ResearchJob, emit: Re
       if (withCeiling) await land([withCeiling]);
       // `consistent`: cùng một số đếm (cửa hàng, người, nhà máy) ở cùng kỳ phải khớp giữa các yếu tố; chỗ lệch được ghi ở cả hai dòng trước khi tổng hợp.
       const same = consistentItems(job.items);
-      for (const c of same.conflicts) console.error(JSON.stringify({ level: 'warn', msg: 'research item rejected', section: 'company', elementId: c.a.id, rule: 'consistent', attempt: 1 }));
+      for (const c of same.conflicts)
+        console.error(
+          JSON.stringify({
+            level: 'warn',
+            msg: 'research item rejected',
+            section: 'company',
+            elementId: c.a.id,
+            rule: 'consistent',
+            attempt: 1,
+          }),
+        );
       if (same.items.length) await land(same.items);
-      const haveBase = job.items.some((i) => i.status !== 'missing' && (i.elementId.startsWith('C') || i.elementId.startsWith('B')));
+      const haveBase = job.items.some(
+        (i) =>
+          i.status !== 'missing' && (i.elementId.startsWith('C') || i.elementId.startsWith('B')),
+      );
       if (haveBase) {
         state.deadline = Math.max(state.deadline, Date.now() + SYNTHESIS_RESERVE_MS);
         await runSection(deps, state, 'synthesis', now(), step, land);
-      }
-      else {
+      } else {
         const message = 'Chưa đủ dữ kiện về công ty và ngành để soạn tầm nhìn và hướng đi.';
         job.failures.push({ group: 'synthesis', message, elementIds: groupIds('synthesis') });
         await step({ label: message, section: 'synthesis', phase: 'failed' });
@@ -357,7 +448,9 @@ export async function executeJob(given: ResearchDeps, job: ResearchJob, emit: Re
   } catch (error) {
     job.status = 'error';
     job.errorMessage = 'Việc nghiên cứu bị gián đoạn. Anh/chị thử lại.';
-    console.error(JSON.stringify({ level: 'error', msg: 'research crashed', name: (error as Error)?.name }));
+    console.error(
+      JSON.stringify({ level: 'error', msg: 'research crashed', name: (error as Error)?.name }),
+    );
     emit({ type: 'error', message: job.errorMessage });
     await deps.store.saveJob(job).catch(() => undefined);
   } finally {
@@ -369,7 +462,11 @@ export async function executeJob(given: ResearchDeps, job: ResearchJob, emit: Re
  * Bọc bộ tìm: lần gọi đầu đi một mình tối đa `probeMs` (lỗi tài khoản như hết số dư về trong chớp mắt), các lần song song chờ nó.
  * Nhà cung cấp từ chối vì tài khoản thì các lần gọi sau báo lỗi ngay, không gửi đi. Lần đầu còn chạy lâu thì các lần sau đi tiếp, không chờ thêm.
  */
-function quotaGuard(client: NonNullable<ResearchDeps['client']>, quota: { hit: boolean }, probeMs: number): NonNullable<ResearchDeps['client']> {
+function quotaGuard(
+  client: NonNullable<ResearchDeps['client']>,
+  quota: { hit: boolean },
+  probeMs: number,
+): NonNullable<ResearchDeps['client']> {
   let first: Promise<unknown> | undefined;
   const send: NonNullable<ResearchDeps['client']>['search'] = async (options) => {
     try {
@@ -389,7 +486,10 @@ function quotaGuard(client: NonNullable<ResearchDeps['client']>, quota: { hit: b
       }
       if (probeMs > 0) {
         let timer: ReturnType<typeof setTimeout> | undefined;
-        await Promise.race([first, new Promise((resolve) => (timer = setTimeout(resolve, probeMs)))]);
+        await Promise.race([
+          first,
+          new Promise((resolve) => (timer = setTimeout(resolve, probeMs))),
+        ]);
         clearTimeout(timer);
       }
       if (quota.hit) throw new CeoAiError('CEO_AI_QUOTA', 'stopped');
@@ -403,13 +503,21 @@ function quotaGuard(client: NonNullable<ResearchDeps['client']>, quota: { hit: b
  * Các yếu tố đã xong giữ nguyên; yếu tố của nhóm chưa chạy là `missing` mang câu đó, không bao giờ thành câu hỏi cho chủ.
  */
 async function settleQuota(job: ResearchJob, state: RunState, step: StepFn): Promise<void> {
-  const groups = new Set<SectionKey>(job.failures.flatMap((f) => (f.group in SECTION_SLICES ? [f.group as SectionKey] : [])));
+  const groups = new Set<SectionKey>(
+    job.failures.flatMap((f) => (f.group in SECTION_SLICES ? [f.group as SectionKey] : [])),
+  );
   if (!job.sectionsDone.includes('synthesis')) groups.add('synthesis');
   job.failures = job.failures.filter((f) => !(f.group in SECTION_SLICES));
   for (const group of groups) {
     const have = new Set(job.items.filter((i) => i.status !== 'missing').map((i) => i.elementId));
     const ids = groupIds(group).filter((id) => !have.has(id) || group === 'synthesis');
-    if (ids.length) job.failures.push({ group, message: aop.AI_QUOTA_REASON, elementIds: ids, code: aop.AI_QUOTA_CODE });
+    if (ids.length)
+      job.failures.push({
+        group,
+        message: aop.AI_QUOTA_REASON,
+        elementIds: ids,
+        code: aop.AI_QUOTA_CODE,
+      });
   }
   state.company = state.company ?? job.companyMeta;
   await step({ label: aop.AI_QUOTA_REASON, phase: 'failed' });
@@ -428,20 +536,39 @@ async function moreCompetitors(
   land: (items: readonly aop.DossierItem[]) => Promise<void>,
   step: StepFn,
 ): Promise<void> {
-  if (!deps.client || !now || !before || (before.entries ?? []).filter((e) => e.kind === 'competitor').length === 0) return;
+  if (
+    !deps.client ||
+    !now ||
+    !before ||
+    (before.entries ?? []).filter((e) => e.kind === 'competitor').length === 0
+  )
+    return;
   if (competitorCount(now) >= MIN_COMPETITORS) return;
   const who = selfOf(state);
   const name = who.names[0] ?? state.job.host;
-  await step({ label: `Đang tìm thêm đối thủ trực tiếp của ${name}`, section: 'industry', phase: 'start' });
+  await step({
+    label: `Đang tìm thêm đối thủ trực tiếp của ${name}`,
+    section: 'industry',
+    phase: 'start',
+  });
   const extra = await attempt(deps, state, 'industry', at, ['B10'], name);
   const own = extra?.items.find((i) => i.elementId === 'B10');
   const cleaned = own ? withoutSelf(own, who) : null;
   if (!cleaned || competitorCount(cleaned) <= competitorCount(now)) {
-    await step({ label: 'Chưa tìm thêm được đối thủ; giữ danh sách đã có', section: 'industry', phase: 'failed' });
+    await step({
+      label: 'Chưa tìm thêm được đối thủ; giữ danh sách đã có',
+      section: 'industry',
+      phase: 'failed',
+    });
     return;
   }
   await land([cleaned]);
-  await step({ label: `Xong phần đối thủ: ${competitorCount(cleaned)} đối thủ`, section: 'industry', phase: 'done', count: competitorCount(cleaned) });
+  await step({
+    label: `Xong phần đối thủ: ${competitorCount(cleaned)} đối thủ`,
+    section: 'industry',
+    phase: 'done',
+    count: competitorCount(cleaned),
+  });
 }
 
 /**
@@ -449,23 +576,60 @@ async function moreCompetitors(
  * E1, E6, E7, D4, D5, D6, D8 được điền từ cùng tài liệu. Yếu tố vẫn vắng thì hoặc có câu "đã đọc <mục>, không có", hoặc được ghi là chưa đọc được để thử lại.
  */
 /** `page`: mỗi số có dẫn trang phải có trên trang đó; sửa trang liền kề, bỏ số không thấy ở đâu trong tệp, bản quét thì ghi chú. */
-async function checkPageFigures(deps: ResearchDeps, state: RunState, land: (items: readonly aop.DossierItem[]) => Promise<void>, step: StepFn): Promise<void> {
+async function checkPageFigures(
+  deps: ResearchDeps,
+  state: RunState,
+  land: (items: readonly aop.DossierItem[]) => Promise<void>,
+  step: StepFn,
+): Promise<void> {
   if (!deps.readPages || state.deadline - Date.now() < MIN_RETRY_MS) return;
   try {
     await step('Đang đối chiếu số với trang đã trích');
     const book = new Book(deps.readPages);
     const paged = await pagedItems(state.job.items, book);
-    for (const id of paged.dropped) console.error(JSON.stringify({ level: 'warn', msg: 'research item rejected', section: 'company', elementId: id, rule: 'page', attempt: 1 }));
+    for (const id of paged.dropped)
+      console.error(
+        JSON.stringify({
+          level: 'warn',
+          msg: 'research item rejected',
+          section: 'company',
+          elementId: id,
+          rule: 'page',
+          attempt: 1,
+        }),
+      );
     if (paged.items.length) await land(paged.items);
     const asked = await askedPages(state.job.items, book);
-    for (const id of asked.touched) console.error(JSON.stringify({ level: 'warn', msg: 'research item rejected', section: 'company', elementId: id, rule: 'sourced_or_asked', attempt: 1 }));
+    for (const id of asked.touched)
+      console.error(
+        JSON.stringify({
+          level: 'warn',
+          msg: 'research item rejected',
+          section: 'company',
+          elementId: id,
+          rule: 'sourced_or_asked',
+          attempt: 1,
+        }),
+      );
     if (asked.items.length) await land(asked.items);
   } catch (error) {
-    console.error(JSON.stringify({ level: 'warn', msg: 'research page check failed', name: error instanceof Error ? error.name : 'unknown' }));
+    console.error(
+      JSON.stringify({
+        level: 'warn',
+        msg: 'research page check failed',
+        name: error instanceof Error ? error.name : 'unknown',
+      }),
+    );
   }
 }
 
-async function readNotes(deps: ResearchDeps, state: RunState, at: Date, land: (items: readonly aop.DossierItem[]) => Promise<void>, step: StepFn): Promise<void> {
+async function readNotes(
+  deps: ResearchDeps,
+  state: RunState,
+  at: Date,
+  land: (items: readonly aop.DossierItem[]) => Promise<void>,
+  step: StepFn,
+): Promise<void> {
   const { job } = state;
   if (!deps.client || !isListedCompany(state.company ?? job.companyMeta, job.items)) return;
   // Làm lại một nhóm khác thì không đọc lại thuyết minh: chỉ nhóm quy định mới có việc này.
@@ -475,41 +639,107 @@ async function readNotes(deps: ResearchDeps, state: RunState, at: Date, land: (i
   const left = state.deadline - Date.now();
   if (ids.length && left > MIN_RETRY_MS) {
     await step('Đang đọc thuyết minh báo cáo tài chính đã mở');
-    const input = notesPrompt(at, job.host, statementUrls(job.items), ids, quarter.label, deps.tuning?.lean === true);
+    const input = notesPrompt(
+      at,
+      job.host,
+      statementUrls(job.items),
+      ids,
+      quarter.label,
+      deps.tuning?.lean === true,
+    );
     try {
-      const call = await deps.client.search({ input, timeoutMs: Math.max(5_000, Math.min(deps.callTimeoutMs ?? DEFAULT_CALL_MS, left)), effort: 'low', onProgress: (p) => state.live('regulation', p) });
+      const call = await deps.client.search({
+        input,
+        timeoutMs: Math.max(5_000, Math.min(deps.callTimeoutMs ?? DEFAULT_CALL_MS, left)),
+        effort: 'low',
+        onProgress: (p) => state.live('regulation', p),
+      });
       const observed = new ObservedUrls(call.observedUrls);
       observed.add(job.items.flatMap((i) => (i.sources ?? []).map((s) => s.url)));
-      if (deps.verifyUrl) observed.add((await verifyCited(call.text, observed, job.host, deps.verifyUrl)).opened);
-      const result = normalizeSection(call.text, { allowed: ids, observed, now: at, host: job.host });
+      if (deps.verifyUrl)
+        observed.add((await verifyCited(call.text, observed, job.host, deps.verifyUrl)).opened);
+      const result = normalizeSection(call.text, {
+        allowed: ids,
+        observed,
+        now: at,
+        host: job.host,
+      });
       logRejected('regulation', result, 1);
-      const merged = result.items.map((extra) => mergeNotes(job.items.find((i) => i.elementId === extra.elementId), extra));
+      const merged = result.items.map((extra) =>
+        mergeNotes(
+          job.items.find((i) => i.elementId === extra.elementId),
+          extra,
+        ),
+      );
       if (merged.length) await land(merged);
     } catch (error) {
-      console.error(JSON.stringify({ level: 'warn', msg: 'research notes failed', name: error instanceof Error ? error.name : 'unknown' }));
+      console.error(
+        JSON.stringify({
+          level: 'warn',
+          msg: 'research notes failed',
+          name: error instanceof Error ? error.name : 'unknown',
+        }),
+      );
     }
   }
   const settled = settleSameDoc(job.items);
   if (settled.unread.length) {
-    for (const id of settled.unread) console.error(JSON.stringify({ level: 'warn', msg: 'research item rejected', section: 'regulation', elementId: id, rule: 'same_doc', attempt: 1 }));
+    for (const id of settled.unread)
+      console.error(
+        JSON.stringify({
+          level: 'warn',
+          msg: 'research item rejected',
+          section: 'regulation',
+          elementId: id,
+          rule: 'same_doc',
+          attempt: 1,
+        }),
+      );
     await land(settled.fixed);
-    job.failures.push({ group: 'regulation', message: settled.fixed[0].summary, elementIds: settled.unread });
+    job.failures.push({
+      group: 'regulation',
+      message: settled.fixed[0].summary,
+      elementIds: settled.unread,
+    });
   }
   const c6 = job.items.find((i) => i.elementId === 'C6');
-  if (c6 && c6.status !== 'missing' && !hasLatest(c6, quarter) && !c6.summary.includes(LATEST_NOTE(quarter.label))) {
-    console.error(JSON.stringify({ level: 'warn', msg: 'research item rejected', section: 'company', elementId: 'C6', rule: 'latest', attempt: 1 }));
+  if (
+    c6 &&
+    c6.status !== 'missing' &&
+    !hasLatest(c6, quarter) &&
+    !c6.summary.includes(LATEST_NOTE(quarter.label))
+  ) {
+    console.error(
+      JSON.stringify({
+        level: 'warn',
+        msg: 'research item rejected',
+        section: 'company',
+        elementId: 'C6',
+        rule: 'latest',
+        attempt: 1,
+      }),
+    );
     await land([{ ...c6, summary: `${c6.summary} ${LATEST_NOTE(quarter.label)}`.slice(0, 1200) }]);
   }
 }
 
-async function readSeed(deps: ResearchDeps, job: ResearchJob, step: StepFn): Promise<SiteSeed | null> {
+async function readSeed(
+  deps: ResearchDeps,
+  job: ResearchJob,
+  step: StepFn,
+): Promise<SiteSeed | null> {
   const url = job.request.url;
   if (!url || !deps.readSite) return null;
   await step({ label: 'Đang đọc website của công ty', section: 'site', phase: 'start' });
   try {
     const seed = await deps.readSite(url);
     if (seed) {
-      await step({ label: `Đã đọc website: ${seed.pagesRead.length} trang`, section: 'site', phase: 'done', count: seed.pagesRead.length });
+      await step({
+        label: `Đã đọc website: ${seed.pagesRead.length} trang`,
+        section: 'site',
+        phase: 'done',
+        count: seed.pagesRead.length,
+      });
       return seed;
     }
   } catch {
@@ -547,16 +777,25 @@ async function runSection(
   if (job.sectionsDone.includes(key)) return;
   const cacheKey = sectionCacheKey(key, state, now);
   // Lượt ngành không có nhãn ngành thì không dùng chung được: khóa theo tên miền.
-  const useKey = key === 'industry' && cacheKey === 'industry:chua ro' ? `industry:host:${job.host}` : cacheKey;
+  const useKey =
+    key === 'industry' && cacheKey === 'industry:chua ro' ? `industry:host:${job.host}` : cacheKey;
   const retrying = job.request.retry?.includes(key) ?? false;
-  const fresh = retrying || (job.request.refresh && key !== 'macro' && key !== 'industry') || (key === 'macro' && deps.tuning?.refreshMacro === true);
+  const fresh =
+    retrying ||
+    (job.request.refresh && key !== 'macro' && key !== 'industry') ||
+    (key === 'macro' && deps.tuning?.refreshMacro === true);
   if (useKey && !fresh) {
     const hit = await deps.store.getCache(useKey, WEEK_MS).catch(() => null);
     if (hit?.length) {
       if (key === 'macro' || key === 'industry' || key === 'company') job.cached[key] = true;
       await accept(state, key, hit, land);
       await step({
-        label: key === 'macro' ? 'Đã có số liệu vĩ mô tuần này, dùng lại' : key === 'industry' ? 'Đã có thông tin ngành tuần này, dùng lại' : `${SECTION_LABELS[key]} (đã có từ lần trước)`,
+        label:
+          key === 'macro'
+            ? 'Đã có số liệu vĩ mô tuần này, dùng lại'
+            : key === 'industry'
+              ? 'Đã có thông tin ngành tuần này, dùng lại'
+              : `${SECTION_LABELS[key]} (đã có từ lần trước)`,
         section: key,
         phase: 'done',
         count: hit.filter((i) => i.status !== 'missing').length,
@@ -581,22 +820,40 @@ async function runSection(
   const unread: aop.ElementId[] = [];
   const meta: CompanyMeta = {};
   results.forEach((result, at) => {
-    const skipId = (id: aop.ElementId): boolean => key === 'regulation' && ADDENDUM_ELEMENTS.includes(id);
+    const skipId = (id: aop.ElementId): boolean =>
+      key === 'regulation' && ADDENDUM_ELEMENTS.includes(id);
     if (!result) {
       const lost = slices[at].filter((id) => !skipId(id));
       unread.push(...lost);
-      for (const id of lost) console.error(JSON.stringify({ level: 'warn', msg: 'research item rejected', section: key, elementId: id, rule: 'call_failed', attempt: 0 }));
+      for (const id of lost)
+        console.error(
+          JSON.stringify({
+            level: 'warn',
+            msg: 'research item rejected',
+            section: key,
+            elementId: id,
+            rule: 'call_failed',
+            attempt: 0,
+          }),
+        );
       return;
     }
     if (key === 'company') Object.assign(meta, { ...parseCompanyMeta(result.extra), ...meta });
     // Mô hình nói đã đọc báo cáo tài chính mà nguồn không đối chiếu được: chưa đọc được để thử lại, không phải "công ty không công bố".
-    const unverified = result.rejected.filter((r) => r.rule === 'no_source' && STATEMENT_ELEMENTS.includes(r.elementId)).map((r) => r.elementId);
+    const unverified = result.rejected
+      .filter((r) => r.rule === 'no_source' && STATEMENT_ELEMENTS.includes(r.elementId))
+      .map((r) => r.elementId);
     unread.push(...[...result.invalid, ...unverified].filter((id) => !skipId(id)));
-    const hold = [...(key === 'regulation' ? ADDENDUM_ELEMENTS : []), ...result.invalid, ...unverified];
+    const hold = [
+      ...(key === 'regulation' ? ADDENDUM_ELEMENTS : []),
+      ...result.invalid,
+      ...unverified,
+    ];
     const kept = result.items.filter((i) => !unverified.includes(i.elementId));
     items.push(...(key === 'synthesis' ? result.items : fillMissing(kept, slices[at], hold)));
   });
-  if (Object.keys(meta).length) state.job.companyMeta = state.company = { ...state.company, ...meta };
+  if (Object.keys(meta).length)
+    state.job.companyMeta = state.company = { ...state.company, ...meta };
   if (unread.length) job.failures.push(failureFor(key, unread));
   if (results.every((r) => !r)) {
     await step({ label: SECTION_FAILED[key], section: key, phase: 'failed' });
@@ -604,35 +861,69 @@ async function runSection(
   }
   items.sort(elementOrder);
   const allOk = unread.length === 0 && !partial;
-  if (useKey && allOk && key !== 'synthesis') await deps.store.putCache(useKey, items).catch(() => undefined);
+  if (useKey && allOk && key !== 'synthesis')
+    await deps.store.putCache(useKey, items).catch(() => undefined);
   await accept(state, key, items, land);
-  await step({ label: doneLabel(key, items.filter((i) => i.status !== 'missing').length, unread.length), section: key, phase: 'done', count: items.filter((i) => i.status !== 'missing').length });
+  await step({
+    label: doneLabel(key, items.filter((i) => i.status !== 'missing').length, unread.length),
+    section: key,
+    phase: 'done',
+    count: items.filter((i) => i.status !== 'missing').length,
+  });
 }
 
 /**
  * Các lát của một nhóm chạy song song. Riêng nhóm tổng hợp, lát có D1 chạy trước: hướng đi (F4) phải phục vụ mục tiêu số 1,
  * nên lát chứa F4 nhận kết quả D1 (nếu đạt) vào dữ liệu đầu vào và vào bước kiểm.
  */
-async function runSlices(deps: ResearchDeps, state: RunState, key: SectionKey, now: Date, slices: readonly (readonly aop.ElementId[])[]): Promise<(NormalizedSection | null)[]> {
-  const lead = key === 'synthesis' ? slices.flatMap((ids, at) => (ids.includes('D1') ? [at] : [])) : [];
-  if (!lead.length || lead.length === slices.length) return Promise.all(slices.map((ids) => attempt(deps, state, key, now, ids)));
+async function runSlices(
+  deps: ResearchDeps,
+  state: RunState,
+  key: SectionKey,
+  now: Date,
+  slices: readonly (readonly aop.ElementId[])[],
+): Promise<(NormalizedSection | null)[]> {
+  const lead =
+    key === 'synthesis' ? slices.flatMap((ids, at) => (ids.includes('D1') ? [at] : [])) : [];
+  if (!lead.length || lead.length === slices.length)
+    return Promise.all(slices.map((ids) => attempt(deps, state, key, now, ids)));
   const results: (NormalizedSection | null)[] = slices.map(() => null);
-  await Promise.all(lead.map(async (at) => (results[at] = await attempt(deps, state, key, now, slices[at]))));
+  await Promise.all(
+    lead.map(async (at) => (results[at] = await attempt(deps, state, key, now, slices[at]))),
+  );
   const goals = lead.flatMap((at) => results[at]?.items ?? []);
-  await Promise.all(slices.map(async (ids, at) => (lead.includes(at) ? undefined : (results[at] = await attempt(deps, state, key, now, ids, undefined, goals)))));
+  await Promise.all(
+    slices.map(async (ids, at) =>
+      lead.includes(at)
+        ? undefined
+        : (results[at] = await attempt(deps, state, key, now, ids, undefined, goals)),
+    ),
+  );
   return results;
 }
 
-async function accept(state: RunState, key: SectionKey, shared: readonly aop.DossierItem[], land: (i: readonly aop.DossierItem[]) => Promise<void>): Promise<void> {
+async function accept(
+  state: RunState,
+  key: SectionKey,
+  shared: readonly aop.DossierItem[],
+  land: (i: readonly aop.DossierItem[]) => Promise<void>,
+): Promise<void> {
   // Lượt ngành dùng chung giữa các công ty; phần đối thủ được đối chiếu với công ty này trước khi vào hồ sơ.
   const items = key === 'industry' ? shared.map((i) => withoutSelf(i, selfOf(state))) : shared;
-  const direct = key === 'regulation' ? items.filter((i) => !ADDENDUM_ELEMENTS.includes(i.elementId)) : items;
-  if (key === 'regulation') for (const i of items) if (ADDENDUM_ELEMENTS.includes(i.elementId)) state.addenda.set(i.elementId, i);
+  const direct =
+    key === 'regulation' ? items.filter((i) => !ADDENDUM_ELEMENTS.includes(i.elementId)) : items;
+  if (key === 'regulation')
+    for (const i of items)
+      if (ADDENDUM_ELEMENTS.includes(i.elementId)) state.addenda.set(i.elementId, i);
   await land(direct);
   state.job.sectionsDone.push(key);
 }
 
-function fillMissing(items: aop.DossierItem[], ids: readonly aop.ElementId[], skip: readonly aop.ElementId[]): aop.DossierItem[] {
+function fillMissing(
+  items: aop.DossierItem[],
+  ids: readonly aop.ElementId[],
+  skip: readonly aop.ElementId[],
+): aop.DossierItem[] {
   const have = new Set(items.map((i) => i.elementId));
   const filler = ids
     .filter((id) => !have.has(id) && !skip.includes(id))
@@ -641,9 +932,13 @@ function fillMissing(items: aop.DossierItem[], ids: readonly aop.ElementId[], sk
 }
 
 function parseCompanyMeta(extra: Record<string, unknown>): CompanyMeta {
-  const c = extra.company && typeof extra.company === 'object' ? (extra.company as Record<string, unknown>) : null;
+  const c =
+    extra.company && typeof extra.company === 'object'
+      ? (extra.company as Record<string, unknown>)
+      : null;
   if (!c) return {};
-  const str = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined);
+  const str = (v: unknown, max: number) =>
+    typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined;
   const archetype = aop.Archetype.safeParse(c.archetype);
   const tickerRaw = str(c.ticker, 12)?.toUpperCase();
   const ticker = tickerRaw && /^[A-Z0-9]{2,10}$/.test(tickerRaw) ? tickerRaw : undefined;
@@ -663,7 +958,10 @@ const LISTED_TEXT = /niem yet|ma chung khoan|\b(hose|hnx|upcom)\b/;
 const NOT_LISTED_TEXT = /(chua|khong|phi) (duoc )?niem yet|chua len san/;
 
 /** Công ty (hay tập đoàn mẹ) niêm yết: theo lượt tìm công ty, hoặc theo dòng C2 khi lượt đó không nêu rõ. */
-export function isListedCompany(company: CompanyMeta | undefined, items: readonly aop.DossierItem[]): boolean {
+export function isListedCompany(
+  company: CompanyMeta | undefined,
+  items: readonly aop.DossierItem[],
+): boolean {
   if (company?.listed === true || company?.ticker) return true;
   const c2 = items.find((i) => i.elementId === 'C2');
   if (!c2 || c2.status === 'missing') return false;
@@ -691,7 +989,9 @@ async function attempt(
   let input: string;
   let digest = '';
   // Mục đã chạy ở bước trước của cùng nhóm (D1 cho F4) cùng các mục đã vào hồ sơ.
-  const known = lead.length ? [...job.items.filter((i) => !lead.some((l) => l.elementId === i.elementId)), ...lead] : job.items;
+  const known = lead.length
+    ? [...job.items.filter((i) => !lead.some((l) => l.elementId === i.elementId)), ...lead]
+    : job.items;
   const owner = job.request.ownerAnswers ?? [];
   const ownerText = owner.map((a) => a.answer).join(' ');
   switch (key) {
@@ -699,20 +999,47 @@ async function attempt(
       input = macroPrompt(now, ids, lean);
       break;
     case 'industry':
-      input = industryPrompt(now, industryLabel || 'ngành của công ty có tên miền ' + job.host, archetype, ids, lean, rival);
+      input = industryPrompt(
+        now,
+        industryLabel || 'ngành của công ty có tên miền ' + job.host,
+        archetype,
+        ids,
+        lean,
+        rival,
+      );
       break;
     case 'company':
-      input = companyPrompt(now, job.host, seed, job.request.text, ids, lean, listingHint(state.company ?? job.companyMeta, seed, job.request.text));
+      input = companyPrompt(
+        now,
+        job.host,
+        seed,
+        job.request.text,
+        ids,
+        lean,
+        listingHint(state.company ?? job.companyMeta, seed, job.request.text),
+      );
       break;
     case 'regulation':
-      input = regulationPrompt(now, job.host, seed, industryLabel, ids, lean, listingHint(state.company ?? job.companyMeta, seed, job.request.text));
+      input = regulationPrompt(
+        now,
+        job.host,
+        seed,
+        industryLabel,
+        ids,
+        lean,
+        listingHint(state.company ?? job.companyMeta, seed, job.request.text),
+      );
       break;
     default:
-      digest = [digestItems(known), scopeMismatch(known), ownerDigest(owner)].filter(Boolean).join('\n\n');
+      digest = [digestItems(known), scopeMismatch(known), ownerDigest(owner)]
+        .filter(Boolean)
+        .join('\n\n');
       input = synthesisPrompt(now, job.host, seed, digest, lean, ids);
   }
   const synthesis = key === 'synthesis';
-  const callMs = synthesis ? (deps.synthesisTimeoutMs ?? DEFAULT_SYNTHESIS_MS) : (deps.callTimeoutMs ?? DEFAULT_CALL_MS);
+  const callMs = synthesis
+    ? (deps.synthesisTimeoutMs ?? DEFAULT_SYNTHESIS_MS)
+    : (deps.callTimeoutMs ?? DEFAULT_CALL_MS);
   // Lượt tổng hợp mà F1 hay F4 bị loại: giữ kết quả lần đầu để ghép với lần thử lại, và nếu lần hai hỏng thì vẫn còn phần đã đạt.
   let first: NormalizedSection | null = null;
   let askIds = ids;
@@ -733,10 +1060,22 @@ async function attempt(
     minMs: MIN_RETRY_MS,
     onProgress: (progress: ResearchProgress) => state.live(key, progress),
   };
-  const out = (r: NormalizedSection | null): NormalizedSection | null => (lostF4 && r && !r.invalid.includes('F4') ? { ...r, invalid: [...r.invalid, 'F4'] } : r);
+  const out = (r: NormalizedSection | null): NormalizedSection | null =>
+    lostF4 && r && !r.invalid.includes('F4') ? { ...r, invalid: [...r.invalid, 'F4'] } : r;
   if (split) {
     reviews = await reviewKinds(kindsRun);
-    if (reviews) input = synthesisPrompt(now, job.host, seed, digest, lean, ids, '', 'options', kindReviewText(reviews));
+    if (reviews)
+      input = synthesisPrompt(
+        now,
+        job.host,
+        seed,
+        digest,
+        lean,
+        ids,
+        '',
+        'options',
+        kindReviewText(reviews),
+      );
     else {
       lostF4 = true;
       askIds = ids.filter((id) => id !== 'F4');
@@ -759,7 +1098,16 @@ async function attempt(
       if (deps.verifyUrl) {
         const { opened, probed } = await verifyCited(call.text, observed, job.host, deps.verifyUrl);
         observed.add(opened);
-        if (probed) console.error(JSON.stringify({ level: 'info', msg: 'research sources probed', section: key, probed, opened: opened.length }));
+        if (probed)
+          console.error(
+            JSON.stringify({
+              level: 'info',
+              msg: 'research sources probed',
+              section: key,
+              probed,
+              opened: opened.length,
+            }),
+          );
       }
       const result = normalizeSection(call.text, {
         allowed: askIds,
@@ -771,14 +1119,20 @@ async function attempt(
       if (synthesis) {
         // Dòng xét loại là của lượt một; lượt phương án chỉ viết phương án.
         const f4 = result.items.findIndex((i) => i.elementId === 'F4' && i.status !== 'missing');
-        if (reviews && f4 >= 0) result.items[f4] = { ...result.items[f4], kindsConsidered: reviews };
+        if (reviews && f4 >= 0)
+          result.items[f4] = { ...result.items[f4], kindsConsidered: reviews };
         groundSynthesis(result, digest, known, ownerText);
         noteAbsent(result, askIds);
       }
       logRejected(key, result, tryNo + 1);
-      if (result.stats.accepted === 0 && !first) throw new CeoAiError('CEO_AI_INVALID', 'no usable item');
+      if (result.stats.accepted === 0 && !first)
+        throw new CeoAiError('CEO_AI_INVALID', 'no usable item');
       const merged: NormalizedSection = first ? mergeRetry(first, result, askIds) : result;
-      const bad = synthesis ? retryIdsOf(merged, ids) : key === 'macro' ? lateIdsOf(merged, ids) : [];
+      const bad = synthesis
+        ? retryIdsOf(merged, ids)
+        : key === 'macro'
+          ? lateIdsOf(merged, ids)
+          : [];
       if (!bad.length || tryNo > 0) return out(synthesis ? settleRetry(merged) : merged);
       // Bị loại vì quy tắc, không phải vì lỗi mạng: hỏi lại một lần, nêu rõ quy tắc nào hỏng.
       first = merged;
@@ -794,18 +1148,48 @@ ${rejectionNote(why)}`;
       if (again) {
         // Số lợi ích hỏng ở dòng xét loại thì hỏi lại lượt xét loại trước, rồi viết lại phương án theo các loại mới.
         const kindsWhy = why.filter((r) => r.elementId === 'F4' && KIND_RULES.includes(r.rule));
-        if (kindsWhy.length) reviews = (await reviewKinds(kindsRun, rejectionNote(kindsWhy))) ?? reviews;
+        if (kindsWhy.length)
+          reviews = (await reviewKinds(kindsRun, rejectionNote(kindsWhy))) ?? reviews;
       }
-      const optionsWhy = again ? why.filter((r) => r.elementId !== 'F4' || !KIND_RULES.includes(r.rule)) : why;
-      input = synthesisPrompt(now, job.host, seed, digest, lean, bad, optionsWhy.length ? rejectionNote(optionsWhy) : '', again ? 'options' : 'all', reviews ? kindReviewText(reviews) : '');
+      const optionsWhy = again
+        ? why.filter((r) => r.elementId !== 'F4' || !KIND_RULES.includes(r.rule))
+        : why;
+      input = synthesisPrompt(
+        now,
+        job.host,
+        seed,
+        digest,
+        lean,
+        bad,
+        optionsWhy.length ? rejectionNote(optionsWhy) : '',
+        again ? 'options' : 'all',
+        reviews ? kindReviewText(reviews) : '',
+      );
     } catch (error) {
       if (!(error instanceof Error)) return out(first ? settleRetry(first) : null);
       if (isQuota(error) || /http (400|401|402|403|404)/.test(error.message)) {
         // Lỗi khóa, hạn mức hay yêu cầu sai: thử lại lần hai cũng cho kết quả đó.
-        console.error(JSON.stringify({ level: 'warn', msg: 'research section refused', section: key, detail: error.message.slice(0, 80) }));
+        console.error(
+          JSON.stringify({
+            level: 'warn',
+            msg: 'research section refused',
+            section: key,
+            detail: error.message.slice(0, 80),
+          }),
+        );
         return out(first ? settleRetry(first) : null);
       }
-      console.error(JSON.stringify({ level: 'warn', msg: 'research section failed', section: key, attempt: tryNo + 1, name: error.name, code: (error as CeoAiError).code, detail: error instanceof CeoAiError ? error.message.slice(0, 80) : undefined }));
+      console.error(
+        JSON.stringify({
+          level: 'warn',
+          msg: 'research section failed',
+          section: key,
+          attempt: tryNo + 1,
+          name: error.name,
+          code: (error as CeoAiError).code,
+          detail: error instanceof CeoAiError ? error.message.slice(0, 80) : undefined,
+        }),
+      );
       if (first) return out(settleRetry(first));
     }
   }
@@ -820,12 +1204,17 @@ function noteAbsent(result: NormalizedSection, asked: readonly aop.ElementId[]):
   for (const id of asked) {
     if (!RETRY_ON_REJECT.includes(id)) continue;
     const there = result.items.some((i) => i.elementId === id);
-    if (!there && !result.invalid.includes(id) && !result.rejected.some((r) => r.elementId === id)) result.rejected.push({ elementId: id, rule: 'absent' });
+    if (!there && !result.invalid.includes(id) && !result.rejected.some((r) => r.elementId === id))
+      result.rejected.push({ elementId: id, rule: 'absent' });
   }
 }
 
 /** Chỉ ghi nhật ký, không loại mục: F4 còn một hướng dùng được thì giữ, không tốn thêm một lượt gọi. */
-const SOFT_RULES: readonly RejectRule[] = ['too_few_directions', 'kinds_skipped', 'ok_on_first_step'];
+const SOFT_RULES: readonly RejectRule[] = [
+  'too_few_directions',
+  'kinds_skipped',
+  'ok_on_first_step',
+];
 const hard = (r: Rejection): boolean => !SOFT_RULES.includes(r.rule);
 
 /** Dòng vĩ mô mà kỳ mới nhất cũ hơn nhịp của chuỗi (`latest`): hỏi lại một lần để lấy kỳ mới hơn. */
@@ -835,18 +1224,25 @@ function lateIdsOf(result: NormalizedSection, ids: readonly aop.ElementId[]): ao
 
 /** F1 hay F4 của lượt này bị loại vì một quy tắc cứng. */
 function retryIdsOf(result: NormalizedSection, ids: readonly aop.ElementId[]): aop.ElementId[] {
-  return RETRY_ON_REJECT.filter((id) => ids.includes(id) && result.rejected.some((r) => r.elementId === id && hard(r)));
+  return RETRY_ON_REJECT.filter(
+    (id) => ids.includes(id) && result.rejected.some((r) => r.elementId === id && hard(r)),
+  );
 }
 
 /** Ghép lần thử lại vào lần đầu: với mỗi mục hỏi lại, lấy bản lần hai nếu dùng được và không kém bản lần đầu. */
-function mergeRetry(first: NormalizedSection, second: NormalizedSection, asked: readonly aop.ElementId[]): NormalizedSection {
+function mergeRetry(
+  first: NormalizedSection,
+  second: NormalizedSection,
+  asked: readonly aop.ElementId[],
+): NormalizedSection {
   const items = first.items.filter((i) => !asked.includes(i.elementId));
   const invalid = first.invalid.filter((id) => !asked.includes(id));
   const rejected = first.rejected.filter((r) => !asked.includes(r.elementId));
   for (const id of asked) {
     const before = first.items.find((i) => i.elementId === id);
     const after = second.items.find((i) => i.elementId === id);
-    const usable = (i: aop.DossierItem | undefined): i is aop.DossierItem => !!i && i.status !== 'missing';
+    const usable = (i: aop.DossierItem | undefined): i is aop.DossierItem =>
+      !!i && i.status !== 'missing';
     const afterClean = !second.rejected.some((r) => r.elementId === id && hard(r));
     const pickAfter = usable(after) && (!usable(before) || afterClean);
     const chosen = pickAfter ? after : usable(before) ? before : (after ?? before);
@@ -854,10 +1250,17 @@ function mergeRetry(first: NormalizedSection, second: NormalizedSection, asked: 
     const why = second.rejected.filter((r) => r.elementId === id);
     if (pickAfter) rejected.push(...why.filter((r) => !hard(r)));
     else rejected.push(...(why.length ? why : first.rejected.filter((r) => r.elementId === id)));
-    if (!usable(chosen) && (second.invalid.includes(id) || first.invalid.includes(id) || !chosen)) invalid.push(id);
+    if (!usable(chosen) && (second.invalid.includes(id) || first.invalid.includes(id) || !chosen))
+      invalid.push(id);
   }
   items.sort(elementOrder);
-  return { ...first, items, invalid: [...new Set(invalid)], rejected, stats: { ...first.stats, accepted: items.length } };
+  return {
+    ...first,
+    items,
+    invalid: [...new Set(invalid)],
+    rejected,
+    stats: { ...first.stats, accepted: items.length },
+  };
 }
 
 /**
@@ -880,7 +1283,17 @@ function settleRetry(result: NormalizedSection): NormalizedSection {
 
 /** Một dòng nhật ký cho mỗi mục bị loại: mã mục, quy tắc, lần thử; không có chữ hay số của mục. */
 function logRejected(section: SectionKey, result: NormalizedSection, attempt: number): void {
-  for (const r of result.rejected) console.error(JSON.stringify({ level: 'warn', msg: 'research item rejected', section, elementId: r.elementId, rule: r.rule, attempt }));
+  for (const r of result.rejected)
+    console.error(
+      JSON.stringify({
+        level: 'warn',
+        msg: 'research item rejected',
+        section,
+        elementId: r.elementId,
+        rule: r.rule,
+        attempt,
+      }),
+    );
 }
 
 async function finishError(
@@ -898,10 +1311,20 @@ async function finishError(
   } else job.errorMessage = ALL_FAILED;
   job.dossier = assemble(job, state, (deps.now ?? (() => new Date()))());
   await commit();
-  emit({ type: 'error', message: job.errorMessage, ...(job.errorCode ? { code: job.errorCode } : {}) });
+  emit({
+    type: 'error',
+    message: job.errorMessage,
+    ...(job.errorCode ? { code: job.errorCode } : {}),
+  });
 }
 
-async function finishDone(job: ResearchJob, state: RunState, emit: ResearchEmit, commit: () => Promise<void>, now: Date): Promise<void> {
+async function finishDone(
+  job: ResearchJob,
+  state: RunState,
+  emit: ResearchEmit,
+  commit: () => Promise<void>,
+  now: Date,
+): Promise<void> {
   job.dossier = assemble(job, state, now);
   job.status = 'done';
   await commit();
@@ -916,7 +1339,8 @@ function unreadIds(failures: readonly aop.DossierFailure[]): Set<aop.ElementId> 
   const out = new Set<aop.ElementId>();
   for (const f of failures) {
     if (f.elementIds) f.elementIds.forEach((id) => out.add(id));
-    else if (f.group in SECTION_SLICES) groupIds(f.group as SectionKey).forEach((id) => out.add(id));
+    else if (f.group in SECTION_SLICES)
+      groupIds(f.group as SectionKey).forEach((id) => out.add(id));
   }
   return out;
 }
@@ -935,7 +1359,11 @@ function unreadReasons(failures: readonly aop.DossierFailure[]): Map<aop.Element
  * Ráp hồ sơ từ các dòng đã có: luôn đủ 87 yếu tố. Yếu tố chưa đọc được (lượt của nhóm lỗi) và chưa có giá trị cũ thì ghi `missing`
  * kèm lý do để màn hình nói "bấm chạy lại phần này"; dòng lỗi vẫn ghi nhóm và các yếu tố đó. Yếu tố đã tìm mà không thấy cũng ghi `missing`.
  */
-export function assemble(job: ResearchJob, state: Pick<RunState, 'seed' | 'company'>, now: Date): aop.Dossier {
+export function assemble(
+  job: ResearchJob,
+  state: Pick<RunState, 'seed' | 'company'>,
+  now: Date,
+): aop.Dossier {
   const have = new Map(job.items.map((i) => [i.elementId, i]));
   const unread = unreadIds(job.failures);
   const reasons = unreadReasons(job.failures);
@@ -944,11 +1372,21 @@ export function assemble(job: ResearchJob, state: Pick<RunState, 'seed' | 'compa
     const hit = have.get(id);
     const publicFigure = listed && PUBLIC_FIGURES.includes(id);
     if (hit) {
-      if (publicFigure && hit.status === 'missing' && !hit.summary.includes(LISTED_LOOKED)) return [{ ...hit, summary: `${hit.summary} ${LISTED_LOOKED}`.slice(0, 1200) }];
+      if (publicFigure && hit.status === 'missing' && !hit.summary.includes(LISTED_LOOKED))
+        return [{ ...hit, summary: `${hit.summary} ${LISTED_LOOKED}`.slice(0, 1200) }];
       return [hit];
     }
-    if (unread.has(id)) return [{ elementId: id, status: 'missing', summary: (reasons.get(id) ?? NOTHING_FOUND).slice(0, 1200) }];
-    return [{ elementId: id, status: 'missing', summary: publicFigure ? LISTED_LOOKED : NOTHING_FOUND }];
+    if (unread.has(id))
+      return [
+        {
+          elementId: id,
+          status: 'missing',
+          summary: (reasons.get(id) ?? NOTHING_FOUND).slice(0, 1200),
+        },
+      ];
+    return [
+      { elementId: id, status: 'missing', summary: publicFigure ? LISTED_LOOKED : NOTHING_FOUND },
+    ];
   });
   const skip = new Set(unread);
   if (listed || unread.has('C2')) for (const id of PUBLIC_FIGURES) skip.add(id);
@@ -972,34 +1410,60 @@ export function assemble(job: ResearchJob, state: Pick<RunState, 'seed' | 'compa
 }
 
 /** Việc trước làm nền cho `retry`: theo `jobId`, hoặc việc đã kết thúc gần nhất của công ty và tên miền này. */
-async function retryBase(deps: ResearchDeps, scope: ResearchScope, request: aop.ResearchRequest): Promise<ResearchJob | null> {
-  const wanted = request.jobId ? await deps.store.getJob(scope, request.jobId).catch(() => null) : null;
+async function retryBase(
+  deps: ResearchDeps,
+  scope: ResearchScope,
+  request: aop.ResearchRequest,
+): Promise<ResearchJob | null> {
+  const wanted = request.jobId
+    ? await deps.store.getJob(scope, request.jobId).catch(() => null)
+    : null;
   if (request.jobId) return wanted && wanted.status !== 'running' ? wanted : null;
   const host = requestHost(request);
   return host ? deps.store.findLatestJob(scope, host).catch(() => null) : null;
 }
 
 /** Việc làm lại: giữ nguyên dòng, hạt giống và lỗi của các nhóm không làm lại; chỉ các nhóm được nêu còn phải chạy. */
-function inheritFrom(job: ResearchJob, base: ResearchJob, retry: readonly aop.ResearchRetryGroup[]): void {
+function inheritFrom(
+  job: ResearchJob,
+  base: ResearchJob,
+  retry: readonly aop.ResearchRetryGroup[],
+): void {
   job.seed = base.seed;
   job.companyMeta = base.companyMeta;
   job.items = structuredClone(base.items);
-  job.failures = base.failures.filter((f) => f.group !== 'site' && !retry.includes(f.group as aop.ResearchRetryGroup));
-  job.cached = Object.fromEntries(Object.entries(base.cached).filter(([k]) => !retry.includes(k as aop.ResearchRetryGroup)));
+  job.failures = base.failures.filter(
+    (f) => f.group !== 'site' && !retry.includes(f.group as aop.ResearchRetryGroup),
+  );
+  job.cached = Object.fromEntries(
+    Object.entries(base.cached).filter(([k]) => !retry.includes(k as aop.ResearchRetryGroup)),
+  );
   job.sectionsDone = aop.RESEARCH_RETRY_GROUPS.filter((k) => !retry.includes(k));
 }
 
 /** Chạy một yêu cầu mới từ đầu; nếu cùng công ty đang có việc cùng tên miền còn chạy thì nối vào đó. */
-export async function startResearch(deps: ResearchDeps, scope: ResearchScope, request: aop.ResearchRequest, emit: ResearchEmit): Promise<'started' | 'attached' | 'invalid'> {
-  const retry = request.retry?.length ? request.retry : undefined;
-  const base = retry ? await retryBase(deps, scope, request) : null;
+export async function startResearch(
+  deps: ResearchDeps,
+  scope: ResearchScope,
+  request: aop.ResearchRequest,
+  emit: ResearchEmit,
+): Promise<'started' | 'attached' | 'invalid'> {
+  const { request: maskedRequest, masker } = aop.pseudonymizeResearchRequest(request);
+  aop.logScrub('ceo_research', masker);
+  const retry = maskedRequest.retry?.length ? maskedRequest.retry : undefined;
+  const base = retry ? await retryBase(deps, scope, maskedRequest) : null;
   // Chỉ có `jobId` và `retry`: địa chỉ lấy từ việc trước.
-  const effective: aop.ResearchRequest = base && !request.url && !request.text ? { ...request, url: base.request.url, text: base.request.text } : request;
+  const effective: aop.ResearchRequest =
+    base && !maskedRequest.url && !maskedRequest.text
+      ? { ...maskedRequest, url: base.request.url, text: base.request.text }
+      : maskedRequest;
   const created = createJob(deps, scope, effective);
   if (!created.ok) return 'invalid';
   if (retry && base && base.host === created.job.host) inheritFrom(created.job, base, retry);
   const now = (deps.now ?? (() => new Date()))().getTime();
-  const active = request.refresh ? null : await deps.store.findActiveJob(scope, created.job.host, now).catch(() => null);
+  const active = maskedRequest.refresh
+    ? null
+    : await deps.store.findActiveJob(scope, created.job.host, now).catch(() => null);
   if (active) {
     emit({ type: 'job', jobId: active.id });
     await attachResearch(deps, scope, active.id, emit, () => false);
@@ -1029,8 +1493,10 @@ export async function attachResearch(
   let sentSteps = 0;
   let sentItems = 0;
   const flush = (j: ResearchJob): void => {
-    for (; sentSteps < j.steps.length; sentSteps++) emit({ type: 'step', ...(j.stepEvents?.[sentSteps] ?? {}), label: j.steps[sentSteps] });
-    for (; sentItems < j.items.length; sentItems++) emit({ type: 'item', item: j.items[sentItems] });
+    for (; sentSteps < j.steps.length; sentSteps++)
+      emit({ type: 'step', ...(j.stepEvents?.[sentSteps] ?? {}), label: j.steps[sentSteps] });
+    for (; sentItems < j.items.length; sentItems++)
+      emit({ type: 'item', item: j.items[sentItems] });
   };
   for (;;) {
     flush(job);
@@ -1039,7 +1505,11 @@ export async function attachResearch(
       return 'ok';
     }
     if (job.status === 'error') {
-      emit({ type: 'error', message: job.errorMessage ?? ALL_FAILED, ...(job.errorCode ? { code: job.errorCode } : {}) });
+      emit({
+        type: 'error',
+        message: job.errorMessage ?? ALL_FAILED,
+        ...(job.errorCode ? { code: job.errorCode } : {}),
+      });
       return 'ok';
     }
     if (isClosed()) return 'ok';
