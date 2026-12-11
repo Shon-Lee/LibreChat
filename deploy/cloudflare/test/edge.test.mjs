@@ -1,6 +1,10 @@
 // Run against a live worker: BASE_URL=http://localhost:8799 node --test test/
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { writeFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const BASE = process.env.BASE_URL || 'http://localhost:8799';
 let token = '';
@@ -532,4 +536,53 @@ test('quota: website ingest still reads the page by rules and says the AI is pau
   assert.equal(data.ai.code, QUOTA_CODE);
   assert.ok(data.ai.notice.includes(QUOTA_REASON));
   assert.ok(data.profile.name);
+});
+
+// After an account refusal the fallback model still runs; its unusable answer must not turn into the "too slow" note.
+test('quota: an account refusal followed by the fallback gives CEO_AI_QUOTA on website ingest, with nothing guessed from the industry', SLOW, async () => {
+  if (!(await aiPaused())) return;
+  const { data } = await call('POST', `/api/ceo/companies/${companyId}/aop/ingest`, { kind: 'website', url: 'https://www.pnj.com.vn' });
+  assert.equal(data.ai.code, QUOTA_CODE);
+  assert.ok(data.ai.notice.startsWith('Dịch vụ AI đang tạm dừng'), data.ai.notice);
+  assert.ok(!/chưa trả lời kịp/.test(data.ai.notice), data.ai.notice);
+  for (const key of ['revenue', 'staff', 'cash', 'fixedCost', 'wc']) {
+    assert.ok(data.facts[key]?.value == null, `${key} is asked, not filled: ${JSON.stringify(data.facts[key])}`);
+  }
+});
+
+// A cached reading made before the size signs (no readingVersion) is read again. D1 is seeded through wrangler, so this runs
+// only against a local dev server: EDGE_LOCAL_D1=<wrangler config path> node --test ...
+const seedReading = (rows) => {
+  const dir = mkdtempSync(join(tmpdir(), 'edge-cache-'));
+  const file = join(dir, 'seed.sql');
+  writeFileSync(file, rows.map(([host, payload]) => `INSERT OR REPLACE INTO site_cache (host, payload, fetched_at) VALUES ('${host}', '${JSON.stringify(payload).replace(/'/g, "''")}', ${Date.now()});`).join(' '));
+  try {
+    execFileSync('wrangler', ['d1', 'execute', 'ceo-os-db', '--local', '--config', process.env.EDGE_LOCAL_D1, '--file', file], { shell: true, stdio: 'ignore' });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
+test('a cached website reading without readingVersion is read again; a current one is served from the cache', { ...SLOW, skip: !process.env.EDGE_LOCAL_D1 }, async () => {
+  const reading = {
+    profile: { archetype: 'trade_retail', sourceInput: '', isSimulatedWebsite: false, unreachableUrl: false, name: 'Cache Probe', industry: 'Bán lẻ', products: 'x', channels: 'x', customers: 'x', location: 'x', unitName: 'đơn hàng', wcLabel: 'Tồn kho' },
+    facts: {},
+    strippedCategories: [],
+    ai: { model: 'seeded', evidence: [], pagesRead: [] },
+  };
+  seedReading([
+    ['cache-current.invalid', { ...reading, readingVersion: 2 }],
+    ['cache-old.invalid', reading],
+  ]);
+  for (let i = 0; i < 30; i++) {
+    if (await fetch(`${BASE}/health`).then((r) => r.ok, () => false)) break;
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  const read = (host) => call('POST', `/api/ceo/companies/${companyId}/aop/ingest`, { kind: 'website', url: `https://${host}` });
+  const current = await read('cache-current.invalid');
+  assert.equal(current.data.ai?.cached, true, JSON.stringify(current.data).slice(0, 300));
+  assert.equal(current.data.profile.name, 'Cache Probe');
+  const old = await read('cache-old.invalid');
+  assert.notEqual(old.data.ai?.cached, true, 'an unversioned reading must not be served');
+  assert.notEqual(old.data.profile?.name, 'Cache Probe');
 });
