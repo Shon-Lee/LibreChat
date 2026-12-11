@@ -527,4 +527,152 @@ describe('CEO OS An Thái 9-class outbound PII pseudonymizer (pii.ts)', () => {
     expect(cut.length).toBeLessThanOrEqual(120);
     expect(cut.endsWith(PROVIDER_TRUNCATION_MARKER)).toBe(true);
   });
+
+  it('Round 5 MJ-1, mn-1..mn-4 & mn-6: protects 37-word place/compound/brand neighbours during last-word sweep, fixes bác sĩ / Contact Information / English brand nouns / Hoàng Anh Gia Lai, and scales O(|text|) on 3,000-name directories', () => {
+    // MJ-1 targeted pairs: places & compounds stay whole while bare person references still mask
+    {
+      const mNam = createPiiMasker();
+      mNam.mask('Nguyễn Văn Nam gọi 0912345678');
+      expect(mNam.mask('Việt Nam xuất khẩu')).toBe('Việt Nam xuất khẩu');
+      expect(mNam.mask('Đông Nam Á')).toBe('Đông Nam Á');
+      expect(mNam.mask('Hà Nam')).toBe('Hà Nam');
+      expect(mNam.mask('Nam phụ trách kho')).toBe('[KH_2] phụ trách kho');
+      expect(mNam.mask('Nguyễn Văn Nam ký')).toBe('[KH_1] ký');
+    }
+    {
+      const mHai = createPiiMasker();
+      mHai.mask('Nguyễn Văn Hải phụ trách');
+      expect(mHai.mask('Hải quan và Hải sản')).toBe('Hải quan và Hải sản');
+      expect(mHai.mask('Hải ký')).toBe('[KH_2] ký');
+    }
+    {
+      const mHoa = createPiiMasker();
+      mHoa.mask('Lê Thị Hoa duyệt');
+      expect(mHoa.mask('Hoa Sen Group và Hoa hồng')).toBe('Hoa Sen Group và Hoa hồng');
+      expect(mHoa.mask('Hoa gửi báo giá')).toBe('[KH_2] gửi báo giá');
+    }
+    {
+      const mLoi = createPiiMasker();
+      mLoi.mask('Trần Văn Lợi kiểm kho');
+      expect(mLoi.mask('Lợi nhuận tăng')).toBe('Lợi nhuận tăng');
+      expect(mLoi.mask('Lợi duyệt')).toBe('[KH_2] duyệt');
+    }
+    {
+      const mBinh = createPiiMasker();
+      mBinh.mask('Nguyễn Văn Bình báo cáo');
+      expect(mBinh.mask('Bình quân mỗi tháng')).toBe('Bình quân mỗi tháng');
+      expect(mBinh.mask('Bình chốt đơn')).toBe('[KH_2] chốt đơn');
+    }
+
+    // MJ-1: Reviewer's full 37-word sweep probe (0 changed place/compound outputs)
+    const sweepPairs: Record<string, string[]> = {
+      Nam: ['Việt Nam xuất khẩu', 'Nam Định', 'Hà Nam', 'Nam Á'],
+      Hà: ['Hà Nội', 'Hà Tĩnh', 'Hà Nam'],
+      Hải: ['Hải Phòng', 'Hải sản', 'Hải quan'],
+      Dương: ['Bình Dương', 'Dương Quang'],
+      Long: ['Long An', 'Hạ Long', 'Long Thành'],
+      Thái: ['Thái Lan', 'Thái Nguyên', 'Thái Bình'],
+      Đức: ['Đức xuất khẩu', 'Đức Giang'],
+      Mỹ: ['Mỹ phẩm', 'Hoa Kỳ (Mỹ)', 'Mỹ Tho'],
+      Hưng: ['Hưng Yên', 'Hưng Thịnh'],
+      Lâm: ['Lâm Đồng', 'Lâm sản'],
+      Việt: ['Việt Nam', 'Việt Đức'],
+      Phong: ['Phong cách', 'Phong Điền'],
+      Sơn: ['Sơn La', 'Sơn Hà'],
+      Lợi: ['Lợi nhuận', 'Lợi ích', 'Lợi thế'],
+      Hoa: ['Hoa hồng', 'Hoa Kỳ', 'Hoa Sen'],
+      Lộc: ['Lộc Ninh'],
+      Tín: ['Tín dụng', 'Tín hiệu'],
+      Nghĩa: ['Nghĩa vụ'],
+      Quang: ['Quang Trung'],
+      Bình: ['Bình Dương', 'Bình Thuận', 'Bình quân'],
+      Thắng: ['Thắng lợi'],
+      Hạnh: ['Hạnh phúc'],
+      Phúc: ['Phúc lợi'],
+      Tâm: ['Tâm lý'],
+      Thành: ['Thành phố', 'Thành Công'],
+      Trung: ['Trung Quốc', 'Trung tâm', 'Trung bình'],
+      Nhật: ['Nhật Bản', 'Nhật ký'],
+      Hòa: ['Hòa Bình', 'Hòa vốn', 'Hòa Phát'],
+      Đông: ['Đông Nam Á', 'Đông Anh'],
+      Tây: ['Tây Ninh', 'Tây Nguyên'],
+      Bắc: ['Bắc Ninh', 'Bắc Giang'],
+      Xuân: ['Xuân Thủy'],
+      Thu: ['Thu nhập', 'Thu hồi'],
+      Cường: ['Cường độ'],
+      Thịnh: ['Thịnh vượng'],
+      Phát: ['Phát triển', 'Phát hành'],
+      Tài: ['Tài chính', 'Tài sản'],
+    };
+    expect(Object.keys(sweepPairs)).toHaveLength(37);
+    const changed: string[] = [];
+    for (const [lastWord, samples] of Object.entries(sweepPairs)) {
+      const m = createPiiMasker({ names: [`Nguyễn Văn ${lastWord}`], companyNames: [] });
+      for (const sample of samples) {
+        const out = m.mask(`${sample}.`);
+        if (out !== `${sample}.`) {
+          changed.push(`${lastWord}: ${sample} => ${out}`);
+        }
+      }
+    }
+    expect(changed).toEqual([]);
+
+    // mn-1: "bác sĩ", "bác tài", "chú trọng", "anh hùng dân tộc" stay untouched; "bác sĩ Hùng" masks Hùng
+    for (const phrase of ['bác sĩ', 'bác tài', 'chú trọng', 'anh hùng dân tộc']) {
+      expect(createPiiMasker().mask(phrase)).toBe(phrase);
+    }
+    const docMasker = createPiiMasker();
+    expect(docMasker.mask('bác sĩ Hùng khám ca sáng')).toBe('bác sĩ [KH_1] khám ca sáng');
+    expect(docMasker.restore('bác sĩ [KH_1] khám ca sáng')).toBe('bác sĩ Hùng khám ca sáng');
+
+    // mn-2: English common nouns after cue words stay untouched; Contact Sarah still masks
+    for (const cueNoun of [
+      'Contact Information',
+      'Contact Details',
+      'Contact Us',
+      'Contact Sales',
+      'Contact Support',
+      'Contact Team',
+      'Contact Center',
+      'Contact Person',
+      'Contact Form',
+      'Contact Page',
+      'Contact Number',
+      'Contact Email',
+      'Contact Address',
+    ]) {
+      expect(createPiiMasker().mask(cueNoun)).toBe(cueNoun);
+    }
+    expect(createPiiMasker().mask('Contact Sarah')).toBe('Contact [KH_1]');
+
+    // mn-3: English brand names followed by brand nouns stay searchable; John Smith still masks
+    for (const brand of [
+      'Mary Kay cosmetics',
+      'Louis Vuitton bag',
+      'Jack Daniels whisky',
+      'Bill Gates Foundation',
+      'Mark Anthony Brands',
+      'Jordan Valley Co',
+      'Martin Guitar',
+    ]) {
+      expect(createPiiMasker().mask(brand)).toBe(brand);
+    }
+    expect(createPiiMasker().mask('John Smith')).toBe('[KH_1]');
+
+    // mn-4: Hoàng Anh Gia Lai stays whole
+    expect(createPiiMasker().mask('Tập đoàn Hoàng Anh Gia Lai và Hoàng Anh Gia Lai')).toBe(
+      'Tập đoàn Hoàng Anh Gia Lai và Hoàng Anh Gia Lai',
+    );
+
+    // mn-6: 3,000-name directory + 100k text masks well under 1 second via Word-Trie
+    const roster3k = Array.from({ length: 3_000 }, (_, i) => `Nguyễn Văn Ab${i}`);
+    const t0 = Date.now();
+    const rosterMasker = createPiiMasker({ names: roster3k, companyNames: [] });
+    const bigText = 'Doanh thu tăng theo Nguyễn Văn Ab5 và anh Hùng tại Việt Nam. '.repeat(1_800);
+    const maskedBig = rosterMasker.mask(bigText);
+    const elapsed3k = Date.now() - t0;
+    expect(maskedBig).not.toContain('Nguyễn Văn Ab5');
+    expect(maskedBig).toContain('Việt Nam');
+    expect(elapsed3k).toBeLessThan(1_000);
+  });
 });

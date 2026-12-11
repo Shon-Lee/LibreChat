@@ -1,4 +1,5 @@
 import type {
+  aop,
   CeoMode,
   CeoFile,
   CeoCompany,
@@ -47,6 +48,8 @@ export interface AdvisorInput {
   /** A newer draft of the locked plan waiting for the owner, else null. */
   pendingPlan: CeoPlanDoc | null;
   now: Date;
+  /** Optional company + research-seeded PII directory for outbound pseudonymization (mn-7). */
+  directory?: aop.PiiDirectory;
 }
 
 export interface CeoAdvisor {

@@ -180,10 +180,26 @@ const GAZETTEER_AND_BRAND_TERMS: readonly string[] = [
   'Cà Mau',
   'Cầu Giấy',
   'Thủ Đức',
+  'Phú Nhuận',
+  'Sài Gòn',
   'Bà Điểm',
   'Bà Nà',
+  'Hạ Long',
+  'Long Thành',
+  'Đông Anh',
+  'Mỹ Tho',
+  'Phong Điền',
+  'Lộc Ninh',
+  'Dương Quang',
+  'Xuân Thủy',
+  'Sơn Hà',
+  'Quang Trung',
+  'Trần Hưng Đạo',
+  'Kỳ Hòa',
+  'Tây Nguyên',
   // Quốc gia / thị trường xuất nhập khẩu
   'Việt Nam',
+  'Việt Đức',
   'Anh Quốc',
   'Vương quốc Anh',
   'Nước Anh',
@@ -196,6 +212,14 @@ const GAZETTEER_AND_BRAND_TERMS: readonly string[] = [
   'Ấn Độ',
   'Châu Âu',
   'Đông Nam Á',
+  'Nam Á',
+  'Đông Á',
+  'Bắc Á',
+  'Tây Âu',
+  'Đông Âu',
+  'Bắc Mỹ',
+  'Nam Mỹ',
+  'Trung Đông',
   'Đức Quốc',
   'Pháp Quốc',
   // Sản phẩm, cây trồng & thương hiệu mẫu / phổ biến
@@ -208,6 +232,18 @@ const GAZETTEER_AND_BRAND_TERMS: readonly string[] = [
   'Hải Âu',
   'Minh Long',
   'Hòa Phát',
+  'Hoa Sen',
+  'Hoa Sen Group',
+  'Hoàng Anh Gia Lai',
+  'Đức Giang',
+  'Hưng Thịnh',
+  'Thành Công',
+  'Kinh Đô',
+  'Bảo Minh',
+  'Điện Máy Xanh',
+  'Trung Nguyên',
+  'Vinamilk',
+  'Minh Phú',
   'Thế Giới Di Động',
   'Mai Linh',
   'Mai Linh Taxi',
@@ -344,10 +380,10 @@ const STANDALONE_ASCII_LOWER_VN_RE = new RegExp(
 );
 
 const LABELED_NAME_RE =
-  /(?<![\p{L}\p{N}])((?:chủ\s+sở\s+hữu|người\s+đại\s+diện|đại\s+diện\s+pháp\s+luật|tổng\s+giám\s+đốc|phó\s+giám\s+đốc|giám\s+đốc|trưởng\s+phòng|chủ\s+tịch|kế\s+toán\s+trưởng|kế\s+toán|thủ\s+kho|thủ\s+quỹ|quản\s+lý|người\s+liên\s+hệ|họ\s+và\s+tên|họ\s+tên|tên\s+là|tên|chủ\s+quán|chủ\s+xưởng|chủ\s+tiệm|founder|co-founder|ceo|cfo)[ \t]*:[ \t]*)((?:\p{Lu}[\p{Ll}\p{Lu}]*)(?:[ \t]+\p{Lu}[\p{Ll}\p{Lu}]*){0,4})(?![\p{L}\p{N}])/giu;
+  /(?<![\p{L}\p{N}])((?:chủ\s+sở\s+hữu|người\s+đại\s+diện|đại\s+diện\s+pháp\s+luật|tổng\s+giám\s+đốc|phó\s+giám\s+đốc|giám\s+đốc|trưởng\s+phòng|chủ\s+tịch|kế\s+toán\s+trưởng|kế\s+toán|thủ\s+kho|thủ\s+quỹ|bác\s+s[ĩỹ]|dược\s+s[ĩỹ]|kỹ\s+sư|luật\s+sư|quản\s+lý|người\s+liên\s+hệ|họ\s+và\s+tên|họ\s+tên|tên\s+là|tên|chủ\s+quán|chủ\s+xưởng|chủ\s+tiệm|founder|co-founder|ceo|cfo)[ \t]*:[ \t]*)((?:\p{Lu}[\p{Ll}\p{Lu}]*)(?:[ \t]+\p{Lu}[\p{Ll}\p{Lu}]*){0,4})(?![\p{L}\p{N}])/giu;
 
 const ROLE_OR_SELF_INTRO_NAME_RE =
-  /(?<![\p{L}\p{N}])((?:[Tt]ôi\s+là|[Mm]ình\s+là|[Ee]m\s+là|[Tt]ên\s+tôi\s+là|[Tt]ên\s+là|[Tt]ên|[Gg]ọi\s+cho|[Bb]áo\s+cho|[Cc]huyển\s+cho|[Nn]hắn\s+cho|[Gg]ửi\s+cho|[Nn]hờ|bảo|Bảo|[Gg]ặp|[Hh]ỏi|[Pp]hụ\s+trách\s+bởi|[Đđ]iều\s+hành\s+bởi|[Ss]áng\s+lập\s+bởi|[Ff]ounder|[Cc]o-founder|CEO|CFO|[Tt]ổng\s+giám\s+đốc|[Pp]hó\s+giám\s+đốc|[Gg]iám\s+đốc|[Tt]rưởng\s+phòng|[Cc]hủ\s+tịch|[Kk]ế\s+toán\s+trưởng|[Kk]ế\s+toán|[Tt]hủ\s+kho|[Tt]hủ\s+quỹ)(?:[ \t]+là)?[ \t]+)(\p{Lu}\p{Ll}+(?:[ \t]+\p{Lu}\p{Ll}+){0,3})(?![\p{L}\p{N}])/gu;
+  /(?<![\p{L}\p{N}])((?:[Tt]ôi\s+là|[Mm]ình\s+là|[Ee]m\s+là|[Tt]ên\s+tôi\s+là|[Tt]ên\s+là|[Tt]ên|[Gg]ọi\s+cho|[Bb]áo\s+cho|[Cc]huyển\s+cho|[Nn]hắn\s+cho|[Gg]ửi\s+cho|[Nn]hờ|bảo|Bảo|[Gg]ặp|[Hh]ỏi|[Pp]hụ\s+trách\s+bởi|[Đđ]iều\s+hành\s+bởi|[Ss]áng\s+lập\s+bởi|[Ff]ounder|[Cc]o-founder|CEO|CFO|[Tt]ổng\s+giám\s+đốc|[Pp]hó\s+giám\s+đốc|[Gg]iám\s+đốc|[Tt]rưởng\s+phòng|[Cc]hủ\s+tịch|[Kk]ế\s+toán\s+trưởng|[Kk]ế\s+toán|[Tt]hủ\s+kho|[Tt]hủ\s+quỹ|[Bb]ác\s+s[ĩỹ]|[Dd]ược\s+s[ĩỹ]|[Kk]ỹ\s+sư|[Ll]uật\s+sư)(?:[ \t]+là)?[ \t]+)(\p{Lu}\p{Ll}+(?:[ \t]+\p{Lu}\p{Ll}+){0,3})(?![\p{L}\p{N}])/gu;
 
 const HONORIFIC_NAME_RE =
   /(?<![\p{L}\p{N}/])((?:[Ll]iên\s+hệ\s+)?(?:[Aa]nh|[Cc]hị|[Ôô]ng|[Bb]à|[Cc]ô|[Cc]hú|[Bb]ác|[Tt]hầy|[Ee]m|[Bb]ạn|[Dd]ì|[Cc]ậu)(?!\s*\/)[ \t]+)(?!(?:chị|em|ấy|ta|nhà|mình)(?![\p{L}]))(\p{Lu}\p{Ll}+(?:[ \t]+\p{Lu}\p{Ll}+){0,3})(?![\p{L}\p{N}])/gu;
@@ -396,30 +432,109 @@ const VN_GIVEN_NAMES_ASCII = new Set<string>(
   ),
 );
 
-/** Cặp danh từ kinh doanh 2 âm tiết có âm đầu trùng tên riêng ("anh nhân viên", "anh ngân hàng", "công nhân"...). */
+/** Cặp danh từ kinh doanh / từ ghép 2 âm tiết có âm đầu trùng tên riêng ("anh nhân viên", "Hải quan", "Lợi nhuận", "Bình quân"...). */
 const HONORIFIC_COMPOUND_TAILS = new Map<string, ReadonlySet<string>>([
-  ['nhân', new Set(['viên', 'sự', 'công', 'lực', 'khẩu'])],
-  ['nhan', new Set(['vien', 'su', 'cong', 'luc', 'khau'])],
+  ['nhân', new Set(['viên', 'sự', 'công', 'lực', 'khẩu', 'loại', 'dân'])],
+  ['nhan', new Set(['vien', 'su', 'cong', 'luc', 'khau', 'loai', 'dan'])],
   ['ngân', new Set(['hàng', 'sách', 'quỹ'])],
   ['ngan', new Set(['hang', 'sach', 'quy'])],
-  ['công', new Set(['ty', 'nhân', 'trình', 'việc', 'nghệ', 'nợ', 'suất', 'đoàn'])],
-  ['cong', new Set(['ty', 'nhan', 'trinh', 'viec', 'nghe', 'no', 'suat', 'doan'])],
-  ['bảo', new Set(['hiểm', 'hành', 'vệ', 'mật', 'trì', 'quản'])],
-  ['bao', new Set(['hiem', 'hanh', 've', 'mat', 'tri', 'quan'])],
-  ['tài', new Set(['khoản', 'chính', 'sản', 'xế', 'liệu', 'nguyên'])],
-  ['tai', new Set(['khoan', 'chinh', 'san', 'xe', 'lieu', 'nguyen'])],
-  ['thành', new Set(['viên', 'phần', 'phẩm', 'phố', 'lập', 'công'])],
-  ['thanh', new Set(['vien', 'phan', 'pham', 'pho', 'lap', 'cong'])],
+  ['công', new Set(['ty', 'nhân', 'trình', 'việc', 'nghệ', 'nợ', 'suất', 'đoàn', 'cụ', 'tác'])],
+  ['cong', new Set(['ty', 'nhan', 'trinh', 'viec', 'nghe', 'no', 'suat', 'doan', 'cu', 'tac'])],
+  ['bảo', new Set(['hiểm', 'hành', 'vệ', 'mật', 'trì', 'quản', 'đảm', 'lãnh'])],
+  ['bao', new Set(['hiem', 'hanh', 've', 'mat', 'tri', 'quan', 'dam', 'lanh'])],
+  ['tài', new Set(['khoản', 'chính', 'sản', 'xế', 'liệu', 'nguyên', 'năng', 'trợ', 'vụ'])],
+  ['tai', new Set(['khoan', 'chinh', 'san', 'xe', 'lieu', 'nguyen', 'nang', 'tro', 'vu'])],
+  ['thành', new Set(['viên', 'phần', 'phẩm', 'phố', 'lập', 'công', 'tích', 'quả', 'tựu', 'thực'])],
+  ['thanh', new Set(['vien', 'phan', 'pham', 'pho', 'lap', 'cong', 'tich', 'qua', 'tuu', 'thuc', 'toan', 'ly', 'tra'])],
   ['an', new Set(['toàn', 'ninh', 'tâm', 'toan', 'tam'])],
-  ['tâm', new Set(['lý', 'điểm'])],
-  ['tam', new Set(['ly', 'diem'])],
+  ['tâm', new Set(['lý', 'điểm', 'trạng', 'huyết'])],
+  ['tam', new Set(['ly', 'diem', 'trang', 'huyet'])],
   ['minh', new Set(['bạch', 'chứng', 'họa', 'bach', 'chung', 'hoa'])],
-  ['tiến', new Set(['độ', 'trình'])],
-  ['tien', new Set(['do', 'trinh'])],
-  ['thu', new Set(['nhập', 'hồi', 'chi', 'mua', 'ế', 'nhap', 'hoi'])],
-  ['đông', new Set(['lạnh', 'nam'])],
+  ['tiến', new Set(['độ', 'trình', 'triển', 'hành'])],
+  ['tien', new Set(['do', 'trinh', 'trien', 'hanh'])],
+  ['thu', new Set(['nhập', 'hồi', 'chi', 'mua', 'ế', 'ngân', 'phí', 'thuế', 'gom', 'hút', 'nhap', 'hoi'])],
+  ['đông', new Set(['lạnh', 'nam', 'đảo', 'xuân'])],
   ['dong', new Set(['lanh', 'nam', 'tien', 'gop'])],
   ['hằng', new Set(['ngày', 'tháng', 'năm'])],
+  ['hải', new Set(['quan', 'sản', 'cảng', 'phận', 'đảo', 'ngoại', 'quân'])],
+  ['hai', new Set(['quan', 'san', 'cang', 'phan', 'dao', 'ngoai'])],
+  ['lợi', new Set(['nhuận', 'ích', 'thế', 'tức', 'suất', 'điểm', 'hại'])],
+  ['loi', new Set(['nhuan', 'ich', 'the', 'tuc', 'suat', 'diem', 'hai'])],
+  ['hoa', new Set(['hồng', 'quả', 'màu', 'tiêu', 'lợi', 'ký', 'sen', 'hong', 'qua', 'mau', 'tieu'])],
+  ['bình', new Set(['quân', 'thường', 'ổn', 'đẳng', 'minh', 'tĩnh', 'luận', 'chọn'])],
+  ['binh', new Set(['quan', 'thuong', 'on', 'dang', 'tinh', 'luan', 'chon'])],
+  ['phong', new Set(['cách', 'trào', 'tỏa', 'bì', 'phú', 'cảnh', 'tục', 'cach', 'trao', 'toa', 'phu'])],
+  ['tín', new Set(['dụng', 'hiệu', 'nhiệm', 'chấp', 'thác', 'ngưỡng'])],
+  ['tin', new Set(['dung', 'hieu', 'nhiem', 'chap', 'thac', 'nguong'])],
+  ['nghĩa', new Set(['vụ', 'là'])],
+  ['nghia', new Set(['vu'])],
+  ['thắng', new Set(['lợi', 'cảnh'])],
+  ['thang', new Set(['loi', 'canh'])],
+  ['hạnh', new Set(['phúc', 'kiểm'])],
+  ['hanh', new Set(['phuc', 'kiem'])],
+  ['phúc', new Set(['lợi', 'trình', 'thẩm'])],
+  ['phuc', new Set(['loi', 'trinh', 'tham'])],
+  ['trung', new Set(['tâm', 'bình', 'ương', 'gian', 'thực', 'hạn', 'cấp', 'lập', 'chuyển', 'tam', 'binh', 'uong', 'thuc', 'han'])],
+  ['nhật', new Set(['ký', 'báo', 'trình', 'bản'])],
+  ['nhat', new Set(['ky', 'bao', 'trinh', 'ban'])],
+  ['hòa', new Set(['vốn', 'nhập', 'bình', 'tan', 'thuận', 'giải', 'đồng'])],
+  ['hoa_v', new Set(['von', 'nhap', 'binh', 'thuan', 'giai', 'dong'])],
+  ['cường', new Set(['độ', 'quốc', 'lực'])],
+  ['cuong', new Set(['do', 'quoc', 'luc'])],
+  ['thịnh', new Set(['vượng', 'hành'])],
+  ['thinh', new Set(['vuong', 'hanh'])],
+  ['phát', new Set(['triển', 'hành', 'sinh', 'động', 'biểu', 'hiện', 'minh', 'sóng', 'tán', 'đạt'])],
+  ['phat', new Set(['trien', 'hanh', 'sinh', 'dong', 'bieu', 'hien', 'minh', 'song', 'tan', 'dat'])],
+  ['mỹ', new Set(['phẩm', 'thuật', 'quan', 'nghệ'])],
+  ['my', new Set(['pham', 'thuat', 'quan', 'nghe'])],
+  ['lâm', new Set(['sản', 'nghiệp'])],
+  ['lam', new Set(['san', 'nghiep'])],
+  ['nam', new Set(['giới', 'tính', 'bộ', 'gioi', 'tinh', 'bo'])],
+  ['long', new Set(['trọng', 'mạch', 'trong', 'mach'])],
+  ['quang', new Set(['học', 'cảnh', 'đãng', 'hoc', 'canh'])],
+  ['quân', new Set(['đội', 'sự', 'số', 'bình', 'doi', 'su', 'so'])],
+  ['văn', new Set(['phòng', 'hóa', 'bản', 'kiện', 'minh', 'phẩm', 'phong', 'hoa', 'ban', 'kien', 'pham'])],
+  ['vinh', new Set(['quang', 'dự', 'hạnh', 'du'])],
+  ['xuân', new Set(['hè', 'thu', 'he'])],
+  ['yến', new Set(['sào', 'tiệc', 'sao', 'tiec'])],
+  ['đức', new Set(['tin', 'tính', 'hạnh'])],
+  ['đạt', new Set(['chuẩn', 'được', 'mức'])],
+  ['định', new Set(['mức', 'giá', 'hướng', 'kỳ', 'nghĩa', 'khoản', 'lượng'])],
+  ['hiếu', new Set(['khách', 'thảo'])],
+  ['huy', new Set(['động', 'hoàng', 'hiệu', 'dong', 'hoang', 'hieu'])],
+  ['khoa', new Set(['học', 'ngoại', 'nội', 'hoc', 'ngoai', 'noi'])],
+  ['khánh', new Set(['thành', 'tiết'])],
+  ['kiên', new Set(['trì', 'quyết', 'cố', 'định'])],
+  ['kim', new Set(['loại', 'cương', 'ngạch', 'khí', 'loai', 'cuong', 'ngach', 'khi'])],
+  ['lan', new Set(['tỏa', 'can', 'truyền', 'toa', 'truyen'])],
+  ['linh', new Set(['hoạt', 'kiện', 'động', 'hồn', 'hoat', 'kien', 'dong', 'hon'])],
+  ['loan', new Set(['báo', 'tin'])],
+  ['mai', new Set(['sau', 'mối', 'một'])],
+  ['ngọc', new Set(['trai', 'bích'])],
+  ['nguyên', new Set(['tắc', 'liệu', 'nhân', 'vật', 'vẹn', 'giá', 'đán'])],
+  ['như', new Set(['vậy', 'ý', 'thế', 'sau'])],
+  ['oanh', new Set(['tạc', 'liệt'])],
+  ['phương', new Set(['án', 'pháp', 'hướng', 'tiện', 'thức', 'châm', 'diện'])],
+  ['quyết', new Set(['định', 'toán', 'tâm', 'liệt', 'nghị'])],
+  ['sơn', new Set(['mài', 'nước', 'dầu', 'tinh'])],
+  ['thảo', new Set(['luận', 'mộc', 'dược'])],
+  ['thiện', new Set(['chí', 'nguyện'])],
+  ['trang', new Set(['trí', 'bị', 'sức', 'phục', 'thiết', 'trại', 'web'])],
+  ['trí', new Set(['tuệ', 'nhớ', 'óc', 'thức'])],
+  ['tú', new Set(['cầu', 'tài'])],
+  ['uyên', new Set(['bác', 'thâm'])],
+  ['vân', new Set(['vân', 'gỗ', 'tay'])],
+  ['yên', new Set(['tâm', 'ổn', 'tĩnh', 'bình'])],
+  ['hùng', new Set(['biện', 'hậu', 'vĩ', 'mạnh', 'dân'])],
+]);
+
+/** mn-1: Cặp (danh xưng + từ có dấu) là danh từ/động từ ghép cố định ("bác sĩ", "bác tài", "chú trọng"...). */
+const DIACRITIC_HONORIFIC_COLLISION_PAIRS = new Set<string>([
+  'bác sĩ',
+  'bác sỹ',
+  'bác tài',
+  'chú trọng',
+  'anh dũng',
 ]);
 
 /** Cặp từ không dấu phổ biến trùng với (danh xưng không dấu + tên riêng không dấu). */
@@ -496,10 +611,25 @@ const NON_PERSON_ENGLISH_CAP_LOWER = new Set<string>([
   'vietnam', 'hanoi', 'saigon', 'danang', 'china', 'japan', 'korea', 'singapore', 'thailand', 'america', 'europe', 'asia',
   'excel', 'office', 'word', 'google', 'shopee', 'lazada', 'tiktok', 'facebook', 'zalo', 'misa', 'kiotviet', 'sapo',
   'company', 'customer', 'client', 'team', 'support', 'sales', 'admin', 'all', 'everyone', 'you',
-  'research', 'consulting', 'group', 'partners', 'corp', 'corporation', 'limited', 'ltd', 'inc', 'holdings',
+  'information', 'info', 'details', 'detail', 'us', 'me', 'person', 'form', 'page', 'number', 'phone', 'email', 'address',
+  'department', 'dept', 'desk', 'service', 'services', 'manager', 'management', 'board', 'list', 'here', 'now', 'today', 'tomorrow',
+  'research', 'consulting', 'group', 'partners', 'corp', 'corporation', 'limited', 'ltd', 'inc', 'holdings', 'co', 'llc', 'plc',
+  'foundation', 'brands', 'brand', 'guitar', 'guitars', 'cosmetics', 'bag', 'bags', 'whisky', 'whiskey', 'motors', 'pharma', 'plastic', 'steel', 'invest',
   'capital', 'bank', 'securities', 'ventures', 'analytics', 'insights', 'solutions', 'systems', 'technologies',
-  'tech', 'media', 'studio', 'labs', 'foods', 'food', 'mart', 'store', 'shop', 'hotel', 'resort', 'clinic',
+  'tech', 'media', 'studio', 'labs', 'foods', 'food', 'mart', 'store', 'shop', 'hotel', 'hotels', 'resort', 'clinic',
   'hospital', 'school', 'academy', 'center', 'centre', 'university', 'college', 'institute', 'international',
+]);
+
+/** mn-3: Danh từ thương hiệu / sản phẩm đi ngay sau tên tiếng Anh ("Mary Kay cosmetics", "Louis Vuitton bag", "Bill Gates Foundation"...). */
+const ENGLISH_BRAND_FOLLOW_WORDS = new Set<string>([
+  'foundation', 'brands', 'brand', 'group', 'hotel', 'hotels', 'co', 'company', 'corp', 'corporation',
+  'inc', 'ltd', 'limited', 'llc', 'plc', 'holdings', 'partners', 'ventures', 'capital', 'bank',
+  'cosmetics', 'bag', 'bags', 'whisky', 'whiskey', 'wine', 'wines', 'beer', 'guitar', 'guitars',
+  'motors', 'shoes', 'shirts', 'fashion', 'apparel', 'foods', 'food', 'mart', 'pharma', 'plastic', 'steel', 'invest',
+]);
+
+const SINGLE_WORD_COUNTRY_FOLDED = new Set<string>([
+  'duc', 'my', 'phap', 'nhat', 'anh', 'nga', 'uc', 'trung', 'han', 'thai',
 ]);
 
 /** Tệp nhị phân dạng data URI, thẻ ảnh hoặc tên tệp ảnh cá nhân. Giữ nguyên logo.svg công khai. */
@@ -582,13 +712,76 @@ function hasCompoundBusinessTail(firstWord: string, afterText: string): boolean 
   }
   const nextLower = m[1].toLowerCase();
   const keyLower = firstWord.toLowerCase();
+  const foldedKey = foldPiiText(keyLower);
   const tails =
     HONORIFIC_COMPOUND_TAILS.get(keyLower) ??
-    HONORIFIC_COMPOUND_TAILS.get(foldPiiText(keyLower));
-  return Boolean(tails && (tails.has(nextLower) || tails.has(foldPiiText(nextLower))));
+    HONORIFIC_COMPOUND_TAILS.get(foldedKey);
+  if (tails && (tails.has(nextLower) || tails.has(foldPiiText(nextLower)))) {
+    return true;
+  }
+  if (keyLower === 'hòa') {
+    const hoaTails = HONORIFIC_COMPOUND_TAILS.get('hoa_v');
+    if (hoaTails && hoaTails.has(foldPiiText(nextLower))) {
+      return true;
+    }
+  }
+  return false;
 }
 
-function buildDirectoryNameRegex(names?: string[]): RegExp | null {
+interface NameTrieNode {
+  key?: string;
+  next?: Map<string, NameTrieNode>;
+}
+
+interface WordNameIndex {
+  root: Map<string, NameTrieNode>;
+  punctRe: RegExp | null;
+}
+
+const PURE_WORD_TOKENS_RE = /^[\p{L}\p{N}_]+(?:\s+[\p{L}\p{N}_]+)*$/u;
+const SCAN_WORD_TOKEN_RE = /[\p{L}\p{N}_]+/gu;
+
+/**
+ * mn-6: Biên dịch tập tên đã chuẩn hóa thành cây tiền tố theo từ (Word-Trie) một lần cho mỗi phiên bản tập tên,
+ * giúp tra cứu 3.000+ tên trên văn bản 100k ký tự trong thời gian tuyến tính O(|text|) mà không áp trần số lượng tên.
+ */
+function buildWordNameIndex(foldedKeys: Iterable<string>): WordNameIndex {
+  const root = new Map<string, NameTrieNode>();
+  const punctKeys: string[] = [];
+  for (const key of foldedKeys) {
+    if (!key) continue;
+    if (PURE_WORD_TOKENS_RE.test(key)) {
+      const parts = key.split(/\s+/);
+      let map = root;
+      let node: NameTrieNode | undefined;
+      for (const p of parts) {
+        node = map.get(p);
+        if (!node) {
+          node = {};
+          map.set(p, node);
+        }
+        if (!node.next) {
+          node.next = new Map<string, NameTrieNode>();
+        }
+        map = node.next;
+      }
+      if (node) {
+        node.key = key;
+      }
+    } else {
+      punctKeys.push(key);
+    }
+  }
+  let punctRe: RegExp | null = null;
+  if (punctKeys.length > 0) {
+    punctKeys.sort((a, b) => b.length - a.length);
+    const body = punctKeys.map((k) => escapeRegex(k).replace(/ /g, '\\s+')).join('|');
+    punctRe = new RegExp(`(?<![\\p{L}\\p{N}_\\[])(?:${body})(?![\\p{L}\\p{N}_\\]])`, 'gu');
+  }
+  return { root, punctRe };
+}
+
+function buildDirectoryNameIndex(names?: string[]): WordNameIndex | null {
   const keys = [
     ...new Set(
       (names ?? [])
@@ -600,12 +793,11 @@ function buildDirectoryNameRegex(names?: string[]): RegExp | null {
             !DIRECTORY_ROLE_NOISE_RE.test(folded),
         ),
     ),
-  ].sort((a, b) => b.length - a.length);
+  ];
   if (keys.length === 0) {
     return null;
   }
-  const body = keys.map((k) => escapeRegex(k).replace(/ /g, '\\s+')).join('|');
-  return new RegExp(`(?<![\\p{L}\\p{N}_])(?:${body})(?![\\p{L}\\p{N}_])`, 'gu');
+  return buildWordNameIndex(keys);
 }
 
 function buildDirectoryTaxRegex(codes?: string[]): RegExp | null {
@@ -625,14 +817,22 @@ export function createPiiMasker(directory: PiiDirectory = {}): PiiMasker {
   let companyBrandsFolded = normalizeAllowedCompanyBrands(rawCompanyNames, directory.names);
   let allowSet = buildCompanyAllowSet(companyBrandsFolded);
   let companyBrandRe = buildCompanyBrandRegex(companyBrandsFolded);
-  const dirNamesRe = buildDirectoryNameRegex(directory.names);
+  const dirNameIndex = buildDirectoryNameIndex(directory.names);
   const dirTaxRe = buildDirectoryTaxRegex(directory.taxCodes);
 
-  /** M1: Tập giá trị KH đã phát của riêng masker này (gồm cả từ cuối >= 3 chữ cái của họ tên nhiều từ). */
+  /** M1 & mn-6: Tập giá trị KH đã phát của riêng masker này, biên dịch Word-Trie theo phiên bản tập tên. */
   const rawIssuedKhNames = new Set<string>();
   const knownKhFoldedSet = new Set<string>();
-  let knownKhSweepRe: RegExp | null = null;
-  let knownKhSweepDirty = false;
+  let knownKhIndex: WordNameIndex | null = null;
+  let knownKhVersion = 0;
+  let compiledKnownKhVersion = -1;
+
+  function addKnownKhFolded(folded: string): void {
+    if (!knownKhFoldedSet.has(folded)) {
+      knownKhFoldedSet.add(folded);
+      knownKhVersion += 1;
+    }
+  }
 
   function recordKnownKhName(rawName: string): void {
     const clean = normalizeSpaces(String(rawName || '').normalize('NFC'));
@@ -642,20 +842,14 @@ export function createPiiMasker(directory: PiiDirectory = {}): PiiMasker {
     rawIssuedKhNames.add(clean);
     const fullFolded = normalizeSpaces(foldPiiText(clean));
     if (fullFolded.length >= 2 && !STATIC_ALLOW_FOLDED.has(fullFolded) && !DIRECTORY_ROLE_NOISE_RE.test(fullFolded)) {
-      if (!knownKhFoldedSet.has(fullFolded)) {
-        knownKhFoldedSet.add(fullFolded);
-        knownKhSweepDirty = true;
-      }
+      addKnownKhFolded(fullFolded);
     }
     const words = clean.split(/\s+/);
     if (words.length >= 2) {
       const lastWord = words[words.length - 1];
       const lastFolded = normalizeSpaces(foldPiiText(lastWord));
       if (lastWord.length >= 3 && lastFolded.length >= 3 && !STATIC_ALLOW_FOLDED.has(lastFolded)) {
-        if (!knownKhFoldedSet.has(lastFolded)) {
-          knownKhFoldedSet.add(lastFolded);
-          knownKhSweepDirty = true;
-        }
+        addKnownKhFolded(lastFolded);
       }
     }
   }
@@ -668,23 +862,20 @@ export function createPiiMasker(directory: PiiDirectory = {}): PiiMasker {
       const lastWord = words[words.length - 1];
       const lastFolded = normalizeSpaces(foldPiiText(lastWord));
       if (lastWord.length >= 3 && lastFolded.length >= 3 && !STATIC_ALLOW_FOLDED.has(lastFolded)) {
-        knownKhFoldedSet.add(lastFolded);
-        knownKhSweepDirty = true;
+        addKnownKhFolded(lastFolded);
       }
     }
   }
 
-  function getKnownKhSweepRegex(): RegExp | null {
+  function getKnownKhNameIndex(): WordNameIndex | null {
     if (knownKhFoldedSet.size === 0) {
       return null;
     }
-    if (knownKhSweepDirty || !knownKhSweepRe) {
-      const sorted = [...knownKhFoldedSet].sort((a, b) => b.length - a.length);
-      const body = sorted.map((k) => escapeRegex(k).replace(/ /g, '\\s+')).join('|');
-      knownKhSweepRe = new RegExp(`(?<![\\p{L}\\p{N}_\\[])(?:${body})(?![\\p{L}\\p{N}_\\]])`, 'gu');
-      knownKhSweepDirty = false;
+    if (!knownKhIndex || compiledKnownKhVersion !== knownKhVersion) {
+      knownKhIndex = buildWordNameIndex(knownKhFoldedSet);
+      compiledKnownKhVersion = knownKhVersion;
     }
-    return knownKhSweepRe;
+    return knownKhIndex;
   }
 
   function addCompanyNames(names: string[]): void {
@@ -745,52 +936,190 @@ export function createPiiMasker(directory: PiiDirectory = {}): PiiMasker {
     }
   }
 
-  function maskSingleOrMultiNameMatches(text: string, regex: RegExp | null): string {
-    if (!regex) {
+  function shouldSkipSingleOrMultiMatch(
+    text: string,
+    start: number,
+    end: number,
+    rawSlice: string,
+    foldedKey: string,
+    isSingleWord: boolean,
+  ): boolean {
+    const before = text.slice(Math.max(0, start - 40), start);
+    if (ENTITY_OR_PLACE_PREFIX_RE.test(before) || isAllowedName(rawSlice)) {
+      return true;
+    }
+    if (!isSingleWord) {
+      return false;
+    }
+    // M2 & MJ-1: Với tên 1 từ (danh bạ 1 từ hoặc từ cuối họ tên), chỉ khớp dạng viết hoa đầu từ
+    // và bỏ qua khi từ đó nằm trong địa danh, từ ghép kinh doanh hoặc thương hiệu ("Việt Nam", "Đông Nam Á", "Hải quan", "Hoa Sen Group"...).
+    if (!/^\p{Lu}/u.test(rawSlice)) {
+      return true;
+    }
+    const after = text.slice(end, end + 32);
+    if (hasCompoundBusinessTail(rawSlice, after)) {
+      return true;
+    }
+    if (SINGLE_WORD_COUNTRY_FOLDED.has(foldedKey)) {
+      if (
+        /\(\s*$/.test(before) &&
+        /^\s*\)/.test(after)
+      ) {
+        return true;
+      }
+      if (
+        /(?:sang|tại|từ|đi|ở|thị\s+trường|nước|hàng|nhập\s+từ|xuất\s+sang)[ \t]+$/iu.test(before) ||
+        /^[ \t]+(?:xuất\s+khẩu|nhập\s+khẩu)(?![\p{L}\p{N}])/iu.test(after)
+      ) {
+        return true;
+      }
+    }
+    const prevCaps = /(?:(\p{Lu}\p{Ll}*)[ \t]+)?(\p{Lu}\p{Ll}*)[ \t]+$/u.exec(before);
+    const prev2 = prevCaps?.[1] ?? '';
+    const prev1 = prevCaps?.[2] ?? '';
+    const nextCaps = /^[ \t]+(\p{Lu}[\p{Ll}A-Za-z]*)(?:[ \t]+(\p{Lu}[\p{Ll}A-Za-z]*))?(?![\p{L}\p{N}])/u.exec(after);
+    const next1 = nextCaps?.[1] ?? '';
+    const next2 = nextCaps?.[2] ?? '';
+    if (prev1 && isAllowedName(`${prev1} ${rawSlice}`)) {
+      return true;
+    }
+    if (next1 && isAllowedName(`${rawSlice} ${next1}`)) {
+      return true;
+    }
+    if (prev1 && next1 && isAllowedName(`${prev1} ${rawSlice} ${next1}`)) {
+      return true;
+    }
+    if (prev2 && prev1 && isAllowedName(`${prev2} ${prev1} ${rawSlice}`)) {
+      return true;
+    }
+    if (next1 && next2 && isAllowedName(`${rawSlice} ${next1} ${next2}`)) {
+      return true;
+    }
+    if (
+      (next1 && ENGLISH_BRAND_FOLLOW_WORDS.has(next1.toLowerCase())) ||
+      (next2 && ENGLISH_BRAND_FOLLOW_WORDS.has(next2.toLowerCase()))
+    ) {
+      return true;
+    }
+    if (prev1 && hasCompoundBusinessTail(prev1, ` ${rawSlice.toLowerCase()}`)) {
+      return true;
+    }
+    return false;
+  }
+
+  function maskIndexedNames(text: string, index: WordNameIndex | null): string {
+    if (!index || (index.root.size === 0 && !index.punctRe)) {
       return text;
     }
-    const f = foldPiiText(text);
-    let out = '';
-    let last = 0;
-    for (const m of f.matchAll(regex)) {
-      const start = m.index ?? 0;
-      const end = start + m[0].length;
-      const rawSlice = text.slice(start, end);
-      const isSingleWord = !/\S\s+\S/.test(rawSlice);
-      // M2: Với tên 1 từ trong danh bạ / tên lặp lại, chỉ khớp dạng viết hoa đầu từ ("Minh báo giá", "Lan phụ trách")
-      // để giữ nguyên danh từ thường ("hoa hồng", "lan can", "dũng cảm") và từ ghép Hán-Việt cố định ("An toàn", "Thành lập").
-      if (isSingleWord) {
-        if (!/^\p{Lu}/u.test(rawSlice)) {
-          continue;
+    let current = text;
+    if (index.root.size > 0) {
+      const f = foldPiiText(current);
+      const tokens: Array<{ w: string; start: number; end: number }> = [];
+      for (const m of f.matchAll(SCAN_WORD_TOKEN_RE)) {
+        const start = m.index ?? 0;
+        tokens.push({ w: m[0], start, end: start + m[0].length });
+      }
+      if (tokens.length > 0) {
+        let out = '';
+        let last = 0;
+        let i = 0;
+        while (i < tokens.length) {
+          const t0 = tokens[i];
+          if (t0.start > 0 && current.charCodeAt(t0.start - 1) === 91 /* '[' */) {
+            i += 1;
+            continue;
+          }
+          let node = index.root.get(t0.w);
+          if (!node) {
+            i += 1;
+            continue;
+          }
+          let bestEndIdx = -1;
+          let bestKey = '';
+          let j = i;
+          for (;;) {
+            if (
+              node.key !== undefined &&
+              current.charCodeAt(tokens[j].end) !== 93 /* ']' */
+            ) {
+              bestEndIdx = j;
+              bestKey = node.key;
+            }
+            if (!node.next || j + 1 >= tokens.length) {
+              break;
+            }
+            const gapStart = tokens[j].end;
+            const gapEnd = tokens[j + 1].start;
+            let whitespaceOnly = gapEnd > gapStart;
+            for (let c = gapStart; c < gapEnd; c += 1) {
+              const ch = current.charCodeAt(c);
+              if (ch !== 32 && ch !== 9 && ch !== 10 && ch !== 13) {
+                whitespaceOnly = false;
+                break;
+              }
+            }
+            if (!whitespaceOnly) {
+              break;
+            }
+            const nextNode = node.next.get(tokens[j + 1].w);
+            if (!nextNode) {
+              break;
+            }
+            node = nextNode;
+            j += 1;
+          }
+          if (bestEndIdx === -1) {
+            i += 1;
+            continue;
+          }
+          const start = t0.start;
+          const end = tokens[bestEndIdx].end;
+          const rawSlice = current.slice(start, end);
+          const isSingleWord = bestEndIdx === i;
+          if (shouldSkipSingleOrMultiMatch(current, start, end, rawSlice, bestKey, isSingleWord)) {
+            i = bestEndIdx + 1;
+            continue;
+          }
+          out += current.slice(last, start);
+          out += placeholder('KH', rawSlice, bestKey);
+          last = end;
+          i = bestEndIdx + 1;
         }
-        if (hasCompoundBusinessTail(rawSlice, text.slice(end, end + 20))) {
-          continue;
+        if (last > 0) {
+          current = out + current.slice(last);
         }
       }
-      const before = text.slice(Math.max(0, start - 40), start);
-      if (ENTITY_OR_PLACE_PREFIX_RE.test(before) || isAllowedName(rawSlice)) {
-        continue;
-      }
-      const twoWordWithNext = (() => {
-        const nextCap = /^\s+(\p{Lu}\p{Ll}+)(?![\p{L}\p{N}])/u.exec(text.slice(end, end + 24));
-        return nextCap ? `${rawSlice} ${nextCap[1]}` : '';
-      })();
-      if (isSingleWord && twoWordWithNext && isAllowedName(twoWordWithNext)) {
-        continue;
-      }
-      out += text.slice(last, start);
-      out += placeholder('KH', rawSlice, normalizeSpaces(m[0]));
-      last = end;
     }
-    return out + text.slice(last);
+    if (index.punctRe) {
+      const f = foldPiiText(current);
+      let out = '';
+      let last = 0;
+      for (const m of f.matchAll(index.punctRe)) {
+        const start = m.index ?? 0;
+        const end = start + m[0].length;
+        const rawSlice = current.slice(start, end);
+        const key = normalizeSpaces(m[0]);
+        const isSingleWord = !/\S\s+\S/.test(rawSlice);
+        if (shouldSkipSingleOrMultiMatch(current, start, end, rawSlice, key, isSingleWord)) {
+          continue;
+        }
+        out += current.slice(last, start);
+        out += placeholder('KH', rawSlice, key);
+        last = end;
+      }
+      if (last > 0) {
+        current = out + current.slice(last);
+      }
+    }
+    return current;
   }
 
   function maskDirectoryNames(text: string): string {
-    return maskSingleOrMultiNameMatches(text, dirNamesRe);
+    return maskIndexedNames(text, dirNameIndex);
   }
 
   function sweepIssuedNames(text: string): string {
-    return maskSingleOrMultiNameMatches(text, getKnownKhSweepRegex());
+    return maskIndexedNames(text, getKnownKhNameIndex());
   }
 
   function maskHeuristicNamesSegment(inputText: string): string {
@@ -832,12 +1161,23 @@ export function createPiiMasker(directory: PiiDirectory = {}): PiiMasker {
       },
     );
 
+    const hasFollowingEnglishBrandNoun = (afterSlice: string): boolean => {
+      const nextWordMatch = /^[ \t]+([A-Za-z]{2,20})(?![\p{L}\p{N}])/u.exec(afterSlice);
+      return Boolean(
+        nextWordMatch && ENGLISH_BRAND_FOLLOW_WORDS.has(nextWordMatch[1].toLowerCase()),
+      );
+    };
+
     const replaceStandalone = (matched: string, offset: number, whole: string): string => {
       if (isAllowedName(matched)) {
         return matched;
       }
       const words = matched.trim().split(/\s+/);
       if (words.some((w) => NON_PERSON_ENGLISH_CAP_LOWER.has(w.toLowerCase()))) {
+        return matched;
+      }
+      const after = whole.slice(offset + matched.length, offset + matched.length + 28);
+      if (hasFollowingEnglishBrandNoun(after)) {
         return matched;
       }
       const before = whole.slice(Math.max(0, offset - 40), offset);
@@ -857,13 +1197,17 @@ export function createPiiMasker(directory: PiiDirectory = {}): PiiMasker {
 
     text = text.replace(
       ENGLISH_CUE_NAME_RE,
-      (full, lead: string, namePart: string) => {
+      (full, lead: string, namePart: string, offset: number, whole: string) => {
         const trimmed = namePart.trim();
         if (!trimmed || isAllowedName(trimmed) || ENTITY_FIRST_WORD_RE.test(trimmed)) {
           return full;
         }
         const words = trimmed.split(/\s+/);
         if (words.some((w) => NON_PERSON_ENGLISH_CAP_LOWER.has(w.toLowerCase()))) {
+          return full;
+        }
+        const after = whole.slice(offset + full.length, offset + full.length + 28);
+        if (hasFollowingEnglishBrandNoun(after)) {
           return full;
         }
         const leadLower = lead.trim().toLowerCase();
@@ -954,7 +1298,11 @@ export function createPiiMasker(directory: PiiDirectory = {}): PiiMasker {
       if (!isPositiveGivenName) {
         return full;
       }
-      const leadLastFolded = foldPiiText(normalizeSpaces(lead).split(' ').pop() ?? '');
+      const leadLastLower = (normalizeSpaces(lead).split(' ').pop() ?? '').toLowerCase();
+      const leadLastFolded = foldPiiText(leadLastLower);
+      if (DIACRITIC_HONORIFIC_COLLISION_PAIRS.has(`${leadLastLower} ${lower}`)) {
+        return full;
+      }
       if (isAsciiWord && ASCII_HONORIFIC_COLLISION_PAIRS.has(`${leadLastFolded} ${folded}`)) {
         return full;
       }
