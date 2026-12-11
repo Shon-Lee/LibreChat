@@ -298,6 +298,8 @@ export const REJECT_RULES = [
   'scope',
   'unit',
   'own_scale',
+  // Công ty chưa niêm yết: lợi ích của hướng đi chỉ có số của thị trường hay của cả sàn, chưa có số của riêng công ty.
+  'market_scale',
   'consistent',
   'after_period',
   'sourced_or_asked',

@@ -740,6 +740,7 @@ async function attempt(
   const known = lead.length ? [...job.items.filter((i) => !lead.some((l) => l.elementId === i.elementId)), ...lead] : job.items;
   const owner = job.request.ownerAnswers ?? [];
   const ownerText = owner.map((a) => a.answer).join(' ');
+  const unlisted = !isListedCompany(state.company ?? job.companyMeta, job.items);
   switch (key) {
     case 'macro':
       input = macroPrompt(now, ids, lean);
@@ -755,7 +756,7 @@ async function attempt(
       break;
     default:
       digest = [digestItems(known), scopeMismatch(known), ownerDigest(owner)].filter(Boolean).join('\n\n');
-      input = synthesisPrompt(now, job.host, seed, digest, lean, ids);
+      input = synthesisPrompt(now, job.host, seed, digest, lean, ids, '', 'all', '', unlisted);
   }
   const synthesis = key === 'synthesis';
   const callMs = synthesis ? (deps.synthesisTimeoutMs ?? DEFAULT_SYNTHESIS_MS) : (deps.callTimeoutMs ?? DEFAULT_CALL_MS);
@@ -773,6 +774,7 @@ async function attempt(
     seed,
     digest,
     lean,
+    own: synthesis && unlisted,
     known: known.flatMap((i) => (i.sources ?? []).map((s) => s.url)),
     deadline: state.deadline,
     callMs,
@@ -782,12 +784,12 @@ async function attempt(
   const out = (r: NormalizedSection | null): NormalizedSection | null => (lostF4 && r && !r.invalid.includes('F4') ? { ...r, invalid: [...r.invalid, 'F4'] } : r);
   if (split) {
     reviews = await reviewKinds(kindsRun);
-    if (reviews) input = synthesisPrompt(now, job.host, seed, digest, lean, ids, '', 'options', kindReviewText(reviews));
+    if (reviews) input = synthesisPrompt(now, job.host, seed, digest, lean, ids, '', 'options', kindReviewText(reviews), unlisted);
     else {
       lostF4 = true;
       askIds = ids.filter((id) => id !== 'F4');
       if (!askIds.length) return out(null);
-      input = synthesisPrompt(now, job.host, seed, digest, lean, askIds);
+      input = synthesisPrompt(now, job.host, seed, digest, lean, askIds, '', 'all', '', unlisted);
     }
   }
   for (let tryNo = 0; tryNo < 2; tryNo++) {
@@ -818,7 +820,7 @@ async function attempt(
         // Dòng xét loại là của lượt một; lượt phương án chỉ viết phương án.
         const f4 = result.items.findIndex((i) => i.elementId === 'F4' && i.status !== 'missing');
         if (reviews && f4 >= 0) result.items[f4] = { ...result.items[f4], kindsConsidered: reviews };
-        groundSynthesis(result, digest, known, ownerText);
+        groundSynthesis(result, digest, known, ownerText, unlisted);
         noteAbsent(result, askIds);
       }
       logRejected(key, result, tryNo + 1);
@@ -843,7 +845,7 @@ ${rejectionNote(why)}`;
         if (kindsWhy.length) reviews = (await reviewKinds(kindsRun, rejectionNote(kindsWhy))) ?? reviews;
       }
       const optionsWhy = again ? why.filter((r) => r.elementId !== 'F4' || !KIND_RULES.includes(r.rule)) : why;
-      input = synthesisPrompt(now, job.host, seed, digest, lean, bad, optionsWhy.length ? rejectionNote(optionsWhy) : '', again ? 'options' : 'all', reviews ? kindReviewText(reviews) : '');
+      input = synthesisPrompt(now, job.host, seed, digest, lean, bad, optionsWhy.length ? rejectionNote(optionsWhy) : '', again ? 'options' : 'all', reviews ? kindReviewText(reviews) : '', unlisted);
     } catch (error) {
       if (!(error instanceof Error)) return out(first ? settleRetry(first) : null);
       if (isQuota(error) || /http (400|401|402|403|404)/.test(error.message)) {

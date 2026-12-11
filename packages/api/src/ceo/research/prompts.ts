@@ -311,6 +311,7 @@ const REJECT_HINTS: Readonly<Record<RejectRule, string>> = {
   scope: 'say whether a revenue figure is gross (doanh thu) or net of deductions (doanh thu thuần) and compare like with like',
   unit: 'the unit does not match the figure on the page (tỷ đồng, triệu đồng, tấn, %); copy the unit as the page prints it; an amount per person or per item keeps its natural unit (triệu đồng/tháng, đồng/chỉ), never tỷ đồng',
   own_scale: 'the stake of a kept direction must be in the figures of this company, not a whole-economy figure',
+  market_scale: 'this company is private: the stake of a kept direction is the size of a market, a product group or a platform, not what this company moves. Use the company\'s OWN figure (its sales of that product, channel or region, its share, its capacity, its cost line) from its pages or OWNER ANSWERS; the market size may stand beside it, never alone. If no own figure exists, keep "kept": false with "awaiting" and the one question that asks it',
   consistent: 'two elements gave different values for the same thing (for example the number of stores); give one value or say why they differ',
   after_period: 'an amount approved after the balance date (a dividend, a buyback) must be subtracted from the cash and named with its source',
   sourced_or_asked: 'a number in the summary must be a figure in "figures" with a source, or the owner is asked',
@@ -335,6 +336,9 @@ const F4_KINDS_ONLY = `${F4_KINDS}
 const F4_OPTIONS_ONLY = `- F4: the options for the kinds kept in KIND REVIEW. Return F4 with "status":"inferred", a one-sentence "summary" and "basis", and "entries" only; the kinds are already decided. Work from step (5):
 ${F4_OPTIONS}`;
 
+/** Công ty chưa niêm yết: lợi ích là số của riêng công ty, và mọi phương án có trần tiền hoặc chờ số từ chủ. */
+const F4_PRIVATE = `  PRIVATE COMPANY (not listed): the stake of a kept kind is the company's OWN figure: its sales of that product, channel or region, its share, its capacity, its cost line or its cash, taken from its own pages or from OWNER ANSWERS. The size of a market, a product group or a platform (for example the sales of a whole category on e-commerce platforms) is the market, not what this company moves: it may stand beside the stake, never be the stake. When the only figure is the market's, keep "kept": false and add "awaiting" with the one question that asks the company's own figure. Every option "A" and "B" carries an E1 check: "ok" or "exceeds" with the cost and the E1 ceiling when both are in FINDINGS, otherwise "unknown"; where E1 has no figure the code writes "Chờ số từ anh/chị" and the question is asked, so do not invent a ceiling.`;
+
 const f4Task = (part: F4Part): string => (part === 'kinds' ? F4_KINDS_ONLY : part === 'options' ? F4_OPTIONS_ONLY : (SYNTHESIS_TASKS.F4 as string));
 
 /** Các loại đã giữ và đã bỏ của lượt xét loại, đưa sang lượt viết phương án. */
@@ -352,8 +356,9 @@ export function synthesisPrompt(
   fix = '',
   f4: F4Part = 'all',
   decided = '',
+  own = false,
 ): string {
-  const tasks = ids.map((id) => (id === 'F4' ? f4Task(f4) : SYNTHESIS_TASKS[id])).filter(Boolean).join('\n');
+  const tasks = ids.map((id) => (id === 'F4' ? `${f4Task(f4)}${own ? `\n${F4_PRIVATE}` : ''}` : SYNTHESIS_TASKS[id])).filter(Boolean).join('\n');
   const settled = f4 === 'options' && decided ? `\nKIND REVIEW (already decided in the previous step, do not change it; write "entries" for the kept kinds only, and omit "kindsConsidered"):\n${decided}\n` : '';
   return `${rules(now, lean)}
 

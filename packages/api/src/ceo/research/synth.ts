@@ -128,8 +128,9 @@ const inPool = (n: Num, p: Pool): boolean => p.tokens.has(n.token) || p.values.s
  * Số ở tầm công ty: có trong một yếu tố không thuộc nhóm A (kinh tế vĩ mô) nào, tức doanh thu và cơ cấu, thị phần, quy mô thị trường của sản phẩm hay vùng, tiền.
  * Một con số chỉ có ở nhóm A (tổng vốn đầu tư công cả nước, GDP, tín dụng cả nước) nói cả nền kinh tế, không nói công ty giành được bao nhiêu.
  */
-function companyScale(items: readonly aop.DossierItem[]): Pool {
-  const live = items.filter((i) => i.status !== 'missing' && !i.elementId.startsWith('A'));
+function companyScale(items: readonly aop.DossierItem[], ownOnly = false): Pool {
+  // Công ty chưa niêm yết: số của riêng công ty, không lấy số của ngành (nhóm B: quy mô thị trường, cả sàn).
+  const live = items.filter((i) => i.status !== 'missing' && !i.elementId.startsWith('A') && !(ownOnly && i.elementId.startsWith('B')));
   const text = live.map((i) => `${i.summary} ${JSON.stringify(i.figures ?? [])} ${JSON.stringify(i.entries ?? [])}`).join(' ');
   const values = live.flatMap((i) => (i.figures ?? []).flatMap((f) => [f.value, f.low, f.high].filter((x): x is number => typeof x === 'number')));
   return poolOf(text, values);
@@ -181,7 +182,7 @@ function derive(n: Num, have: readonly Num[]): Num[] | undefined {
   return undefined;
 }
 
-type StakeVerdict = 'ok' | 'no_stake' | 'macro_stake' | 'total_stake';
+type StakeVerdict = 'ok' | 'no_stake' | 'macro_stake' | 'total_stake' | 'market_scale';
 
 /**
  * Dòng "vì sao chọn" của một hướng giữ lại phải nói lợi ích bằng số của phần mà hướng đó chạm tới. Mỗi con số trong dòng phải có trong các dòng đã tìm,
@@ -440,6 +441,9 @@ const tidyOption = (o: aop.OptionEntry): aop.OptionEntry => ({
 /** Dòng của loại mà lần chạy này mô hình không nêu: chưa xét, chưa phải bỏ. */
 export const UNEXAMINED = 'Chưa xét lần này: mô hình không nêu loại này; bấm chạy lại phần này để xét.';
 
+/** Dòng trần tiền của phương án khi công ty chưa niêm yết và chưa có số tiền dùng được. */
+export const AWAIT_CASH = 'Trần tiền dùng được: chờ số từ anh/chị (câu hỏi ở phần câu hỏi còn mở).';
+
 const REFUSED: Readonly<Record<string, string>> = {
   tactic: 'Tên hướng là việc vận hành của xưởng hay bán hàng (vào mục G5), không phải một hướng đi của khung.',
   unknown_basis: 'Hướng này dựa vào mục không có trong hồ sơ.',
@@ -447,6 +451,7 @@ const REFUSED: Readonly<Record<string, string>> = {
   no_stake: 'Chưa có con số của riêng hướng này trong hồ sơ để nêu lợi ích.',
   macro_stake: 'Lợi ích chỉ có số của cả nền kinh tế, chưa có số của công ty.',
   total_stake: 'Lợi ích chỉ có tổng doanh thu hay tổng tiền của cả công ty, chưa có số của phần hướng này chạm tới.',
+  market_scale: 'Lợi ích mới có số của thị trường hay của cả sàn, chưa có số của riêng công ty: cần số từ anh/chị.',
   old_year: 'Dòng dựa vào số của năm cũ trong khi hồ sơ có năm đầy đủ mới hơn.',
   no_d1_link: 'Chưa nói được hướng này phục vụ mục tiêu số 1 thế nào.',
   needs_capital: 'Cần vốn mới mà chưa chứng minh vừa trần tiền dùng được (E1), trong khi công ty đang lỗ hay mục tiêu số 1 là giữ tiền.',
@@ -459,7 +464,7 @@ const REFUSED: Readonly<Record<string, string>> = {
  * và có dòng "vì sao chọn" nói quy mô lợi ích bằng số có trong hồ sơ. Giữ tối đa ba, theo thứ tự quy mô mà mô hình xếp.
  * Cả chín loại được ghi lại ở `kindsConsidered`: loại giữ kèm dòng chọn, loại bỏ kèm lý do.
  */
-function groundDirections(result: NormalizedSection, known: ReadonlySet<aop.ElementId>, digest: string, items: readonly aop.DossierItem[], ownerText = ''): void {
+function groundDirections(result: NormalizedSection, known: ReadonlySet<aop.ElementId>, digest: string, items: readonly aop.DossierItem[], ownerText = '', unlisted = false): void {
   const item = result.items.find((i) => i.elementId === 'F4');
   if (!item || item.status === 'missing') return;
   const reviews = item.kindsConsidered ?? [];
@@ -500,6 +505,8 @@ function groundDirections(result: NormalizedSection, known: ReadonlySet<aop.Elem
   const own = poolOf(ownerText);
   const scaleBase = companyScale(items);
   const scale: Pool = { tokens: new Set([...scaleBase.tokens, ...own.tokens]), values: [...scaleBase.values, ...own.values] };
+  const ownBase = unlisted ? companyScale(items, true) : undefined;
+  const ownScale: Pool | undefined = ownBase && { tokens: new Set([...ownBase.tokens, ...own.tokens]), values: [...ownBase.values, ...own.values] };
   const totals = companyTotals(items);
   const pressure = underCashPressure(items);
   const hasD1 = goalOf(items) !== undefined;
@@ -514,11 +521,13 @@ function groundDirections(result: NormalizedSection, known: ReadonlySet<aop.Elem
       continue;
     }
     const line = reviews.find((r) => r.directionKind === kind && r.kept);
-    const verdict = line ? judgeStake(line.line, pool, scale, totals) : 'no_stake';
+    let verdict = line ? judgeStake(line.line, pool, scale, totals) : 'no_stake';
+    // Công ty chưa niêm yết: lợi ích phải có số của riêng công ty; chỉ có số của ngành hay của cả sàn thì chưa đủ.
+    if (verdict === 'ok' && line && ownScale && judgeStake(line.line, pool, ownScale, totals) !== 'ok') verdict = 'market_scale';
     if (verdict !== 'ok') {
       why.add(verdict);
       // Mã kiểm của phương pháp là `own_scale`; hai mã cũ vẫn ghi để nhật ký cũ đọc được.
-      if (verdict === 'macro_stake' || verdict === 'total_stake') why.add('own_scale');
+      if (verdict === 'macro_stake' || verdict === 'total_stake' || verdict === 'market_scale') why.add('own_scale');
       refused.set(kind, verdict);
       continue;
     }
@@ -639,6 +648,17 @@ function groundDirections(result: NormalizedSection, known: ReadonlySet<aop.Elem
       if (o.option === '0') constraintChecks.push({ elementId: id, ...keepAsIs(id) });
       else constraintChecks.push({ elementId: id, ...((id === 'E1' && unpriced('Chưa có giá nguồn cho phương án này.')) || { verdict: 'unknown', note: `Chưa rõ phương án cần bao nhiêu; số hiện có: ${now}.`.slice(0, 300) }) });
     }
+    // Công ty chưa niêm yết chưa có số tiền: mọi phương án vẫn có dòng trần tiền, ở dạng chờ số từ chủ (câu hỏi E1 nằm ở phần câu hỏi còn mở).
+    if (unlisted && !ceiling && !checked.includes('E1')) {
+      const at = constraintChecks.findIndex((c) => c.elementId === 'E1');
+      const prior = at >= 0 ? constraintChecks[at] : undefined;
+      const waiting: aop.OptionEntry['constraintChecks'][number] =
+        o.option === '0'
+          ? { elementId: 'E1', verdict: 'ok', note: tailed('Giữ nguyên, không cần vốn thêm;', AWAIT_CASH) }
+          : { elementId: 'E1', verdict: 'unknown', note: tailed(prior ? priceReason(prior.note) : 'Chưa có giá nguồn cho phương án này.', AWAIT_CASH) };
+      if (at >= 0) constraintChecks[at] = waiting;
+      else constraintChecks.push(waiting);
+    }
     return { ...o, constraintChecks };
   });
   if (flat) result.rejected.push({ elementId: 'F4', rule: 'unknown_with_figure' });
@@ -716,8 +736,8 @@ export function knownIds(items: readonly aop.DossierItem[]): Set<aop.ElementId> 
 }
 
 /** Kiểm lượt tổng hợp: hướng đi, nguyên tắc, điểm xem lại. Chỉ thay đổi kết quả, không gọi gì ra ngoài. `ownerText`: câu trả lời của chủ cho loại hướng đi đang chờ số. */
-export function groundSynthesis(result: NormalizedSection, digest: string, items: readonly aop.DossierItem[], ownerText = ''): void {
-  groundDirections(result, knownIds(items), digest, items, ownerText);
+export function groundSynthesis(result: NormalizedSection, digest: string, items: readonly aop.DossierItem[], ownerText = '', unlisted = false): void {
+  groundDirections(result, knownIds(items), digest, items, ownerText, unlisted);
   groundRules(result);
   groundWatch(result, digest);
   for (const id of ['F1', 'D1', 'B11'] as const) {

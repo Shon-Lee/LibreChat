@@ -6,7 +6,7 @@ import { ObservedUrls, normalizeSection } from './normalize';
 import { synthesisPrompt } from './prompts';
 
 /** Quy tắc hỏng ở dòng xét loại (số lợi ích, năm, mục tiêu số 1, vốn): hỏi lại lượt xét loại, không chỉ lượt phương án. */
-export const KIND_RULES: readonly RejectRule[] = ['no_stake', 'macro_stake', 'total_stake', 'own_scale', 'old_year', 'no_d1_link', 'needs_capital', 'streamline_cost_only'];
+export const KIND_RULES: readonly RejectRule[] = ['no_stake', 'macro_stake', 'total_stake', 'own_scale', 'market_scale', 'old_year', 'no_d1_link', 'needs_capital', 'streamline_cost_only'];
 
 export interface KindsRun {
   client: ResearchClient;
@@ -15,6 +15,8 @@ export interface KindsRun {
   seed: SiteSeed | undefined;
   digest: string;
   lean: boolean;
+  /** Công ty chưa niêm yết: lợi ích của hướng đi phải là số của riêng công ty. */
+  own?: boolean;
   /** Địa chỉ nguồn của các mục đã có trong hồ sơ. */
   known: readonly string[];
   /** Hạn của cả lần chạy (ms từ epoch). */
@@ -33,7 +35,7 @@ export async function reviewKinds(run: KindsRun, fix = ''): Promise<aop.KindRevi
   if (left < run.minMs) return undefined;
   try {
     const call = await run.client.search({
-      input: synthesisPrompt(run.now, run.host, run.seed, run.digest, run.lean, ['F4'], fix, 'kinds'),
+      input: synthesisPrompt(run.now, run.host, run.seed, run.digest, run.lean, ['F4'], fix, 'kinds', '', run.own === true),
       timeoutMs: Math.max(5_000, Math.min(run.callMs, left)),
       effort: 'medium',
       onProgress: run.onProgress,

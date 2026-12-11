@@ -1,4 +1,5 @@
 import { aop } from 'librechat-data-provider';
+import { e1Ceiling } from './cash';
 
 type ElementId = aop.ElementId;
 
@@ -13,7 +14,7 @@ interface Template {
    * Khi nào hỏi: `missing` (mặc định) khi yếu tố còn thiếu; `left` cả khi phần công khai đã điền nhưng còn một phần chỉ chủ biết
    * (dòng ghi "Còn lại cho chủ"); `watch` khi điểm xem lại (G7) đã có số theo dõi mà chủ chưa đặt mức lệch.
    */
-  ask?: 'missing' | 'left' | 'watch';
+  ask?: 'missing' | 'left' | 'watch' | 'figure';
   /** Số liệu công ty niêm yết đã công bố trong báo cáo tài chính: không hỏi chủ của công ty niêm yết. */
   public?: boolean;
 }
@@ -29,7 +30,7 @@ const TEMPLATES: readonly Template[] = [
   { elementId: 'C3', question: 'Công ty mình hiện có khoảng bao nhiêu người làm việc?', acceptsRange: false, unit: 'người', why: 'Số người quyết định chi phí lương và sức làm của cả kế hoạch.', priority: 1 },
   { elementId: 'C6', question: 'Doanh thu năm vừa rồi của công ty khoảng bao nhiêu?', acceptsRange: true, unit: 'tỷ đồng', why: 'Làm mốc gốc cho mục tiêu doanh thu năm tới.', priority: 1 },
   { elementId: 'C6', question: 'Tiền mặt và tiền gửi ngân hàng hiện có khoảng bao nhiêu?', acceptsRange: true, unit: 'tỷ đồng', why: 'Để biết công ty trụ được mấy tháng khi có biến cố.', priority: 1 },
-  { elementId: 'E1', question: 'Trong số tiền mặt và tiền gửi đó, bao nhiêu dùng được ngay, không tính tiền đã hứa chi hay bị giữ lại (cổ tức đã duyệt, tiền ký quỹ, tiền đặt cọc)?', acceptsRange: true, unit: 'tỷ đồng', why: 'Đây là trần tiền của mọi phương án; chỉ anh/chị biết khoản nào đã hứa chi.', priority: 1, public: true },
+  { elementId: 'E1', question: 'Trong số tiền mặt và tiền gửi đó, bao nhiêu dùng được ngay, không tính tiền đã hứa chi hay bị giữ lại (cổ tức đã duyệt, tiền ký quỹ, tiền đặt cọc)?', acceptsRange: true, unit: 'tỷ đồng', why: 'Đây là trần tiền của mọi phương án; chỉ anh/chị biết khoản nào đã hứa chi.', priority: 1, public: true, ask: 'figure' },
   { elementId: 'D4', question: 'Tổng nợ vay ngân hàng và trái phiếu hiện có khoảng bao nhiêu, trong đó bao nhiêu đến hạn trong 12 tháng tới?', acceptsRange: true, unit: 'tỷ đồng', why: 'Nợ đến hạn là khoản phải trả trước khi nghĩ tới hướng đi mới.', priority: 1, public: true },
   { elementId: 'E7', question: 'Các khoản vay đang có điều kiện gì: lãi suất, ngày đến hạn, tài sản bảo đảm, và mức nợ trên vốn mà ngân hàng cho phép?', acceptsRange: false, why: 'Điều kiện vay là trần cứng: vượt nó thì bị đòi nợ sớm.', priority: 2, public: true },
   { elementId: 'E6', question: 'Có khoản nào đã cam kết phải trả mà chưa trả hết không: thuê mặt bằng hay máy, hợp đồng mua tối thiểu, bảo lãnh cho bên khác, mỗi năm khoảng bao nhiêu?', acceptsRange: true, unit: 'tỷ đồng', why: 'Cam kết cứng lấy đi một phần tiền trước khi có hướng đi mới.', priority: 2, public: true },
@@ -47,6 +48,9 @@ const TEMPLATES: readonly Template[] = [
 
 export const MAX_OPEN_QUESTIONS = 8;
 
+/** Hồ sơ có số tiền dùng được (E1 hay tiền có khóa ở C6) để làm trần cho phương án. */
+const hasMoney = (items: readonly aop.DossierItem[]): boolean => e1Ceiling(items) !== undefined;
+
 /**
  * Hỏi những yếu tố nhóm C, D, E còn `missing` (và G7 khi chưa đặt mức lệch) (hoặc vắng), ưu tiên cao trước, tối đa 8 câu.
  * `skip`: yếu tố không được hỏi chủ, vì chưa đọc được (lượt tìm lỗi) hoặc vì đó là số liệu công ty niêm yết đã công bố.
@@ -59,6 +63,8 @@ export function buildOpenQuestions(items: readonly aop.DossierItem[], skip: Read
     if (skip.has(t.elementId) || (listed && t.public)) return false;
     const item = byId.get(t.elementId);
     const status = item?.status ?? 'missing';
+    // Dòng E1 đã có chữ nhưng chưa có số tiền nào (cả E1 lẫn C6): phương án vẫn đang chờ số này, nên vẫn hỏi.
+    if (t.ask === 'figure') return status === 'missing' || (status !== 'owner' && !hasMoney(items));
     if (t.ask === 'watch') return Boolean(item) && status !== 'owner' && status !== 'missing' && (item?.figures?.length ?? 0) > 0;
     if (t.ask === 'left' && item && status !== 'missing' && status !== 'owner') return item.summary.includes(LEFT_FOR_OWNER);
     return status === 'missing';
