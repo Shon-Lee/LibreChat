@@ -25,6 +25,7 @@ import { listingHint } from './listing';
 import { verifyCited } from './verify';
 import { isQuota } from '../ai/quota';
 import { slicesFor } from './tuning';
+import { daysItems } from './days';
 
 export const WEEK_MS: number = 7 * 24 * 3_600_000;
 const LEASE_MS = 90_000;
@@ -310,6 +311,9 @@ export async function executeJob(given: ResearchDeps, job: ResearchJob, emit: Re
     const b10Own = b10 ? withoutSelf(b10, who) : null;
     if (b10 && b10Own && b10Own !== b10) await land([b10Own]);
     await moreCompetitors(deps, state, job.items.find((i) => i.elementId === 'B10'), b10, now(), land, step);
+    // Ngày tồn kho, ngày thu tiền của công ty và của đối thủ: code tính bằng một công thức; đối thủ xếp theo doanh thu, cùng dữ liệu cùng thứ tự.
+    const timed = daysItems(job.items);
+    if (timed.length) await land(timed);
 
     // Phần riêng của công ty trong A15, A16 nhập vào dòng chung sau khi cả hai lượt đã xong.
     const merged: aop.DossierItem[] = [];

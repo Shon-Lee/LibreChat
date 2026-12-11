@@ -272,7 +272,8 @@ describe('B10: a short list after the company is removed gets one company-side p
     const events = await run(deps(client));
     const b10 = lastB10(events);
     const names = (b10?.entries ?? []).map((e) => (e.kind === 'competitor' ? e.name : ''));
-    expect(names).toEqual(['Nhựa Tiền Phong', 'Nhựa Hoa Sen', 'Nhựa Đạt Hòa', 'Nhựa Stroman']);
+    // Không đối thủ nào có doanh thu đọc được: xếp theo tên (bỏ dấu), cùng danh sách luôn ra cùng thứ tự.
+    expect(names).toEqual(['Nhựa Đạt Hòa', 'Nhựa Hoa Sen', 'Nhựa Stroman', 'Nhựa Tiền Phong']);
     expect(calls.filter((c) => c.rival)).toHaveLength(1);
     expect(stepsOf(events).some((s) => /đối thủ/.test(s.label))).toBe(true);
     const done = events.at(-1) as { type: 'done'; dossier: aop.Dossier };
