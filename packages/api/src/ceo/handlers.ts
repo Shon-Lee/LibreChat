@@ -113,6 +113,7 @@ export type CeoOperation =
 
 export interface CeoLogger {
   error(message: string, meta?: Record<string, unknown>): void;
+  warn?(message: string, meta?: Record<string, unknown>): void;
 }
 
 export interface CeoHandlerDependencies {
@@ -480,15 +481,34 @@ export function createCeoHandlers(
     return { doc, action: continues ? 'revised' : 'created' };
   }
 
-  async function buildSeededCompanyDirectory(
+  const CEO_SEED_UNAVAILABLE_CODE = 'ceo_seed_unavailable';
+  const CEO_SEED_UNAVAILABLE_MESSAGE =
+    'Không đọc được danh mục dữ liệu bảo mật của công ty trên máy chủ. Anh/chị vui lòng thử lại.';
+
+  async function loadBundleAndSeededDirectory(
     scope: CeoScope,
     hostCompany: CeoCompany,
-    bundle?: CeoAopBundle,
-  ): Promise<aop.PiiDirectory> {
-    const current = bundle ?? (await readAopBundle(scope, hostCompany).catch(() => null));
-    const baseDir = current ? aop.extractKnownDirectoryFromCompany(current.company) : {};
-    const storedJobs =
-      (await deps.research?.store.listCompanyJobs?.(scope).catch(() => [])) ?? [];
+    preloadedBundle?: CeoAopBundle,
+  ): Promise<{ bundle: CeoAopBundle; directory: aop.PiiDirectory }> {
+    const bundlePromise = preloadedBundle
+      ? Promise.resolve(preloadedBundle)
+      : readAopBundle(scope, hostCompany);
+    const jobsPromise = deps.research?.store.listCompanyJobs
+      ? deps.research.store.listCompanyJobs(scope)
+      : Promise.resolve([]);
+    const [bundleResult, jobsResult] = await Promise.allSettled([bundlePromise, jobsPromise]);
+    if (bundleResult.status === 'rejected' || jobsResult.status === 'rejected') {
+      const warn = logger.warn ?? logger.error;
+      warn.call(logger, '[ceo] seeded company directory unavailable', {
+        code: CEO_SEED_UNAVAILABLE_CODE,
+        aopReadFailed: bundleResult.status === 'rejected' ? 1 : 0,
+        researchJobsReadFailed: jobsResult.status === 'rejected' ? 1 : 0,
+      });
+      throw new CeoHttpError(503, CEO_SEED_UNAVAILABLE_CODE, CEO_SEED_UNAVAILABLE_MESSAGE);
+    }
+    const current = bundleResult.value;
+    const storedJobs = jobsResult.value ?? [];
+    const baseDir = aop.extractKnownDirectoryFromCompany(current.company);
     const researchSeedTexts = storedJobs.flatMap((j) => [
       j.request?.text ?? '',
       ...(j.request?.ownerAnswers ?? []).map((a) => a.answer),
@@ -498,16 +518,27 @@ export function createCeoHandlers(
       companyNames: [
         ...(baseDir.companyNames ?? []),
         hostCompany.name,
-        current?.intakeV2?.profile.name ?? '',
+        current.intakeV2?.profile.name ?? '',
       ].filter(Boolean),
     };
     const researchNames = aop.extractNamesFromTexts(researchSeedTexts, baseWithCompany);
-    return researchNames.length > 0
-      ? {
-          ...baseWithCompany,
-          names: [...new Set([...(baseWithCompany.names ?? []), ...researchNames])],
-        }
-      : baseWithCompany;
+    const directory =
+      researchNames.length > 0
+        ? {
+            ...baseWithCompany,
+            names: [...new Set([...(baseWithCompany.names ?? []), ...researchNames])],
+          }
+        : baseWithCompany;
+    return { bundle: current, directory };
+  }
+
+  async function buildSeededCompanyDirectory(
+    scope: CeoScope,
+    hostCompany: CeoCompany,
+    bundle?: CeoAopBundle,
+  ): Promise<aop.PiiDirectory> {
+    const { directory } = await loadBundleAndSeededDirectory(scope, hostCompany, bundle);
+    return directory;
   }
 
   async function sendMessage(req: CeoRequest, scope: CeoScope): Promise<unknown> {
@@ -615,6 +646,7 @@ export function createCeoHandlers(
     if (files.length !== fileIds.length) {
       throw invalid();
     }
+    const directory = await buildSeededCompanyDirectory(scope, company);
 
     res.status(200);
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
@@ -678,7 +710,6 @@ export function createCeoHandlers(
 
     try {
       const ownerAt = now();
-      const directory = await buildSeededCompanyDirectory(scope, company);
       const turn = await adviseTurn({
         company,
         history: recentHistory,
@@ -797,7 +828,13 @@ export function createCeoHandlers(
       });
       res.end();
     } catch (error) {
-      if (error instanceof CeoAdvisorError) {
+      if (error instanceof CeoHttpError) {
+        emit({
+          type: 'error',
+          code: error.code,
+          ...(error.messageText ? { message: error.messageText } : {}),
+        });
+      } else if (error instanceof CeoAdvisorError) {
         logger.error('[ceo] advisor stream failed', { code: error.code });
         emit({ type: 'error', code: error.code });
       } else {
@@ -1871,7 +1908,10 @@ export function createCeoHandlers(
         if (!parsed.success) {
           throw invalid();
         }
-        const current = await readAopBundle(scope, hostCompany);
+        const { bundle: current, directory } = await loadBundleAndSeededDirectory(
+          scope,
+          hostCompany,
+        );
         const stored = current.intakeV2;
         const profile = {
           ...(stored?.profile ?? {}),
@@ -1881,7 +1921,6 @@ export function createCeoHandlers(
           ...(stored?.facts ?? aop.makeEmptyFacts()),
           ...(parsed.data.facts as Partial<Record<aop.FactKey, aop.FactEntry>>),
         } as Record<aop.FactKey, aop.FactEntry>;
-        const directory = await buildSeededCompanyDirectory(scope, hostCompany, current);
         res.status(200).json(
           await understandMessage(
             deps.ai,
@@ -1899,8 +1938,10 @@ export function createCeoHandlers(
       }
       case 'aopAdvise': {
         const hostCompany = await requireCompany(scope);
-        const current = await readAopBundle(scope, hostCompany);
-        const directory = await buildSeededCompanyDirectory(scope, hostCompany, current);
+        const { bundle: current, directory } = await loadBundleAndSeededDirectory(
+          scope,
+          hostCompany,
+        );
         if (wantsChat(req.body)) {
           const research: ResearchDeps | undefined = deps.research && {
             verifyUrl: fetchProbe(),
@@ -1950,8 +1991,7 @@ export function createCeoHandlers(
             'Tính năng nghiên cứu trên web chưa bật.',
           );
         }
-        const current = await readAopBundle(scope, hostCompany);
-        const directory = await buildSeededCompanyDirectory(scope, hostCompany, current);
+        const { directory } = await loadBundleAndSeededDirectory(scope, hostCompany);
         const research: ResearchDeps = {
           verifyUrl: fetchProbe(),
           readPages: fetchPages(),

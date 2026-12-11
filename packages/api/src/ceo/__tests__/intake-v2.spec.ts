@@ -1094,5 +1094,192 @@ describe('CEO OS Chat-First Intake v2 API layer (0-value preservation, SSRF & PI
       expect(turn.text).not.toContain('[KH_1]');
       expect(turn.quickReplies?.[0]).not.toContain('[KH_1]');
     });
+
+    it('Round 6 mn-C: starts AOP bundle and research job directory reads together, logs counts-only warnings, and fails closed with ceo_seed_unavailable instead of sending with a smaller directory', async () => {
+      const hostCompany = ceoTestCompany();
+      const threadRecord = {
+        id: '507f1f77bcf86cd799439088',
+        companyId: hostCompany.id,
+        title: 'Luồng hỏi đáp',
+        messages: [],
+        createdAt: '2026-12-10T00:00:00.000Z',
+        updatedAt: '2026-12-10T00:00:00.000Z',
+      };
+
+      const runFailClosedScenario = async (failWhich: 'aop' | 'researchJobs') => {
+        let startOrder: string[] = [];
+        let releaseBarrier: () => void = () => undefined;
+        let barrier = Promise.resolve();
+        const resetBarrier = () => {
+          startOrder = [];
+          barrier = new Promise<void>((resolve) => {
+            releaseBarrier = resolve;
+          });
+        };
+
+        const warnLogs: Array<{ msg: string; meta?: Record<string, unknown> }> = [];
+        let advisorCalled = 0;
+        let aiCalled = 0;
+
+        const dbMock: Partial<CeoMethods> = {
+          getCeoCompany: async () => hostCompany,
+          getCeoThread: async () => threadRecord,
+          getCeoFiles: async () => [],
+          getCeoPlanState: async () => ({ plan: null, pendingPlan: null }),
+          getCeoAopModel: async () => {
+            startOrder.push('aop');
+            if (startOrder.length >= 2) {
+              releaseBarrier();
+            } else {
+              await barrier;
+            }
+            if (failWhich === 'aop') {
+              throw new Error('DB secret failure for Nguyễn Văn Mật 0909123456');
+            }
+            return null;
+          },
+        };
+
+        const handlers = createCeoHandlers({
+          db: dbMock as CeoMethods,
+          advisor: {
+            mode: 'ai',
+            reply: async () => {
+              advisorCalled += 1;
+              return { text: 'Không được chạy tới đây', action: 'none' };
+            },
+          },
+          uploadDir: 'uploads/test-ceo',
+          logger: {
+            error: (msg, meta) => warnLogs.push({ msg, meta }),
+            warn: (msg, meta) => warnLogs.push({ msg, meta }),
+          },
+          ai: {
+            json: async () => {
+              aiCalled += 1;
+              return { value: {}, model: 'test-model' };
+            },
+            text: async () => {
+              aiCalled += 1;
+              return { value: '', model: 'test-model' };
+            },
+          },
+          research: {
+            store: {
+              ...createMemoryResearchStore(),
+              listCompanyJobs: async () => {
+                startOrder.push('researchJobs');
+                if (startOrder.length >= 2) {
+                  releaseBarrier();
+                } else {
+                  await barrier;
+                }
+                if (failWhich === 'researchJobs') {
+                  throw new Error('Research store failure for Trần Thị Kín 0988777666');
+                }
+                return [];
+              },
+            },
+          },
+        });
+
+        const callOp = async (
+          op: 'message' | 'messageStream' | 'aopUnderstand' | 'aopAdvise',
+          body: Record<string, unknown>,
+        ) => {
+          resetBarrier();
+          let statusCode = 200;
+          let jsonBody: unknown = null;
+          const req = {
+            user: { id: 'u-mnc' },
+            params: { companyId: hostCompany.id, threadId: threadRecord.id },
+            body,
+            on: () => undefined,
+          };
+          const res = {
+            headersSent: false,
+            writableEnded: false,
+            status(code: number) {
+              statusCode = code;
+              return this;
+            },
+            setHeader() {
+              return this;
+            },
+            flushHeaders() {
+              this.headersSent = true;
+            },
+            json(payload: unknown) {
+              jsonBody = payload;
+              this.headersSent = true;
+              return this;
+            },
+            write() {
+              return true;
+            },
+            end() {
+              this.writableEnded = true;
+            },
+          };
+          await handlers(op)(req as never, res as never, (() => undefined) as never);
+          return { statusCode, jsonBody };
+        };
+
+        const msgRes = await callOp('message', { text: 'Bảo kiểm tra tồn kho' });
+        expect(startOrder).toEqual(['aop', 'researchJobs']);
+        expect(msgRes.statusCode).toBe(503);
+        expect(msgRes.jsonBody).toEqual({
+          code: 'ceo_seed_unavailable',
+          message: expect.stringContaining('danh mục dữ liệu bảo mật'),
+        });
+
+        const streamRes = await callOp('messageStream', { text: 'Bảo kiểm tra tồn kho' });
+        expect(startOrder).toEqual(['aop', 'researchJobs']);
+        expect(streamRes.statusCode).toBe(503);
+        expect(streamRes.jsonBody).toEqual({
+          code: 'ceo_seed_unavailable',
+          message: expect.stringContaining('danh mục dữ liệu bảo mật'),
+        });
+
+        const baseIntake = aop.createInitialIntakeV2State(aop.buildPreset('phu-an'));
+        const understandRes = await callOp('aopUnderstand', {
+          text: 'Doanh thu 50 tỷ',
+          profile: baseIntake.profile,
+          facts: baseIntake.facts,
+        });
+        expect(startOrder).toEqual(['aop', 'researchJobs']);
+        expect(understandRes.statusCode).toBe(503);
+        expect((understandRes.jsonBody as { code?: string })?.code).toBe('ceo_seed_unavailable');
+
+        const adviseRes = await callOp('aopAdvise', {
+          question: 'Runway bao nhiêu?',
+          context: {
+            numbers: [{ label: 'Tiền đủ chi thấp nhất', text: '2,2 tháng' }],
+            trace: [],
+            sources: [],
+          },
+        });
+        expect(startOrder).toEqual(['aop', 'researchJobs']);
+        expect(adviseRes.statusCode).toBe(503);
+        expect((adviseRes.jsonBody as { code?: string })?.code).toBe('ceo_seed_unavailable');
+
+        expect(advisorCalled).toBe(0);
+        expect(aiCalled).toBe(0);
+        expect(warnLogs.length).toBeGreaterThanOrEqual(4);
+        const serializedLogs = JSON.stringify(warnLogs);
+        expect(serializedLogs).not.toContain('Nguyễn Văn Mật');
+        expect(serializedLogs).not.toContain('0909123456');
+        expect(serializedLogs).not.toContain('Trần Thị Kín');
+        expect(serializedLogs).not.toContain('0988777666');
+        expect(warnLogs[0].meta).toEqual({
+          code: 'ceo_seed_unavailable',
+          aopReadFailed: failWhich === 'aop' ? 1 : 0,
+          researchJobsReadFailed: failWhich === 'researchJobs' ? 1 : 0,
+        });
+      };
+
+      await runFailClosedScenario('aop');
+      await runFailClosedScenario('researchJobs');
+    });
   });
 });
