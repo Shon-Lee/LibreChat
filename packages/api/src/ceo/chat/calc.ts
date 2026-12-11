@@ -4,6 +4,7 @@ import { toBillions } from '../research/units';
 import { e1Ceiling } from '../research/cash';
 import { viNumber } from '../research/tidy';
 import { latestFigures } from './dossier';
+import { ownerRatios } from './owner';
 
 const fold = (text: string): string => foldVietnamese(text).toLowerCase();
 
@@ -91,8 +92,12 @@ function costPerUnit(texts: readonly string[], items: readonly aop.DossierItem[]
 export function calcFor(question: string, items: readonly aop.DossierItem[], facts: readonly string[], open: readonly aop.OpenQuestion[]): Calc {
   const q = fold(question);
   const out: Calc = { computed: [], asks: [], texts: [], cash: CASH_INTENT.test(q) };
-  if (!out.cash) return out;
   const said = [...facts, question];
+  // Con số hằng ngày chủ nói (khách nợ, hàng kho, tiền hàng trên 100 đồng bán...) thành phép tính của ratio.ts, dù câu hỏi có nói về tiền hay không.
+  const ratios = ownerRatios(said, items);
+  out.computed.push(...ratios.computed);
+  out.texts.push(...ratios.texts);
+  if (!out.cash) return out;
   const expand = EXPAND.exec(q);
   const ceiling = e1Ceiling(items);
   const owner = ownerCashBillions(said);
