@@ -51,6 +51,14 @@ export interface AiScaleHint {
   quote: string;
 }
 
+/** Dấu hiệu công ty không nhỏ đọc từ trang (mã chứng khoán, quan hệ cổ đông, tập đoàn); không phải số tiền hay số người. */
+export interface AiSizeSigns {
+  listed?: boolean;
+  group?: boolean;
+  /** Lời trên trang cho thấy dấu hiệu đó. */
+  quote?: string;
+}
+
 /** Phần thêm tùy chọn trong phản hồi đọc website; máy khách cũ bỏ qua nó vẫn chạy. */
 export interface AiWebsiteMeta {
   /** Mô hình đã đọc; 'rules' khi mô hình lỗi và bộ đọc theo luật cũ được dùng. */
@@ -61,6 +69,8 @@ export interface AiWebsiteMeta {
   sectorId?: SectorId | null;
   products?: string[];
   scaleHints?: AiScaleHint[];
+  /** Có khi trang cho thấy công ty niêm yết hoặc là tập đoàn: số người và doanh thu không được ước theo ngành. */
+  size?: AiSizeSigns;
   /** true khi kết quả lấy từ bộ nhớ đệm 7 ngày theo tên miền. */
   cached?: boolean;
   /** `CEO_AI_QUOTA` khi dịch vụ AI từ chối vì tài khoản: kết quả là bộ đọc theo luật, không lưu đệm. */

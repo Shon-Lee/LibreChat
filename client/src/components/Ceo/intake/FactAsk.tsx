@@ -61,9 +61,12 @@ export function FactAsk({
   onCancel,
   focusOnMount,
 }: FactAskProps) {
-  const { company, intakeV2, editIntakeFactInline } = useAopGraph();
+  const { company, intakeV2, editIntakeFactInline, websiteRead } = useAopGraph();
   const { profile, facts } = intakeV2;
-  const hints = useMemo(() => scaleHintsOf(company, facts), [company, facts]);
+  const hints = useMemo(
+    () => scaleHintsOf(company, facts, websiteRead?.meta),
+    [company, facts, websiteRead],
+  );
   const spec = useMemo(
     () => aop.getIntakeQuestionSpec(factKey, profile, facts, hints),
     [factKey, profile, facts, hints],

@@ -531,6 +531,52 @@ describe('the client with the model behind it', () => {
     expect(understood).not.toHaveTextContent('AI đọc');
   });
 
+  /** A read that states no staff or revenue figure, as the rules reader leaves them. */
+  const unsized = (meta: aop.AiWebsiteMeta) => {
+    const read = tvpIngest(meta);
+    return { ...read, facts: { ...read.facts, staff: aop.makeEmptyFacts().staff } };
+  };
+  const RULES_META: aop.AiWebsiteMeta = {
+    model: 'rules',
+    evidence: [],
+    pagesRead: ['https://tvpfood.com/'],
+  };
+
+  it('does not guess the size of a listed company from the industry: staff and revenue stay unknown', async () => {
+    mockServer({
+      '/aop/ingest': () => unsized({ ...RULES_META, size: { listed: true, quote: 'Mã chứng khoán: VBM' } }),
+    });
+    renderApp();
+    sendFrontDoor('tvpfood.com');
+    const understood = await screen.findByRole('region', { name: /^App đang hiểu về TVP Food/ });
+    expect(understood.querySelector('[data-item="staff"]')).toHaveTextContent('Chưa có');
+    expect(understood.querySelector('[data-item="revenue"]')).toHaveTextContent('Chưa có');
+  });
+
+  it('does not guess the size of a site that states a count of stores', async () => {
+    mockServer({
+      '/aop/ingest': () =>
+        unsized({
+          ...RULES_META,
+          scaleHints: [{ kind: 'stores', value: 400, floor: false, quote: 'hệ thống 400 cửa hàng' }],
+        }),
+    });
+    renderApp();
+    sendFrontDoor('tvpfood.com');
+    const understood = await screen.findByRole('region', { name: /^App đang hiểu về TVP Food/ });
+    expect(understood.querySelector('[data-item="staff"]')).toHaveTextContent('Chưa có');
+    expect(understood.querySelector('[data-item="revenue"]')).toHaveTextContent('Chưa có');
+  });
+
+  it('still guesses the size of a small shop page by industry, marked as a guess', async () => {
+    mockServer({ '/aop/ingest': () => unsized(RULES_META) });
+    renderApp();
+    sendFrontDoor('tvpfood.com');
+    const understood = await screen.findByRole('region', { name: /^App đang hiểu về TVP Food/ });
+    expect(understood.querySelector('[data-item="staff"]')).toHaveTextContent(/khoảng \d/);
+    expect(understood.querySelector('[data-item="revenue"]')).toHaveTextContent(/khoảng \d/);
+  });
+
   it('falls back to the description form when the read fails or times out', async () => {
     mockServer({
       '/aop/ingest': () => {

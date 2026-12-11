@@ -1,3 +1,4 @@
+import type { AiScaleHint, AiWebsiteMeta } from './ai';
 import type { ScaleInfoT } from './ext';
 import type { ProvT } from './prov';
 import { DEFAULT_BASIS, inferredProv, missingProv } from './prov';
@@ -110,3 +111,23 @@ export interface IntakeScaleHints extends ScaleHints {
   /** Số người đã biết từ hồ sơ hoặc website. */
   staff?: number;
 }
+
+/** Quy mô trang website nêu hoặc cho thấy, đổi sang gợi ý quy mô của câu hỏi: cửa hàng và chi nhánh cùng là điểm hoạt động. */
+export function websiteScaleHints(meta: Pick<AiWebsiteMeta, 'scaleHints' | 'size'> | null | undefined): IntakeScaleHints {
+  const hints = meta?.scaleHints ?? [];
+  const value = (kind: AiScaleHint['kind']): number => Math.max(0, ...hints.filter((h) => h.kind === kind).map((h) => h.value));
+  const staff = hints.find((h) => h.kind === 'staff' && h.value > 0);
+  const factories = value('factories');
+  const premises = Math.max(value('branches'), value('stores'));
+  return {
+    ...(meta?.size?.listed ? { listed: true } : {}),
+    ...(meta?.size?.group ? { group: true } : {}),
+    ...(staff ? (staff.floor ? { staffFloor: staff.value } : { staff: staff.value }) : {}),
+    ...(factories ? { factories } : {}),
+    ...(premises ? { branches: premises } : {}),
+  };
+}
+
+/** True khi trang cho thấy công ty không nhỏ: niêm yết, tập đoàn, hoặc nêu số người, nhà máy, cửa hàng. Khi đó không ước số người và doanh thu theo ngành. */
+export const showsSize = (h: IntakeScaleHints | null | undefined): boolean =>
+  Boolean(h && (h.listed || h.group || (h.staff ?? 0) > 0 || staffFloorOf(h) > 0));

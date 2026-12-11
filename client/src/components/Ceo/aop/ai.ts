@@ -161,6 +161,15 @@ export function readWebsiteMeta(raw: unknown): aop.AiWebsiteMeta | null {
           ),
         }
       : {}),
+    ...(r.size && typeof r.size === 'object'
+      ? {
+          size: {
+            ...(r.size.listed === true ? { listed: true } : {}),
+            ...(r.size.group === true ? { group: true } : {}),
+            ...(typeof r.size.quote === 'string' ? { quote: r.size.quote } : {}),
+          },
+        }
+      : {}),
     ...(r.cached === true ? { cached: true } : {}),
     ...pauseOf(r),
   };

@@ -293,11 +293,19 @@ function estimateMissingFacts(
   profile: aop.IntakeCompanyProfile,
   facts: Record<aop.FactKey, aop.FactEntry>,
   log: aop.AnswerLogItem[] = [],
+  scale?: aop.IntakeScaleHints,
 ): { facts: Record<aop.FactKey, aop.FactEntry>; log: aop.AnswerLogItem[] } {
   const nextFacts: Record<aop.FactKey, aop.FactEntry> = { ...facts };
   let nextLog = [...log];
+  // A page that shows the company is not small (a listing, a group, a count of stores) is never sized by the industry.
+  // Revenue may still be estimated from a staff figure the page stated, because that estimate follows the real size.
+  const sized = aop.showsSize(scale);
+  const staffStated = typeof facts.staff.value === 'number';
   for (const key of aop.getMissingFactKeys(facts)) {
-    const spec = aop.getIntakeQuestionSpec(key, profile, nextFacts);
+    if (sized && (key === 'staff' || (key === 'revenue' && !staffStated))) {
+      continue;
+    }
+    const spec = aop.getIntakeQuestionSpec(key, profile, nextFacts, scale);
     const estimate = spec.chips.find((ch) => ch.isEstimate) ?? spec.chips[0];
     if (!estimate) {
       continue;
@@ -1905,7 +1913,12 @@ export function AopGraphProvider({
       const knowsCompany = !nextProfile.unreachableUrl || frontStory.trim() !== '';
       let answersLog: aop.AnswerLogItem[] = [];
       if (knowsCompany) {
-        ({ facts: nextFacts, log: answersLog } = estimateMissingFacts(nextProfile, nextFacts));
+        ({ facts: nextFacts, log: answersLog } = estimateMissingFacts(
+          nextProfile,
+          nextFacts,
+          [],
+          aop.websiteScaleHints(read?.meta),
+        ));
         nextProfile = { ...nextProfile, unreachableUrl: false };
       }
 
@@ -2167,6 +2180,7 @@ export function AopGraphProvider({
       intakeV2.profile,
       intakeV2.facts,
       intakeV2.answersLog,
+      aop.websiteScaleHints(websiteRead?.meta),
     );
     setForcedIntakeQuestionKey(null);
     const nextCompany = aop.buildCompanyFromIntakeFacts(
@@ -2191,7 +2205,7 @@ export function AopGraphProvider({
       );
     }
     persistAll(nextCompany, batches, nextIntake, scenarioId, true);
-  }, [intakeV2, company, batches, scenarioId, buildStudioEntryIntake, persistAll]);
+  }, [intakeV2, company, batches, scenarioId, buildStudioEntryIntake, persistAll, websiteRead]);
 
   const rewindIntakeQuestion = useCallback(
     (key: aop.FactKey) => {

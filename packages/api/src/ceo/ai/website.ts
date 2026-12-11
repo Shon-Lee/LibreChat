@@ -1,8 +1,10 @@
 import { aop } from 'librechat-data-provider';
 import type { CeoAiClient, CeoAiDeps } from './types';
 import type { PageFetchDeps } from './fetch';
+import type { SizeSigns } from './size';
 import type { PageText } from './html';
-import { findSubpages, readPage } from './html';
+import { findSubpages, htmlToText, readPage } from './html';
+import { hasSizeSign, readSizeSigns } from './size';
 import { fetchHome, fetchPage } from './fetch';
 import { CeoAiError } from './types';
 import { isQuota } from './quota';
@@ -24,7 +26,7 @@ export interface WebsiteReading {
 /** The quick read, marked as read because the AI service is paused, not because the model was slow. */
 function paused(fallback: WebsiteOutcome, pagesRead: string[]): WebsiteOutcome {
   if (fallback.kind !== 'ok') return fallback;
-  return { ...fallback, ai: { model: 'rules', evidence: [], pagesRead, code: aop.AI_QUOTA_CODE, notice: aop.AI_QUOTA_REASON } };
+  return { ...fallback, ai: { ...fallback.ai, model: 'rules', evidence: [], pagesRead, code: aop.AI_QUOTA_CODE, notice: aop.AI_QUOTA_REASON } };
 }
 
 export type WebsiteMeta = aop.AiWebsiteMeta & { code?: 'CEO_AI_QUOTA'; notice?: string };
@@ -163,6 +165,43 @@ function applyGrounded(
   };
 }
 
+/**
+ * Lays what the page shows about its size over a reading, whether the model or the rules made it: a stated figure
+ * becomes the fact with its source, counts become scale hints, and a listing or a group is marked so the app does
+ * not guess the size from the industry.
+ */
+function withSize(reading: WebsiteReading, signs: SizeSigns): WebsiteReading {
+  if (!hasSizeSign(signs)) return reading;
+  const facts = { ...reading.facts };
+  const staff = signs.hints.find((h) => h.kind === 'staff');
+  if (staff && facts.staff.value === null) {
+    facts.staff = {
+      ...facts.staff,
+      value: staff.value,
+      source: staff.floor ? `${aop.AI_WEBSITE_SOURCE} (trang nêu ${staff.value}+, lấy mức tối thiểu)` : aop.AI_WEBSITE_SOURCE,
+    };
+  }
+  if (signs.revenue && facts.revenue.value === null) {
+    facts.revenue = {
+      ...facts.revenue,
+      value: signs.revenue.billions,
+      source: `${aop.AI_WEBSITE_SOURCE} (trang nêu doanh thu ${signs.revenue.billions} tỷ)`,
+    };
+  }
+  if (!reading.ai) return { ...reading, facts };
+  const known = new Set((reading.ai.scaleHints ?? []).map((h) => h.kind));
+  const scaleHints = [...(reading.ai.scaleHints ?? []), ...signs.hints.filter((h) => !known.has(h.kind))];
+  const size: aop.AiSizeSigns | undefined =
+    signs.listed || signs.group
+      ? { ...(signs.listed ? { listed: true } : {}), ...(signs.group ? { group: true } : {}), ...(signs.quote ? { quote: signs.quote } : {}) }
+      : undefined;
+  return {
+    ...reading,
+    facts,
+    ai: { ...reading.ai, ...(scaleHints.length ? { scaleHints } : {}), ...(size ? { size } : {}) },
+  };
+}
+
 export interface ReadWebsiteArgs extends CeoAiDeps {
   url: string;
   host: string;
@@ -197,19 +236,22 @@ export async function readWebsite(args: ReadWebsiteArgs): Promise<WebsiteOutcome
   const home = await fetchHome(args.url, deps);
   if (!home.ok) return { kind: home.reason };
   const rules = args.rules(home.html);
-  if (!ai) return { kind: 'ok', ...rules };
+  if (!ai) return { kind: 'ok', ...withSize(rules, readSizeSigns(htmlToText(home.html), home.html)) };
 
   const homePage = readPage(home.url, home.html);
   const extra = await Promise.all(findSubpages(home.html, home.url).map((u) => fetchPage(u, deps)));
   const pages = [homePage, ...extra.flatMap((p) => (p.ok ? [readPage(p.url, p.html)] : []))];
   const pagesRead = pages.map((p) => p.url);
+  const signs = readSizeSigns(
+    pages.map((p) => `${p.head}\n${p.body}`).join('\n'),
+    [home.html, ...extra.flatMap((p) => (p.ok ? [p.html] : []))].join('\n'),
+  );
   const { cleaned, strippedCategories } = aop.stripPersonalInfo(composePageText(pages));
   const cats = [...new Set([...rules.strippedCategories, ...strippedCategories])];
   const fallback: WebsiteOutcome = {
     kind: 'ok',
-    ...rules,
+    ...withSize({ ...rules, ai: { model: 'rules', evidence: [], pagesRead } }, signs),
     strippedCategories: cats,
-    ai: { model: 'rules', evidence: [], pagesRead },
   };
   try {
     const run = await ai.json({
@@ -223,18 +265,21 @@ export async function readWebsite(args: ReadWebsiteArgs): Promise<WebsiteOutcome
     const grounded = aop.groundWebsiteExtraction(run.value, cleaned);
     if (!grounded) return run.afterRefusal ? paused(fallback, pagesRead) : fallback;
     const merged = applyGrounded(rules, grounded, input);
-    const reading: WebsiteReading = {
-      ...merged,
-      strippedCategories: cats,
-      ai: {
-        model: run.model,
-        evidence: grounded.evidence,
-        pagesRead,
-        sectorId: grounded.sectorId,
-        products: grounded.products,
-        scaleHints: grounded.scaleHints,
+    const reading: WebsiteReading = withSize(
+      {
+        ...merged,
+        strippedCategories: cats,
+        ai: {
+          model: run.model,
+          evidence: grounded.evidence,
+          pagesRead,
+          sectorId: grounded.sectorId,
+          products: grounded.products,
+          scaleHints: grounded.scaleHints,
+        },
       },
-    };
+      signs,
+    );
     if (siteCache) await siteCache.put(host, reading).catch(() => undefined);
     return { kind: 'ok', ...reading };
   } catch (error) {

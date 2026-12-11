@@ -68,6 +68,7 @@ export default function Questions() {
     returnToStudioFromIntakeEditor,
     company,
     previousVersion,
+    websiteRead,
   } = useAopGraph();
   const reset = useResetGuard({ companyName: company.name, intakeV2, previousVersion });
 
@@ -85,7 +86,7 @@ export default function Questions() {
   const understood = aop.countUnderstoodFacts(intakeV2.facts);
   const activeKey = intakeV2.summaryConfirmed ? (missingKeys[0] ?? null) : null;
   const activeSpec = activeKey
-    ? aop.getIntakeQuestionSpec(activeKey, p, intakeV2.facts, scaleHintsOf(company, intakeV2.facts))
+    ? aop.getIntakeQuestionSpec(activeKey, p, intakeV2.facts, scaleHintsOf(company, intakeV2.facts, websiteRead?.meta))
     : null;
   const formOpen = summaryForm !== null || p.unreachableUrl;
   const form = summaryForm ?? pickSummary(p);

@@ -103,11 +103,13 @@ const known = (entry: aop.FactEntry | undefined): number | undefined =>
 export function scaleHintsOf(
   company: Pick<aop.CompanyT, 'scale'>,
   facts: Record<aop.FactKey, aop.FactEntry>,
+  website?: Pick<aop.AiWebsiteMeta, 'scaleHints' | 'size'> | null,
 ): aop.IntakeScaleHints {
   const scale = company.scale;
   const revenue = known(facts.revenue);
   const staff = known(facts.staff);
   return {
+    ...aop.websiteScaleHints(website),
     ...(scale?.kind === 'listed' ? { listed: true } : {}),
     ...(scale?.kind === 'group' ? { group: true } : {}),
     ...(scale?.staffFloor ? { staffFloor: scale.staffFloor } : {}),

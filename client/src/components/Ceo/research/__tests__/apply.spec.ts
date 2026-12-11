@@ -65,4 +65,18 @@ describe('dossier figures into the intake facts', () => {
       revenueBillions: 120,
     });
   });
+
+  it('adds what the website showed: a listing, a count of stores, a staff floor; what the plan holds wins', () => {
+    const facts = aop.makeEmptyFacts();
+    const site = {
+      size: { listed: true },
+      scaleHints: [
+        { kind: 'stores' as const, value: 400, floor: false, quote: 'hệ thống 400 cửa hàng' },
+        { kind: 'staff' as const, value: 3000, floor: true, quote: 'hơn 3.000 nhân viên' },
+      ],
+    };
+    expect(scaleHintsOf({ scale: undefined }, facts, site)).toEqual({ listed: true, branches: 400, staffFloor: 3000 });
+    expect(scaleHintsOf({ scale: { kind: 'private', branches: 2 } }, facts, site)).toMatchObject({ branches: 2 });
+    expect(scaleHintsOf({ scale: undefined }, facts, null)).toEqual({});
+  });
 });
