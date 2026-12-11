@@ -464,6 +464,36 @@ export function createCeoHandlers(
     return { doc, action: continues ? 'revised' : 'created' };
   }
 
+  async function buildSeededCompanyDirectory(
+    scope: CeoScope,
+    hostCompany: CeoCompany,
+    bundle?: CeoAopBundle,
+  ): Promise<aop.PiiDirectory> {
+    const current = bundle ?? (await readAopBundle(scope, hostCompany).catch(() => null));
+    const baseDir = current ? aop.extractKnownDirectoryFromCompany(current.company) : {};
+    const storedJobs =
+      (await deps.research?.store.listCompanyJobs?.(scope).catch(() => [])) ?? [];
+    const researchSeedTexts = storedJobs.flatMap((j) => [
+      j.request?.text ?? '',
+      ...(j.request?.ownerAnswers ?? []).map((a) => a.answer),
+    ]);
+    const baseWithCompany: aop.PiiDirectory = {
+      ...baseDir,
+      companyNames: [
+        ...(baseDir.companyNames ?? []),
+        hostCompany.name,
+        current?.intakeV2?.profile.name ?? '',
+      ].filter(Boolean),
+    };
+    const researchNames = aop.extractNamesFromTexts(researchSeedTexts, baseWithCompany);
+    return researchNames.length > 0
+      ? {
+          ...baseWithCompany,
+          names: [...new Set([...(baseWithCompany.names ?? []), ...researchNames])],
+        }
+      : baseWithCompany;
+  }
+
   async function sendMessage(req: CeoRequest, scope: CeoScope): Promise<unknown> {
     const body = parse(messageBody, req.body);
     const company = await requireCompany(scope);
@@ -481,6 +511,7 @@ export function createCeoHandlers(
       throw invalid();
     }
     const ownerAt = now();
+    const directory = await buildSeededCompanyDirectory(scope, company);
     const turn = await advisor.reply({
       company,
       history: thread.messages.slice(-HISTORY),
@@ -490,6 +521,7 @@ export function createCeoHandlers(
       plan: planState.plan,
       pendingPlan: planState.pendingPlan,
       now: ownerAt,
+      directory,
     });
     if (turn.companyPatch && Object.keys(turn.companyPatch).length) {
       const patch = ceoCompanyInputSchema
@@ -630,6 +662,7 @@ export function createCeoHandlers(
 
     try {
       const ownerAt = now();
+      const directory = await buildSeededCompanyDirectory(scope, company);
       const turn = await advisor.reply({
         company,
         history: recentHistory,
@@ -639,6 +672,7 @@ export function createCeoHandlers(
         plan: planState.plan,
         pendingPlan: planState.pendingPlan,
         now: ownerAt,
+        directory,
       });
       if (turn.stepLabels) {
         stepLabels = turn.stepLabels;
@@ -1831,6 +1865,7 @@ export function createCeoHandlers(
           ...(stored?.facts ?? aop.makeEmptyFacts()),
           ...(parsed.data.facts as Partial<Record<aop.FactKey, aop.FactEntry>>),
         } as Record<aop.FactKey, aop.FactEntry>;
+        const directory = await buildSeededCompanyDirectory(scope, hostCompany, current);
         res.status(200).json(
           await understandMessage(
             deps.ai,
@@ -1841,7 +1876,7 @@ export function createCeoHandlers(
               lastQuestion: parsed.data.lastQuestion,
             },
             undefined,
-            aop.extractKnownDirectoryFromCompany(current.company),
+            directory,
           ),
         );
         return;
@@ -1849,29 +1884,7 @@ export function createCeoHandlers(
       case 'aopAdvise': {
         const hostCompany = await requireCompany(scope);
         const current = await readAopBundle(scope, hostCompany);
-        const baseDir = aop.extractKnownDirectoryFromCompany(current.company);
-        const storedJobs =
-          (await deps.research?.store.listCompanyJobs?.(scope).catch(() => [])) ?? [];
-        const researchSeedTexts = storedJobs.flatMap((j) => [
-          j.request?.text ?? '',
-          ...(j.request?.ownerAnswers ?? []).map((a) => a.answer),
-        ]);
-        const baseWithCompany: aop.PiiDirectory = {
-          ...baseDir,
-          companyNames: [
-            ...(baseDir.companyNames ?? []),
-            hostCompany.name,
-            current.intakeV2?.profile.name ?? '',
-          ].filter(Boolean),
-        };
-        const researchNames = aop.extractNamesFromTexts(researchSeedTexts, baseWithCompany);
-        const directory: aop.PiiDirectory =
-          researchNames.length > 0
-            ? {
-                ...baseWithCompany,
-                names: [...new Set([...(baseWithCompany.names ?? []), ...researchNames])],
-              }
-            : baseWithCompany;
+        const directory = await buildSeededCompanyDirectory(scope, hostCompany, current);
         if (wantsChat(req.body)) {
           const research: ResearchDeps | undefined = deps.research && {
             verifyUrl: fetchProbe(),
@@ -1922,29 +1935,7 @@ export function createCeoHandlers(
           );
         }
         const current = await readAopBundle(scope, hostCompany);
-        const baseDir = aop.extractKnownDirectoryFromCompany(current.company);
-        const storedJobs =
-          (await deps.research?.store.listCompanyJobs?.(scope).catch(() => [])) ?? [];
-        const researchSeedTexts = storedJobs.flatMap((j) => [
-          j.request?.text ?? '',
-          ...(j.request?.ownerAnswers ?? []).map((a) => a.answer),
-        ]);
-        const baseWithCompany: aop.PiiDirectory = {
-          ...baseDir,
-          companyNames: [
-            ...(baseDir.companyNames ?? []),
-            hostCompany.name,
-            current.intakeV2?.profile.name ?? '',
-          ].filter(Boolean),
-        };
-        const researchNames = aop.extractNamesFromTexts(researchSeedTexts, baseWithCompany);
-        const directory: aop.PiiDirectory =
-          researchNames.length > 0
-            ? {
-                ...baseWithCompany,
-                names: [...new Set([...(baseWithCompany.names ?? []), ...researchNames])],
-              }
-            : baseWithCompany;
+        const directory = await buildSeededCompanyDirectory(scope, hostCompany, current);
         const research: ResearchDeps = {
           verifyUrl: fetchProbe(),
           readPages: fetchPages(),

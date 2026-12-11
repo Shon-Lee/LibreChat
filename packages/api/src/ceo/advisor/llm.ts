@@ -572,7 +572,11 @@ export function createLlmAdvisor(options: LlmAdvisorOptions): CeoAdvisor {
           mode: executed?.skill ?? route.matchedSkill,
         }) ?? '';
       const masker = aop.createPiiMasker({
-        companyNames: advisorInput.company.name ? [advisorInput.company.name] : [],
+        ...advisorInput.directory,
+        companyNames: [
+          ...(advisorInput.directory?.companyNames ?? []),
+          ...(advisorInput.company.name ? [advisorInput.company.name] : []),
+        ].filter(Boolean),
       });
       const maskedForKnowledge: AdvisorInput = {
         ...advisorInput,
