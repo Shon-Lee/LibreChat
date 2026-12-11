@@ -143,7 +143,7 @@ Dossier = {
   id; host; companyName; createdAt /* ISO */;
   industry: { label; archetype /* 1 trong 5 loại hình có sẵn */; vsic? };
   items: DossierItem[];            // tối đa mỗi mã một dòng; mã vắng nghĩa là chưa tìm
-  openQuestions: OpenQuestion[];   // tối đa 8, đã xếp theo priority
+  openQuestions: OpenQuestion[];   // tối đa 24, đã xếp theo thứ tự kế hoạch cần; năm câu đầu priority 1 (màn hình hỏi vài câu một lần)
   failures: { group: 'site'|'macro'|'industry'|'company'|'regulation'|'synthesis'; message }[];
   cached?: { macro?; industry?; company? };
 }
@@ -297,6 +297,24 @@ mã mục và mã quy tắc, không có nội dung. Mọi nguồn trong hồ sơ
 **Luồng sống đủ 15 phút.** Luồng SSE gửi một dòng chú thích `: keepalive` mỗi 15 giây (`KEEPALIVE_MS`) giữa các sự kiện; trình duyệt và `client/.../research/stream.ts` bỏ qua dòng này, nhưng biên và proxy (cắt luồng im lặng khoảng 100 giây) không coi luồng là chết.
 Trên Cloudflare Worker việc chạy nằm trong `ctx.waitUntil`, lưu từng lượt vào D1 và giữ chỗ 90 giây (nhịp tim 20 giây); nếu người xem rớt kết nối, `GET .../research/:jobId?stream=1` nối lại và, khi chỗ giữ đã hết hạn, làm tiếp từ phần còn thiếu với hạn giờ mới cho lượt đó.
 Bản `deploy/cloudflare/vendor` là bản chép của gói api: chạy `sync-vendor.mjs` trước khi triển khai để Worker nhận các thay đổi này.
+
+### 5b. Lượt 10 của W7b: đọc trang riêng, luật sửa, câu hỏi cho chủ
+
+**Đọc trang của chính công ty (không mô hình).** Công ty chưa niêm yết: động cơ tự mở trang giới thiệu hay tầm nhìn, cửa hàng và phân phối, danh sách tin và các bài mới nhất (mới trước, trong hạn mức trang), và tên miền khác cùng thương hiệu, bằng bộ đọc trang của động cơ (`research/site.ts`, `readOwn` trong `ResearchDeps`). Chữ đọc được đưa vào lượt công ty như dữ kiện kèm địa chỉ và ngày; trang không ngày giữ ngày "không rõ ngày". Số trang tối đa: `CEO_OS_RESEARCH_OWN_PAGES` (0 đến 30, mặc định 14; 0 tắt).
+
+**Luật.** `undated`: dòng chỉ có một con số không ngày của một chỉ tiêu thì giữ, ghi "không rõ ngày"; chỉ bỏ khi có con số có ngày của cùng chỉ tiêu và con số có ngày thắng. Dòng nhật ký `rule: "undated"` chỉ ghi khi một con số thật sự thua. `sourced_or_asked`: số ghi theo đơn vị nhỏ hơn hay lớn hơn đơn vị của `figures` (15.000.000 đồng viết "15 triệu đồng", 750 triệu viết "0,75 tỷ") không còn bị bỏ nhầm. Không có mã luật mới.
+
+**Đọc trả lời của mô hình.** `parseSectionReply` (`research/lenient.ts`) nhận thêm: dấu phẩy thừa, mảng ở ngoài cùng hay một mục lẻ, và cứu từng mục nguyên vẹn khi trả lời bị cắt hay lẫn chữ gọi công cụ; trả lời toàn chữ thường vẫn là `CEO_AI_INVALID`.
+
+**G7.** Nguồn của số cần theo dõi (`sources`) lấy từ dòng của chủ sở hữu số đó khi mô hình để trống; chỉ khi không có dòng nào có số mới cắt bằng `no_watch_figure`.
+
+**F4.** (a) Dòng "vì sao bỏ" có con số ngoài hồ sơ không còn làm loại đó "chưa xét": câu có số lạ bị bỏ, loại vẫn là đã xét và bỏ (nếu không còn câu nào thì ghi "Đã xét nhưng chưa chọn lần này..."); vì vậy `kinds_skipped` không còn do chuyện này. (b) Dòng "vì sao chọn" có một câu số ngoài hồ sơ: bỏ câu đó và xét lại phần còn lại thay vì loại cả hướng (`no_stake`). (c) Mọi phương án luôn có dòng trần tiền: chưa có số tiền nào thì dòng ở dạng "chờ số từ anh/chị", cho cả công ty niêm yết; câu hỏi tiền dùng được (E1) cũng được hỏi khi báo cáo chưa đọc ra số tiền nào. Lần hỏi lại vẫn chỉ mang gợi ý của quy tắc.
+
+**Câu hỏi cho chủ.** Bảng yếu tố có cờ `ownerKnows` (`ELEMENT_BRIEFS[id].ownerKnows`, `OWNER_KNOWS` trong `research/elements.ts`): yếu tố mà chính công ty là nguồn tự nhiên (số của riêng công ty, tháng cao điểm, giá mua, giá bán, kênh, người, máy...). Yếu tố còn `missing` sau khi tìm mà `ownerKnows` thì hồ sơ thêm một câu hỏi, và dòng của nó nói thêm một câu "Anh/chị cho biết ..."; yếu tố vĩ mô, quy định, dữ kiện cả ngành giữ dòng "chưa tìm thấy dữ kiện công khai". Không thêm lượt gọi mô hình. Thứ tự: tiền và nợ (E1, tiền mặt, D4, E7, E6, hạn mức vay), rồi các loại hướng đi chờ số, rồi doanh thu và lãi (doanh thu, tiền hàng trên 100 đồng bán, khách nợ, hàng kho và nợ nhà cung cấp, nguyên liệu, giá bán), rồi phần còn lại. Năm câu đầu `priority: 1`, bảy câu sau 2, còn lại 3; `MAX_OPEN_QUESTIONS` = 24 (`buildOpenQuestions(..., limit)` đổi được).
+
+**Trường mới của `OpenQuestion`** (đều là chữ thường tiếng Việt, không thuật ngữ; câu trả lời "chưa biết" luôn hợp lệ): `explain` (một câu giải thích, thuật ngữ buộc phải dùng thì giải thích ngay trong câu đó), `example` (một câu trả lời mẫu theo đơn vị đang hỏi), `computes` (việc app tính từ câu trả lời, "Em sẽ..."). Câu hỏi xin số của loại hướng đi (`directionKind`) cũng mang đủ ba trường. Hỏi số hằng ngày chứ không hỏi tỷ lệ: khách nợ tổng cộng bao nhiêu (tính ra số ngày thu tiền), bán 100 đồng thì tiền hàng bao nhiêu (tính ra lãi sau tiền hàng), hàng kho và nợ nhà cung cấp (tính ra tiền phải ứng), ngân hàng có ghi mức nợ tối đa trên vốn không (tính ra còn vay thêm được bao nhiêu).
+
+**Phép tính của động cơ** (`research/ratio.ts`, mỗi hàm trả một câu thường, phép tính viết ra đúng một lần): `grossFromCost`, `receivableDays`, `workingMoney`, `loanRoom`, `runwayMonths`, `inputShock`, `perPerson`. Có sẵn từ trước: ngày thu tiền và ngày tồn kho từ báo cáo (`days.ts`), trần tiền (`cash.ts`), phép nhân số đơn vị với chi phí (`chat/calc.ts`). Chưa có phép tính nối câu trả lời của chủ vào các hàm này ngoài `chat/calc.ts` (đường trả lời của chủ vào hồ sơ do phía màn hình giữ); các `computes` còn lại (lịch tháng cao điểm B4, bảng rủi ro, ngưỡng lỗ D2, mức tiền tối thiểu D3, khách lớn nhất D5, lương người cần tuyển E3, nhắc hạn giấy phép E4, lịch tránh việc lớn E5, danh sách phần mềm C9, mục tiêu C12, ngày từ đơn đến tiền C11) là việc của chỗ dùng câu trả lời, động cơ chỉ nói việc đó sẽ làm.
 
 ## Lỗi
 
