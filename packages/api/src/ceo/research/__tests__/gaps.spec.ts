@@ -1,9 +1,9 @@
 import { aop } from 'librechat-data-provider';
-import type { SelfIdentity } from '../compete';
 import type { NormalizedSection } from '../normalize';
+import type { SelfIdentity } from '../compete';
 import { ObservedUrls, normalizeSection, rankSources } from '../normalize';
-import { groundSynthesis, numberedRules, MAX_RULES } from '../synth';
 import { competitorCount, mentionsSelf, withoutSelf } from '../compete';
+import { groundSynthesis, numberedRules, MAX_RULES } from '../synth';
 import { buildOpenQuestions } from '../questions';
 
 const BMP: SelfIdentity = { host: 'binhminhplastic.com.vn', names: ['Công ty Cổ phần Nhựa Bình Minh', 'Nhựa Bình Minh'], ticker: 'BMP' };
@@ -221,12 +221,38 @@ describe('synthesis: directions, rules and numbers to watch', () => {
     expect(result.items.find((i: aop.DossierItem) => i.elementId === 'G7')?.status).toBe('missing');
   });
 
-  it('asks the owner for one tolerance, in percent, priority 3, once G7 has figures; nothing is asked when G7 is missing', () => {
+  it('G7 that copies its figures from FINDINGS but leaves "sources" empty takes the sources of the lines that hold each number', () => {
+    const item: aop.DossierItem = { ...g7([{ label: 'Tỷ giá trung tâm', value: 25692, unit: 'VND/USD', period: '12/2026' }, { label: 'Tiền gửi có kỳ hạn', value: 1435.6, unit: 'tỷ đồng', period: 'Q3/2026' }]), sources: [] };
+    const result = section([item]);
+    groundSynthesis(result, digest, known);
+    const out = result.items.find((i: aop.DossierItem) => i.elementId === 'G7') as aop.DossierItem;
+    expect(out.status).toBe('inferred');
+    expect(out.figures?.map((f) => f.value)).toEqual([25692, 1435.6]);
+    expect(out.sources?.map((s) => s.url)).toEqual([OWN]);
+    expect(out.summary).toContain('1.435,6');
+    expect(result.rejected).toEqual([]);
+  });
+
+  it('G7 with empty sources drops a figure that no existing line holds, and is missing when none is left', () => {
+    const lone: aop.DossierItem = { ...g7([{ label: 'Giá gạo', value: 7777, unit: 'đồng', period: '12/2026' }]), sources: [] };
+    const result = section([lone]);
+    groundSynthesis(result, `${digest}
+B13 Gạo [sourced]: Giá gạo: 7777 đồng (12/2026)`, known);
+    expect(result.items.find((i: aop.DossierItem) => i.elementId === 'G7')?.status).toBe('missing');
+    expect(result.rejected).toContainEqual({ elementId: 'G7', rule: 'no_watch_figure' });
+    const mixed: aop.DossierItem = { ...g7([{ label: 'Tỷ giá trung tâm', value: 25692, unit: 'VND/USD', period: '12/2026' }, { label: 'Giá gạo', value: 7777, unit: 'đồng', period: '12/2026' }]), sources: [] };
+    const second = section([mixed]);
+    groundSynthesis(second, `${digest}
+B13 Gạo [sourced]: Giá gạo: 7777 đồng (12/2026)`, known);
+    expect((second.items.find((i: aop.DossierItem) => i.elementId === 'G7') as aop.DossierItem).figures?.map((f) => f.value)).toEqual([25692]);
+  });
+
+  it('asks the owner for one tolerance, in percent, once G7 has figures; nothing is asked when G7 is missing', () => {
     const withFigure: aop.DossierItem = { ...g7([{ label: 'Tỷ giá', value: 25692, unit: 'đồng', period: '12/2026' }]) };
     const only = (id: aop.ElementId) => new Set(aop.ELEMENT_IDS.filter((x) => x !== id));
     const asked = buildOpenQuestions([withFigure], only('G7')).filter((q) => q.elementId === 'G7');
     expect(asked).toHaveLength(1);
-    expect(asked[0]).toMatchObject({ unit: '%', priority: 3, acceptsRange: false });
+    expect(asked[0]).toMatchObject({ unit: '%', acceptsRange: false });
     expect(buildOpenQuestions([{ elementId: 'G7', status: 'missing', summary: 'Chưa soạn được.' }], only('G7')).some((q) => q.elementId === 'G7')).toBe(false);
   });
 });

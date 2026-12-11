@@ -219,6 +219,22 @@ function judgeStake(line: string, known: Pool, scale: Pool, totals: readonly num
 /** Lý do bỏ một loại có thể không có số; nếu có số thì phải có trong các dòng đã tìm. */
 const reasonGrounded = (line: string, digest: string): boolean => numbersGrounded(figureTokens(line).join(' '), digest);
 
+const sentencesOf = (line: string): string[] => line.split(/(?<=[.;])\s+/).map((x) => x.trim()).filter(Boolean);
+
+/** Dòng bỏ loại có con số ngoài hồ sơ: vẫn là một loại đã xét và bỏ; chỉ giữ các câu mà mọi số đều có trong hồ sơ, không còn câu nào thì nói rõ lý do. */
+export const REASON_UNGROUNDED = 'Đã xét nhưng chưa chọn lần này: số mô hình nêu cho loại này chưa có trong hồ sơ nên không ghi lại.';
+function scrubReason(line: string, digest: string): string {
+  const kept = sentencesOf(line).filter((x) => reasonGrounded(x, digest));
+  return kept.length ? kept.join(' ') : REASON_UNGROUNDED;
+}
+
+/** Dòng "vì sao chọn" khi có câu mang số ngoài hồ sơ: bỏ các câu đó, giữ phần còn lại để xét lại; không đổi gì thì trả `undefined`. */
+function scrubStake(line: string, known: Pool, scale: Pool, totals: readonly number[]): string | undefined {
+  const all = sentencesOf(line);
+  const kept = all.filter((x) => judgeStake(x, known, scale, totals) !== 'no_stake' || lineNumbers(x).length === 0);
+  return kept.length > 0 && kept.length < all.length ? kept.join(' ') : undefined;
+}
+
 const SUMMARY_MAX = 1200;
 
 /** Phương án cam kết một khoản lớn (thiết bị, nhà máy mới, kho mới, mua lại): kiểm vốn phải đo cả khoản đó. */
@@ -520,8 +536,16 @@ function groundDirections(result: NormalizedSection, known: ReadonlySet<aop.Elem
       refused.set(kind, 'missing_option');
       continue;
     }
-    const line = reviews.find((r) => r.directionKind === kind && r.kept);
+    let line = reviews.find((r) => r.directionKind === kind && r.kept);
     let verdict = line ? judgeStake(line.line, pool, scale, totals) : 'no_stake';
+    // Số ngoài hồ sơ nằm ở vài câu: bỏ các câu đó rồi xét lại phần còn lại (số trong hồ sơ vẫn phải đủ nói lợi ích), thay vì loại cả hướng.
+    if (verdict === 'no_stake' && line) {
+      const cut = scrubStake(line.line, pool, scale, totals);
+      if (cut && judgeStake(cut, pool, scale, totals) === 'ok') {
+        line = { ...line, line: cut };
+        verdict = 'ok';
+      }
+    }
     // Công ty chưa niêm yết: lợi ích phải có số của riêng công ty; chỉ có số của ngành hay của cả sàn thì chưa đủ.
     if (verdict === 'ok' && line && ownScale && judgeStake(line.line, pool, ownScale, totals) !== 'ok') verdict = 'market_scale';
     if (verdict !== 'ok') {
@@ -648,8 +672,8 @@ function groundDirections(result: NormalizedSection, known: ReadonlySet<aop.Elem
       if (o.option === '0') constraintChecks.push({ elementId: id, ...keepAsIs(id) });
       else constraintChecks.push({ elementId: id, ...((id === 'E1' && unpriced('Chưa có giá nguồn cho phương án này.')) || { verdict: 'unknown', note: `Chưa rõ phương án cần bao nhiêu; số hiện có: ${now}.`.slice(0, 300) }) });
     }
-    // Công ty chưa niêm yết chưa có số tiền: mọi phương án vẫn có dòng trần tiền, ở dạng chờ số từ chủ (câu hỏi E1 nằm ở phần câu hỏi còn mở).
-    if (unlisted && !ceiling && !checked.includes('E1')) {
+    // Chưa có số tiền dùng được (công ty chưa niêm yết, hay báo cáo chưa đọc ra tiền): mọi phương án vẫn có dòng trần tiền, ở dạng chờ số từ chủ (câu hỏi E1 nằm ở phần câu hỏi còn mở).
+    if (!ceiling && !checked.includes('E1')) {
       const at = constraintChecks.findIndex((c) => c.elementId === 'E1');
       const prior = at >= 0 ? constraintChecks[at] : undefined;
       const waiting: aop.OptionEntry['constraintChecks'][number] =
@@ -671,7 +695,7 @@ function groundDirections(result: NormalizedSection, known: ReadonlySet<aop.Elem
   const rest = reviews.filter((r) => !r.kept && !keptKinds.includes(r.directionKind));
   // Loại chỉ thiếu một con số mà chủ biết: chưa giữ cũng chưa bỏ, tối đa ba loại, mỗi loại một câu hỏi.
   const waiting = rest.filter((r) => r.awaiting).slice(0, 3);
-  const dropped = rest.filter((r) => !waiting.includes(r) && reasonGrounded(r.line, digest));
+  const dropped = rest.filter((r) => !waiting.includes(r)).map((r) => (reasonGrounded(r.line, digest) ? r : { ...r, line: scrubReason(r.line, digest) }));
   // Loại mô hình giữ mà code không giữ: hiện như loại bỏ, kèm lý do bằng lời (không để loại biến mất khỏi danh sách).
   const shown = new Set<aop.DirectionKind>([...keptKinds, ...dropped.map((r) => r.directionKind), ...waiting.map((r) => r.directionKind)]);
   const turned: aop.KindReview[] = [...refused]
@@ -708,16 +732,31 @@ function groundDirections(result: NormalizedSection, known: ReadonlySet<aop.Elem
   });
 }
 
+/** Nguồn của các dòng đã có mang chính con số này (cùng giá trị ở `figures`, hoặc cùng chữ số trong chữ của dòng). */
+function holdersOf(value: number, items: readonly aop.DossierItem[], basis: readonly aop.ElementId[]): aop.DossierSource[] {
+  const token = numberTokens(String(value))[0];
+  const holds = (i: aop.DossierItem): boolean => (i.figures ?? []).some((f) => f.value === value) || (token !== undefined && token.length >= 2 && numberTokens(i.summary).includes(token));
+  const live = items.filter((i) => i.status !== 'missing' && i.elementId !== 'G7' && (i.sources?.length ?? 0) > 0);
+  const found = live.filter(holds);
+  const pool = found.length ? found : live.filter((i) => basis.includes(i.elementId) && holds(i));
+  return pool.flatMap((i) => (i.sources ?? []).slice(0, 2));
+}
+
 /**
  * G7 là danh sách số cần theo dõi: mỗi số mang giá trị hiện tại có mặt trong các dòng đã có và nguồn của nó.
  * Mức lệch chịu được là của chủ nên ở đây không có; chữ của mục do code ghép, mỗi số ghi "chưa đặt mức",
  * không bao giờ "vượt mức hôm nay". Số nào không có trong các dòng đã có thì bỏ.
+ * Mô hình hay để `sources` rỗng dù số chép đúng từ FINDINGS: khi đó nguồn lấy từ chính các dòng đã có đang mang con số ấy, và số nào không dòng nào mang thì bỏ.
  */
-function groundWatch(result: NormalizedSection, digest: string): void {
+function groundWatch(result: NormalizedSection, digest: string, items: readonly aop.DossierItem[]): void {
   const item = result.items.find((i) => i.elementId === 'G7');
   if (!item || item.status === 'missing') return;
-  const figures = (item.figures ?? []).filter((f) => f.value !== undefined && numbersGrounded(String(f.value), digest));
-  if (figures.length === 0 || !item.sources?.length) {
+  const given = item.sources ?? [];
+  const grounded = (item.figures ?? []).filter((f) => f.value !== undefined && numbersGrounded(String(f.value), digest));
+  const derived = given.length ? [] : grounded.map((f) => holdersOf(f.value as number, items, item.basis ?? []));
+  const figures = given.length ? grounded : grounded.filter((_, at) => derived[at].length > 0);
+  const own = given.length ? given : [...new Map(derived.flat().map((s) => [s.url, s])).values()].slice(0, 8);
+  if (figures.length === 0 || own.length === 0) {
     replaceItem(result, 'G7', { elementId: 'G7', status: 'missing', summary: MISSING_G7 }, 'no_watch_figure');
     result.stats.downgraded += 1;
     return;
@@ -726,6 +765,7 @@ function groundWatch(result: NormalizedSection, digest: string): void {
   replaceItem(result, 'G7', {
     ...item,
     figures: figures.slice(0, 8),
+    sources: own,
     summary: `Các số cần theo dõi, mỗi số kèm giá trị hiện tại có nguồn:\n${lines.join('\n')}\n${WATCH_NOTE}`.slice(0, 1200),
   });
 }
@@ -739,7 +779,7 @@ export function knownIds(items: readonly aop.DossierItem[]): Set<aop.ElementId> 
 export function groundSynthesis(result: NormalizedSection, digest: string, items: readonly aop.DossierItem[], ownerText = '', unlisted = false): void {
   groundDirections(result, knownIds(items), digest, items, ownerText, unlisted);
   groundRules(result);
-  groundWatch(result, digest);
+  groundWatch(result, digest, items);
   for (const id of ['F1', 'D1', 'B11'] as const) {
     const at = result.items.findIndex((i) => i.elementId === id);
     if (at >= 0) result.items[at] = { ...result.items[at], summary: tidyNumbers(result.items[at].summary) };

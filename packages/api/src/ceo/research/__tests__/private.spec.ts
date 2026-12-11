@@ -106,8 +106,15 @@ describe('F4 of a private company: every option line has a cash ceiling or waits
     const text = JSON.stringify(done?.entries);
     expect(text).toContain('120');
     expect(text).not.toContain('Chờ số từ anh/chị');
-    const listed = run(kept, false);
+    const listed = run(kept, false, rich);
     expect(JSON.stringify(listed.f4?.entries)).not.toContain('Chờ số từ anh/chị');
+  });
+
+  it('a listed company whose statements gave no cash figure also gets the awaiting form, since the options have no ceiling', () => {
+    const listed = run(kept, false);
+    const notes = (listed.f4?.entries ?? []).flatMap((e) => (e.kind === 'option' ? e.constraintChecks.filter((c) => c.elementId === 'E1').map((c) => c.note) : []));
+    expect(notes).toHaveLength(3);
+    for (const n of notes) expect(n).toContain('chờ số từ anh/chị');
   });
 
   it('E1 written as text with no money is asked of the owner, while a company with a cash figure is not', () => {

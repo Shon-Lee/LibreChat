@@ -1,8 +1,8 @@
 import { aop } from 'librechat-data-provider';
 import type { NormalizedSection } from '../normalize';
-import { digestItems, synthesisPrompt } from '../prompts';
-import { UNEXAMINED, e1Ceiling, groundSynthesis, isTactic } from '../synth';
+import { REASON_UNGROUNDED, UNEXAMINED, e1Ceiling, groundSynthesis, isTactic } from '../synth';
 import { ObservedUrls, normalizeSection } from '../normalize';
+import { digestItems, synthesisPrompt } from '../prompts';
 
 const URL_A = 'https://example.gov.vn/bao-cao-2025.pdf';
 const NOW = new Date('2026-12-10T00:00:00Z');
@@ -167,18 +167,42 @@ describe('F4: a big company gets big directions, with the reasoning shown', () =
     expect(rules).toContain('no_stake');
   });
 
-  it('a dropped kind whose reason quotes an invented number loses that line and is listed as "Chưa xét lần này"; the shortfall is logged without retrying', () => {
+  it('a dropped kind whose reason quotes an invented number stays a considered kind with the invented number removed, so the list is not short and no retry is spent on it', () => {
     const made = f4({
       kindsConsidered: [stake.region, stake.acquire, review('export', false, 'Thị trường xuất khẩu chỉ 777 tỷ.'), ...ALL_DROPPED(['region', 'acquire', 'export'])],
       entries: [...direction('Vùng mới: miền Bắc', 'region'), ...direction('Mua lại: nhà máy', 'acquire', ['C6'])],
     });
     const { f4: kept, rules } = ground(made);
     const shown = kept?.kindsConsidered?.find((r) => r.directionKind === 'export');
-    expect(shown).toMatchObject({ kept: false, line: UNEXAMINED });
+    expect(shown).toMatchObject({ kept: false, line: REASON_UNGROUNDED });
     expect(shown?.line).not.toContain('777');
+    expect(shown?.line).not.toBe(UNEXAMINED);
     expect(kept?.kindsConsidered?.length).toBe(aop.DIRECTION_KINDS.length);
-    expect(kept?.summary).toContain('Chưa xét lần này');
-    expect(rules).toContain('kinds_skipped');
+    expect(rules).not.toContain('kinds_skipped');
+  });
+
+  it('a dropped reason keeps the sentences whose numbers are in the findings and loses only the sentence with an invented one', () => {
+    const made = f4({
+      kindsConsidered: [stake.region, stake.acquire, review('export', false, 'Thị trường xuất khẩu chỉ 777 tỷ. Nhu cầu ống HDPE lớn 120000 tấn mỗi năm chưa đủ để mở thêm.'), ...ALL_DROPPED(['region', 'acquire', 'export'])],
+      entries: [...direction('Vùng mới: miền Bắc', 'region'), ...direction('Mua lại: nhà máy', 'acquire', ['C6'])],
+    });
+    const shown = ground(made).f4?.kindsConsidered?.find((r) => r.directionKind === 'export');
+    expect(shown?.kept).toBe(false);
+    expect(shown?.line).toContain('120.000');
+    expect(shown?.line).not.toContain('777');
+  });
+
+  it('a kept stake line with one sentence of invented figures is trimmed to its grounded sentences and kept, instead of losing the whole direction', () => {
+    const made = f4({
+      kindsConsidered: [review('region', true, 'Thị trường miền Bắc trị giá 9999 tỷ. Tiền Phong dẫn đầu miền Bắc với 32,4% thị phần.'), stake.acquire, stake.product, ...ALL_DROPPED(['region', 'acquire', 'product'])],
+      entries: [...direction('Vùng mới: miền Bắc', 'region'), ...direction('Mua lại: nhà máy', 'acquire', ['C6']), ...direction('Mở rộng sản phẩm: ống', 'product', ['C5'])],
+    });
+    const { f4: kept, rules } = ground(made);
+    expect(directionsOf(kept)).toContain('Vùng mới: miền Bắc');
+    const line = kept?.kindsConsidered?.find((r) => r.directionKind === 'region' && r.kept)?.line ?? '';
+    expect(line).toContain('32,4%');
+    expect(line).not.toContain('9999');
+    expect(rules).not.toContain('no_stake');
   });
 });
 
