@@ -474,3 +474,48 @@ test('quota: a what-if question outside the stream path still answers 200 from r
   assert.equal(res.status, 200, JSON.stringify(data).slice(0, 200));
   assert.ok(['ai', 'template'].includes(data.source));
 });
+
+// Follow-up 9: the thread message paths, /understand and website ingest also carry the pause, with the same plain sentence.
+const PAUSE = /Dịch vụ AI đang tạm dừng/;
+const times = (text) => text.split('Dịch vụ AI đang tạm dừng').length - 1;
+
+test('quota: a thread message shows the pause sentence once and never "chưa hiểu"', SLOW, async () => {
+  if (!(await aiPaused())) return;
+  const t = await call('POST', `/api/ceo/companies/${companyId}/threads`, {});
+  const id = t.data.id ?? t.data.thread?.id;
+  for (const text of ['Công ty Hoàng Long còn nợ bao nhiêu?', 'Tháng này tôi nên thu nợ khách nào trước?']) {
+    const { res, data } = await call('POST', `/api/ceo/companies/${companyId}/threads/${id}/messages`, { text });
+    assert.equal(res.status, 200);
+    const reply = (data.thread?.messages ?? data.messages).at(-1).text;
+    assert.equal(times(reply), 1, reply.slice(-200));
+    assert.doesNotMatch(reply, /chưa hiểu rõ/);
+  }
+  const stream = await fetch(`${BASE}/api/ceo/companies/${companyId}/threads/${id}/messages/stream`, { method: 'POST', headers: auth(), body: JSON.stringify({ text: 'Công ty Hoàng Long còn nợ bao nhiêu?' }) });
+  assert.equal(stream.status, 200);
+  const body = await stream.text();
+  assert.match(body, PAUSE);
+  assert.doesNotMatch(body, /event: error|chưa hiểu rõ|INSUFFICIENT|403/);
+});
+
+test('quota: /understand keeps the rules reading and carries code and the pause sentence once', SLOW, async () => {
+  if (!(await aiPaused())) return;
+  const entry = (label) => ({ label, value: null, unit: '', source: '' });
+  const profile = { archetype: 'manufacturing_b2b', sourceInput: '', isSimulatedWebsite: false, unreachableUrl: false, name: 'Công ty bánh mì', industry: 'Sản xuất bánh mì', products: '', channels: '', customers: '', location: '', unitName: 'cái', wcLabel: 'Công nợ khách chưa thu' };
+  const facts = Object.fromEntries(['name', 'revenue', 'grossMargin', 'fixedCost', 'cash', 'wc', 'staff', 'volume'].map((k) => [k, entry(k)]));
+  const { res, data } = await call('POST', `/api/ceo/companies/${companyId}/aop/understand`, { text: 'bên anh có 45 người, doanh thu 28 tỷ', profile, facts });
+  assert.equal(res.status, 200);
+  assert.equal(data.source, 'rules');
+  assert.equal(data.code, QUOTA_CODE);
+  assert.equal(times(data.reply), 1);
+  assert.equal(data.updates.find((u) => u.key === 'staff')?.value, 45);
+});
+
+test('quota: website ingest still reads the page by rules and says the AI is paused', SLOW, async () => {
+  if (!(await aiPaused())) return;
+  const { res, data } = await call('POST', `/api/ceo/companies/${companyId}/aop/ingest`, { kind: 'website', url: 'https://www.pnj.com.vn' });
+  assert.equal(res.status, 200, JSON.stringify(data).slice(0, 200));
+  assert.equal(data.ok, true);
+  assert.equal(data.ai.code, QUOTA_CODE);
+  assert.match(data.ai.notice, PAUSE);
+  assert.ok(data.profile.name);
+});
