@@ -94,9 +94,22 @@ const ELEMENT_ASKS: Readonly<Record<ElementId, string>> = {
   G7: 'các số cần theo dõi: mỗi số là giá trị hiện tại đã có nguồn; mức lệch chịu được là của chủ, không tự đặt',
 };
 
-export const ELEMENT_BRIEFS: Readonly<Record<ElementId, { name: string; ask: string }>> = Object.fromEntries(
-  (Object.keys(ELEMENT_ASKS) as ElementId[]).map((id) => [id, { name: aop.ELEMENT_NAMES[id], ask: ELEMENT_ASKS[id] }]),
-) as Record<ElementId, { name: string; ask: string }>;
+/**
+ * Yếu tố mà chính công ty là nguồn tự nhiên khi tìm công khai không ra: số của riêng công ty (tiền, nợ, doanh thu, kho, công nợ, người, máy, kênh bán)
+ * hay việc chủ tự biết (tháng cao điểm, giá mua và giá bán của mình). Yếu tố vĩ mô, quy định và dữ kiện cả ngành chủ không thể biết thì không nằm ở đây
+ * và giữ dòng "chưa thấy nguồn". Mỗi yếu tố ở đây có ít nhất một câu hỏi trong `questions.ts`.
+ */
+export const OWNER_KNOWS: ReadonlySet<ElementId> = new Set<ElementId>([
+  'B4', 'B5', 'B6', 'B17',
+  'C3', 'C4', 'C5', 'C6', 'C7', 'C8', 'C9', 'C11', 'C12', 'C13',
+  'D2', 'D3', 'D4', 'D5', 'D8',
+  'E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'E7', 'E8',
+  'G7',
+]);
+
+export const ELEMENT_BRIEFS: Readonly<Record<ElementId, { name: string; ask: string; ownerKnows: boolean }>> = Object.fromEntries(
+  (Object.keys(ELEMENT_ASKS) as ElementId[]).map((id) => [id, { name: aop.ELEMENT_NAMES[id], ask: ELEMENT_ASKS[id], ownerKnows: OWNER_KNOWS.has(id) }]),
+) as Record<ElementId, { name: string; ask: string; ownerKnows: boolean }>;
 
 /** Bốn lượt tìm web và lượt tổng hợp. Mỗi mã thuộc đúng một lượt, trừ A15, A16 (lượt luật bổ sung phần riêng của công ty). */
 export const SECTION_KEYS = ['macro', 'industry', 'company', 'regulation', 'synthesis'] as const;

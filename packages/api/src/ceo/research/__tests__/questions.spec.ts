@@ -28,7 +28,10 @@ describe('owner questions for a company with no public statements (sourced_or_as
     expect(ids).not.toContain('D4');
     expect(ids).not.toContain('E6');
     expect(ids).not.toContain('E7');
-    expect(asked.some((q) => q.question.includes('dùng được ngay'))).toBe(false);
+    // Chỉ còn câu tiền dùng được, vì chưa có số tiền nào để làm trần cho phương án.
+    expect(asked.filter((q) => q.question.includes('dùng được ngay'))).toHaveLength(1);
+    const withMoney = nothingFound().map((i) => (i.elementId === 'E1' ? ({ ...i, status: 'sourced', summary: 'Tiền.', sources: [{ title: 'BCTC', url: 'https://example.gov.vn/bc.pdf' }], figures: [{ label: 'Tiền và tương đương tiền', value: 120, unit: 'tỷ đồng', period: '2025', key: 'cash' }] } as aop.DossierItem) : i));
+    expect(buildOpenQuestions(withMoney, new Set<aop.ElementId>(['C3', 'C5', 'C6']), true).some((q) => q.question.includes('dùng được ngay'))).toBe(false);
   });
 
   it('an element the research did read is not asked again', () => {

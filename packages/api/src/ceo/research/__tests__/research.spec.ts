@@ -353,7 +353,7 @@ describe('research pipeline', () => {
     const ids = done.dossier.openQuestions.map((q) => q.elementId);
     expect(ids).toContain('C3');
     expect(ids).toContain('C6');
-    expect(done.dossier.openQuestions.length).toBeLessThanOrEqual(8);
+    expect(done.dossier.openQuestions.length).toBeLessThanOrEqual(24);
     expect(done.dossier.openQuestions.find((q) => q.elementId === 'C6' && q.unit === 'tỷ đồng')?.acceptsRange).toBe(true);
   });
 

@@ -13,13 +13,13 @@ import { LATEST_NOTE, hasLatest, latestQuarter, mergeNotes, notesTargets, quarte
 import { MAX_LIVE_STEPS, PROGRESS_GAP_MS, describeProgress } from './progress';
 import { ObservedUrls, mergeAddendum, normalizeSection } from './normalize';
 import { ceilingItem, groundSynthesis, liquidityItem } from './synth';
+import { buildOpenQuestions, withOwnerLines } from './questions';
 import { ADDENDUM_ELEMENTS, SECTION_SLICES } from './elements';
 import { competitorCount, withoutSelf } from './compete';
 import { foundByPress, pressTargets } from './press';
 import { SEASON_MARK, seasonItem } from './season';
 import { getSafeErrorMetadata } from './safeError';
 import { KIND_RULES, reviewKinds } from './kinds';
-import { buildOpenQuestions } from './questions';
 import { askedItems, askedPages } from './asked';
 import { consistentItems } from './consistent';
 import { Book, pagedItems } from './sources';
@@ -1842,13 +1842,15 @@ export function assemble(
     ];
   });
   // Số tiền ở G4, C7, E2 lớn hơn ba lần tổng tài sản ở C6 không phải quy mô của công ty.
-  const items = applyAssets(filled);
+  const dossierItems = applyAssets(filled);
   const company = state.company ?? job.companyMeta;
   // Công ty chưa niêm yết không có báo cáo công khai: số tiền dùng được, nợ vay, cam kết và điều kiện vay chỉ chủ biết, nên câu hỏi
   // vẫn hỏi dù lượt đọc hỏng, và luôn nằm trong tám câu.
   const unlisted = !listed && (company?.listed === false || !unread.has('C2'));
   const skip = new Set([...unread].filter((id) => !(unlisted && OWNER_FIGURES.includes(id))));
   if (listed || unread.has('C2')) for (const id of PUBLIC_FIGURES) skip.add(id);
+  // Yếu tố còn thiếu mà chủ trả lời được: dòng của nó nói "Anh/chị cho biết ..." khi câu hỏi của nó thật sự được hỏi.
+  const openQuestions = buildOpenQuestions(dossierItems, skip, listed, unlisted ? OWNER_FIGURES : []);
   const seed = state.seed ?? job.seed;
   const companyName = cleanStr(company?.name ?? seed?.companyName, job.host);
   const industryLabel = cleanStr(company?.industryLabel ?? seed?.industryLabel, 'Chưa rõ ngành');
@@ -1863,8 +1865,8 @@ export function assemble(
       ...(vsic ? { vsic } : {}),
     },
     createdAt: new Date(job.createdAt || now.getTime()).toISOString(),
-    items,
-    openQuestions: buildOpenQuestions(items, skip, listed, unlisted ? OWNER_FIGURES : []),
+    items: withOwnerLines(dossierItems, openQuestions),
+    openQuestions,
     failures: job.failures,
     cached: job.cached,
   };

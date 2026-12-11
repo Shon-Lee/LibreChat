@@ -188,7 +188,7 @@ describe('owner questions for an unlisted company survive a failed read', () => 
     expect(dossier.openQuestions.length).toBeLessThanOrEqual(MAX_OPEN_QUESTIONS);
   });
 
-  it('the four stay inside the eight even with three kinds waiting for a figure', () => {
+  it('the four stay inside a short limit even with three kinds waiting for a figure', () => {
     const f4 = {
       elementId: 'F4',
       status: 'inferred',
@@ -198,10 +198,11 @@ describe('owner questions for an unlisted company survive a failed read', () => 
     } as unknown as aop.DossierItem;
     const items = [...missing(['C3', 'C6', 'C7', 'D4', 'E1', 'E6', 'E7', 'D2', 'D3']), f4];
     const plain = buildOpenQuestions(items).map((q) => q.elementId);
-    expect(plain).not.toContain('E7');
-    const kept = buildOpenQuestions(items, new Set(), false, ['E1', 'D4', 'E6', 'E7']);
+    const kept = buildOpenQuestions(items, new Set(), false, ['E1', 'D4', 'E6', 'E7'], 8);
     expect(kept.map((q) => q.elementId)).toEqual(expect.arrayContaining(['E1', 'D4', 'E6', 'E7']));
-    expect(kept).toHaveLength(MAX_OPEN_QUESTIONS);
+    expect(kept).toHaveLength(8);
+    expect(plain).toContain('E7');
+    expect(plain.length).toBeLessThanOrEqual(MAX_OPEN_QUESTIONS);
   });
 
   it('a listed company is still not asked for the public figures', () => {
@@ -209,6 +210,10 @@ describe('owner questions for an unlisted company survive a failed read', () => 
     expect(asked.map((q) => q.elementId)).not.toEqual(expect.arrayContaining(['D4']));
     expect(asked.map((q) => q.elementId)).not.toContain('E6');
     expect(asked.map((q) => q.elementId)).not.toContain('E7');
-    expect(asked.filter((q) => q.elementId === 'E1').map((q) => q.question)).toEqual(['Hạn mức vay còn dùng được ở ngân hàng khoảng bao nhiêu?']);
+    // Báo cáo không công bố tiền dùng được: khi chưa có số tiền nào, phương án chờ trần tiền nên câu này vẫn được hỏi, cùng câu về hạn mức vay.
+    const e1 = asked.filter((q) => q.elementId === 'E1').map((q) => q.question);
+    expect(e1).toHaveLength(2);
+    expect(e1.some((q) => q.includes('dùng được ngay'))).toBe(true);
+    expect(e1).toContain('Hạn mức vay còn dùng được ở ngân hàng khoảng bao nhiêu?');
   });
 });
