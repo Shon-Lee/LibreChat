@@ -1,131 +1,227 @@
 import {
+  FILE_WITHHELD,
+  SAMPLE_PREVIEW_COMPANY_ID,
   ZERO_COMPANY_DRAFT_ID,
   buildPreset,
   createInitialIntakeV2State,
+  createPiiMasker,
   interpretStudioChatMessage,
+  isStatelessPreviewOrDraftId,
   isZeroCompanyDraftId,
+  logScrub,
+  maskValue,
+  pseudonymizeResearchRequest,
+  restoreValue,
   sanitizeAiAdviseRequest,
   sanitizeCompanyPii,
   sanitizeIntakeV2Session,
   stripPersonalInfo,
 } from '../index';
 
-describe('CEO OS 4-category PII sanitizer (pii.ts)', () => {
-  it('strips personal images, emails, phone numbers, and labeled, honorific, role-prefixed or standalone Vietnamese personal full names', () => {
-    const sample =
-      'Gặp Nguyễn Văn An hoặc CEO Lê Minh Hoàng, liên hệ chị Lan qua 0909 123 456, email an.nguyen@gmail.com và ảnh avatar-ceo.jpg';
-    const res = stripPersonalInfo(sample);
-    expect(res.strippedCategories).toEqual(
-      expect.arrayContaining(['hình ảnh cá nhân', 'email cá nhân', 'số điện thoại', 'tên cá nhân']),
+describe('CEO OS An Thái 9-class outbound PII pseudonymizer (pii.ts)', () => {
+  it('pseudonymizes all 9 An Thái PII classes + binary/image data URIs with numbered tokens and restores them on server replies', () => {
+    const masker = createPiiMasker({
+      names: ['nguyễn thị thu hà'],
+      taxCodes: ['8012345678'],
+      companyNames: ['Phở Nguyễn Văn Bình'],
+    });
+
+    const prompt = [
+      'Gặp Nguyễn Văn An hoặc CEO Trần Anh Tuấn, Võ Nguyên Giáp, cô Hương, em Hương, bạn Minh, thầy Tâm, Bác Ba.',
+      'Tôi là Hoa. Liên hệ nguyễn thị thu hà qua (024) 7300 0101 hoặc 0909 123 456.',
+      'Email: an.nguyen@gmail.com và Anh_An@Công-ty.com.vn.',
+      'CCCD: 001203012345, cmnd 123456789, MST cá nhân 8012345678.',
+      'Số TK: 0071000123456, tài khoản 0123456789 Vietcombank.',
+      'Biển số 51H-123.45, VIN RLHJA3829MY012345, địa chỉ số 12 ngõ 45 Trần Thái Tông, Cầu Giấy.',
+      'Tệp đính kèm avatar-ceo.jpg và data:application/pdf;base64,AAAA.',
+    ].join(' ');
+
+    const masked = masker.mask(prompt);
+
+    for (const rawSecret of [
+      'Nguyễn Văn An',
+      'Trần Anh Tuấn',
+      'Trần [',
+      'Võ Nguyên Giáp',
+      'cô Hương',
+      'em Hương',
+      'bạn Minh',
+      'thầy Tâm',
+      'Bác Ba',
+      'là Hoa',
+      'nguyễn thị thu hà',
+      '(024) 7300 0101',
+      '0909 123 456',
+      'an.nguyen@gmail.com',
+      'Anh_An@Công-ty.com.vn',
+      '001203012345',
+      '123456789',
+      '8012345678',
+      '0071000123456',
+      '0123456789',
+      '51H-123.45',
+      'RLHJA3829MY012345',
+      'số 12 ngõ 45 Trần Thái Tông',
+      'avatar-ceo.jpg',
+      'data:application/pdf;base64,AAAA',
+    ]) {
+      expect(masked).not.toContain(rawSecret);
+    }
+
+    expect(masked).toContain('CEO [KH_');
+    expect(masked).toContain('[SDT_');
+    expect(masked).toContain('[EMAIL_');
+    expect(masked).toContain('[CCCD_');
+    expect(masked).toContain('[MSTCN_');
+    expect(masked).toContain('[STK_');
+    expect(masked).toContain('[BSX_');
+    expect(masked).toContain('[VIN_');
+    expect(masked).toContain('[DIACHI_');
+    expect(masked).toContain(FILE_WITHHELD);
+
+    // Idempotent when masked twice
+    expect(masker.mask(masked)).toBe(masked);
+
+    // Same entity maps to same numbered placeholder, and server reply restores original names/phones
+    const anToken = masker.mask('Nguyễn Văn An');
+    expect(masker.mask('Nguyễn Văn An')).toBe(anToken);
+    const fakeAiReply = `Đã ghi nhận đầu mối ${anToken} để đối chiếu công nợ.`;
+    expect(masker.restore(fakeAiReply)).toBe(
+      'Đã ghi nhận đầu mối Nguyễn Văn An để đối chiếu công nợ.',
     );
-    expect(res.cleaned).not.toContain('Nguyễn Văn An');
-    expect(res.cleaned).not.toContain('Lê Minh Hoàng');
-    expect(res.cleaned).not.toContain('chị Lan');
-    expect(res.cleaned).not.toContain('0909');
-    expect(res.cleaned).not.toContain('an.nguyen@gmail.com');
-    expect(res.cleaned).not.toContain('avatar-ceo.jpg');
+
+    // Streaming chunk restorer reassembles split [KH_n] tokens across chunk boundaries
+    const stream = masker.streamRestorer();
+    const out1 = stream.push(`Liên hệ ${anToken.slice(0, 3)}`);
+    const out2 = stream.push(`${anToken.slice(3)} ngay hôm nay.`);
+    const out3 = stream.end();
+    expect(out1 + out2 + out3).toBe('Liên hệ Nguyễn Văn An ngay hôm nay.');
+
+    // logScrub never logs raw PII values or mappings, only counts
+    const infoSpy = jest.spyOn(console, 'info').mockImplementation(() => undefined);
+    logScrub('test_boundary', masker);
+    expect(infoSpy).toHaveBeenCalledTimes(1);
+    const logDump = JSON.stringify(infoSpy.mock.calls);
+    expect(logDump).not.toContain('Nguyễn Văn An');
+    expect(logDump).not.toContain('0909');
+    expect(logDump).toContain('pseudonymized');
+    infoSpy.mockRestore();
   });
 
-  it('preserves Vietnamese company names, preset brands, cities, street addresses and anh/chị pronouns without false positives', () => {
-    const text =
-      'Công ty TNHH Nguyễn Hoàng, Bao Bì Phú An, Xưởng Gỗ Minh Long, Cửa hàng Minh Tâm và Học viện Anh ngữ Sao Khuê tại TP Hồ Chí Minh, đường Nguyễn Văn Linh, Bình Dương; tổng nhân sự hiện tại: anh/chị đã nói, anh/chị đang xem lại trần năng lực.';
-    const res = stripPersonalInfo(text);
-    expect(res.strippedCategories).toEqual([]);
-    expect(res.cleaned).toContain('Công ty TNHH Nguyễn Hoàng');
-    expect(res.cleaned).toContain('Bao Bì Phú An');
-    expect(res.cleaned).toContain('Xưởng Gỗ Minh Long');
-    expect(res.cleaned).toContain('Cửa hàng Minh Tâm');
-    expect(res.cleaned).toContain('Học viện Anh ngữ Sao Khuê');
-    expect(res.cleaned).toContain('TP Hồ Chí Minh');
-    expect(res.cleaned).toContain('đường Nguyễn Văn Linh');
-    expect(res.cleaned).toContain('tổng nhân sự hiện tại: anh/chị đã nói');
+  it('M1: never eats Vietnamese money amounts, tax codes, or switchboards as phone numbers or CCCDs', () => {
+    const masker = createPiiMasker();
+    const moneyCases = [
+      'doanh thu 84.000.000.000 đ',
+      'tiền mặt 84000000000',
+      'doanh thu 8400000000 đồng',
+      'tài sản 84.123.456.789',
+      'chi phí 0 123 456 789',
+      'giá 0.912.345.678 đồng',
+      'mã số thuế 0101234567',
+      'doanh thu 84,5 tỷ',
+      '84.500.000 đồng',
+      'vốn 84 tỷ',
+      'lương 8.500.000',
+      '1.200.000.000',
+      '0,5 tỷ',
+      'VAT 10%',
+      'hotline 1900 1234',
+      'hotline: 1900 6750',
+      '1900 6750',
+    ];
+    for (const input of moneyCases) {
+      expect(masker.mask(input)).toBe(input);
+    }
+
+    // Real phones are still masked
+    for (const phone of [
+      '0912345678',
+      '0912 345 678',
+      '0912.345.678',
+      '+84 912 345 678',
+      '84912345678',
+      '+84912345678',
+      '091 234 5678',
+      '024 7300 0101',
+      '024-7300-0101',
+      '(024) 7300 0101',
+      'Zalo/Viber: 091 234 56 78',
+      'https://zalo.me/0912345678',
+    ]) {
+      expect(createPiiMasker().mask(phone)).toContain('[SDT_1]');
+    }
   });
 
-  it('sanitizes studioTurns, profile, answersLog, company memory and advise requests before storage or AI calls', () => {
+  it('M2 & m7: preserves provinces, countries, products, brands and pronouns while catching lowercase/no-diacritic/ALL-CAPS 3-word names', () => {
+    const preserved = [
+      'Chi nhánh ở Bà Rịa - Vũng Tàu',
+      'Xuất khẩu sang Anh Quốc',
+      'Trà Anh Đào',
+      'Tôi là Phú An',
+      'Phở Nguyễn Văn Bình',
+      'Công ty CP Phú An',
+      'Thế Giới Di Động',
+      'Tập đoàn Hòa Phát',
+      'Mai Linh Taxi',
+      'Cầu Giấy, Hà Nội',
+      'Đường Nguyễn Văn Linh',
+      'TP Hồ Chí Minh',
+      'Công ty TNHH Nguyễn Văn Thành',
+      'Cửa hàng Nguyễn Văn Bình tại Cầu Giấy',
+      'Anh/chị đã nói là doanh thu 5 tỷ',
+      'anh em trong công ty',
+      'chị em nhà Lan',
+      'https://phuan.vn/logo.svg',
+    ];
+    for (const text of preserved) {
+      expect(createPiiMasker().mask(text)).toBe(text);
+    }
+
+    const caughtNames = [
+      'Nguyễn Văn An gọi cho tôi hôm qua',
+      'nguyễn văn an gọi cho tôi',
+      'Nguyen Van An goi cho toi',
+      'NGUYỄN VĂN AN',
+      'chị Lan phụ trách kế toán',
+      'Tiệm bánh chị Lan 0912345678',
+      'anh Tuấn là giám đốc',
+      'cô Hương bên nhân sự',
+      'em Hương gửi bảng lương',
+      'bạn Minh kho vận',
+      'thầy Tâm dạy IELTS',
+      'Bác Ba bảo vệ',
+      'tôi là Hoa',
+      'Tên tôi là Hoa',
+      'Tôi là Lê Thị Hoa, giám đốc công ty',
+      'CEO Trần Anh Tuấn',
+      'Võ Nguyên Giáp',
+      'Phạm Nhật Vượng',
+    ];
+    for (const text of caughtNames) {
+      expect(createPiiMasker().mask(text)).toContain('[KH_1]');
+    }
+  });
+
+  it('Decision 1: keeps user own records intact in sanitizeCompanyPii, sanitizeIntakeV2Session, and interpretStudioChatMessage while masking outbound structs via maskValue/pseudonymizeResearchRequest', () => {
     const preset = buildPreset('phu-an');
     const session = createInitialIntakeV2State(preset);
-    const dirtySession = {
+    const ownCompany = { ...preset, name: 'Phở Nguyễn Văn Bình' };
+    expect(sanitizeCompanyPii(ownCompany).name).toBe('Phở Nguyễn Văn Bình');
+
+    const ownSession = {
       ...session,
       studioTurns: [
         {
           role: 'user' as const,
           artifactId: 'today' as const,
-          text: 'Hỏi giúp Trần Thị Bích Ngọc qua bngoc@yahoo.com, SĐT 0912345678, kèm scan.png',
-        },
-      ],
-      answersLog: [
-        {
-          key: 'revenue' as const,
-          questionShort: 'Doanh thu',
-          answer: '15 tỷ (kế toán Phạm Quốc Bảo gửi qua bao.pq@cty.vn)',
+          text: 'Doanh thu 84.000.000.000 đ tại Bà Rịa - Vũng Tàu, người ký Nguyễn Văn Bình 0909123456',
         },
       ],
     };
-    const cleanedSession = sanitizeIntakeV2Session(dirtySession);
-    expect(cleanedSession.studioTurns[0].text).not.toContain('Trần Thị Bích Ngọc');
-    expect(cleanedSession.studioTurns[0].text).not.toContain('bngoc@yahoo.com');
-    expect(cleanedSession.studioTurns[0].text).not.toContain('0912345678');
-    expect(cleanedSession.studioTurns[0].text).not.toContain('scan.png');
-    expect(cleanedSession.answersLog[0].answer).toContain('15 tỷ');
-    expect(cleanedSession.answersLog[0].answer).not.toContain('Phạm Quốc Bảo');
-    expect(cleanedSession.answersLog[0].answer).not.toContain('bao.pq@cty.vn');
-    expect(cleanedSession.strippedCategories).toEqual(
-      expect.arrayContaining(['hình ảnh cá nhân', 'email cá nhân', 'số điện thoại', 'tên cá nhân']),
+    expect(sanitizeIntakeV2Session(ownSession).studioTurns[0]?.text).toBe(
+      ownSession.studioTurns[0].text,
     );
 
-    const dirtyCompany = sanitizeCompanyPii({
-      ...preset,
-      memory: {
-        overrides: [
-          {
-            nodeId: 'dso_days',
-            value: 45,
-            by: 'CEO',
-            at: '2026-12-09',
-            reason: 'Theo anh Tuấn 0988777666',
-          },
-        ],
-        decisions: [
-          { id: 'd1', at: '2026-12-09', text: 'Gửi tuan@abc.vn duyệt', snapshotHash: 'h' },
-        ],
-        notes: [{ id: 'n1', text: 'Ảnh hợp đồng hopdong.jpg' }],
-        tasks: [
-          {
-            id: 't1',
-            title: 'Nhắc Nguyễn Văn An thu nợ',
-            assignee: 'anh Hùng',
-            due: '2026-12-20',
-            status: 'open',
-          },
-        ],
-      },
-    });
-    const dump = JSON.stringify(dirtyCompany.memory);
-    expect(dump).not.toContain('0988777666');
-    expect(dump).not.toContain('tuan@abc.vn');
-    expect(dump).not.toContain('hopdong.jpg');
-    expect(dump).not.toContain('Nguyễn Văn An');
-    expect(dump).not.toContain('anh Hùng');
-
-    const cleanAdvise = sanitizeAiAdviseRequest({
-      question: 'Vì sao lãi ròng thấp? Email tôi là ceo@myshop.vn, tôi là Vũ Đức Minh, 0903111222',
-      context: {
-        numbers: [{ label: 'Doanh thu', text: '20 tỷ' }],
-        trace: ['Ghi chú từ anh Khoa'],
-        sources: ['tệp scan.jpeg'],
-      },
-    });
-    expect(cleanAdvise.question).toContain('Vì sao lãi ròng thấp?');
-    expect(cleanAdvise.question).not.toContain('ceo@myshop.vn');
-    expect(cleanAdvise.question).not.toContain('Vũ Đức Minh');
-    expect(cleanAdvise.question).not.toContain('0903111222');
-    expect(cleanAdvise.context.trace[0]).not.toContain('anh Khoa');
-    expect(cleanAdvise.context.sources[0]).not.toContain('scan.jpeg');
-  });
-
-  it('strips PII inside interpretStudioChatMessage user turns and identifies zero-company draft IDs', () => {
-    const preset = buildPreset('phu-an');
-    const session = createInitialIntakeV2State(preset);
     const mutated = interpretStudioChatMessage(
       {
         company: preset,
@@ -135,13 +231,53 @@ describe('CEO OS 4-category PII sanitizer (pii.ts)', () => {
         studioTurns: [],
         showGoalSeekCard: true,
       },
-      'Đổi giả định thu tiền 45 ngày, nhắn kết quả về boss@factory.vn hoặc 0911222333',
+      'Đổi giả định thu tiền 45 ngày, doanh thu 84.000.000.000 đ, gửi Nguyễn Văn Bình 0911222333',
     );
     const userTurns = mutated.studioTurns.filter((t) => t.role === 'user');
-    expect(userTurns[0]?.text).not.toContain('boss@factory.vn');
-    expect(userTurns[0]?.text).not.toContain('0911222333');
+    expect(userTurns[0]?.text).toContain('84.000.000.000 đ');
+    expect(userTurns[0]?.text).toContain('Nguyễn Văn Bình');
+
+    // Outbound boundary helpers mask deeply and restore cleanly
+    const { request: cleanResearch, masker: researchMasker } = pseudonymizeResearchRequest({
+      text: 'Xưởng của anh Tuấn 0912345678 ở Bà Rịa - Vũng Tàu, doanh thu 84.000.000.000 đ',
+      ownerAnswers: [{ directionKind: 'region', answer: '20% là của chị Lan 0988777666' }],
+    });
+    expect(cleanResearch.text).not.toContain('anh Tuấn');
+    expect(cleanResearch.text).not.toContain('0912345678');
+    expect(cleanResearch.text).toContain('Bà Rịa - Vũng Tàu');
+    expect(cleanResearch.text).toContain('84.000.000.000 đ');
+    expect(cleanResearch.ownerAnswers[0]?.answer).not.toContain('chị Lan');
+    expect(cleanResearch.ownerAnswers[0]?.answer).not.toContain('0988777666');
+    expect(researchMasker.counts().KH).toBeGreaterThanOrEqual(2);
+
+    const outboundAdvise = sanitizeAiAdviseRequest({
+      question: 'Vì sao lãi ròng thấp? Tôi là Vũ Đức Minh, 0903111222',
+      context: {
+        numbers: [{ label: 'Doanh thu', text: '84.000.000.000 đ' }],
+        trace: ['Ghi chú từ anh Khoa'],
+        sources: ['tệp scan.jpeg'],
+      },
+    });
+    expect(outboundAdvise.question).not.toContain('Vũ Đức Minh');
+    expect(outboundAdvise.question).not.toContain('0903111222');
+    expect(outboundAdvise.context.numbers[0]?.text).toBe('84.000.000.000 đ');
+    expect(outboundAdvise.context.trace[0]).not.toContain('anh Khoa');
+    expect(outboundAdvise.context.sources[0]).toContain(FILE_WITHHELD);
+
+    const m = createPiiMasker();
+    const maskedObj = maskValue(m, { leader: 'Nguyễn Văn An', note: 'SĐT 0912345678' });
+    expect(maskedObj).toEqual({ leader: '[KH_1]', note: 'SĐT [SDT_1]' });
+    expect(restoreValue(m, maskedObj)).toEqual({
+      leader: 'Nguyễn Văn An',
+      note: 'SĐT 0912345678',
+    });
+
+    expect(stripPersonalInfo('Gọi chị Lan 0909123456').strippedCategories).toEqual(
+      expect.arrayContaining(['tên cá nhân', 'số điện thoại']),
+    );
     expect(isZeroCompanyDraftId(ZERO_COMPANY_DRAFT_ID)).toBe(true);
-    expect(isZeroCompanyDraftId('')).toBe(true);
-    expect(isZeroCompanyDraftId('65f000000000000000000002')).toBe(false);
+    expect(isStatelessPreviewOrDraftId(ZERO_COMPANY_DRAFT_ID)).toBe(true);
+    expect(isStatelessPreviewOrDraftId(SAMPLE_PREVIEW_COMPANY_ID)).toBe(true);
+    expect(isStatelessPreviewOrDraftId('65f000000000000000000002')).toBe(false);
   });
 });

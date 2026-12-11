@@ -1,8 +1,9 @@
+import * as XLSX from 'xlsx';
 import { useState } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { request } from 'librechat-data-provider';
+import { aop, request } from 'librechat-data-provider';
 import type { CeoCompany, CeoCompanyInput, CeoCompanyPatch } from 'librechat-data-provider';
 import { AopGraphProvider } from '../aop';
 import { CeoChatIntakeStudio } from '../intake';
@@ -28,11 +29,23 @@ function makeQueryClient() {
   });
 }
 
-describe('CEO OS intake audit fixes (zero-company Start entry, 4-category PII filter, 11/11 sample preview isolation)', () => {
+describe('CEO OS intake audit fixes Round 2 (Start entry, Decision 1 own-data persistence, M3/M4 sync, m2-m6 resilience)', () => {
   jest.setTimeout(90000);
 
   beforeEach(() => {
     window.localStorage.clear();
+    if (typeof HTMLDialogElement !== 'undefined') {
+      HTMLDialogElement.prototype.showModal =
+        HTMLDialogElement.prototype.showModal ||
+        function showModal(this: HTMLDialogElement) {
+          this.setAttribute('open', '');
+        };
+      HTMLDialogElement.prototype.close =
+        HTMLDialogElement.prototype.close ||
+        function close(this: HTMLDialogElement) {
+          this.removeAttribute('open');
+        };
+    }
     jest.spyOn(request, 'get').mockImplementation(async (url: string) => {
       if (url.endsWith('/api/ceo/status')) {
         return { mode: 'demo' } as never;
@@ -50,11 +63,13 @@ describe('CEO OS intake audit fixes (zero-company Start entry, 4-category PII fi
     window.localStorage.clear();
   });
 
-  it('zero-company account opens Start directly (no Onboarding form), creates CeoCompany on first Start submit, asks missing CompanyForm fields and syncs every field downstream', async () => {
+  it('zero-company account opens Start, attaches idempotencyKey (m2), syncs known fields without 0-overwrite, and handles Settings rename without stale data (M4) or failed-PATCH lockup (m3)', async () => {
     const serverCompanies: CeoCompany[] = [];
+    const byIdemKey = new Map<string, CeoCompany>();
     const createdInputs: CeoCompanyInput[] = [];
     const patches: Array<{ id: string; patch: CeoCompanyPatch }> = [];
     const aopSaves: Array<{ url: string; body: Record<string, unknown> }> = [];
+    let failNextPatch = false;
 
     (global as unknown as { fetch: unknown }).fetch = jest.fn();
     jest.spyOn(request, 'authenticatedFetch').mockImplementation(async (url, init) => {
@@ -89,6 +104,9 @@ describe('CEO OS intake audit fixes (zero-company Start entry, 4-category PII fi
       if (url.endsWith('/api/ceo/companies')) {
         const input = data as CeoCompanyInput;
         createdInputs.push(input);
+        if (input.idempotencyKey && byIdemKey.has(input.idempotencyKey)) {
+          return byIdemKey.get(input.idempotencyKey) as never;
+        }
         const created: CeoCompany = {
           id: '65f000000000000000000abc',
           name: input.name,
@@ -105,11 +123,18 @@ describe('CEO OS intake audit fixes (zero-company Start entry, 4-category PII fi
           updatedAt: '2026-12-10T00:00:00.000Z',
         };
         serverCompanies.push(created);
+        if (input.idempotencyKey) {
+          byIdemKey.set(input.idempotencyKey, created);
+        }
         return created as never;
       }
       return {} as never;
     });
     jest.spyOn(request, 'patch').mockImplementation(async (url: string, data?: unknown) => {
+      if (failNextPatch) {
+        failNextPatch = false;
+        throw new Error('transient network failure');
+      }
       const m = url.match(/\/api\/ceo\/companies\/([^/]+)$/);
       const companyId = m ? m[1] : '';
       const patch = (data ?? {}) as CeoCompanyPatch;
@@ -119,7 +144,7 @@ describe('CEO OS intake audit fixes (zero-company Start entry, 4-category PII fi
       const updated: CeoCompany = {
         ...cur,
         ...patch,
-        updatedAt: '2026-12-10T01:00:00.000Z',
+        updatedAt: `2026-12-10T01:00:0${patches.length}.000Z`,
       };
       serverCompanies[idx] = updated;
       return updated as never;
@@ -134,42 +159,29 @@ describe('CEO OS intake audit fixes (zero-company Start entry, 4-category PII fi
       </QueryClientProvider>,
     );
 
-    // 1. Zero-company account opens Start directly — old Onboarding CompanyForm is retired as entry screen
     const composer = await screen.findByLabelText(COMPOSER);
     expect(composer).toBeInTheDocument();
     expect(screen.queryByText('com_cos_onboard_title')).not.toBeInTheDocument();
-    expect(createdInputs).toHaveLength(0);
 
-    // 2. Viewing the isolated 11/11 sample preview on a zero-company account does NOT create a company or save AOP
-    fireEvent.click(screen.getByRole('button', { name: /^Xem mẫu đã hoàn tất/ }));
-    expect(screen.getByText('Phiên mẫu minh họa')).toBeInTheDocument();
-    expect(createdInputs).toHaveLength(0);
-    expect(aopSaves).toHaveLength(0);
-    fireEvent.click(screen.getAllByRole('button', { name: 'Thoát xem mẫu' })[0]);
-    expect(await screen.findByLabelText(COMPOSER)).toBeInTheDocument();
-
-    // 3. First Start submit gives only company name and headcount (missing industry, location/region, products, revenue, cash, fixedCost)
-    fireEvent.change(screen.getByLabelText(COMPOSER), {
-      target: { value: 'Công ty Minh Phát, 25 nhân sự' },
+    // Decision 1: Company name "Phở Nguyễn Văn Bình" is stored intact (never stripped)
+    fireEvent.change(composer, {
+      target: { value: 'Phở Nguyễn Văn Bình, 25 nhân sự' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Bắt đầu cùng quân sư' }));
 
     await screen.findByLabelText(SIDEBAR);
     expect(createdInputs).toHaveLength(1);
+    expect(createdInputs[0]?.idempotencyKey).toMatch(/^cos-idem-/);
+    // m6: no archive key is ever written under the zero-company draft ID
+    expect(window.localStorage.getItem(`cos-aop-v1:${aop.ZERO_COMPANY_DRAFT_ID}:prev`)).toBeNull();
     expect(serverCompanies[0]).toMatchObject({
       id: '65f000000000000000000abc',
-      name: 'Công ty Minh Phát',
+      name: 'Phở Nguyễn Văn Bình',
       headcount: 25,
-      region: '',
-      revenueLastYear: 0,
-      cashOnHand: 0,
-      monthlyFixedCost: 0,
     });
-    expect(aopSaves.some((s) => s.url === '/api/ceo/companies/65f000000000000000000abc/aop')).toBe(
-      true,
-    );
 
-    // 4. Advisor asks missing cash & monthly fixed cost in Tiền tháng này
+    // m3: simulate one failed PATCH on cash, then save spend -> cash + spend both retry & land!
+    failNextPatch = true;
     const month = screen.getByRole('region', { name: 'Tiền tháng này' });
     fireEvent.change(within(month).getByLabelText(/trong tài khoản và két/), {
       target: { value: '800 triệu' },
@@ -180,42 +192,65 @@ describe('CEO OS intake audit fixes (zero-company Start entry, 4-category PII fi
     });
     fireEvent.click(within(month).getByRole('button', { name: 'Lưu' }));
 
-    // 5. Advisor asks missing industry, location (region) and products one at a time in Understood
     const understood = screen.getByRole('region', { name: /^App đang hiểu về / });
-    fireEvent.click(within(understood).getByRole('button', { name: 'Xưởng sản xuất, gia công' }));
-    fireEvent.click(within(understood).getByRole('button', { name: 'Bình Dương' }));
+    fireEvent.click(within(understood).getByRole('button', { name: 'TP.HCM' }));
     const prodInput = within(understood).getByLabelText(
       'Công ty bán những sản phẩm hoặc dịch vụ chính nào?',
     );
-    fireEvent.change(prodInput, { target: { value: 'Linh kiện inox công nghiệp' } });
+    fireEvent.change(prodInput, { target: { value: 'Phở bò truyền thống' } });
     fireEvent.click(within(understood).getByRole('button', { name: 'Ghi nhận' }));
 
-    // 6. Owner supplies revenueLastYear in EstimateNote
     const estNote = screen.getByRole('note', { name: 'Số đang ước' });
     fireEvent.click(within(estNote).getByRole('button', { name: 'Sửa doanh thu năm trước' }));
     const revInput = within(estNote).getByRole('textbox');
     fireEvent.change(revInput, { target: { value: '15 tỷ' } });
     fireEvent.click(within(estNote).getByRole('button', { name: 'Lưu' }));
 
-    // 7. Every single field Onboarding used to collect is synced downstream onto CeoCompany!
     await waitFor(() => {
       expect(serverCompanies[0]).toMatchObject({
-        name: 'Công ty Minh Phát',
-        industry: 'manufacturing',
-        customIndustry: 'Xưởng sản xuất, gia công',
-        region: 'Bình Dương',
+        name: 'Phở Nguyễn Văn Bình',
+        industry: 'retail_fnb',
+        region: 'TP.HCM',
         headcount: 25,
         revenueLastYear: 15_000_000_000,
         cashOnHand: 800_000_000,
         monthlyFixedCost: 120_000_000,
-        description: 'Sản phẩm: Linh kiện inox công nghiệp',
+        description: expect.stringContaining('Sản phẩm: Phở bò truyền thống'),
       });
     });
-    expect(patches.length).toBeGreaterThanOrEqual(4);
+
+    // M4: Rename in Settings -> header & Studio sidebar show new name immediately; second save keeps new values
+    fireEvent.click(screen.getByRole('button', { name: 'Cài đặt doanh nghiệp' }));
+    const dialog = await screen.findByRole('dialog');
+    const nameField = within(dialog).getByLabelText(/com_cos_co_name/);
+    fireEvent.change(nameField, { target: { value: 'Phở Nguyễn Văn Bình Mới' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'com_cos_save' }));
+
+    await waitFor(() => {
+      expect(serverCompanies[0]?.name).toBe('Phở Nguyễn Văn Bình Mới');
+      expect(document.title).toContain('Phở Nguyễn Văn Bình Mới');
+    });
+    expect(
+      within(screen.getByLabelText(SIDEBAR)).getByText('Phở Nguyễn Văn Bình Mới'),
+    ).toBeInTheDocument();
+
+    // Open Settings a second time and save without edits -> must post the NEW name, never the stale old name
+    const patchesBeforeSecondSave = patches.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Cài đặt doanh nghiệp' }));
+    const dialog2 = await screen.findByRole('dialog');
+    expect((within(dialog2).getByLabelText(/com_cos_co_name/) as HTMLInputElement).value).toBe(
+      'Phở Nguyễn Văn Bình Mới',
+    );
+    fireEvent.click(within(dialog2).getByRole('button', { name: 'com_cos_save' }));
+    await waitFor(() => {
+      expect(patches.length).toBeGreaterThan(patchesBeforeSecondSave);
+    });
+    expect(patches[patches.length - 1]?.patch.name).toBe('Phở Nguyễn Văn Bình Mới');
   });
 
-  it('strips all 4 PII categories from post-intake studio chat turns, localStorage, /aop save payloads, and background /aop/understand & /aop/advise calls', async () => {
+  it('M3 + Decision 1 + M1 + M2: preserves existing CeoCompany positive figures without 0-overwrites and keeps own names, money (84.000.000.000 đ) and places (Bà Rịa - Vũng Tàu) intact in user storage', async () => {
     const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
+    const patches: CeoCompanyPatch[] = [];
     (global as unknown as { fetch: unknown }).fetch = jest.fn();
     jest.spyOn(request, 'authenticatedFetch').mockImplementation(async (url, init) => {
       const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
@@ -239,18 +274,24 @@ describe('CEO OS intake audit fixes (zero-company Start entry, 4-category PII fi
 
     const host: CeoCompany = {
       id: '65f000000000000000000088',
-      name: 'Cơ khí Minh Hùng',
-      industry: 'manufacturing',
-      region: 'Hải Phòng',
-      headcount: 30,
+      name: 'Phở Nguyễn Văn Bình',
+      industry: 'retail_fnb',
+      customIndustry: 'Chuỗi phở gia truyền',
+      region: 'Bà Rịa - Vũng Tàu',
+      headcount: 25,
       revenueLastYear: 12_000_000_000,
       cashOnHand: 1_500_000_000,
       monthlyFixedCost: 180_000_000,
-      description: 'Gia công chi tiết máy',
+      description: 'Bán phở bò gia truyền',
       roles: [],
       createdAt: '2026-12-10T00:00:00.000Z',
       updatedAt: '2026-12-10T00:00:00.000Z',
     };
+
+    const syncHost = jest.fn(async (_id: string, patch: CeoCompanyPatch) => {
+      patches.push(patch);
+      return { ...host, ...patch, updatedAt: '2026-12-10T02:00:00.000Z' };
+    });
 
     const qc = makeQueryClient();
     function Wrapper() {
@@ -267,7 +308,7 @@ describe('CEO OS intake audit fixes (zero-company Start entry, 4-category PII fi
               setTheme={jest.fn()}
               toggleTheme={jest.fn()}
             >
-              <AopGraphProvider hostCompany={co}>
+              <AopGraphProvider hostCompany={co} onSyncHostCompany={syncHost}>
                 <LiquidSidebar
                   company={co}
                   route={{ screen: 'chat' }}
@@ -284,123 +325,141 @@ describe('CEO OS intake audit fixes (zero-company Start entry, 4-category PII fi
     }
 
     render(<Wrapper />);
+    // Start submit with only name -> revenue/cash/fixedCost/staff are estimated by industry, NOT known!
     fireEvent.change(screen.getByLabelText(COMPOSER), {
-      target: { value: 'Cơ khí Minh Hùng ở Hải Phòng, 30 người, gia công chi tiết máy.' },
+      target: { value: 'Phở Nguyễn Văn Bình ở Bà Rịa - Vũng Tàu' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Bắt đầu cùng quân sư' }));
     const studioInput = await screen.findByLabelText(STUDIO_INPUT);
-    calls.length = 0;
 
-    // 1. Send a question with all 4 PII categories (triggers /aop save + /aop/advise)
-    const piiQuestion =
-      'Có nên mua máy mới không, gửi cho Nguyễn Văn An qua email an.nguyen@personal.vn, SĐT 0909888777 kèm chân dung portrait.jpg?';
-    await act(async () => {
-      fireEvent.change(studioInput, { target: { value: piiQuestion } });
-      fireEvent.submit(studioInput.closest('form') as HTMLFormElement);
-    });
-
-    // 2. Send a statement with all 4 PII categories (triggers /aop save + /aop/understand)
-    const piiCommand =
-      'Đổi giả định thu tiền 45 ngày, liên hệ chị Lan 0912345678 lan@gmail.com avatar.png';
-    await act(async () => {
-      fireEvent.change(studioInput, { target: { value: piiCommand } });
-      fireEvent.submit(studioInput.closest('form') as HTMLFormElement);
-    });
-
-    await waitFor(() => {
-      expect(calls.some((c) => c.url.endsWith('/aop/advise'))).toBe(true);
-      expect(calls.some((c) => c.url.endsWith('/aop/understand'))).toBe(true);
-    });
-
-    const forbidden = [
-      'Nguyễn Văn An',
-      'an.nguyen@personal.vn',
-      '0909888777',
-      'portrait.jpg',
-      'chị Lan',
-      '0912345678',
-      'lan@gmail.com',
-      'avatar.png',
-    ];
-    const networkDump = JSON.stringify(calls);
-    const localDump = window.localStorage.getItem(`cos-aop-v1:${host.id}`) ?? '';
-    const domDump = document.body.textContent ?? '';
-    for (const token of forbidden) {
-      expect(networkDump).not.toContain(token);
-      expect(localDump).not.toContain(token);
-      expect(domDump).not.toContain(token);
+    // M3: None of the PATCHes (if any) may overwrite headcount/revenue/cash/fixedCost with 0 or region/description with ""
+    for (const p of patches) {
+      expect(p.headcount).not.toBe(0);
+      expect(p.revenueLastYear).not.toBe(0);
+      expect(p.cashOnHand).not.toBe(0);
+      expect(p.monthlyFixedCost).not.toBe(0);
+      expect(p.region).not.toBe('');
+      expect(p.description).not.toBe('');
     }
+
+    const ownMessage =
+      'Đổi giả định thu tiền 45 ngày, doanh thu 84.000.000.000 đ tại Bà Rịa - Vũng Tàu, người phụ trách Nguyễn Văn An 0909888777';
+    await act(async () => {
+      fireEvent.change(studioInput, { target: { value: ownMessage } });
+      fireEvent.submit(studioInput.closest('form') as HTMLFormElement);
+    });
+
+    const localDump = window.localStorage.getItem(`cos-aop-v1:${host.id}`) ?? '';
+    expect(localDump).toContain('Phở Nguyễn Văn Bình');
+    expect(localDump).toContain('84.000.000.000 đ');
+    expect(localDump).toContain('Bà Rịa - Vũng Tàu');
+    expect(localDump).toContain('Nguyễn Văn An');
+    expect(localDump).toContain('0909888777');
+    expect(calls.some((c) => c.url.endsWith('/aop'))).toBe(true);
   });
 
-  it('isolates the 11/11 sample preview so it never overwrites localStorage, never posts /aop, and restores the active company on exit', async () => {
-    const calls: Array<{ url: string; method?: string }> = [];
+  it('m4 + m5: shows error & preserves typed 8-field text when company create fails, and supports Excel (.xlsx) upload inside 11/11 sample preview without touching real company', async () => {
+    const ingestCalls: string[] = [];
+    const aopSaves: string[] = [];
     (global as unknown as { fetch: unknown }).fetch = jest.fn();
+
+    jest.spyOn(request, 'post').mockImplementation(async () => {
+      throw new Error('500 create failed');
+    });
     jest.spyOn(request, 'authenticatedFetch').mockImplementation(async (url, init) => {
-      calls.push({ url, method: init?.method });
+      if (init?.method === 'POST' && url.endsWith('/aop/ingest')) {
+        ingestCalls.push(url);
+        const body = JSON.parse(String(init.body)) as { base64?: string; sourceName?: string };
+        const buf = Buffer.from(body.base64 ?? '', 'base64');
+        const wb = XLSX.read(buf, { type: 'buffer' });
+        const matrix = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], {
+          header: 1,
+          raw: true,
+          defval: '',
+        }) as unknown[][];
+        const parsed = aop.parseIntakeSpreadsheetMatrix(body.sourceName ?? 'sample.xlsx', matrix);
+        return { ok: true, status: 200, json: async () => parsed } as Response;
+      }
+      if (init?.method === 'POST' && url.endsWith('/aop')) {
+        aopSaves.push(url);
+      }
       return { ok: false, status: 404, json: async () => ({}) } as Response;
     });
-
-    const activeHost: CeoCompany = {
-      id: '65f000000000000000000091',
-      name: 'Nhà thuốc Tâm An',
-      industry: 'retail_fnb',
-      region: 'Đà Nẵng',
-      headcount: 14,
-      revenueLastYear: 9_000_000_000,
-      cashOnHand: 700_000_000,
-      monthlyFixedCost: 95_000_000,
-      description: 'Bán lẻ dược phẩm',
-      roles: [],
-      createdAt: '2026-12-10T00:00:00.000Z',
-      updatedAt: '2026-12-10T00:00:00.000Z',
-    };
 
     const qc = makeQueryClient();
     render(
       <QueryClientProvider client={qc}>
         <MemoryRouter initialEntries={['/chat']}>
-          <CeoProvider
-            company={activeHost}
-            mode="demo"
-            askAdvisor={jest.fn()}
-            attachFile={jest.fn()}
-            theme="light"
-            setTheme={jest.fn()}
-            toggleTheme={jest.fn()}
-          >
-            <AopGraphProvider hostCompany={activeHost}>
-              <LiquidSidebar
-                company={activeHost}
-                route={{ screen: 'chat' }}
-                largeFont={false}
-                onToggleLargeFont={jest.fn()}
-                onOpenSettings={jest.fn()}
-              />
-              <CeoChatIntakeStudio />
-            </AopGraphProvider>
-          </CeoProvider>
+          <CeoApp />
         </MemoryRouter>
       </QueryClientProvider>,
     );
 
-    calls.length = 0;
+    await screen.findByLabelText(COMPOSER);
+
+    // m4: Open 8-field modal on zero-company account, fill 8 fields, submit while create fails -> error shown, typed text preserved!
+    fireEvent.click(screen.getByRole('button', { name: /Đã có sẵn sổ sách/ }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('tab', { name: 'Điền 8 thông tin cơ bản' }));
+    const inputs = within(dialog).getAllByRole('textbox') as HTMLInputElement[];
+    const values = ['Xưởng Gốm Bát Tràng', '12', '28', '0,15', '1,2', '0,8', '18', '50'];
+    inputs.forEach((el, idx) => {
+      fireEvent.change(el, { target: { value: values[idx] } });
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Tạo ngay bộ tài liệu điều hành' }));
+
+    const errAlert = await within(dialog).findByRole('alert');
+    expect(errAlert).toHaveTextContent('Chưa tạo được hồ sơ doanh nghiệp trên máy chủ');
+    expect((within(dialog).getAllByRole('textbox')[0] as HTMLInputElement).value).toBe(
+      'Xưởng Gốm Bát Tràng',
+    );
+    expect(aopSaves).toHaveLength(0);
+
+    // Discard draft and close modal
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Đóng' }));
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Bỏ bản nháp và đóng' }));
+
+    // m5: Enter 11/11 sample preview, open books dialog, upload .xlsx -> calls /sample-preview/aop/ingest (200) and stays isolated in preview!
     fireEvent.click(screen.getByRole('button', { name: /^Xem mẫu đã hoàn tất/ }));
-
     expect(screen.getByText('Phiên mẫu minh họa')).toBeInTheDocument();
-    expect(
-      screen.getByText(/Thanh bên trái giữ trọn bộ 11\/11 tài liệu đã chốt/),
-    ).toBeInTheDocument();
-
-    // Open one document inside the sample preview and confirm still zero writes to localStorage or /aop POST
     fireEvent.click(screen.getAllByRole('button', { name: /^Mở cạnh chat: / })[0]);
-    expect(screen.getByText(/Đang xem bộ mẫu minh họa/)).toBeInTheDocument();
-    expect(calls.filter((c) => c.method === 'POST')).toHaveLength(0);
-    expect(window.localStorage.getItem(`cos-aop-v1:${activeHost.id}`)).toBeNull();
+    fireEvent.click(
+      within(screen.getByLabelText(SIDEBAR)).getByRole('button', { name: 'Sổ sách' }),
+    );
 
-    // Exit sample preview -> returns cleanly to Start with active company untouched and 0/11 confirmed
-    fireEvent.click(screen.getByRole('button', { name: 'Thoát xem mẫu' }));
-    expect(screen.getByLabelText(COMPOSER)).toBeInTheDocument();
-    expect(window.localStorage.getItem(`cos-aop-v1:${activeHost.id}`)).toBeNull();
-    expect(calls.filter((c) => c.method === 'POST')).toHaveLength(0);
+    const previewDialog = await screen.findByRole('dialog');
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.aoa_to_sheet([
+      ['Chỉ tiêu', 'Giá trị'],
+      ['Tên doanh nghiệp', 'Bao Bì Phú An'],
+      ['Doanh thu năm trước (tỷ)', 210],
+      ['Tỷ lệ lãi gộp (%)', 24],
+    ]);
+    XLSX.utils.book_append_sheet(wb, ws, 'TongHop');
+    const xlsxBuf = XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
+    const xlsxFile = new File([xlsxBuf], 'phu-an-update.xlsx', {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    });
+    if (typeof xlsxFile.arrayBuffer !== 'function') {
+      Object.defineProperty(xlsxFile, 'arrayBuffer', {
+        value: async () => xlsxBuf,
+      });
+    }
+
+    const fileInput = previewDialog.querySelector('input[type="file"]') as HTMLInputElement;
+    await act(async () => {
+      fireEvent.change(fileInput, { target: { files: [xlsxFile] } });
+    });
+    expect(
+      await within(previewDialog).findByText(/Đã chọn phu-an-update\.xlsx/),
+    ).toBeInTheDocument();
+    expect(ingestCalls).toContain('/api/ceo/companies/sample-preview/aop/ingest');
+
+    fireEvent.click(within(previewDialog).getByRole('button', { name: 'Đọc sổ và mở tài liệu' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+    expect(screen.getByText(/Đang xem bộ mẫu minh họa/)).toBeInTheDocument();
+    expect(aopSaves).toHaveLength(0);
   });
 });

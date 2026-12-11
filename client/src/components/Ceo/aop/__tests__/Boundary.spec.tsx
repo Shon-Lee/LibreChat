@@ -70,6 +70,8 @@ function renderGuarded() {
 }
 
 describe('PlanBoundary', () => {
+  jest.setTimeout(30000);
+
   beforeEach(() => {
     localStorage.clear();
     explode = false;

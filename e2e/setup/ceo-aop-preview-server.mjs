@@ -59,11 +59,15 @@ function freshPhuAnBundle(companyId = HOST_ID) {
 
 let createdCounter = 100;
 const companiesStore = new Map();
+const idempotencyStore = new Map();
 const memoryStore = new Map();
+const outboundAiLog = [];
 
 function resetServerStores({ empty = false } = {}) {
   companiesStore.clear();
+  idempotencyStore.clear();
   memoryStore.clear();
+  outboundAiLog.length = 0;
   createdCounter = 100;
   if (!empty) {
     companiesStore.set(HOST_ID, makeSeedHostCompany());
@@ -159,7 +163,13 @@ const aliasPlugin = {
     build.onResolve({ filter: /^~\// }, (args) => {
       const rel = args.path.slice(2);
       const base = path.join(clientRoot, 'src', rel);
-      for (const cand of [base, `${base}.ts`, `${base}.tsx`, path.join(base, 'index.ts'), path.join(base, 'index.tsx')]) {
+      for (const cand of [
+        base,
+        `${base}.ts`,
+        `${base}.tsx`,
+        path.join(base, 'index.ts'),
+        path.join(base, 'index.tsx'),
+      ]) {
         if (fs.existsSync(cand) && fs.statSync(cand).isFile()) {
           return { path: cand };
         }
@@ -250,7 +260,11 @@ const TVP_FOOD = {
       { field: 'channels', quote: 'giao sỉ tận tiệm mỗi sáng' },
       { field: 'location', quote: 'Nhà máy tại Bình Dương' },
     ],
-    pagesRead: ['https://tvpfood.com/', 'https://tvpfood.com/gioi-thieu', 'https://tvpfood.com/san-pham'],
+    pagesRead: [
+      'https://tvpfood.com/',
+      'https://tvpfood.com/gioi-thieu',
+      'https://tvpfood.com/san-pham',
+    ],
     sectorId: 'food_processing',
     products: ['Pate', 'Chà bông'],
     scaleHints: [{ kind: 'staff', value: 130, floor: true, quote: 'đội ngũ 130+ nhân viên' }],
@@ -260,7 +274,11 @@ const TVP_FOOD = {
 function tvpFoodIngest(rawUrl) {
   const facts = aop.makeEmptyFacts(TVP_FOOD.profile.wcLabel, TVP_FOOD.profile.unitName);
   facts.name = { ...facts.name, value: 'TVP Food', source: 'Từ website công khai' };
-  facts.staff = { ...facts.staff, value: 130, source: 'Từ website công khai, trang nêu 130+ (mức tối thiểu)' };
+  facts.staff = {
+    ...facts.staff,
+    value: 130,
+    source: 'Từ website công khai, trang nêu 130+ (mức tối thiểu)',
+  };
   return {
     ok: true,
     profile: { ...TVP_FOOD.profile, sourceInput: rawUrl },
@@ -275,7 +293,9 @@ const VI_UNITS = { mốt: 1, hai: 2, ba: 3, bốn: 4, lăm: 5, năm: 5, sáu: 6,
 
 /** Reads a figure written in words ("hai mươi tám tỷ"), which the rules do not. */
 function wordsBillions(text) {
-  const m = text.match(/((?:hai|ba|bốn|năm) mươi)(?: (mốt|hai|ba|bốn|lăm|năm|sáu|bảy|tám|chín))? tỷ/u);
+  const m = text.match(
+    /((?:hai|ba|bốn|năm) mươi)(?: (mốt|hai|ba|bốn|lăm|năm|sáu|bảy|tám|chín))? tỷ/u,
+  );
   if (!m) return null;
   return { value: VI_TENS[m[1]] + (m[2] ? VI_UNITS[m[2]] : 0), quote: m[0] };
 }
@@ -286,13 +306,16 @@ function mockUnderstand(body) {
   const updates = [];
   const staff = text.match(/(\d+)\s*người/u);
   if (staff) updates.push({ key: 'staff', value: Number(staff[1]), quote: staff[0] });
-  const revenue = wordsBillions(lower) || (() => {
-    const m = lower.match(/(?:doanh thu|bán được|làm được)[^\d]{0,20}(\d+(?:[.,]\d+)?)\s*tỷ/u);
-    return m ? { value: Number(m[1].replace(',', '.')), quote: m[0] } : null;
-  })();
+  const revenue =
+    wordsBillions(lower) ||
+    (() => {
+      const m = lower.match(/(?:doanh thu|bán được|làm được)[^\d]{0,20}(\d+(?:[.,]\d+)?)\s*tỷ/u);
+      return m ? { value: Number(m[1].replace(',', '.')), quote: m[0] } : null;
+    })();
   if (revenue) updates.push({ key: 'revenue', value: revenue.value, quote: revenue.quote });
   const customers = text.match(/khách (?:chính )?là ([^,.;]+)/u);
-  if (customers) updates.push({ key: 'customers', value: customers[1].trim(), quote: customers[1].trim() });
+  if (customers)
+    updates.push({ key: 'customers', value: customers[1].trim(), quote: customers[1].trim() });
   const intent = /\?\s*$/.test(text)
     ? 'question'
     : /(sửa|nhầm|không phải)/u.test(lower)
@@ -317,7 +340,9 @@ function mockAdvise(body) {
       source: 'ai',
     };
   }
-  const base = runway ? `Tháng mỏng nhất tiền chỉ đủ chi ${runway}.` : 'Bộ số hiện chưa đủ để trả lời chắc.';
+  const base = runway
+    ? `Tháng mỏng nhất tiền chỉ đủ chi ${runway}.`
+    : 'Bộ số hiện chưa đủ để trả lời chắc.';
   return {
     answer: `${base} Một khoản mua lớn nên đợi đến khi tiền đủ chi trên hai tháng, hoặc trả góp để không dồn vào một tháng. Nên xem tiếp bảng dòng tiền theo tháng.`,
     source: 'ai',
@@ -384,9 +409,12 @@ const server = http.createServer(async (req, res) => {
       companies: [...companiesStore.values()],
       aopBundles: [...memoryStore.entries()].map(([id, b]) => ({
         companyId: id,
+        companyName: b.company?.name ?? '',
         confirmedCount: b.intakeV2 ? aop.countConfirmedArtifacts(b.intakeV2.artifacts) : 0,
         isUserSaved: Boolean(b.intakeV2?.isUserSaved),
+        studioTurns: b.intakeV2?.studioTurns ?? [],
       })),
+      outboundAiLog,
     });
     return;
   }
@@ -416,21 +444,35 @@ const server = http.createServer(async (req, res) => {
       sendJson(res, 400, { code: 'CEO_INVALID', message: 'Dữ liệu hồ sơ công ty chưa hợp lệ.' });
       return;
     }
+    const { idempotencyKey, ...companyFields } = parsed.data;
+    if (idempotencyKey && idempotencyStore.has(idempotencyKey)) {
+      const existingId = idempotencyStore.get(idempotencyKey);
+      const existingCo = companiesStore.get(existingId);
+      if (existingCo) {
+        sendJson(res, 201, existingCo);
+        return;
+      }
+    }
     createdCounter += 1;
     const id = `65f000000000000000000${String(createdCounter).padStart(3, '0')}`;
     const nowIso = new Date().toISOString();
     const created = {
-      ...parsed.data,
+      ...companyFields,
       id,
       createdAt: nowIso,
       updatedAt: nowIso,
     };
     companiesStore.set(id, created);
+    if (idempotencyKey) {
+      idempotencyStore.set(idempotencyKey, id);
+    }
     sendJson(res, 201, created);
     return;
   }
 
-  const companyItemMatch = urlPath.match(/^\/api\/ceo\/companies\/([^/]+)(\/(overview|threads|docs|files))?$/);
+  const companyItemMatch = urlPath.match(
+    /^\/api\/ceo\/companies\/([^/]+)(\/(overview|threads|docs|files))?$/,
+  );
   if (companyItemMatch) {
     const companyId = decodeURIComponent(companyItemMatch[1]);
     const sub = companyItemMatch[3] || '';
@@ -473,16 +515,18 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
-  const aopMatch = urlPath.match(/^\/api\/ceo\/companies\/([^/]+)\/aop(\/(ingest|override|understand|advise))?$/);
+  const aopMatch = urlPath.match(
+    /^\/api\/ceo\/companies\/([^/]+)\/aop(\/(ingest|override|understand|advise))?$/,
+  );
   if (aopMatch) {
     const companyId = decodeURIComponent(aopMatch[1]);
     const sub = aopMatch[3] || '';
-    const isDraft = aop.isZeroCompanyDraftId(companyId);
-    if (!isDraft && !companiesStore.has(companyId)) {
+    const isStateless = aop.isStatelessPreviewOrDraftId(companyId);
+    if (!isStateless && !companiesStore.has(companyId)) {
       sendJson(res, 404, { code: 'CEO_NOT_FOUND', message: 'Không tìm thấy công ty.' });
       return;
     }
-    if (isDraft && sub !== 'ingest') {
+    if (isStateless && sub !== 'ingest') {
       sendJson(res, 404, { code: 'CEO_NOT_FOUND', message: 'Chưa khởi tạo công ty.' });
       return;
     }
@@ -506,18 +550,18 @@ const server = http.createServer(async (req, res) => {
     if (!sub && method === 'POST') {
       const checked = aop.Company.safeParse(body.company);
       if (!checked.success) {
-        sendJson(res, 400, { code: 'CEO_INVALID_AOP', message: 'Mô hình AOP không đúng cấu trúc chuẩn.' });
+        sendJson(res, 400, {
+          code: 'CEO_INVALID_AOP',
+          message: 'Mô hình AOP không đúng cấu trúc chuẩn.',
+        });
         return;
       }
       const intakeCheck = body.intakeV2 ? aop.IntakeV2SessionSchema.safeParse(body.intakeV2) : null;
       const nowIso = new Date().toISOString();
       const next = {
-        company: aop.sanitizeCompanyPii(checked.data),
+        company: checked.data,
         batches: Array.isArray(body.batches) ? body.batches : current.batches,
-        intakeV2:
-          intakeCheck && intakeCheck.success
-            ? aop.sanitizeIntakeV2Session(intakeCheck.data)
-            : current.intakeV2,
+        intakeV2: intakeCheck && intakeCheck.success ? intakeCheck.data : current.intakeV2,
         updatedAt: nowIso,
       };
       memoryStore.set(companyId, next);
@@ -533,13 +577,13 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (sub === 'understand' && method === 'POST') {
-      const cleanedBody = {
-        ...body,
-        text: aop.stripPersonalInfo(typeof body.text === 'string' ? body.text : '').cleaned,
-      };
+      const dir = aop.extractKnownDirectoryFromCompany(current.company);
+      const masker = aop.createPiiMasker(dir);
+      const maskedBody = aop.maskValue(masker, body);
+      outboundAiLog.push({ op: 'understand', payload: maskedBody });
       if (AI_ON) {
         await waitForModel();
-        sendJson(res, 200, mockUnderstand(cleanedBody));
+        sendJson(res, 200, aop.restoreValue(masker, mockUnderstand(maskedBody)));
         return;
       }
       sendJson(res, 200, { intent: 'other', updates: [], reply: '', source: 'rules' });
@@ -547,7 +591,9 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (sub === 'advise' && method === 'POST') {
-      const cleanedBody = aop.sanitizeAiAdviseRequest({
+      const dir = aop.extractKnownDirectoryFromCompany(current.company);
+      const masker = aop.createPiiMasker(dir);
+      const maskedBody = aop.maskValue(masker, {
         question: typeof body.question === 'string' ? body.question : '',
         context: {
           numbers: Array.isArray(body?.context?.numbers) ? body.context.numbers : [],
@@ -555,9 +601,10 @@ const server = http.createServer(async (req, res) => {
           sources: Array.isArray(body?.context?.sources) ? body.context.sources : [],
         },
       });
+      outboundAiLog.push({ op: 'advise', payload: maskedBody });
       if (AI_ON) {
         await waitForModel();
-        sendJson(res, 200, mockAdvise(cleanedBody));
+        sendJson(res, 200, aop.restoreValue(masker, mockAdvise(maskedBody)));
         return;
       }
       sendJson(res, 200, { answer: '', source: 'template' });
@@ -572,8 +619,17 @@ const server = http.createServer(async (req, res) => {
           sendJson(res, 400, { code: 'CEO_INVALID_URL', message: 'Địa chỉ website chưa hợp lệ.' });
           return;
         }
-        if (host === 'localhost' || host === '127.0.0.1' || host.endsWith('.local') || host.startsWith('10.') || host.startsWith('192.168.')) {
-          sendJson(res, 400, { code: 'CEO_BLOCKED_URL', message: 'Địa chỉ mạng nội bộ hoặc máy chủ riêng tư không được phép đọc.' });
+        if (
+          host === 'localhost' ||
+          host === '127.0.0.1' ||
+          host.endsWith('.local') ||
+          host.startsWith('10.') ||
+          host.startsWith('192.168.')
+        ) {
+          sendJson(res, 400, {
+            code: 'CEO_BLOCKED_URL',
+            message: 'Địa chỉ mạng nội bộ hoặc máy chủ riêng tư không được phép đọc.',
+          });
           return;
         }
         if (AI_ON && (host === 'tvpfood.com' || host === 'www.tvpfood.com')) {
@@ -587,7 +643,12 @@ const server = http.createServer(async (req, res) => {
           for (const [k, v] of Object.entries(demo.initialFacts)) {
             if (v) facts[k] = { ...facts[k], value: v.value, source: v.source };
           }
-          sendJson(res, 200, { ok: true, profile: { ...demo.profile, sourceInput: rawUrl }, facts, strippedCategories: [] });
+          sendJson(res, 200, {
+            ok: true,
+            profile: { ...demo.profile, sourceInput: rawUrl },
+            facts,
+            strippedCategories: [],
+          });
           return;
         }
         const unreach = aop.buildUnreachableUrlIntake(rawUrl);
@@ -600,10 +661,17 @@ const server = http.createServer(async (req, res) => {
           const wb = XLSX.read(buf, { type: 'buffer' });
           const firstSheet = wb.SheetNames[0];
           if (!firstSheet) {
-            sendJson(res, 400, { code: 'CEO_INVALID_TABLE', message: 'Tệp Excel không có trang tính nào.' });
+            sendJson(res, 400, {
+              code: 'CEO_INVALID_TABLE',
+              message: 'Tệp Excel không có trang tính nào.',
+            });
             return;
           }
-          const matrix = XLSX.utils.sheet_to_json(wb.Sheets[firstSheet], { header: 1, raw: true, defval: '' });
+          const matrix = XLSX.utils.sheet_to_json(wb.Sheets[firstSheet], {
+            header: 1,
+            raw: true,
+            defval: '',
+          });
           const parsed = aop.parseIntakeSpreadsheetMatrix(
             typeof body.sourceName === 'string' ? body.sourceName : 'Tệp Excel',
             matrix,
@@ -621,13 +689,20 @@ const server = http.createServer(async (req, res) => {
           return;
         }
       }
+      if (isStateless) {
+        sendJson(res, 404, { code: 'CEO_NOT_FOUND', message: 'Chưa khởi tạo công ty.' });
+        return;
+      }
       if (body.kind === 'xlsx') {
         try {
           const buf = Buffer.from(typeof body.base64 === 'string' ? body.base64 : '', 'base64');
           const wb = XLSX.read(buf, { type: 'buffer' });
           const firstSheet = wb.SheetNames[0];
           if (!firstSheet) {
-            sendJson(res, 400, { code: 'CEO_INVALID_XLSX', message: 'Tệp Excel không có sheet dữ liệu nào.' });
+            sendJson(res, 400, {
+              code: 'CEO_INVALID_XLSX',
+              message: 'Tệp Excel không có sheet dữ liệu nào.',
+            });
             return;
           }
           const matrix = XLSX.utils.sheet_to_json(wb.Sheets[firstSheet], {
@@ -667,7 +742,9 @@ const server = http.createServer(async (req, res) => {
         }
       }
       if (body.kind === 'tabular') {
-        const parsed = aop.parseDelimitedAopText(typeof body.rawText === 'string' ? body.rawText : '');
+        const parsed = aop.parseDelimitedAopText(
+          typeof body.rawText === 'string' ? body.rawText : '',
+        );
         if (!parsed.ok) {
           sendJson(res, 400, { code: 'CEO_INVALID_CSV', message: parsed.error });
           return;
@@ -694,7 +771,10 @@ const server = http.createServer(async (req, res) => {
         });
         return;
       }
-      sendJson(res, 400, { code: 'CEO_UNSUPPORTED_INGEST', message: 'Loại dữ liệu nạp không hỗ trợ.' });
+      sendJson(res, 400, {
+        code: 'CEO_UNSUPPORTED_INGEST',
+        message: 'Loại dữ liệu nạp không hỗ trợ.',
+      });
       return;
     }
 
