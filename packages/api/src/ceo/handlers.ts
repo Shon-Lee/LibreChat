@@ -1722,13 +1722,25 @@ export function createCeoHandlers(
       case 'aopIngest': {
         const body = (req.body ?? {}) as Record<string, unknown>;
         if (body.kind === 'website') {
+          let directory: aop.PiiDirectory | undefined;
           if (!aop.isStatelessPreviewOrDraftId(scope.companyId)) {
-            await requireCompany(scope);
+            const hostCompany = await requireCompany(scope);
+            const current = await readAopBundle(scope, hostCompany);
+            const baseDir = aop.extractKnownDirectoryFromCompany(current.company);
+            directory = {
+              ...baseDir,
+              companyNames: [
+                ...(baseDir.companyNames ?? []),
+                hostCompany.name,
+                current.intakeV2?.profile.name ?? '',
+              ].filter(Boolean),
+            };
           }
           const rawUrl = typeof body.url === 'string' ? body.url : '';
           const inspected = await inspectPublicWebsiteForIntake(rawUrl, undefined, {
             ai: deps.ai,
             siteCache: deps.siteCache,
+            directory,
           });
           if (!inspected.ok) {
             throw new CeoHttpError(400, inspected.code, inspected.message);
@@ -1853,13 +1865,23 @@ export function createCeoHandlers(
       case 'aopAdvise': {
         const hostCompany = await requireCompany(scope);
         const current = await readAopBundle(scope, hostCompany);
-        const directory = aop.extractKnownDirectoryFromCompany(current.company);
+        const baseDir = aop.extractKnownDirectoryFromCompany(current.company);
+        const directory: aop.PiiDirectory = {
+          ...baseDir,
+          companyNames: [
+            ...(baseDir.companyNames ?? []),
+            hostCompany.name,
+            current.intakeV2?.profile.name ?? '',
+          ].filter(Boolean),
+        };
         if (wantsChat(req.body)) {
           const research: ResearchDeps | undefined = deps.research && {
             verifyUrl: fetchProbe(),
             readPages: fetchPages(),
             ...deps.research,
-            readSite: (url) => readSiteSeed(url, { ai: deps.ai, siteCache: deps.siteCache }),
+            directory,
+            readSite: (url) =>
+              readSiteSeed(url, { ai: deps.ai, siteCache: deps.siteCache, directory }),
           };
           if (
             (await chatPost(
@@ -1893,7 +1915,7 @@ export function createCeoHandlers(
       }
       case 'aopResearch':
       case 'aopResearchGet': {
-        await requireCompany(scope);
+        const hostCompany = await requireCompany(scope);
         if (!deps.research) {
           throw new CeoHttpError(
             503,
@@ -1901,11 +1923,23 @@ export function createCeoHandlers(
             'Tính năng nghiên cứu trên web chưa bật.',
           );
         }
+        const current = await readAopBundle(scope, hostCompany);
+        const baseDir = aop.extractKnownDirectoryFromCompany(current.company);
+        const directory: aop.PiiDirectory = {
+          ...baseDir,
+          companyNames: [
+            ...(baseDir.companyNames ?? []),
+            hostCompany.name,
+            current.intakeV2?.profile.name ?? '',
+          ].filter(Boolean),
+        };
         const research: ResearchDeps = {
           verifyUrl: fetchProbe(),
           readPages: fetchPages(),
           ...deps.research,
-          readSite: (url) => readSiteSeed(url, { ai: deps.ai, siteCache: deps.siteCache }),
+          directory,
+          readSite: (url) =>
+            readSiteSeed(url, { ai: deps.ai, siteCache: deps.siteCache, directory }),
         };
         const outcome =
           operation === 'aopResearch'

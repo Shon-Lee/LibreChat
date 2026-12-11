@@ -1132,24 +1132,25 @@ export function inferIntakeFromWebsiteHtml(
     .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ' ')
     .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ' ');
 
-  const { cleaned: piiCleanedHtml, strippedCategories } = stripPersonalInfo(withoutScripts);
-  const titleMatch = /<title[^>]*>([^<]{1,160})<\/title>/i.exec(piiCleanedHtml);
+  const titleMatch = /<title[^>]*>([^<]{1,160})<\/title>/i.exec(withoutScripts);
   const metaDescMatch =
-    /<meta[^>]+name=["']description["'][^>]+content=["']([^"']{1,320})["']/i.exec(piiCleanedHtml) ??
-    /<meta[^>]+content=["']([^"']{1,320})["'][^>]+name=["']description["']/i.exec(piiCleanedHtml);
-  const h1Match = /<h1[^>]*>([\s\S]{1,160}?)<\/h1>/i.exec(piiCleanedHtml);
+    /<meta[^>]+name=["']description["'][^>]+content=["']([^"']{1,320})["']/i.exec(withoutScripts) ??
+    /<meta[^>]+content=["']([^"']{1,320})["'][^>]+name=["']description["']/i.exec(withoutScripts);
+  const h1Match = /<h1[^>]*>([\s\S]{1,160}?)<\/h1>/i.exec(withoutScripts);
   const siteNameMatch =
     /<meta[^>]+property=["']og:site_name["'][^>]+content=["']([^"']{1,160})["']/i.exec(rawHtml) ??
     /<meta[^>]+content=["']([^"']{1,160})["'][^>]+property=["']og:site_name["']/i.exec(rawHtml);
   const org = readJsonLdOrganization(String(rawHtml || ''));
 
-  const plainBody = piiCleanedHtml
+  const plainBody = withoutScripts
     .replace(/<[^>]+>/g, ' ')
     .replace(/&nbsp;/gi, ' ')
     .replace(/&amp;/gi, '&')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 1500);
+
+  const strippedCategories: string[] = [];
 
   const host = extractUrlHostname(rawUrl) ?? rawUrl.replace(/^https?:\/\//i, '').split(/[/?#]/)[0];
   // Tên: JSON-LD Organization, rồi og:site_name, rồi tiêu đề trang đã bỏ các đoạn chung chung (Trang chủ, Home...).

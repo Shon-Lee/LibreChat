@@ -5722,5 +5722,9 @@
   "com_cos_vault_tier_owner": "owner-entered number",
   "com_cos_vault_tier_estimate": "industry estimate",
   "com_cos_org_capacity_title": "Workload, dual duties & bonuses",
-  "com_cos_org_capacity_sub": "The 80% mark is the sustainable ceiling; open a badge for the safeguard."
+  "com_cos_org_capacity_sub": "The 80% mark is the sustainable ceiling; open a badge for the safeguard.",
+  "com_cos_err_create_company": "Could not create the company record on the server. Please try again.",
+  "com_cos_err_xlsx_unsupported": "This browser does not support Excel upload connections.",
+  "com_cos_err_xlsx_parse": "Could not import figures from the Excel file. Please check the file and try again.",
+  "com_cos_err_xlsx_network": "Could not reach the Excel parser on the server. You can save the file as CSV/TSV to import immediately."
 }

@@ -36,6 +36,69 @@ async function loadDossier(
   return job.items.length ? { items: job.items, openQuestions: [] } : null;
 }
 
+export function restoreChatEvent(
+  event: aop.AiChatEvent,
+  masker?: aop.PiiMasker,
+): aop.AiChatEvent {
+  if (!masker) return event;
+  const cleanOr = (s: string, fallback: string): string =>
+    aop.restoreCleanString(masker, s) ?? fallback;
+  if (event.type === 'step') {
+    const query =
+      event.query !== undefined
+        ? (aop.restoreCleanString(masker, event.query) ?? undefined)
+        : undefined;
+    const source = event.source
+      ? {
+          host: event.source.host,
+          ...(event.source.title
+            ? { title: cleanOr(event.source.title, event.source.host) }
+            : {}),
+        }
+      : undefined;
+    const { query: _q, source: _s, ...rest } = event;
+    return {
+      ...rest,
+      label: cleanOr(event.label, 'Đang tra cứu thông tin'),
+      ...(query !== undefined ? { query } : {}),
+      ...(source !== undefined ? { source } : {}),
+    };
+  }
+  if (event.type === 'done') {
+    return {
+      ...event,
+      answer: cleanOr(event.answer, 'Chưa có đủ dữ liệu hợp lệ để hiển thị.'),
+      asks: event.asks.flatMap((a) => {
+        const q = aop.restoreCleanString(masker, a.question);
+        const u = a.unit !== undefined ? aop.restoreCleanString(masker, a.unit) : undefined;
+        if (!q || (a.unit !== undefined && u === null)) return [];
+        return [{ question: q, ...(u ? { unit: u } : {}) }];
+      }),
+      computed: event.computed.flatMap((c) => {
+        const label = aop.restoreCleanString(masker, c.label);
+        const text = aop.restoreCleanString(masker, c.text);
+        return label && text ? [{ label, text }] : [];
+      }),
+      citations: event.citations.map((c) => ({
+        ...c,
+        title: cleanOr(c.title, c.elementId ?? 'Nguồn tham khảo'),
+      })),
+      ownerFacts: event.ownerFacts.flatMap((f) => {
+        const clean = aop.restoreCleanString(masker, f);
+        return clean ? [clean] : [];
+      }),
+    };
+  }
+  const extraMsg = (event as { message?: unknown }).message;
+  if (typeof extraMsg === 'string') {
+    return {
+      ...event,
+      message: cleanOr(extraMsg, 'Chưa trả lời được lúc này.'),
+    } as aop.AiChatEvent;
+  }
+  return event;
+}
+
 /**
  * POST .../aop/advise với `stream: true`: một luồng `step` (đang làm gì) rồi đúng một `done` (câu trả lời) hay `error`.
  * Yêu cầu qua `parseChatRequest`, nên chữ đã lọc thông tin cá nhân trước khi tới mô hình hay câu tìm web.
@@ -59,18 +122,9 @@ export async function chatPost(
     if (!res.writableEnded) res.write(': keepalive\n\n');
   }, KEEPALIVE_MS);
   (timer as { unref?: () => void }).unref?.();
-  const restoreText = (s: string): string => (input.masker ? input.masker.restore(s) : s);
   const emit = (event: aop.AiChatEvent): void => {
     if (res.writableEnded) return;
-    const restored: aop.AiChatEvent =
-      event.type === 'done'
-        ? {
-            ...event,
-            answer: restoreText(event.answer),
-            asks: event.asks.map((a) => ({ ...a, question: restoreText(a.question) })),
-            ownerFacts: event.ownerFacts.map(restoreText),
-          }
-        : event;
+    const restored = restoreChatEvent(event, input.masker);
     res.write(`event: ${restored.type}\ndata: ${JSON.stringify(restored)}\n\n`);
   };
   try {

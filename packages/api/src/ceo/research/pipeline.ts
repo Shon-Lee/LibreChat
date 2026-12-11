@@ -21,6 +21,7 @@ import { buildOpenQuestions } from './questions';
 import { askedItems, askedPages } from './asked';
 import { consistentItems } from './consistent';
 import { Book, pagedItems } from './sources';
+import { getSafeErrorMetadata } from './safeError';
 import { CeoAiError } from '../ai/types';
 import { scopeMismatch } from './scope';
 import { listingHint } from './listing';
@@ -72,6 +73,257 @@ export interface ResearchDeps {
   clock?: () => number;
   /** Lần gọi đầu đi một mình tối đa chừng này mili giây để biết tài khoản còn dùng được không; vắng thì `QUOTA_PROBE_MS`. */
   quotaProbeMs?: number;
+  /** Danh bạ tên người và tên công ty để ẩn danh trên đường ra và giữ nguyên thương hiệu khi tìm kiếm. */
+  directory?: aop.PiiDirectory;
+}
+
+const jobMaskers = new Map<string, aop.PiiMasker>();
+
+/** Dọn bảng ánh xạ giả danh trong bộ nhớ cho kiểm thử mô phỏng khởi động lại tiến trình giữa chừng (BL-1). */
+export function clearJobMaskersForTest(): void {
+  jobMaskers.clear();
+}
+
+function createJobMasker(job: ResearchJob, directory?: aop.PiiDirectory): aop.PiiMasker {
+  const companyNames = [
+    ...(directory?.companyNames ?? []),
+    ...(job.seed?.companyName ? [job.seed.companyName] : []),
+    ...(job.companyMeta?.name ? [job.companyMeta.name] : []),
+  ].filter(Boolean);
+  const masker = aop.createPiiMasker({
+    ...directory,
+    companyNames,
+  });
+  // Pre-mask raw owner text & answers once so their token assignments stay stable across every parallel section.
+  if (job.request.text) {
+    masker.mask(aop.capOutboundMaskText(job.request.text));
+  }
+  for (const ans of job.request.ownerAnswers ?? []) {
+    if (ans.answer) {
+      masker.mask(aop.capOutboundMaskText(ans.answer));
+    }
+  }
+  return masker;
+}
+
+function restoreProgress(
+  progress: ResearchProgress,
+  masker: aop.PiiMasker,
+): ResearchProgress | null {
+  const rec = progress as unknown as Record<string, unknown>;
+  if (typeof rec.query === 'string') {
+    const cleanQuery = aop.restoreCleanString(masker, rec.query);
+    if (cleanQuery === null) {
+      return null;
+    }
+    return { ...progress, query: cleanQuery } as ResearchProgress;
+  }
+  return progress;
+}
+
+function maskingResearchClient(
+  client: NonNullable<ResearchDeps['client']>,
+  masker: aop.PiiMasker,
+): NonNullable<ResearchDeps['client']> {
+  return {
+    async search(options) {
+      const maskedInput = masker.mask(aop.capOutboundMaskText(options.input, 64_000));
+      const onProgress = options.onProgress
+        ? (p: ResearchProgress) => {
+            const restored = restoreProgress(p, masker);
+            if (restored) {
+              options.onProgress?.(restored);
+            }
+          }
+        : undefined;
+      const call = await client.search({
+        ...options,
+        input: maskedInput,
+        ...(onProgress ? { onProgress } : {}),
+      });
+      return {
+        ...call,
+        text: masker.restore(call.text),
+      };
+    },
+  };
+}
+
+function cleanSourceList(
+  sources: readonly aop.DossierSource[] | undefined,
+  masker: aop.PiiMasker,
+): aop.DossierSource[] | undefined {
+  if (!sources) return undefined;
+  return sources.map((s) => {
+    if (typeof s.title !== 'string') return s;
+    const cleanTitle = aop.restoreCleanString(masker, s.title);
+    return { ...s, title: cleanTitle ?? 'Nguồn tham khảo' };
+  });
+}
+
+function cleanEntry(entry: aop.DossierEntry, masker: aop.PiiMasker): aop.DossierEntry | null {
+  switch (entry.kind) {
+    case 'competitor': {
+      const name = aop.restoreCleanString(masker, entry.name);
+      if (!name) return null;
+      const revenue = entry.revenue ? (aop.restoreCleanString(masker, entry.revenue) ?? undefined) : undefined;
+      const share = entry.share ? (aop.restoreCleanString(masker, entry.share) ?? undefined) : undefined;
+      const difference = entry.difference
+        ? (aop.restoreCleanString(masker, entry.difference) ?? undefined)
+        : undefined;
+      return {
+        ...entry,
+        name,
+        ...(revenue !== undefined ? { revenue } : {}),
+        ...(share !== undefined ? { share } : {}),
+        ...(difference !== undefined ? { difference } : {}),
+        ...(entry.sources ? { sources: cleanSourceList(entry.sources, masker) } : {}),
+      };
+    }
+    case 'regulation': {
+      const number = aop.restoreCleanString(masker, entry.number);
+      const effect = aop.restoreCleanString(masker, entry.effect);
+      if (!number || !effect) return null;
+      return {
+        ...entry,
+        number,
+        effect,
+        ...(entry.sources ? { sources: cleanSourceList(entry.sources, masker) } : {}),
+      };
+    }
+    case 'risk': {
+      const title = aop.restoreCleanString(masker, entry.title);
+      const why = aop.restoreCleanString(masker, entry.why);
+      if (!title || !why) return null;
+      const mitigation = entry.mitigation
+        ? (aop.restoreCleanString(masker, entry.mitigation) ?? undefined)
+        : undefined;
+      return {
+        ...entry,
+        title,
+        why,
+        ...(mitigation !== undefined ? { mitigation } : {}),
+        sources: cleanSourceList(entry.sources, masker) ?? entry.sources,
+      };
+    }
+    case 'option': {
+      const direction = aop.restoreCleanString(masker, entry.direction);
+      const summary = aop.restoreCleanString(masker, entry.summary);
+      if (!direction || !summary) return null;
+      const scoreAgainstD1 = entry.scoreAgainstD1
+        ? (aop.restoreCleanString(masker, entry.scoreAgainstD1) ?? undefined)
+        : undefined;
+      const gains = entry.gains.flatMap((g) => {
+        const c = aop.restoreCleanString(masker, g);
+        return c ? [c] : [];
+      });
+      const giveUps = entry.giveUps.flatMap((g) => {
+        const c = aop.restoreCleanString(masker, g);
+        return c ? [c] : [];
+      });
+      const constraintChecks = entry.constraintChecks.flatMap((cc) => {
+        const note = aop.restoreCleanString(masker, cc.note);
+        return note ? [{ ...cc, note }] : [];
+      });
+      return {
+        ...entry,
+        direction,
+        summary,
+        ...(scoreAgainstD1 !== undefined ? { scoreAgainstD1 } : {}),
+        gains,
+        giveUps,
+        constraintChecks,
+      };
+    }
+    case 'segment': {
+      const name = aop.restoreCleanString(masker, entry.name);
+      if (!name) return null;
+      const revenue = entry.revenue ? (aop.restoreCleanString(masker, entry.revenue) ?? undefined) : undefined;
+      const share = entry.share ? (aop.restoreCleanString(masker, entry.share) ?? undefined) : undefined;
+      return {
+        ...entry,
+        name,
+        ...(revenue !== undefined ? { revenue } : {}),
+        ...(share !== undefined ? { share } : {}),
+        ...(entry.sources ? { sources: cleanSourceList(entry.sources, masker) } : {}),
+      };
+    }
+  }
+}
+
+function cleanKindReview(review: aop.KindReview, masker: aop.PiiMasker): aop.KindReview | null {
+  const line = aop.restoreCleanString(masker, review.line);
+  if (!line) return null;
+  let awaiting = review.awaiting;
+  if (awaiting) {
+    const q = aop.restoreCleanString(masker, awaiting.question);
+    const u = awaiting.unit !== undefined ? aop.restoreCleanString(masker, awaiting.unit) : undefined;
+    if (!q || (awaiting.unit !== undefined && u === null)) {
+      return null;
+    }
+    awaiting = { question: q, ...(u ? { unit: u } : {}) };
+  }
+  return {
+    ...review,
+    line,
+    ...(awaiting ? { awaiting } : {}),
+  };
+}
+
+function restoreCleanItem(item: aop.DossierItem, masker: aop.PiiMasker): aop.DossierItem {
+  const summary = aop.restoreCleanString(masker, item.summary);
+  if (!summary) {
+    return { elementId: item.elementId, status: 'missing', summary: NOTHING_FOUND };
+  }
+  const figures = item.figures?.flatMap((f) => {
+    const label = aop.restoreCleanString(masker, f.label);
+    const unit = f.unit !== undefined ? aop.restoreCleanString(masker, f.unit) : undefined;
+    if (!label || (f.unit !== undefined && unit === null)) return [];
+    return [{ ...f, label, ...(unit !== undefined && unit !== null ? { unit } : {}) }];
+  });
+  const sources = cleanSourceList(item.sources, masker);
+  const basis = item.basis?.flatMap((b) => {
+    if (/^https?:\/\//i.test(b)) return [b];
+    const clean = aop.restoreCleanString(masker, b);
+    return clean ? [clean] : [];
+  });
+  if (item.status === 'inferred' && (!basis || basis.length === 0)) {
+    return { elementId: item.elementId, status: 'missing', summary: NOTHING_FOUND };
+  }
+  const entries = item.entries?.flatMap((e) => {
+    const clean = cleanEntry(e, masker);
+    return clean ? [clean] : [];
+  });
+  const kindsConsidered = item.kindsConsidered?.flatMap((kr) => {
+    const clean = cleanKindReview(kr, masker);
+    return clean ? [clean] : [];
+  });
+  return {
+    ...item,
+    summary,
+    ...(figures ? { figures } : {}),
+    ...(sources ? { sources } : {}),
+    ...(basis ? { basis } : {}),
+    ...(entries ? { entries } : {}),
+    ...(kindsConsidered ? { kindsConsidered } : {}),
+  };
+}
+
+function restoreCleanCompanyMeta(meta: CompanyMeta, masker: aop.PiiMasker): CompanyMeta {
+  const name = meta.name ? (aop.restoreCleanString(masker, meta.name) ?? undefined) : undefined;
+  const industryLabel = meta.industryLabel
+    ? (aop.restoreCleanString(masker, meta.industryLabel) ?? undefined)
+    : undefined;
+  const vsic = meta.vsic ? (aop.restoreCleanString(masker, meta.vsic) ?? undefined) : undefined;
+  const out: CompanyMeta = {
+    ...(name ? { name } : {}),
+    ...(industryLabel ? { industryLabel } : {}),
+    ...(meta.archetype ? { archetype: meta.archetype } : {}),
+    ...(vsic ? { vsic } : {}),
+    ...(meta.listed !== undefined ? { listed: meta.listed } : {}),
+    ...(meta.ticker ? { ticker: meta.ticker } : {}),
+  };
+  return out;
 }
 
 export interface ResearchScope {
@@ -231,6 +483,7 @@ interface RunState {
   live: (section: SectionKey, progress: ResearchProgress) => void;
   /** `hit` bật khi nhà cung cấp từ chối vì tài khoản: các lần gọi sau không gửi đi. */
   quota: { hit: boolean };
+  masker: aop.PiiMasker;
 }
 
 type StepInput = string | aop.ResearchStep;
@@ -261,10 +514,38 @@ export async function executeJob(
   job: ResearchJob,
   emit: ResearchEmit,
 ): Promise<void> {
+  let masker = jobMaskers.get(job.id);
+  if (!masker) {
+    const probeMasker = createJobMasker(job, given.directory);
+    const resumedMidJob =
+      job.sectionsDone.length > 0 || job.items.length > 0 || job.steps.length > 0;
+    const jobHasPiiOrTokens =
+      Object.keys(probeMasker.counts()).length > 0 ||
+      aop.hasPiiPlaceholder(JSON.stringify({ items: job.items, steps: job.steps, meta: job.companyMeta }));
+    if (resumedMidJob && jobHasPiiOrTokens) {
+      // Tiến trình khởi động lại giữa chừng làm mất bảng ánh xạ của job có PII/token: fail-closed thay vì lưu mã giả danh.
+      job.status = 'error';
+      job.errorMessage =
+        'Phiên nghiên cứu bị gián đoạn khi khởi động lại máy chủ. Anh/chị vui lòng bấm chạy lại.';
+      emit({ type: 'error', message: job.errorMessage });
+      await given.store.saveJob(job).catch(() => undefined);
+      return;
+    }
+    masker = probeMasker;
+    jobMaskers.set(job.id, masker);
+  }
+  const activeMasker = masker;
   // Nhà cung cấp từ chối vì tài khoản (hết số dư, hạn mức, khóa): lần gọi đầu báo, các lần sau không gọi nữa; phần đã xong giữ nguyên.
   const quota = { hit: false };
   const deps: ResearchDeps = given.client
-    ? { ...given, client: quotaGuard(given.client, quota, given.quotaProbeMs ?? QUOTA_PROBE_MS) }
+    ? {
+        ...given,
+        client: quotaGuard(
+          maskingResearchClient(given.client, activeMasker),
+          quota,
+          given.quotaProbeMs ?? QUOTA_PROBE_MS,
+        ),
+      }
     : given;
   const now = deps.now ?? (() => new Date());
   const commit = async (): Promise<void> => {
@@ -277,8 +558,11 @@ export async function executeJob(
   const clock = deps.clock ?? Date.now;
   const record = (input: StepInput): aop.ResearchStep => {
     const base = typeof input === 'string' ? { label: input } : input;
+    const cleanLabel =
+      aop.restoreCleanString(activeMasker, base.label) ?? 'Đang tra cứu dữ liệu công khai';
     const entry: aop.ResearchStep = {
       ...base,
+      label: cleanLabel,
       landed: job.items.length,
       total: aop.ELEMENT_IDS.length,
     };
@@ -318,11 +602,13 @@ export async function executeJob(
     step,
     live,
     quota,
+    masker: activeMasker,
   };
   const timer = setInterval(() => void commit().catch(() => undefined), HEARTBEAT_MS);
   (timer as { unref?: () => void }).unref?.();
   const land = async (items: readonly aop.DossierItem[]): Promise<void> => {
-    for (const item of items) {
+    for (const rawItem of items) {
+      const item = restoreCleanItem(rawItem, activeMasker);
       const at = job.items.findIndex((i) => i.elementId === item.elementId);
       if (at >= 0) job.items[at] = item;
       else job.items.push(item);
@@ -337,9 +623,15 @@ export async function executeJob(
     const macro = runSection(deps, state, 'macro', now(), step, land);
     if (!job.seed && !state.seed) {
       state.seed = job.seed = (await readSeed(deps, job, step)) ?? undefined;
+      if (state.seed?.companyName) {
+        activeMasker.addCompanyNames([state.seed.companyName]);
+      }
       await commit();
     } else {
       state.seed = job.seed;
+      if (state.seed?.companyName) {
+        activeMasker.addCompanyNames([state.seed.companyName]);
+      }
     }
     const rest = (['industry', 'company', 'regulation'] as const).map((key) =>
       runSection(deps, state, key, now(), step, land),
@@ -435,12 +727,16 @@ export async function executeJob(
     job.status = 'error';
     job.errorMessage = 'Việc nghiên cứu bị gián đoạn. Anh/chị thử lại.';
     console.error(
-      JSON.stringify({ level: 'error', msg: 'research crashed', name: (error as Error)?.name }),
+      JSON.stringify({ level: 'error', msg: 'research crashed', ...getSafeErrorMetadata(error) }),
     );
     emit({ type: 'error', message: job.errorMessage });
     await deps.store.saveJob(job).catch(() => undefined);
   } finally {
     clearInterval(timer);
+    aop.logScrub('ceo_research', activeMasker);
+    if (job.status === 'done' || job.status === 'error') {
+      jobMaskers.delete(job.id);
+    }
   }
 }
 
@@ -851,7 +1147,10 @@ async function runSection(
         );
       return;
     }
-    if (key === 'company') Object.assign(meta, { ...parseCompanyMeta(result.extra), ...meta });
+    if (key === 'company') {
+      const parsedMeta = restoreCleanCompanyMeta(parseCompanyMeta(result.extra), state.masker);
+      Object.assign(meta, { ...parsedMeta, ...meta });
+    }
     // Mô hình nói đã đọc báo cáo tài chính mà nguồn không đối chiếu được: chưa đọc được để thử lại, không phải "công ty không công bố".
     const unverified = result.rejected
       .filter((r) => r.rule === 'no_source' && STATEMENT_ELEMENTS.includes(r.elementId))
@@ -862,11 +1161,18 @@ async function runSection(
       ...result.invalid,
       ...unverified,
     ];
-    const kept = result.items.filter((i) => !unverified.includes(i.elementId));
-    items.push(...(key === 'synthesis' ? result.items : fillMissing(kept, slices[at], hold)));
+    const kept = result.items
+      .filter((i) => !unverified.includes(i.elementId))
+      .map((i) => restoreCleanItem(i, state.masker));
+    const synthesisItems = result.items.map((i) => restoreCleanItem(i, state.masker));
+    items.push(...(key === 'synthesis' ? synthesisItems : fillMissing(kept, slices[at], hold)));
   });
-  if (Object.keys(meta).length)
+  if (Object.keys(meta).length) {
     state.job.companyMeta = state.company = { ...state.company, ...meta };
+    if (meta.name) {
+      state.masker.addCompanyNames([meta.name]);
+    }
+  }
   if (unread.length) job.failures.push(failureFor(key, unread));
   if (results.every((r) => !r)) {
     await step({ label: SECTION_FAILED[key], section: key, phase: 'failed' });
@@ -1163,7 +1469,7 @@ ${rejectionNote(why)}`;
             level: 'warn',
             msg: 'research section refused',
             section: key,
-            detail: error.message.slice(0, 80),
+            ...getSafeErrorMetadata(error),
           }),
         );
         return out(first ? settleRetry(first) : null);
@@ -1174,9 +1480,8 @@ ${rejectionNote(why)}`;
           msg: 'research section failed',
           section: key,
           attempt: tryNo + 1,
-          name: error.name,
-          code: (error as CeoAiError).code,
-          detail: error instanceof CeoAiError ? error.message.slice(0, 80) : undefined,
+          code: error instanceof CeoAiError ? error.code : undefined,
+          ...getSafeErrorMetadata(error),
         }),
       );
       if (first) return out(settleRetry(first));
@@ -1350,10 +1655,22 @@ function unreadReasons(failures: readonly aop.DossierFailure[]): Map<aop.Element
  */
 export function assemble(
   job: ResearchJob,
-  state: Pick<RunState, 'seed' | 'company'>,
+  state: Pick<RunState, 'seed' | 'company'> & { masker?: aop.PiiMasker },
   now: Date,
 ): aop.Dossier {
-  const have = new Map(job.items.map((i) => [i.elementId, i]));
+  const cleanStr = (val: string | undefined, fallback: string): string => {
+    if (!val) return fallback;
+    if (state.masker) {
+      return aop.restoreCleanString(state.masker, val) ?? fallback;
+    }
+    return aop.hasPiiPlaceholder(val) ? fallback : val;
+  };
+  const have = new Map(
+    job.items.map((raw) => [
+      raw.elementId,
+      state.masker ? restoreCleanItem(raw, state.masker) : raw,
+    ]),
+  );
   const unread = unreadIds(job.failures);
   const reasons = unreadReasons(job.failures);
   const listed = isListedCompany(state.company ?? job.companyMeta, job.items);
@@ -1370,7 +1687,7 @@ export function assemble(
         {
           elementId: id,
           status: 'missing',
-          summary: (reasons.get(id) ?? NOTHING_FOUND).slice(0, 1200),
+          summary: cleanStr(reasons.get(id), NOTHING_FOUND).slice(0, 1200),
         },
       ];
     return [
@@ -1386,14 +1703,17 @@ export function assemble(
   const skip = new Set([...unread].filter((id) => !(unlisted && OWNER_FIGURES.includes(id))));
   if (listed || unread.has('C2')) for (const id of PUBLIC_FIGURES) skip.add(id);
   const seed = state.seed ?? job.seed;
+  const companyName = cleanStr(company?.name ?? seed?.companyName, job.host);
+  const industryLabel = cleanStr(company?.industryLabel ?? seed?.industryLabel, 'Chưa rõ ngành');
+  const vsic = company?.vsic ? cleanStr(company.vsic, '') : '';
   return {
     id: job.id,
     host: job.host,
-    companyName: company?.name ?? seed?.companyName ?? job.host,
+    companyName,
     industry: {
-      label: company?.industryLabel ?? seed?.industryLabel ?? 'Chưa rõ ngành',
+      label: industryLabel,
       archetype: company?.archetype ?? seed?.archetype ?? 'trade_retail',
-      ...(company?.vsic ? { vsic: company.vsic } : {}),
+      ...(vsic ? { vsic } : {}),
     },
     createdAt: new Date(job.createdAt || now.getTime()).toISOString(),
     items,
@@ -1442,20 +1762,18 @@ export async function startResearch(
   request: aop.ResearchRequest,
   emit: ResearchEmit,
 ): Promise<'started' | 'attached' | 'invalid'> {
-  const { request: maskedRequest, masker } = aop.pseudonymizeResearchRequest(request);
-  aop.logScrub('ceo_research', masker);
-  const retry = maskedRequest.retry?.length ? maskedRequest.retry : undefined;
-  const base = retry ? await retryBase(deps, scope, maskedRequest) : null;
-  // Chỉ có `jobId` và `retry`: địa chỉ lấy từ việc trước.
+  const retry = request.retry?.length ? request.retry : undefined;
+  const base = retry ? await retryBase(deps, scope, request) : null;
+  // Chỉ có `jobId` và `retry`: địa chỉ lấy từ việc trước; lưu nguyên văn câu chữ của chủ trong job.request.
   const effective: aop.ResearchRequest =
-    base && !maskedRequest.url && !maskedRequest.text
-      ? { ...maskedRequest, url: base.request.url, text: base.request.text }
-      : maskedRequest;
+    base && !request.url && !request.text
+      ? { ...request, url: base.request.url, text: base.request.text }
+      : request;
   const created = createJob(deps, scope, effective);
   if (!created.ok) return 'invalid';
   if (retry && base && base.host === created.job.host) inheritFrom(created.job, base, retry);
   const now = (deps.now ?? (() => new Date()))().getTime();
-  const active = maskedRequest.refresh
+  const active = request.refresh
     ? null
     : await deps.store.findActiveJob(scope, created.job.host, now).catch(() => null);
   if (active) {
@@ -1463,6 +1781,7 @@ export async function startResearch(
     await attachResearch(deps, scope, active.id, emit, () => false);
     return 'attached';
   }
+  jobMaskers.set(created.job.id, createJobMasker(created.job, deps.directory));
   emit({ type: 'job', jobId: created.job.id });
   await executeJob(deps, created.job, emit);
   return 'started';

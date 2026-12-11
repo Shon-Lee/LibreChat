@@ -279,31 +279,53 @@ export async function adviseChat(deps: ChatDeps, input: ChatInput, emit: ChatEmi
     return;
   }
 
+  const maskOut = (s: string): string =>
+    input.masker
+      ? input.masker.mask(aop.capOutboundMaskText(s))
+      : aop.stripPersonalInfo(aop.capOutboundMaskText(s)).cleaned;
   const ownQuestion = OWN.test(fold(input.question));
+  const maskedCalcTexts = calc.texts.map(maskOut);
+  const maskedDigestCompany = digest.company.map(maskOut);
+  const maskedMarket = [...digest.market, ...(compare?.market ?? [])].map(maskOut);
+  const maskedStale = digest.stale.map(maskOut);
+  const maskedRivals = digest.rivals.map(maskOut);
   const sources = (extra: readonly string[] = []): Sources => ({
     grounded: [
       input.question,
       ...facts,
       ...history.filter((t) => t.role === 'owner').map((t) => t.text),
-      ...calc.texts,
-      ...digest.company,
-      ...extra,
+      ...maskedCalcTexts,
+      ...maskedDigestCompany,
+      ...extra.map(maskOut),
     ],
-    market: [...digest.market, ...(compare?.market ?? [])],
-    stale: digest.stale,
-    rivals: digest.rivals,
+    market: maskedMarket,
+    stale: maskedStale,
+    rivals: maskedRivals,
     ownQuestion,
   });
-  const company = shortName(deps.dossier?.companyName);
+  const rawCompanyShort = shortName(deps.dossier?.companyName);
+  const company = rawCompanyShort ? maskOut(rawCompanyShort) : rawCompanyShort;
+  const maskedCalc: Calc = {
+    ...calc,
+    ...(calc.debt ? { debt: maskOut(calc.debt) } : {}),
+    ...(calc.maturity ? { maturity: maskOut(calc.maturity) } : {}),
+    computed: calc.computed.map((c) => ({ label: maskOut(c.label), text: maskOut(c.text) })),
+    asks: calc.asks.map((a) => ({
+      ...a,
+      question: maskOut(a.question),
+      ...(a.unit ? { unit: maskOut(a.unit) } : {}),
+    })),
+    texts: maskedCalcTexts,
+  };
   const base = {
     question: input.question,
-    digest: digest.text,
-    calc,
+    digest: maskOut(digest.text),
+    calc: maskedCalc,
     facts,
     history,
     today: now.toISOString().slice(0, 10),
     company,
-    ...(compare ? { compare: compare.lines } : {}),
+    ...(compare ? { compare: compare.lines.map(maskOut) } : {}),
   };
   const fresh = FRESH.test(fold(input.question));
   /** Dòng cuối "Với <công ty>, điều này nghĩa là ..., nên ...": mô hình quên thì xin đúng dòng đó một lần, và số trong dòng phải qua cùng kiểm. */

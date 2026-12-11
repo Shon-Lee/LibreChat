@@ -19,6 +19,7 @@ import type {
   ScenarioId,
 } from './companyBridge';
 import type { AiMerge, AiState, WebsiteRead } from './ai';
+import { useLocalize } from '~/hooks';
 import {
   CHAT_OFFLINE_TEXT,
   CHAT_TIMEOUT_MS,
@@ -587,6 +588,7 @@ export function AopGraphProvider({
   const [aiThinking, setAiThinking] = useState<{ id: number; artifactId: aop.ArtifactId } | null>(
     null,
   );
+  const localize = useLocalize();
   const [aiUndo, setAiUndo] = useState<{ turnIdx: number; merge: AiMerge } | null>(null);
   /** Bumped whenever the company in progress is replaced, so a late model answer is dropped. */
   const aiEpochRef = useRef(0);
@@ -849,6 +851,7 @@ export function AopGraphProvider({
           }
           try {
             localStorage.removeItem(storageKey(aop.ZERO_COMPANY_DRAFT_ID));
+            localStorage.removeItem(ZERO_CREATE_IDEM_KEY);
           } catch {
             /* ignore */
           }
@@ -1842,7 +1845,7 @@ export function AopGraphProvider({
         if (!activeId || aop.isZeroCompanyDraftId(activeId)) {
           return {
             ok: false,
-            error: 'Chưa tạo được hồ sơ doanh nghiệp trên máy chủ. Anh/chị vui lòng thử lại.',
+            error: localize('com_cos_err_create_company'),
           };
         }
         persistAll(
@@ -1856,7 +1859,7 @@ export function AopGraphProvider({
         return { ok: true };
       })();
     },
-    [buildStudioEntryIntake, ensurePersistedHostId, persistAll],
+    [buildStudioEntryIntake, ensurePersistedHostId, localize, persistAll],
   );
 
   const ingestTabularText = useCallback(
@@ -1917,7 +1920,7 @@ export function AopGraphProvider({
         if (!activeId || aop.isZeroCompanyDraftId(activeId)) {
           return {
             ok: false,
-            error: 'Chưa tạo được hồ sơ doanh nghiệp trên máy chủ. Anh/chị vui lòng thử lại.',
+            error: localize('com_cos_err_create_company'),
           };
         }
         persistAll(
@@ -1931,7 +1934,7 @@ export function AopGraphProvider({
         return { ok: true, rowCount: parsed.rows.length };
       })();
     },
-    [buildStudioEntryIntake, ensurePersistedHostId, persistAll],
+    [buildStudioEntryIntake, ensurePersistedHostId, localize, persistAll],
   );
 
   const ingestWorkbookBase64 = useCallback(
@@ -1940,7 +1943,7 @@ export function AopGraphProvider({
       base64: string,
     ): Promise<{ ok: true; rowCount: number } | { ok: false; error: string }> => {
       if (typeof fetch !== 'function') {
-        return { ok: false, error: 'Trình duyệt không hỗ trợ kết nối nạp tệp Excel.' };
+        return { ok: false, error: localize('com_cos_err_xlsx_unsupported') };
       }
       try {
         if (samplePreviewRef.current !== null) {
@@ -1970,7 +1973,7 @@ export function AopGraphProvider({
                 data.message ??
                 ('error' in data && typeof data.error === 'string'
                   ? data.error
-                  : 'Chưa thể nhập số liệu từ tệp Excel. Hãy kiểm tra tệp rồi thử lại.'),
+                  : localize('com_cos_err_xlsx_parse')),
             };
           }
           const batchId = `bat_${Date.now().toString(36)}`;
@@ -2012,7 +2015,7 @@ export function AopGraphProvider({
         if (!activeId || aop.isZeroCompanyDraftId(activeId)) {
           return {
             ok: false,
-            error: 'Chưa tạo được hồ sơ doanh nghiệp trên máy chủ. Anh/chị vui lòng thử lại.',
+            error: localize('com_cos_err_create_company'),
           };
         }
         const res = await request.authenticatedFetch(
@@ -2032,15 +2035,14 @@ export function AopGraphProvider({
         if (!res.ok || !data.company) {
           return {
             ok: false,
-            error:
-              data.message ?? 'Chưa thể nhập số liệu từ tệp Excel. Hãy kiểm tra tệp rồi thử lại.',
+            error: data.message ?? localize('com_cos_err_xlsx_parse'),
           };
         }
         const checked = aop.Company.safeParse(data.company);
         if (!checked.success) {
           return {
             ok: false,
-            error: 'Chưa thể nhập số liệu từ tệp Excel. Hãy kiểm tra tệp rồi thử lại.',
+            error: localize('com_cos_err_xlsx_parse'),
           };
         }
         const nextBatches = Array.isArray(data.batches) ? data.batches : realBatches;
@@ -2072,12 +2074,11 @@ export function AopGraphProvider({
       } catch {
         return {
           ok: false,
-          error:
-            'Không kết nối được máy chủ đọc Excel. Anh/chị có thể lưu tệp dưới dạng CSV/TSV để nạp tức thì.',
+          error: localize('com_cos_err_xlsx_network'),
         };
       }
     },
-    [buildStudioEntryIntake, ensurePersistedHostId, persistAll],
+    [buildStudioEntryIntake, ensurePersistedHostId, localize, persistAll],
   );
 
   /** True when this sheet names another company than the one in progress, so loading it needs a yes. */
@@ -2192,7 +2193,7 @@ export function AopGraphProvider({
         if (!activeId || aop.isZeroCompanyDraftId(activeId)) {
           return {
             ok: false,
-            error: 'Chưa tạo được hồ sơ doanh nghiệp trên máy chủ. Anh/chị vui lòng thử lại.',
+            error: localize('com_cos_err_create_company'),
           };
         }
         tabularRowsRef.current = parsed.tabularRows;
@@ -2207,7 +2208,7 @@ export function AopGraphProvider({
         return { ok: true };
       })();
     },
-    [archiveCurrent, buildStudioEntryIntake, ensurePersistedHostId, persistAll],
+    [archiveCurrent, buildStudioEntryIntake, ensurePersistedHostId, localize, persistAll],
   );
 
   const switchArchetypeStarter = useCallback(
@@ -2414,7 +2415,7 @@ export function AopGraphProvider({
       if (!activeHostId) {
         return {
           ok: false,
-          error: 'Chưa tạo được hồ sơ doanh nghiệp trên máy chủ. Anh/chị vui lòng thử lại.',
+          error: localize('com_cos_err_create_company'),
         };
       }
 
@@ -2486,6 +2487,7 @@ export function AopGraphProvider({
       archiveCurrent,
       ensurePersistedHostId,
       forgetPendingAi,
+      localize,
       setWebsiteRead,
       understandInBackground,
       buildStudioEntryIntake,

@@ -46,8 +46,6 @@ export async function researchPost(
 ): Promise<ResearchHttpOutcome> {
   const parsed = aop.ResearchRequestSchema.safeParse(req.body ?? {});
   if (!parsed.success) return 'invalid';
-  const { request: safeRequest, masker } = aop.pseudonymizeResearchRequest(parsed.data);
-  aop.logScrub('ceo_research_http', masker);
   let closed = false;
   req.on('close', () => {
     closed = true;
@@ -57,7 +55,7 @@ export async function researchPost(
     if (!closed) stream.emit(event);
   };
   try {
-    const outcome = await startResearch(deps, scope, safeRequest, emit);
+    const outcome = await startResearch(deps, scope, parsed.data, emit);
     return outcome === 'invalid' ? 'invalid' : 'ok';
   } finally {
     stream.stop();
