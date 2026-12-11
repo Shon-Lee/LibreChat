@@ -1481,7 +1481,7 @@ export type CeoStreamEvent =
   | { type: 'cursor'; target: CeoCursorTarget; label: string; pulse?: boolean }
   | { type: 'delta'; text: string }
   | { type: 'done'; thread: CeoThread; doc?: CeoDoc; cursorLift: true }
-  | { type: 'error'; code: string };
+  | { type: 'error'; code: string; message?: string };
 
 export interface CeoDocListParams {
   kind?: CeoDocKind;
