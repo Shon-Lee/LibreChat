@@ -1,7 +1,14 @@
 import { getDefaultStore, useAtomValue } from 'jotai';
 import type { ResearchEvent, ResearchBody, RetryGroup } from './stream';
 import type { ResearchRecord } from './state';
-import { ResearchHttpError, followResearch, postResearch, snapshotResearch } from './stream';
+import {
+  RESEARCH_SEED_UNAVAILABLE_CODE,
+  RESEARCH_SEED_UNAVAILABLE_MESSAGE,
+  ResearchHttpError,
+  followResearch,
+  postResearch,
+  snapshotResearch,
+} from './stream';
 import { applyEvent, applySnapshot, newRecord, ownerKindAnswers, startRetry } from './state';
 import { createStorageAtom } from '~/store/jotai-utils';
 
@@ -85,13 +92,20 @@ async function drive(
     if (ctrl.signal.aborted) {
       return;
     }
-    const gone = error instanceof ResearchHttpError && error.status === 404;
+    let errorMessage = LOST_LINE;
+    if (error instanceof ResearchHttpError) {
+      if (error.code === RESEARCH_SEED_UNAVAILABLE_CODE) {
+        errorMessage = RESEARCH_SEED_UNAVAILABLE_MESSAGE;
+      } else if (error.status === 404) {
+        errorMessage = 'Việc tìm trước đã hết hạn. Bấm Thử lại để tìm lại.';
+      }
+    }
     update(companyId, (rec) =>
       rec.status === 'running'
         ? {
             ...rec,
             status: 'error',
-            message: gone ? 'Việc tìm trước đã hết hạn. Bấm Thử lại để tìm lại.' : LOST_LINE,
+            message: errorMessage,
             retrying: [],
           }
         : rec,

@@ -40,6 +40,7 @@ const SEND_ERROR_KEY: Partial<Record<string, TranslationKeys>> = {
   CEO_ADVISOR_INVALID: 'com_cos_send_error_invalid',
   CEO_CHAT_TIMEOUT: 'com_cos_send_error_timeout',
   ECONNABORTED: 'com_cos_send_error_timeout',
+  ceo_seed_unavailable: 'com_cos_send_error_seed_unavailable',
 };
 const MIN_PANEL = 520;
 const MIN_CHAT = 380;

@@ -41,7 +41,7 @@ import type { CeoScope, CeoMethods, CeoAopBundle } from '@librechat/data-schemas
 import type { AdvisorTurn, CeoAdvisor } from './advisor/types';
 import type { CeoAiClient, CeoSiteCache } from './ai/types';
 import type { PdfTextExtractor } from './files';
-import type { ResearchDeps } from './research';
+import type { ResearchDeps, ResearchJob } from './research';
 import {
   applyAopAction,
   hydrateAopFromHostCompany,
@@ -473,7 +473,11 @@ export function createCeoHandlers(
     scope: CeoScope,
     hostCompany: CeoCompany,
     preloadedBundle?: CeoAopBundle,
-  ): Promise<{ bundle: CeoAopBundle; directory: aop.PiiDirectory }> {
+  ): Promise<{
+    bundle: CeoAopBundle;
+    directory: aop.PiiDirectory;
+    storedJobs: ResearchJob[];
+  }> {
     const bundlePromise = preloadedBundle
       ? Promise.resolve(preloadedBundle)
       : readAopBundle(scope, hostCompany);
@@ -513,7 +517,7 @@ export function createCeoHandlers(
             names: [...new Set([...(baseWithCompany.names ?? []), ...researchNames])],
           }
         : baseWithCompany;
-    return { bundle: current, directory };
+    return { bundle: current, directory, storedJobs };
   }
 
   async function buildSeededCompanyDirectory(
@@ -1780,16 +1784,7 @@ export function createCeoHandlers(
           let directory: aop.PiiDirectory | undefined;
           if (!aop.isStatelessPreviewOrDraftId(scope.companyId)) {
             const hostCompany = await requireCompany(scope);
-            const current = await readAopBundle(scope, hostCompany);
-            const baseDir = aop.extractKnownDirectoryFromCompany(current.company);
-            directory = {
-              ...baseDir,
-              companyNames: [
-                ...(baseDir.companyNames ?? []),
-                hostCompany.name,
-                current.intakeV2?.profile.name ?? '',
-              ].filter(Boolean),
-            };
+            ({ directory } = await loadBundleAndSeededDirectory(scope, hostCompany));
           }
           const rawUrl = typeof body.url === 'string' ? body.url : '';
           const inspected = await inspectPublicWebsiteForIntake(rawUrl, undefined, {
@@ -1922,10 +1917,11 @@ export function createCeoHandlers(
       }
       case 'aopAdvise': {
         const hostCompany = await requireCompany(scope);
-        const { bundle: current, directory } = await loadBundleAndSeededDirectory(
-          scope,
-          hostCompany,
-        );
+        const {
+          bundle: current,
+          directory,
+          storedJobs,
+        } = await loadBundleAndSeededDirectory(scope, hostCompany);
         if (wantsChat(req.body)) {
           const research: ResearchDeps | undefined = deps.research && {
             verifyUrl: fetchProbe(),
@@ -1937,7 +1933,7 @@ export function createCeoHandlers(
           };
           if (
             (await chatPost(
-              { ai: deps.ai, research, now: deps.now, directory },
+              { ai: deps.ai, research, now: deps.now, directory, companyJobs: storedJobs },
               req,
               res,
               scope,

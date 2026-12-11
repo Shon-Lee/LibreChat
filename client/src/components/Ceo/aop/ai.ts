@@ -44,8 +44,21 @@ export async function fetchWithDeadline(
   }
 }
 
+export const SEED_UNAVAILABLE_CODE = 'ceo_seed_unavailable';
+export const SEED_UNAVAILABLE_INTAKE_NOTICE =
+  'Chưa đọc được danh mục bảo mật trên máy chủ nên đang dùng gợi ý cơ bản. Anh/chị thử lại sau.';
+
+export interface PostAiOptions {
+  onSeedUnavailable?: () => void;
+}
+
 /** Posts JSON and returns the parsed body, or null on timeout, network error or a non-2xx reply. */
-export async function postAi<T>(url: string, body: unknown, timeoutMs: number): Promise<T | null> {
+export async function postAi<T>(
+  url: string,
+  body: unknown,
+  timeoutMs: number,
+  options?: PostAiOptions,
+): Promise<T | null> {
   if (!canReachServer()) {
     return null;
   }
@@ -61,6 +74,12 @@ export async function postAi<T>(url: string, body: unknown, timeoutMs: number): 
       timeoutMs,
     );
     if (!res.ok) {
+      if (res.status === 503) {
+        const errBody = (await res.json().catch(() => null)) as { code?: unknown } | null;
+        if (errBody?.code === SEED_UNAVAILABLE_CODE) {
+          options?.onSeedUnavailable?.();
+        }
+      }
       return null;
     }
     return (await res.json()) as T;

@@ -4982,6 +4982,7 @@
   "com_cos_send": "Send",
   "com_cos_send_error": "Message not sent. Your text is kept.",
   "com_cos_send_error_invalid": "The advisor's answer did not pass the checks. Nothing was saved. Try asking again.",
+  "com_cos_send_error_seed_unavailable": "Could not load the company privacy directory on the server. Please try again.",
   "com_cos_send_error_unavailable": "The advisor is unavailable right now. Try again shortly.",
   "com_cos_send_wait_upload": "Wait for the upload to finish",
   "com_cos_settings": "Settings",

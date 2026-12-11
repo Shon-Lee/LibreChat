@@ -100,10 +100,35 @@ export async function readStream(
   events.forEach(onEvent);
 }
 
+export const RESEARCH_SEED_UNAVAILABLE_CODE = 'ceo_seed_unavailable';
+export const RESEARCH_SEED_UNAVAILABLE_MESSAGE =
+  'Không đọc được danh mục dữ liệu bảo mật của công ty trên máy chủ. Anh/chị vui lòng thử lại.';
+
 export class ResearchHttpError extends Error {
-  constructor(readonly status: number) {
-    super(`research ${status}`);
+  constructor(
+    readonly status: number,
+    readonly code?: string,
+    readonly serverMessage?: string,
+  ) {
+    super(code ? `research ${status} (${code})` : `research ${status}`);
   }
+}
+
+async function readResearchHttpError(res: Response): Promise<ResearchHttpError> {
+  let code: string | undefined;
+  let serverMessage: string | undefined;
+  try {
+    const body = (await res.json()) as { code?: unknown; message?: unknown };
+    if (typeof body?.code === 'string') {
+      code = body.code;
+    }
+    if (typeof body?.message === 'string') {
+      serverMessage = body.message;
+    }
+  } catch {
+    /* non-json error body */
+  }
+  return new ResearchHttpError(res.status, code, serverMessage);
 }
 
 /** POST: starts a job (or joins the running one for this host) and streams it. */
@@ -121,7 +146,7 @@ export async function postResearch(
     signal,
   });
   if (!res.ok) {
-    throw new ResearchHttpError(res.status);
+    throw await readResearchHttpError(res);
   }
   await readStream(res, onEvent);
 }
@@ -142,7 +167,7 @@ export async function followResearch(
     },
   );
   if (!res.ok) {
-    throw new ResearchHttpError(res.status);
+    throw await readResearchHttpError(res);
   }
   await readStream(res, onEvent);
 }
@@ -158,7 +183,7 @@ export async function snapshotResearch(
     signal,
   });
   if (!res.ok) {
-    throw new ResearchHttpError(res.status);
+    throw await readResearchHttpError(res);
   }
   return (await res.json()) as ResearchSnapshot;
 }

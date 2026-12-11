@@ -22,6 +22,8 @@ import type { AiMerge, AiState, WebsiteRead } from './ai';
 import { useLocalize } from '~/hooks';
 import {
   ADVISE_TIMEOUT_MS,
+  SEED_UNAVAILABLE_CODE,
+  SEED_UNAVAILABLE_INTAKE_NOTICE,
   UNDERSTAND_TIMEOUT_MS,
   WEBSITE_READ_TIMEOUT_MS,
   aiUrl,
@@ -209,6 +211,8 @@ export interface AopGraphContextValue {
   /** Index of the chat turn holding the last "Đã hiểu thêm" line while it can still be undone. */
   aiUndoTurn: number | null;
   undoAiUnderstanding: () => void;
+  /** Short plain notice shown when the server returns 503 ceo_seed_unavailable on an intake AI call. */
+  aiSeedNotice: string | null;
 }
 
 const AopGraphContext = createContext<AopGraphContextValue | null>(null);
@@ -567,6 +571,7 @@ export function AopGraphProvider({
   );
   const localize = useLocalize();
   const [aiUndo, setAiUndo] = useState<{ turnIdx: number; merge: AiMerge } | null>(null);
+  const [aiSeedNotice, setAiSeedNotice] = useState<string | null>(null);
   /** Bumped whenever the company in progress is replaced, so a late model answer is dropped. */
   const aiEpochRef = useRef(0);
   const aiAskSeqRef = useRef(0);
@@ -592,6 +597,7 @@ export function AopGraphProvider({
       setWebsiteReadState(loadWebsiteRead(hostCompany.id));
       setAiThinking(null);
       setAiUndo(null);
+      setAiSeedNotice(null);
       return;
     }
     const prevHost = hostRef.current;
@@ -1028,8 +1034,17 @@ export function AopGraphProvider({
         facts: pre.facts,
         ...(lastQuestion ? { lastQuestion: { text: lastQuestion.trim().slice(0, 400) } } : {}),
       };
-      void postAi<unknown>(aiUrl(targetHostId, 'understand'), body, UNDERSTAND_TIMEOUT_MS).then(
+      void postAi<unknown>(aiUrl(targetHostId, 'understand'), body, UNDERSTAND_TIMEOUT_MS, {
+        onSeedUnavailable: () => {
+          if (epoch === aiEpochRef.current) {
+            setAiSeedNotice(SEED_UNAVAILABLE_INTAKE_NOTICE);
+          }
+        },
+      }).then(
         (raw) => {
+          if (raw && epoch === aiEpochRef.current) {
+            setAiSeedNotice(null);
+          }
           const understood = readUnderstanding(raw);
           if (
             !understood ||
@@ -1139,9 +1154,18 @@ export function AopGraphProvider({
         question: cleanQuestion.slice(0, 1000),
         context: input.context,
       };
-      void postAi<unknown>(aiUrl(targetHostId, 'advise'), body, ADVISE_TIMEOUT_MS).then((raw) => {
+      void postAi<unknown>(aiUrl(targetHostId, 'advise'), body, ADVISE_TIMEOUT_MS, {
+        onSeedUnavailable: () => {
+          if (epoch === aiEpochRef.current) {
+            setAiSeedNotice(SEED_UNAVAILABLE_INTAKE_NOTICE);
+          }
+        },
+      }).then((raw) => {
         if (epoch !== aiEpochRef.current) {
           return;
+        }
+        if (raw) {
+          setAiSeedNotice(null);
         }
         if (waiting) {
           setAiThinking((cur) => (cur?.id === askId ? null : cur));
@@ -2163,6 +2187,9 @@ export function AopGraphProvider({
                   'Địa chỉ mạng nội bộ hoặc máy chủ riêng tư không được phép truy cập.',
               };
             }
+            if (!res.ok && res.status === 503 && data.code === SEED_UNAVAILABLE_CODE) {
+              setAiSeedNotice(SEED_UNAVAILABLE_INTAKE_NOTICE);
+            }
             if (res.ok && data.profile && data.facts) {
               nextProfile = data.profile;
               nextFacts = data.facts;
@@ -3134,6 +3161,7 @@ export function AopGraphProvider({
       aiThinking: aiThinking ? { artifactId: aiThinking.artifactId } : null,
       aiUndoTurn: aiUndo?.turnIdx ?? null,
       undoAiUnderstanding,
+      aiSeedNotice,
     }),
     [
       company,
@@ -3201,6 +3229,7 @@ export function AopGraphProvider({
       aiThinking,
       aiUndo,
       undoAiUnderstanding,
+      aiSeedNotice,
     ],
   );
 
