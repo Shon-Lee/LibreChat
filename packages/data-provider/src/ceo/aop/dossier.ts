@@ -389,6 +389,12 @@ export interface OpenQuestion {
   unit?: string;
   /** Một dòng: vì sao cần. */
   why: string;
+  /** Một câu thường, không thuật ngữ: con số này là gì trong việc hằng ngày. Thẻ câu hỏi hiện câu này trước câu hỏi. */
+  explain?: string;
+  /** Một câu trả lời mẫu, hiện làm chữ mờ trong ô nhập. */
+  example?: string;
+  /** App sẽ tính gì từ câu trả lời; một dòng nhạt dưới ô nhập. */
+  computes?: string;
   priority: 1 | 2 | 3;
   /** Câu hỏi xin con số còn thiếu của một loại hướng đi (`KindReview.awaiting`); trả lời thì gửi lại qua `ResearchRequest.ownerAnswers`. */
   directionKind?: DirectionKind;
@@ -399,6 +405,9 @@ export const OpenQuestionSchema: z.ZodType<OpenQuestion> = z.object({
   acceptsRange: z.boolean(),
   unit: z.string().max(40).optional(),
   why: z.string().min(1).max(300),
+  explain: z.string().min(1).max(400).optional(),
+  example: z.string().min(1).max(120).optional(),
+  computes: z.string().min(1).max(300).optional(),
   priority: z.union([z.literal(1), z.literal(2), z.literal(3)]),
   directionKind: z.enum(DIRECTION_KINDS).optional(),
 });

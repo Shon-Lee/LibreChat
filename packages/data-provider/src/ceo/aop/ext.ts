@@ -141,6 +141,9 @@ export const EngineQuestion = z.object({
   elementId: z.string().optional(),
   question: z.string(),
   why: z.string(),
+  explain: z.string().optional(),
+  example: z.string().optional(),
+  computes: z.string().optional(),
   acceptsRange: z.boolean().default(false),
 });
 export type EngineQuestionT = z.infer<typeof EngineQuestion>;

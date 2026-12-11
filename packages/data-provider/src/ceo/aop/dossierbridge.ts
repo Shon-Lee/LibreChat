@@ -1247,7 +1247,17 @@ export function companyFromDossier(dossier: Dossier, opts: DossierBridgeOptions 
 
   // Câu hỏi còn mở của hồ sơ.
   dossier.openQuestions.forEach((q, i) => {
-    questions.push({ id: `q-${q.elementId}-${i + 1}`, elementId: q.elementId, question: q.question, why: q.why, acceptsRange: q.acceptsRange });
+    const { explain, example, computes } = q;
+    questions.push({
+      id: `q-${q.elementId}-${i + 1}`,
+      elementId: q.elementId,
+      question: q.question,
+      why: q.why,
+      ...(explain ? { explain } : {}),
+      ...(example ? { example } : {}),
+      ...(computes ? { computes } : {}),
+      acceptsRange: q.acceptsRange,
+    });
   });
   c.questions = questions;
 

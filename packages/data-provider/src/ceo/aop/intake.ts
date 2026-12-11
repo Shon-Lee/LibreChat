@@ -1992,6 +1992,12 @@ export interface IntakeQuestionSpec {
   hint: string;
   placeholder: string;
   chips: IntakeQuestionChip[];
+  /** Một câu thường, không thuật ngữ: con số này là gì trong việc hằng ngày. Thẻ hỏi hiện câu này trước câu hỏi. */
+  explain: string;
+  /** Một câu trả lời mẫu; `placeholder` đã chứa nó, chat dùng lại được. */
+  example: string;
+  /** App sẽ tính gì từ câu trả lời; một dòng nhạt dưới ô nhập. */
+  computes: string;
 }
 
 const ESTIMATE_CHIP: IntakeQuestionChip = {
@@ -2028,6 +2034,9 @@ export function getIntakeQuestionSpec(
         hint: 'Gõ tên thường gọi hằng ngày để hiển thị trên các tài liệu lưu.',
         placeholder: 'Ví dụ: Cửa hàng cà phê Hương Giang...',
         chips: [{ label: companyName, value: companyName }],
+        explain: 'Tên khách hàng và nhân viên vẫn gọi, không cần đúng tên trên giấy phép.',
+        example: 'Cửa hàng cà phê Hương Giang',
+        computes: 'Tên này đứng đầu cả 11 tài liệu và các bản tải về.',
       };
     case 'revenue': {
       const legacy: IntakeQuestionChip[] = demoLadder
@@ -2050,6 +2059,11 @@ export function getIntakeQuestionSpec(
         title: `Năm vừa rồi tổng doanh thu của ${companyName} khoảng bao nhiêu?`,
         hint: 'Chọn khoảng gần nhất bên dưới hoặc gõ đúng con số anh/chị biết (ví dụ: 15 tỷ, 800 triệu hoặc 186,4 tỷ).',
         placeholder: 'Gõ doanh thu năm trước (ví dụ: 15 tỷ, 800 triệu, 186,4)...',
+        explain:
+          'Tổng tiền bán hàng của cả năm vừa rồi, trước khi trừ bất kỳ khoản chi nào: tiền hàng, lương hay mặt bằng.',
+        example: '15 tỷ',
+        computes:
+          'App lấy số này làm gốc: nhân với phần lãi trên mỗi 100 đồng bán ra, trừ chi mỗi tháng, ra lãi và tiền mặt của 12 tháng tới.',
         chips:
           scale === null
             ? withoutGuess(legacy)
@@ -2072,6 +2086,11 @@ export function getIntakeQuestionSpec(
           'Sau khi trừ giá vốn hàng bán trực tiếp, tỷ lệ lãi còn lại khoảng bao nhiêu phần trăm doanh thu?',
         hint: 'Ví dụ: thu 100 đồng tiền hàng, trừ nguyên vật liệu hoặc giá nhập hàng hết 78 đồng thì còn 22%.',
         placeholder: 'Gõ tỷ lệ phần trăm từ 0 trở lên (ví dụ: 22,4)...',
+        explain:
+          'Cứ bán được 100 đồng, trả xong tiền nhập hàng hoặc nguyên liệu làm ra món hàng đó thì còn lại bao nhiêu đồng. Chưa trừ lương, mặt bằng hay điện nước.',
+        example: '22 (còn 22 đồng trên mỗi 100 đồng bán ra)',
+        computes:
+          'App nhân số này với doanh thu năm để ra tiền lãi sau khi trừ tiền hàng, rồi mới trừ chi phí vận hành để ra lãi thật.',
         chips: [
           { label: 'Dưới 15%', value: 13.5 },
           { label: '15% đến 20%', value: 18.0 },
@@ -2103,6 +2122,11 @@ export function getIntakeQuestionSpec(
           'Chi phí vận hành cố định mỗi tháng (mặt bằng, lương bộ phận gián tiếp, điện nước quản lý) khoảng bao nhiêu?',
         hint: 'Chọn mức gần nhất hoặc gõ số tiền mỗi tháng, ví dụ: 80 triệu, 80tr hoặc 1,2 tỷ.',
         placeholder: 'Gõ chi phí cố định mỗi tháng (ví dụ: 80 triệu, 80tr, 1,2 tỷ)...',
+        explain:
+          'Những khoản tháng nào cũng phải trả, dù bán được nhiều hay không bán được gì: thuê mặt bằng, lương văn phòng, điện nước, phần mềm.',
+        example: '80 triệu mỗi tháng',
+        computes:
+          'App tính mỗi tháng phải bán bao nhiêu mới đủ bù khoản này (mức hòa vốn), và tiền mặt hiện có đủ trả nó trong mấy tháng.',
         chips:
           target === null
             ? withoutGuess(legacy)
@@ -2135,6 +2159,11 @@ export function getIntakeQuestionSpec(
           'Hiện trong két và tài khoản ngân hàng của công ty có sẵn khoảng bao nhiêu tiền mặt?',
         hint: 'Chỉ hỏi riêng số dư tiền mặt hiện có (có thể nhập 0 nếu đang dùng hết tiền mặt). Có thể gõ 500 triệu hoặc 2,5 tỷ.',
         placeholder: 'Gõ số tiền mặt hiện có (ví dụ: 29 tỷ, 500 triệu hoặc 0)...',
+        explain:
+          'Tiền công ty dùng được ngay hôm nay: tiền trong két cộng số dư các tài khoản ngân hàng. Không tính hàng trong kho hay tiền khách còn nợ.',
+        example: '500 triệu',
+        computes:
+          'App chia số này cho tiền chi mỗi tháng để biết công ty trụ được bao nhiêu tháng nếu không thu thêm đồng nào.',
         chips:
           target === null
             ? withoutGuess(legacy)
@@ -2166,6 +2195,10 @@ export function getIntakeQuestionSpec(
         title: `Hiện mức "${profile.wcLabel.toLowerCase()}" của công ty khoảng bao nhiêu?`,
         hint: 'Con số này giúp tính lượng vốn đang nằm ngoài két và số tiền có thể thu hồi thêm. Có thể gõ 300 triệu hoặc 2,5 tỷ.',
         placeholder: 'Gõ giá trị (ví dụ: 27,6 tỷ, 300 triệu hoặc 0)...',
+        explain: `"${profile.wcLabel}" là tiền của công ty đang nằm chỗ khác, chưa về két: hàng còn trong kho, hoặc tiền khách đã mua mà chưa trả.`,
+        example: '2,5 tỷ',
+        computes:
+          'App đổi số này ra số ngày tiền bị giữ lại (khách trả sau bao lâu, hàng nằm kho bao lâu) và số tiền có thể rút về nếu rút ngắn được vài ngày.',
         chips:
           target === null
             ? withoutGuess(legacy)
@@ -2202,6 +2235,11 @@ export function getIntakeQuestionSpec(
         title: `Hiện ${companyName} có tổng cộng khoảng bao nhiêu nhân sự?`,
         hint: 'Tính cả nhân sự trực tiếp và gián tiếp (có thể nhập 0 nếu tự vận hành).',
         placeholder: 'Gõ tổng số người (ví dụ: 12 hoặc 0)...',
+        explain:
+          'Đếm mọi người đang nhận lương của công ty: bán hàng, sản xuất, giao hàng, văn phòng, kể cả người làm bán thời gian.',
+        example: '12 người',
+        computes:
+          'App tính mỗi người làm ra bao nhiêu doanh thu, và so với các công ty cùng ngành.',
         chips:
           staffScale === null
             ? large
@@ -2232,6 +2270,11 @@ export function getIntakeQuestionSpec(
         title: copy.title(companyName),
         hint: `Gõ số kèm đơn vị (${copy.example}).`,
         placeholder: `Gõ sản lượng năm trước (${copy.example})...`,
+        explain:
+          'Năm vừa rồi bán ra bao nhiêu đơn vị hàng hoặc làm bao nhiêu lượt dịch vụ, đếm theo đơn vị anh/chị quen dùng hằng ngày.',
+        example: copy.example.replace(/^ví dụ: /, ''),
+        computes:
+          'App chia doanh thu cho số này để ra giá bán trung bình một đơn vị, rồi xem còn bán thêm được bao nhiêu trước khi hết công suất.',
         chips:
           knownVolume === null
             ? withoutGuess(legacyChips)

@@ -31,3 +31,4 @@ export * from './caps';
 export * from './trigger';
 export * from './dossierbridge';
 export * from './elements';
+export * from './terms';
