@@ -352,7 +352,7 @@ test('aop/advise answers from the given numbers only', { ...SLOW, skip: process.
   if (data.code === 'CEO_AI_QUOTA') {
     // Paused: the answer is built from the saved plan by rules and says so plainly.
     assert.equal(data.source, 'template');
-    assert.match(data.answer, /Dịch vụ AI đang tạm dừng/);
+    assert.equal(pauseLines(data.answer), 1, data.answer.slice(-200));
     return;
   }
   const digits = (data.answer.match(/\d+(?:[.,]\d+)?/g) ?? []).map((d) => d.replace(',', '.'));
@@ -361,6 +361,12 @@ test('aop/advise answers from the given numbers only', { ...SLOW, skip: process.
 
 // Free chat (AI-CONTRACT 3b): the same advise route with `stream: true` answers as an SSE stream.
 const QUOTA_CODE = 'CEO_AI_QUOTA';
+// The three pause sentences (data-provider aop): research keeps the reason, chat and threads say the notice once, then the ask.
+const QUOTA_REASON = 'Dịch vụ AI đang tạm dừng, phần này chưa chạy.';
+const QUOTA_NOTICE = 'Dịch vụ AI đang tạm dừng: câu hỏi tự do chờ dịch vụ mở lại, số trong hồ sơ vẫn xem và sửa được.';
+const QUOTA_ASK = 'Câu này cần dịch vụ AI, đang tạm dừng. Anh/chị hỏi lại sau.';
+const count = (text, sentence) => text.split(sentence).length - 1;
+const pauseLines = (text) => count(text, QUOTA_REASON) + count(text, QUOTA_NOTICE) + count(text, QUOTA_ASK);
 async function readEvents(res, { maxMs = 120_000 } = {}) {
   const events = [];
   const reader = res.body.getReader();
@@ -439,9 +445,14 @@ test('quota: the chat answers with the plain paused message and CEO_AI_QUOTA, or
   assert.ok(done, `a done event, got ${events.map((e) => e.type).join(',')}`);
   if (done.code === QUOTA_CODE) {
     assert.equal(done.source, 'template');
-    assert.match(done.answer, /Dịch vụ AI đang tạm dừng/);
+    assert.equal(count(done.answer, QUOTA_NOTICE), 1, 'the first paused answer carries the notice once');
+    assert.equal(pauseLines(done.answer), 1, 'never two pause sentences in one message');
     assert.ok(done.checks.includes(QUOTA_CODE));
     assert.doesNotMatch(done.answer, /403|INSUFFICIENT|balance|http/i);
+    // The next question, with the paused answer in the history, gets the short ask instead.
+    const again = (await readEvents(await advise({ question: 'Giá bán của đối thủ gần nhất là bao nhiêu?', stream: true, history: [{ role: 'owner', text: 'Giá đối thủ?' }, { role: 'adviser', text: done.answer }] }), { maxMs: 240_000 })).find((e) => e.type === 'done');
+    assert.equal(count(again.answer, QUOTA_ASK), 1);
+    assert.equal(pauseLines(again.answer), 1);
   } else {
     assert.equal(done.code, undefined);
     assert.ok(['ai', 'template'].includes(done.source));
@@ -462,9 +473,10 @@ test('quota: a research run ends with a stable code, a plain reason and a full 8
   assert.equal(snap.res.status, 200);
   if (snap.data.errorCode !== QUOTA_CODE) return;
   assert.equal(snap.data.status, 'error');
-  assert.match(snap.data.errorMessage, /Dịch vụ AI đang tạm dừng/);
+  assert.ok(snap.data.errorMessage.includes(QUOTA_REASON), 'research keeps the reason sentence, not the chat ones');
+  assert.equal(pauseLines(snap.data.errorMessage), 1);
   assert.ok(snap.data.failures.length > 0);
-  assert.ok(snap.data.failures.every((f) => f.code === QUOTA_CODE && /tạm dừng/.test(f.message)));
+  assert.ok(snap.data.failures.every((f) => f.code === QUOTA_CODE && f.message.includes(QUOTA_REASON)));
   assert.equal(snap.data.dossier.items.length, 87, 'no row is dropped when the service is paused');
   assert.doesNotMatch(JSON.stringify(snap.data), /403|INSUFFICIENT_BALANCE/);
 });
@@ -476,24 +488,26 @@ test('quota: a what-if question outside the stream path still answers 200 from r
 });
 
 // Follow-up 9: the thread message paths, /understand and website ingest also carry the pause, with the same plain sentence.
-const PAUSE = /Dịch vụ AI đang tạm dừng/;
-const times = (text) => text.split('Dịch vụ AI đang tạm dừng').length - 1;
+const times = pauseLines;
 
 test('quota: a thread message shows the pause sentence once and never "chưa hiểu"', SLOW, async () => {
   if (!(await aiPaused())) return;
   const t = await call('POST', `/api/ceo/companies/${companyId}/threads`, {});
   const id = t.data.id ?? t.data.thread?.id;
-  for (const text of ['Công ty Hoàng Long còn nợ bao nhiêu?', 'Tháng này tôi nên thu nợ khách nào trước?']) {
+  // The notice on the first paused turn, the short ask once the previous advisor message already said it; never both in one message.
+  const expected = [QUOTA_NOTICE, QUOTA_ASK, QUOTA_ASK];
+  for (const [i, text] of ['Công ty Hoàng Long còn nợ bao nhiêu?', 'Công ty Hoàng Long còn nợ bao nhiêu nữa?', 'Tháng này tôi nên thu nợ khách nào trước?'].entries()) {
     const { res, data } = await call('POST', `/api/ceo/companies/${companyId}/threads/${id}/messages`, { text });
     assert.equal(res.status, 200);
     const reply = (data.thread?.messages ?? data.messages).at(-1).text;
     assert.equal(times(reply), 1, reply.slice(-200));
+    assert.equal(count(reply, expected[i]), 1, reply.slice(-200));
     assert.doesNotMatch(reply, /chưa hiểu rõ/);
   }
   const stream = await fetch(`${BASE}/api/ceo/companies/${companyId}/threads/${id}/messages/stream`, { method: 'POST', headers: auth(), body: JSON.stringify({ text: 'Công ty Hoàng Long còn nợ bao nhiêu?' }) });
   assert.equal(stream.status, 200);
   const body = await stream.text();
-  assert.match(body, PAUSE);
+  assert.ok(pauseLines(body) >= 1);
   assert.doesNotMatch(body, /event: error|chưa hiểu rõ|INSUFFICIENT|403/);
 });
 
@@ -506,7 +520,7 @@ test('quota: /understand keeps the rules reading and carries code and the pause 
   assert.equal(res.status, 200);
   assert.equal(data.source, 'rules');
   assert.equal(data.code, QUOTA_CODE);
-  assert.equal(times(data.reply), 1);
+  assert.equal(times(data.reply), 1, data.reply);
   assert.equal(data.updates.find((u) => u.key === 'staff')?.value, 45);
 });
 
@@ -516,6 +530,6 @@ test('quota: website ingest still reads the page by rules and says the AI is pau
   assert.equal(res.status, 200, JSON.stringify(data).slice(0, 200));
   assert.equal(data.ok, true);
   assert.equal(data.ai.code, QUOTA_CODE);
-  assert.match(data.ai.notice, PAUSE);
+  assert.ok(data.ai.notice.includes(QUOTA_REASON));
   assert.ok(data.profile.name);
 });
