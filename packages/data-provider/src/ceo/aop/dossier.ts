@@ -134,7 +134,19 @@ export interface DossierFigure {
   period: string;
   /** true khi là số hợp nhất của tập đoàn; false khi là số riêng của công ty mẹ; vắng khi không áp dụng. */
   consolidated?: boolean;
+  /** 'published' khi nguồn tự in số này; 'computed' khi code hay mô hình tính từ các số khác (công thức nằm ở dòng căn cứ). Vắng thì coi là số nguồn in. */
+  how?: FigureHow;
+  /** Tỷ lệ tính theo cách nào: 'point' tại một ngày, 'ytd' từ đầu năm đến ngày đó, 'year' cả năm, 'yoy' so với cùng kỳ năm trước. Số đo này không đem dùng cho số đo khác. */
+  span?: FigureSpan;
+  /** Một phần trăm là phần của cái gì ("doanh thu thuần năm 2025", "tổng số cửa hàng cuối 2025"). */
+  of?: string;
+  /** Số đúng như nguồn viết ("83,55%", "gần 84%", "48,78 tỷ"); `value` giữ số đầy đủ, làm tròn chỉ khi hiển thị. */
+  shown?: string;
 }
+export const FIGURE_HOWS = ['published', 'computed'] as const;
+export type FigureHow = (typeof FIGURE_HOWS)[number];
+export const FIGURE_SPANS = ['point', 'ytd', 'year', 'yoy'] as const;
+export type FigureSpan = (typeof FIGURE_SPANS)[number];
 export const DossierFigureSchema: z.ZodType<DossierFigure> = z
   .object({
     label: z.string().min(1).max(200),
@@ -145,6 +157,10 @@ export const DossierFigureSchema: z.ZodType<DossierFigure> = z
     unit: z.string().min(1).max(40),
     period: z.string().min(1).max(40),
     consolidated: z.boolean().optional(),
+    how: z.enum(FIGURE_HOWS).optional(),
+    span: z.enum(FIGURE_SPANS).optional(),
+    of: z.string().min(1).max(200).optional(),
+    shown: z.string().min(1).max(80).optional(),
   })
   .superRefine((f, ctx) => {
     const hasRange = f.low !== undefined || f.high !== undefined;

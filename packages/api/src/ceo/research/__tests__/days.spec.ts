@@ -13,12 +13,23 @@ const rival = (name: string, revenue?: string): aop.CompetitorEntry => ({ kind: 
 
 describe('days of stock and of receivables: one formula', () => {
   it('stock days = stock / cost of goods x 365; receivable days = trade receivables / net revenue x 365', () => {
-    expect(daysOf({ inventory: 1200, cogs: 4000, receivable: 900, revenue: 5200 })).toEqual({ inventory: 109.5, receivable: 63.2 });
+    const days = daysOf({ inventory: 1200, cogs: 4000, receivable: 900, revenue: 5200 });
+    expect(days.inventory).toBe(109.5);
+    expect(days.receivable).toBeCloseTo(63.173, 3);
+  });
+
+  it('with the opening balance the days use the average of opening and closing, and keep every digit', () => {
+    const days = daysOf({ inventory: 1200, cogs: 4000, receivable: 900, revenue: 5200 }, { inventory: 800, receivable: 500 });
+    expect(days.inventory).toBe(91.25);
+    expect(days.receivable).toBeCloseTo(49.1346, 4);
+    expect(days.averaged).toEqual({ inventory: true, receivable: true });
+    expect(daysOf({ inventory: 1200, cogs: 4000 }).averaged).toEqual({ inventory: false, receivable: false });
   });
 
   it('a missing or zero base gives no figure, never a guess', () => {
     expect(daysOf({ inventory: 1200 })).toEqual({});
     expect(daysOf({ inventory: 1200, cogs: 0, receivable: 10, revenue: 0 })).toEqual({});
+    expect(daysOf({ inventory: 1200, cogs: 4000 }, { receivable: 10 }).receivable).toBeUndefined();
   });
 });
 
@@ -34,19 +45,21 @@ describe('C8 of the company is computed from its own C6', () => {
 
   it('uses the newest full year and writes the formula and the inputs into the summary', () => {
     const c8 = withCompanyDays(undefined, c6);
-    expect(c8?.figures?.map((f) => [f.label, f.value, f.unit, f.period])).toEqual([
-      ['Ngày tồn kho', 109.5, 'ngày', '2025'],
-      ['Ngày thu tiền', 63.2, 'ngày', '2025'],
+    expect(c8?.figures?.map((f) => [f.label, f.unit, f.period, f.how])).toEqual([
+      ['Ngày tồn kho (tự tính)', 'ngày', '2025', 'computed'],
+      ['Ngày thu tiền (tự tính)', 'ngày', '2025', 'computed'],
     ]);
-    expect(c8?.summary).toContain('hàng tồn kho / giá vốn x 365');
-    expect(c8?.summary).toContain('hàng tồn kho 1.200');
+    expect(c8?.figures?.[0].value).toBe(109.5);
+    expect(c8?.summary).toContain('hàng tồn kho cuối năm / giá vốn x 365');
+    expect(c8?.summary).toContain('hàng tồn kho cuối năm 1.200');
+    expect(c8?.summary).toContain('Chưa có số đầu năm');
     expect(c8?.sources).toEqual(SRC);
   });
 
   it('replaces the model\'s own days with the computed ones and keeps the industry benchmark', () => {
     const model = item('C8', [fig('Số ngày tồn kho', 140, '2025', 'ngày'), fig('Ngày tồn kho trung bình ngành', 95, '2025', 'ngày')], 'Tồn kho 140 ngày, cao hơn ngành.');
     const c8 = withCompanyDays(model, c6);
-    expect(c8?.figures?.map((f) => f.label)).toEqual(['Ngày tồn kho', 'Ngày thu tiền', 'Ngày tồn kho trung bình ngành']);
+    expect(c8?.figures?.map((f) => f.label)).toEqual(['Ngày tồn kho (tự tính)', 'Ngày thu tiền (tự tính)', 'Ngày tồn kho trung bình ngành']);
     expect(c8?.summary).not.toContain('140');
   });
 
@@ -60,15 +73,51 @@ describe('C8 of the company is computed from its own C6', () => {
     expect(withCompanyDays(first, c6)).toBeUndefined();
   });
 
+  it('uses the average of the opening and the closing balance when the prior year balances are there, and says so in the basis line', () => {
+    const two = item('C6', [
+      fig('Doanh thu thuần', 5200),
+      fig('Giá vốn hàng bán', 4000),
+      fig('Hàng tồn kho', 1200),
+      fig('Phải thu khách hàng', 900),
+      fig('Hàng tồn kho', 800, '2024'),
+      fig('Phải thu khách hàng', 500, '2024'),
+    ]);
+    const c8 = withCompanyDays(undefined, two) as aop.DossierItem;
+    expect(c8.figures?.[0].value).toBe(91.25);
+    expect(c8.figures?.[1].value).toBeCloseTo(49.1346, 4);
+    expect(c8.basis?.[0]).toContain('bình quân ((đầu năm + cuối năm) / 2)');
+    expect(c8.basis?.[0]).toContain('hàng tồn kho bình quân 1.000 (đầu năm 800, cuối năm 1.200)');
+    expect(c8.basis?.[0]).not.toContain('Chưa có số đầu năm');
+  });
+
+  it('keeps a day figure the report prints (published, with its page) and puts the computed one beside it under its own label', () => {
+    const printed = item('C8', [{ ...fig('Số ngày thu tiền bình quân', 6.4, '2025', 'ngày'), how: 'published' }], 'Báo cáo in 6,4 ngày.');
+    const paged = { ...printed, sources: [{ title: 'Báo cáo thường niên 2025', url: 'https://cdn.example.vn/ar-2025.pdf', page: 41 }] } as aop.DossierItem;
+    const c8 = withCompanyDays(paged, c6) as aop.DossierItem;
+    const byLabel = (l: string): aop.DossierFigure | undefined => c8.figures?.find((f) => f.label === l);
+    expect(byLabel('Số ngày thu tiền bình quân')).toMatchObject({ value: 6.4, how: 'published' });
+    expect(byLabel('Ngày thu tiền (tự tính)')).toBeUndefined();
+    expect(byLabel('Ngày tồn kho (tự tính)')).toMatchObject({ value: 109.5, how: 'computed' });
+    expect(c8.sources?.[0].page).toBe(41);
+    expect(c8.basis?.[0]).not.toContain('ngày thu tiền =');
+  });
+
+  it('a day figure without a page is not trusted as printed: the computed one replaces it', () => {
+    const unpaged = item('C8', [{ ...fig('Số ngày thu tiền bình quân', 6.4, '2025', 'ngày'), how: 'published' }]);
+    const c8 = withCompanyDays(unpaged, c6) as aop.DossierItem;
+    expect(c8.figures?.map((f) => f.label)).toContain('Ngày thu tiền (tự tính)');
+    expect(c8.figures?.map((f) => f.label)).not.toContain('Số ngày thu tiền bình quân');
+  });
+
   it('prefers the consolidated line to the parent-only line, and a net revenue line to a general one', () => {
     const both = item('C6', [fig('Giá vốn hàng bán', 3000, '2025', 'tỷ đồng', false), fig('Giá vốn hàng bán', 4000, '2025', 'tỷ đồng', true), fig('Hàng tồn kho', 1000), fig('Doanh thu', 9999), fig('Doanh thu thuần', 5000)]);
-    expect(withCompanyDays(undefined, both)?.figures?.[0]).toMatchObject({ label: 'Ngày tồn kho', value: 91.3 });
+    expect(withCompanyDays(undefined, both)?.figures?.[0]).toMatchObject({ label: 'Ngày tồn kho (tự tính)', value: 91.25 });
   });
 
   it('reads a unit in triệu đồng as the same amount, and skips a provision line and other receivables', () => {
     const mixed = item('C6', [fig('Giá vốn hàng bán', 4_000_000, '2025', 'triệu đồng'), fig('Hàng tồn kho', 1200, '2025'), fig('Dự phòng giảm giá hàng tồn kho', 50), fig('Phải thu khác', 777), fig('Doanh thu thuần', 5200)]);
     const c8 = withCompanyDays(undefined, mixed);
-    expect(c8?.figures?.map((f) => f.label)).toEqual(['Ngày tồn kho']);
+    expect(c8?.figures?.map((f) => f.label)).toEqual(['Ngày tồn kho (tự tính)']);
     expect(c8?.figures?.[0].value).toBe(109.5);
   });
 
@@ -92,8 +141,9 @@ describe('the same formula for the competitors', () => {
     const out = withRivalDays(b10) as aop.DossierItem;
     const get = (label: string): number | undefined => out.figures?.find((f) => f.label === label)?.value;
     expect(get('Hóa chất Alpha: ngày tồn kho')).toBe(109.5);
-    expect(get('Hóa chất Alpha: ngày thu tiền')).toBe(63.2);
-    expect(get('Thép Beta: ngày tồn kho')).toBe(54.8);
+    expect(get('Hóa chất Alpha: ngày thu tiền')).toBeCloseTo(63.173, 3);
+    expect(get('Thép Beta: ngày tồn kho')).toBe(54.75);
+    expect(out.figures?.find((f) => f.label === 'Thép Beta: ngày tồn kho')?.how).toBe('computed');
     const same = withCompanyDays(undefined, item('C6', [fig('Doanh thu thuần', 5200), fig('Giá vốn hàng bán', 4000), fig('Hàng tồn kho', 1200), fig('Phải thu khách hàng', 900)]));
     expect(same?.figures?.[0].value).toBe(get('Hóa chất Alpha: ngày tồn kho'));
     expect(same?.figures?.[1].value).toBe(get('Hóa chất Alpha: ngày thu tiền'));
@@ -191,7 +241,7 @@ describe('in a run', () => {
     expect((b10.entries as aop.CompetitorEntry[]).map((e) => e.name)).toEqual(['Hóa chất Alpha', 'Thép Beta', 'Nhựa Gamma', 'Giấy Delta']);
     expect(b10.figures?.find((f) => f.label === 'Hóa chất Alpha: ngày tồn kho')?.value).toBe(109.5);
     const c8 = x.find((i) => i.elementId === 'C8') as aop.DossierItem;
-    expect(c8.figures?.[0]).toMatchObject({ label: 'Ngày tồn kho', value: 109.5 });
+    expect(c8.figures?.[0]).toMatchObject({ label: 'Ngày tồn kho (tự tính)', value: 109.5, how: 'computed' });
     expect(c8.summary).not.toContain('150');
   });
 });
