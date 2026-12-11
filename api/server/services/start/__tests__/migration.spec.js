@@ -1,10 +1,12 @@
 const mockWarnOnMissingSearchTokens = jest.fn();
+const mockMigrateCeoCompanyIndexes = jest.fn();
 const mockCheckAgentPermissionsMigration = jest.fn();
 const mockCheckPromptPermissionsMigration = jest.fn();
 
 jest.mock('@librechat/data-schemas', () => ({
   logger: { error: jest.fn() },
   warnOnMissingSearchTokens: (...args) => mockWarnOnMissingSearchTokens(...args),
+  migrateCeoCompanyIndexes: (...args) => mockMigrateCeoCompanyIndexes(...args),
 }));
 jest.mock('@librechat/api', () => ({
   logAgentMigrationWarning: jest.fn(),
@@ -26,9 +28,14 @@ describe('checkMigrations', () => {
     );
     mockCheckPromptPermissionsMigration.mockResolvedValue({});
     mockWarnOnMissingSearchTokens.mockResolvedValue(undefined);
+    mockMigrateCeoCompanyIndexes.mockResolvedValue({
+      droppedLegacySparse: false,
+      ensuredPartial: true,
+    });
 
     const done = checkMigrations();
     expect(mockWarnOnMissingSearchTokens).toHaveBeenCalledTimes(1);
+    expect(mockMigrateCeoCompanyIndexes).toHaveBeenCalledTimes(1);
 
     finishAgentCheck({});
     await done;
