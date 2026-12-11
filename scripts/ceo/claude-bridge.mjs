@@ -8,7 +8,8 @@
 //   BRIDGE_PORT=9000 BRIDGE_MAX=4 BRIDGE_TIMEOUT_MS=900000 node scripts/ceo/claude-bridge.mjs
 //
 // Each CLI call runs in an empty temp folder, with no MCP server, no plugin, no hook/skill/setting source and a
-// one-line system prompt; only WebSearch and WebFetch are ever allowed, and only on /responses (or on
+// one-line system prompt; only WebSearch and the raw page reader (scripts/ceo/claude-pagereader-mcp.mjs, no model in
+// between; WebFetch is disallowed) are ever allowed, and only on /responses (or on
 // /chat/completions when the request carries a web_search tool). The prompt text is never logged.
 import http from 'node:http';
 import path from 'node:path';
@@ -19,7 +20,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const PORT = Number(process.env.BRIDGE_PORT) || 8799;
-const MAX_PROCS = Math.max(1, Number(process.env.BRIDGE_MAX) || 4);
+const MAX_PROCS = Math.max(1, Number(process.env.BRIDGE_MAX) || 8);
 const CALL_TIMEOUT_MS = Number(process.env.BRIDGE_TIMEOUT_MS) || 900_000;
 /** Headers are sent early when a call runs long, so the client's own header timeout (300 s in undici) never fires. */
 const EARLY_HEADERS_MS = Number(process.env.BRIDGE_EARLY_HEADERS_MS) || 200_000;
@@ -27,8 +28,12 @@ const MAX_BODY = 4_000_000;
 const AUDIT_DIR = path.join(root, '.audit', 'bridge');
 const MODEL = 'sonnet';
 
-const SYSTEM_RESEARCH =
-  'You are a precise web research assistant. Use WebSearch and WebFetch to verify facts, prefer official and primary sources, and follow the requested output format exactly. Cite sources as markdown links.';
+const SYSTEM_RESEARCH = [
+  'You are a precise web research assistant. Follow the requested output format exactly. Cite sources as markdown links.',
+  'Tool use: search in both Vietnamese and English. Open the primary sources (company annual and financial reports and filings, government statistics offices, the stock exchange) with read_page instead of relying on search snippets. read_page returns a long document in chunks: when the part you need is not in the first chunk, call it again with `from` set to the offset it gives at the end. Quote figures exactly as written, with their unit and date.',
+].join(' ');
+const READER = path.join(path.dirname(fileURLToPath(import.meta.url)), 'claude-pagereader-mcp.mjs');
+const WEB_TOOLS = ['WebSearch', 'mcp__pages__read_page'];
 const SYSTEM_PLAIN = 'You are a precise assistant. Follow the instructions in the message exactly and answer in the format they ask for.';
 
 // ---------- limiter ----------
@@ -105,7 +110,7 @@ function searchSources(content) {
 }
 
 // ---------- one CLI call ----------
-async function runClaude({ system, prompt, tools, effort, signal }) {
+async function runClaude({ system, prompt, web, effort, signal }) {
   const cwd = mkdtempSync(path.join(os.tmpdir(), 'ceo-bridge-'));
   const args = [
     '-p',
@@ -114,12 +119,12 @@ async function runClaude({ system, prompt, tools, effort, signal }) {
     '--verbose',
     '--no-session-persistence',
     '--strict-mcp-config',
-    '--mcp-config', '{"mcpServers":{}}',
+    '--mcp-config', JSON.stringify({ mcpServers: web ? { pages: { command: process.execPath, args: [READER] } } : {} }),
     '--setting-sources', '',
     '--disable-slash-commands',
     '--permission-mode', 'dontAsk',
-    '--tools', tools.join(','),
-    ...(tools.length ? ['--allowedTools', tools.join(',')] : []),
+    '--tools', web ? 'WebSearch' : '',
+    ...(web ? ['--allowedTools', WEB_TOOLS.join(','), '--disallowedTools', 'WebFetch'] : []),
     '--system-prompt', system,
     ...(effort ? ['--effort', effort] : []),
   ];
@@ -159,7 +164,7 @@ async function runClaude({ system, prompt, tools, effort, signal }) {
               const c = { kind: 'search', query: String(b.input?.query ?? ''), sources: [] };
               state.calls.push(c);
               state.byId.set(b.id, c);
-            } else if (b.type === 'tool_use' && b.name === 'WebFetch') {
+            } else if (b.type === 'tool_use' && (b.name === 'mcp__pages__read_page' || b.name === 'WebFetch')) {
               const c = { kind: 'open', url: String(b.input?.url ?? '') };
               state.calls.push(c);
               state.byId.set(b.id, c);
@@ -169,6 +174,7 @@ async function runClaude({ system, prompt, tools, effort, signal }) {
           for (const b of Array.isArray(e.message?.content) ? e.message.content : []) {
             const c = b.type === 'tool_result' ? state.byId.get(b.tool_use_id) : undefined;
             if (c?.kind === 'search') c.sources = searchSources(b.content);
+            else if (c) c.failed = Boolean(b.is_error);
           }
         } else if (e.type === 'result') state.result = e;
       };
@@ -222,7 +228,7 @@ async function runClaude({ system, prompt, tools, effort, signal }) {
     if (state.model && name === state.model) continue;
     side[name] = (m.inputTokens ?? 0) + (m.cacheReadInputTokens ?? 0) + (m.cacheCreationInputTokens ?? 0) + (m.outputTokens ?? 0);
   }
-  return { text, model: state.model || `claude-${MODEL}`, input, output, calls: state.calls, side, costUsd: r.total_cost_usd };
+  return { text, model: state.model || `claude-${MODEL}`, chars: text.length, jsonLike: /^\s*(```(?:json)?\s*)?\{/.test(text), input, output, calls: state.calls, side, costUsd: r.total_cost_usd };
 }
 
 // ---------- endpoints ----------
@@ -238,7 +244,7 @@ function responsesPrompt(body) {
 
 async function handleResponses(body, signal) {
   const { prompt, effort } = responsesPrompt(body);
-  const r = await runClaude({ system: SYSTEM_RESEARCH, prompt, tools: ['WebSearch', 'WebFetch'], effort, signal });
+  const r = await runClaude({ system: SYSTEM_RESEARCH, prompt, web: true, effort, signal });
   const output = r.calls.map((c, i) => ({
     type: 'web_search_call',
     id: `ws_${i}`,
@@ -283,7 +289,7 @@ function chatPrompt(body) {
 
 async function handleChat(body, signal) {
   const { prompt, web, effort } = chatPrompt(body);
-  const r = await runClaude({ system: web ? SYSTEM_RESEARCH : SYSTEM_PLAIN, prompt, tools: web ? ['WebSearch', 'WebFetch'] : [], effort, signal });
+  const r = await runClaude({ system: web ? SYSTEM_RESEARCH : SYSTEM_PLAIN, prompt, web, effort, signal });
   return {
     r,
     json: {
@@ -360,6 +366,9 @@ const server = http.createServer(async (req, res) => {
     Object.assign(rec, { status: 200, input: r.input, output: r.output, model: r.model, side: r.side, costUsd: r.costUsd });
     rec.searches = r.calls.filter((c) => c.kind === 'search').length;
     rec.fetches = r.calls.filter((c) => c.kind === 'open').length;
+    rec.fetchErrors = r.calls.filter((c) => c.kind === 'open' && c.failed).length;
+    rec.chars = r.chars;
+    rec.jsonLike = r.jsonLike;
     send(200, json);
   } catch (e) {
     if (e?.code === 'GONE') rec.status = 499;
