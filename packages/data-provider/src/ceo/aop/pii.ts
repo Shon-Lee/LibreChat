@@ -53,6 +53,7 @@ export interface PiiMasker {
   maskTaxCode(text: string): string;
   restore(text: string): string;
   reserve(text: string): void;
+  addCompanyNames(names: string[]): void;
   counts(): Partial<Record<PiiKind, number>>;
   categories(): string[];
   streamRestorer(): { push(piece: string): string; end(): string };
@@ -95,11 +96,16 @@ const GAZETTEER_AND_BRAND_TERMS: readonly string[] = [
   'Hà Nội',
   'Hồ Chí Minh',
   'TP Hồ Chí Minh',
+  'TP. Hồ Chí Minh',
+  'TP.HCM',
   'Hải Phòng',
   'Đà Nẵng',
   'Cần Thơ',
   'Bà Rịa',
   'Bà Rịa - Vũng Tàu',
+  'Bà Rịa – Vũng Tàu',
+  'Bà Rịa Vũng Tàu',
+  'Bà Rịa, Vũng Tàu',
   'Vũng Tàu',
   'Bình Dương',
   'Đồng Nai',
@@ -108,6 +114,11 @@ const GAZETTEER_AND_BRAND_TERMS: readonly string[] = [
   'Bình Phước',
   'Bình Thuận',
   'Ninh Thuận',
+  'Phan Rang',
+  'Phan Rang - Tháp Chàm',
+  'Phan Rang – Tháp Chàm',
+  'Phan Rang Tháp Chàm',
+  'Phan Rang, Tháp Chàm',
   'Khánh Hòa',
   'Nha Trang',
   'Phú Yên',
@@ -115,6 +126,9 @@ const GAZETTEER_AND_BRAND_TERMS: readonly string[] = [
   'Quảng Ngãi',
   'Quảng Nam',
   'Thừa Thiên Huế',
+  'Thừa Thiên - Huế',
+  'Thừa Thiên – Huế',
+  'Thừa Thiên, Huế',
   'Quảng Trị',
   'Quảng Bình',
   'Hà Tĩnh',
@@ -146,6 +160,8 @@ const GAZETTEER_AND_BRAND_TERMS: readonly string[] = [
   'Kon Tum',
   'Gia Lai',
   'Đắk Lắk',
+  'Buôn Ma Thuột',
+  'Ban Mê Thuột',
   'Đắk Nông',
   'Lâm Đồng',
   'Đà Lạt',
@@ -182,16 +198,12 @@ const GAZETTEER_AND_BRAND_TERMS: readonly string[] = [
   'Đức Quốc',
   'Pháp Quốc',
   // Sản phẩm, cây trồng & thương hiệu mẫu / phổ biến
-  'Anh Đào',
   'Trà Anh Đào',
   'Hoa Anh Đào',
   'Phú An',
   'Bao Bì Phú An',
-  'Sao Mai',
   'Anh Ngữ Sao Mai',
-  'Sao Khuê',
   'Học viện Anh ngữ Sao Khuê',
-  'Minh Tâm',
   'Hải Âu',
   'Minh Long',
   'Hòa Phát',
@@ -219,20 +231,46 @@ const STATIC_ALLOW_FOLDED = new Set(
 const COMPANY_STRIP_LEAD_RE =
   /^(?:công\s+ty(?:\s+tnhh|\s+cp|\s+cổ\s+phần)?|cty(?:\s+tnhh|\s+cp)?|ctcp|doanh\s+nghiệp|tập\s+đoàn|hộ\s+kinh\s+doanh|cửa\s+hàng|nhà\s+hàng|khách\s+sạn|xưởng(?:\s+sản\s+xuất|\s+in|\s+gỗ|\s+cơ\s+khí)?|nhà\s+máy|trung\s+tâm(?:\s+anh\s+ngữ|\s+ngoại\s+ngữ)?|học\s+viện|trường|phòng\s+khám|nhà\s+thuốc|bệnh\s+viện|tiệm|quán|chuỗi|thương\s+hiệu|đại\s+lý|cơ\s+sở|hợp\s+tác\s+xã|showroom|bao\s+bì|phở|bún|cơm|bánh|trà|cà\s+phê)\s+/iu;
 
-function buildCompanyAllowSet(companyNames?: string[]): Set<string> {
-  const allow = new Set<string>(STATIC_ALLOW_FOLDED);
+function normalizeAllowedCompanyBrands(
+  companyNames?: string[],
+  directoryNames?: string[],
+): string[] {
+  const personSet = new Set(
+    (directoryNames ?? [])
+      .map((n) => normalizeSpaces(foldPiiText(String(n || '').normalize('NFC'))))
+      .filter(Boolean),
+  );
+  const out: string[] = [];
   for (const raw of companyNames ?? []) {
     const clean = normalizeSpaces(String(raw || '').normalize('NFC'));
-    if (!clean || /\d|(?:^|\s)(?:anh|chị|ông|bà|cô|chú|bác|thầy|em|bạn|dì|cậu)\s+/iu.test(clean)) {
+    if (!clean || clean.length < 2 || clean.length > 120 || /[\d@[\]]/.test(clean)) {
       continue;
     }
-    allow.add(foldPiiText(clean));
-    const core = normalizeSpaces(clean.replace(COMPANY_STRIP_LEAD_RE, ''));
-    if (core.length >= 2) {
-      allow.add(foldPiiText(core));
+    const folded = foldPiiText(clean);
+    // Nếu tên công ty không có từ dẫn thương hiệu ("Phở", "Quán", "Công ty"...) mà trùng khớp trực tiếp
+    // với tên người trong danh bạ (người ký / người phụ trách), ưu tiên che tên người (MJ-2).
+    if (personSet.has(folded) && !COMPANY_STRIP_LEAD_RE.test(clean)) {
+      continue;
     }
+    out.push(folded);
+  }
+  return [...new Set(out)].sort((a, b) => b.length - a.length);
+}
+
+function buildCompanyAllowSet(companyBrandsFolded: readonly string[]): Set<string> {
+  const allow = new Set<string>(STATIC_ALLOW_FOLDED);
+  for (const brand of companyBrandsFolded) {
+    allow.add(brand);
   }
   return allow;
+}
+
+function buildCompanyBrandRegex(companyBrandsFolded: readonly string[]): RegExp | null {
+  if (companyBrandsFolded.length === 0) {
+    return null;
+  }
+  const body = companyBrandsFolded.map((k) => escapeRegex(k).replace(/ /g, '\\s+')).join('|');
+  return new RegExp(`(?<![\\p{L}\\p{N}_])(?:${body})(?![\\p{L}\\p{N}_])`, 'gu');
 }
 
 const ENTITY_OR_PLACE_PREFIX_RE =
@@ -288,6 +326,20 @@ const STANDALONE_LOWER_VN_RE = new RegExp(
   'gu',
 );
 
+const VN_SURNAMES_ASCII_LOWER =
+  'nguyen|tran|le|pham|hoang|huynh|phan|vu|vo|dang|bui|ho|ngo|duong|dinh|doan|trinh|luu|luong|kieu|quach|vuong|nghiem';
+
+const VN_MIDDLES_ASCII_LOWER =
+  'van|thi|huu|duc|minh|quoc|thanh|ngoc|hoang|xuan|thu|anh|tuan|quang|cong|dinh|trong|ba|gia|bao|khanh|phuong|thuy|my|kim|hong|nhat|duy|hai|tien|manh|viet|nam|tan|phuc|khac|sy|dang|bich|dieu|tuyet|nguyen|chi|the|vinh|phuoc';
+
+const ASCII_LOWER_GIVEN_STOPWORDS =
+  'la|goi|noi|da|dang|se|co|va|tai|cho|cua|ben|lam|di|ve|moi|cu|bao|hoi|xem|gui|nhan|thu|chi|ban|mua|can|muon|phai|vua|cung|van|chua|khong|rat|nhieu|it|truong|phan|xa|tran|su|viec|hang|tien|don|hop|dong';
+
+const STANDALONE_ASCII_LOWER_VN_RE = new RegExp(
+  String.raw`(?<![\p{L}\p{N}])(?:${VN_SURNAMES_ASCII_LOWER})\s+(?:${VN_MIDDLES_ASCII_LOWER})\s+(?!(?:${ASCII_LOWER_GIVEN_STOPWORDS})(?![a-z]))[a-z]{2,9}(?![\p{L}\p{N}])`,
+  'gu',
+);
+
 const LABELED_NAME_RE =
   /(?<![\p{L}\p{N}])((?:chủ\s+sở\s+hữu|người\s+đại\s+diện|đại\s+diện\s+pháp\s+luật|tổng\s+giám\s+đốc|phó\s+giám\s+đốc|giám\s+đốc|chủ\s+tịch|kế\s+toán\s+trưởng|quản\s+lý|người\s+liên\s+hệ|họ\s+và\s+tên|họ\s+tên|chủ\s+quán|chủ\s+xưởng|chủ\s+tiệm|founder|co-founder|ceo|cfo)\s*:\s*)((?:\p{Lu}[\p{Ll}\p{Lu}]*)(?:\s+\p{Lu}[\p{Ll}\p{Lu}]*){0,4})(?![\p{L}\p{N}])/giu;
 
@@ -297,18 +349,65 @@ const ROLE_OR_SELF_INTRO_NAME_RE =
 const HONORIFIC_NAME_RE =
   /(?<![\p{L}\p{N}/])((?:[Ll]iên\s+hệ\s+)?(?:[Aa]nh|[Cc]hị|[Ôô]ng|[Bb]à|[Cc]ô|[Cc]hú|[Bb]ác|[Tt]hầy|[Ee]m|[Bb]ạn|[Dd]ì|[Cc]ậu)(?!\s*\/)\s+)(?!(?:chị|em|ấy|ta|nhà|mình)(?![\p{L}]))(\p{Lu}\p{Ll}+(?:\s+\p{Lu}\p{Ll}+){0,3})(?![\p{L}\p{N}])/gu;
 
+const ENGLISH_HONORIFIC_NAME_RE =
+  /(?<![\p{L}\p{N}])((?:Mr|Mrs|Ms|Miss|Dr)\.?\s+)(\p{Lu}[\p{Ll}a-z]+(?:\s+\p{Lu}[\p{Ll}a-z]+){0,3}|[\p{Ll}a-z]{2,14})(?![\p{L}\p{N}])/giu;
+
+const HONORIFIC_LOWER_DIACRITIC_RE =
+  /(?<![\p{L}\p{N}/])((?:[Ll]iên\s+hệ\s+)?(?:[Aa]nh|[Cc]hị|[Ôô]ng|[Bb]à|[Cc]ô|[Cc]hú|[Bb]ác|[Tt]hầy|[Ee]m|[Bb]ạn|[Dd]ì|[Cc]ậu)(?!\s*\/)\s+)(\p{Ll}[\p{Ll}a-z]{1,11})(?![\p{L}\p{N}])/gu;
+
+const HONORIFIC_LOWER_ASCII_CHI_RE =
+  /(?<![\p{L}\p{N}/])((?:[Gg]oi|[Gg]ap|[Nn]han|[Hh]oi|[Bb]ao|[Ll]ien\s+he|[Cc]ho|[Bb]en)\s+(?:cho\s+)?[Cc]hi\s+|^[\s,;-]*[Cc]hi\s+)([a-z]{2,11})(?![\p{L}\p{N}])/gmu;
+
+const LOWER_HONORIFIC_STOPWORDS = new Set<string>([
+  'anh', 'chị', 'em', 'ông', 'bà', 'cô', 'chú', 'bác', 'thầy', 'dì', 'cậu', 'bạn',
+  'tôi', 'mình', 'ta', 'ấy', 'đó', 'này', 'kia', 'nào', 'họ', 'nó', 'cháu', 'con', 'nhà',
+  'trai', 'gái', 'rể', 'dâu', 'vợ', 'chồng', 'ruột', 'ngoại', 'nội', 'trẻ', 'bé', 'nhỏ', 'lớn', 'cả',
+  'hàng', 'bè', 'đọc', 'đời', 'học', 'tình', 'ý', 'thích', 'trọng', 'dẫn', 'giải', 'âm', 'mục',
+  'đọng', 'lập', 'đơn', 'giáo', 'thuốc', 'bói', 'tu', 'thợ', 'sĩ', 'sỹ', 'chủ', 'xã', 'cụ', 'ngữ',
+  'là', 'có', 'đã', 'đang', 'sẽ', 'vừa', 'mới', 'còn', 'vẫn', 'chưa', 'không', 'chẳng', 'cũng',
+  'rất', 'khá', 'hơi', 'quá', 'lắm', 'nhiều', 'ít', 'chỉ', 'cần', 'muốn', 'phải', 'nên', 'được', 'bị',
+  'cho', 'của', 'với', 'và', 'hoặc', 'hay', 'nhưng', 'mà', 'thì', 'nếu', 'khi', 'vì', 'do', 'tại', 'ở',
+  'từ', 'đến', 'tới', 'vào', 'ra', 'lên', 'xuống', 'qua', 'lại', 'về', 'đi', 'đứng', 'ngồi', 'làm',
+  'tính', 'xem', 'hỏi', 'nói', 'bảo', 'kể', 'gửi', 'nhận', 'viết', 'nhập', 'xuất', 'tải', 'mở', 'đóng',
+  'lưu', 'xóa', 'sửa', 'chỉnh', 'đổi', 'thay', 'thêm', 'bớt', 'chốt', 'duyệt', 'ký', 'gọi', 'nhắn',
+  'báo', 'thu', 'chi', 'vay', 'trả', 'mua', 'bán', 'thuê', 'giao', 'kiểm', 'rà', 'ước', 'đoán', 'nghĩ',
+  'thấy', 'biết', 'hiểu', 'nhớ', 'quên', 'thử', 'chọn', 'bấm', 'nhấn', 'kéo', 'thả', 'dán', 'chạy',
+  'dừng', 'nghỉ', 'chờ', 'đợi', 'xin', 'nhờ', 'giúp', 'hỗ', 'phụ', 'đặt', 'lấy', 'đưa', 'mang', 'giữ',
+  'bỏ', 'cắt', 'giảm', 'tăng', 'nâng', 'hạ', 'chia', 'gộp', 'tách', 'chuyển', 'nộp', 'rút', 'ứng',
+  'hoàn', 'đền', 'bù', 'lời', 'lãi', 'lỗ', 'vốn', 'tiền', 'kho', 'xưởng', 'quán', 'tiệm', 'shop',
+  'web', 'file', 'tệp', 'bảng', 'sổ', 'kế', 'nay', 'mai', 'trước', 'sau', 'bên', 'trong', 'ngoài',
+  'trên', 'dưới', 'giữa', 'cạnh', 'theo', 'đúng', 'sai', 'rõ', 'kỹ', 'nhanh', 'chậm', 'sớm', 'muộn',
+  'hết', 'xong', 'đủ', 'thiếu', 'thừa',
+]);
+
+const ASCII_HONORIFIC_STOPWORDS = new Set<string>([
+  'anh', 'chi', 'em', 'ong', 'ba', 'co', 'chu', 'bac', 'thay', 'ban', 'toi', 'minh', 'ta', 'ay', 'do',
+  'nay', 'kia', 'nao', 'ho', 'no', 'nha', 'trai', 'gai', 'hang', 'be', 'doc', 'hoc', 'ngu',
+  'phi', 'tieu', 'nhanh', 'tiet', 'cuc', 'bo', 'hoi', 'vien',
+  'la', 'da', 'dang', 'se', 'vua', 'moi', 'con', 'chua', 'khong', 'chang', 'cung', 'rat', 'kha', 'hoi',
+  'qua', 'lam', 'nhieu', 'it', 'can', 'muon', 'phai', 'nen', 'duoc', 'bi', 'cho', 'cua', 'voi', 'va',
+  'hoac', 'nhung', 'ma', 'thi', 'neu', 'khi', 'vi', 'tai', 'tu', 'den', 'vao', 'ra', 'len', 'xuong',
+  'lai', 've', 'di', 'tinh', 'xem', 'noi', 'gui', 'nhan', 'viet', 'nhap', 'xuat', 'mo', 'dong', 'luu',
+  'xoa', 'sua', 'chinh', 'doi', 'them', 'bot', 'chot', 'duyet', 'ky', 'goi', 'bao', 'vay', 'tra', 'mua',
+  'thue', 'giao', 'kiem', 'uoc', 'doan', 'nghi', 'biet', 'hieu', 'nho', 'quen', 'chon', 'bam', 'chay',
+  'xin', 'giup', 'lay', 'giu', 'giam', 'tang', 'chuyen', 'nop', 'rut', 'lo', 'von', 'tien', 'kho',
+  'xuong', 'quan', 'tiem', 'shop', 'web', 'file', 'tep', 'bang', 'so', 'truoc', 'sau', 'ben', 'trong',
+  'ngoai', 'tren', 'duoi', 'giua', 'canh', 'theo', 'sai', 'cham', 'som', 'muon', 'het', 'xong', 'du',
+  'thieu', 'thua',
+]);
+
 /** Tệp nhị phân dạng data URI, thẻ ảnh hoặc tên tệp ảnh cá nhân. Giữ nguyên logo.svg công khai. */
 const INLINE_FILE_OR_IMAGE_RE =
-  /<img\b[^>]*>|!\[[^\]]*\]\([^)]+\)|data:(?:image|application|audio|video)\/[a-z0-9.+-]+;base64,[a-z0-9+/=\s]+|\bhttps?:\/\/\S+\.(?:jpg|jpeg|png|webp|gif|heic|avif)(?:\?\S*)?|\b(?:[\w.-]+\/)*(?:avatar|chan-dung|portrait|selfie|cccd|cmnd)[\w-]*\.svg\b|\b(?:[\w.-]+\/)*[\w-]+\.(?:jpg|jpeg|png|webp|gif|heic|avif)\b/giu;
+  /<img\b[^>]{0,2000}>|!\[[^\]]{0,240}\]\([^)]{1,1000}\)|data:(?:image|application|audio|video)\/[a-z0-9.+-]{1,64};base64,[a-z0-9+/=\s]{1,200000}|\bhttps?:\/\/[^\s"'<>]{1,500}\.(?:jpg|jpeg|png|webp|gif|heic|avif)(?:\?[^\s"'<>]{0,300})?|\b(?:[\w.-]{1,60}\/){0,8}(?:avatar|chan-dung|portrait|selfie|cccd|cmnd)[\w-]{0,60}\.svg\b|\b(?:[\w.-]{1,60}\/){0,8}[\w-]{1,120}\.(?:jpg|jpeg|png|webp|gif|heic|avif)\b/giu;
 
 const EMAIL_RE =
-  /(?:mailto:)?[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.[\p{L}]{2,}/gu;
+  /(?<![\p{L}\p{N}._%+-])(?:mailto:)?[\p{L}\p{N}._%+-]{1,120}@[\p{L}\p{N}-]{1,120}(?:\.[\p{L}\p{N}-]{1,63})*\.[\p{L}]{2,24}/gu;
 
 const ADDRESS_RE =
-  /(?<![\p{L}\p{N}])((?:địa\s+chỉ|đ\/c|số\s+nhà)(?![\p{L}\p{N}])[\s:.-]*)([^\n;|"\[\]]+?[\p{L}\p{N}])(?=\.(?:\s|$)|[\n;|"\[\]]|$)/giu;
+  /(?<![\p{L}\p{N}])((?:địa\s+chỉ|đ\/c|số\s+nhà)(?![\p{L}\p{N}])[\s:.-]*)([^\n;|"[\]]{1,220}?[\p{L}\p{N}])(?=\.(?:\s|$)|[\n;|"[\]]|$)/giu;
 
 const BANK_ACCOUNT_RE =
-  /(?<![\p{L}\p{N}])((?:số\s+tài\s+khoản|tài\s+khoản|số\s*tk|stk|tk)(?![\p{L}\p{N}])[^\p{N}\n\[]{0,30}?)(\d(?:[ .-]?\d){5,18})(?!\d)/giu;
+  /(?<![\p{L}\p{N}])((?:số\s+tài\s+khoản|tài\s+khoản|số\s*tk|stk|tk)(?![\p{L}\p{N}])[^\p{N}\n[]{0,30}?)(\d(?:[ .-]?\d){5,18})(?!\d)/giu;
 
 const LABELED_PERSONAL_TAX_RE =
   /(?<![\p{L}\p{N}])((?:mst|mã\s+số\s+thuế)\s+cá\s+nhân(?![\p{L}\p{N}])[\s:.-]*)(\d{10,13}(?:-\d{3})?)(?!\d)/giu;
@@ -324,7 +423,7 @@ const CHASSIS_RE =
   /(?<![\p{L}\p{N}])((?:số\s+khung|số\s+máy|số\s+vin|vin|chassis)(?![\p{L}\p{N}])[\s:.#-]*)([A-Za-z0-9][A-Za-z0-9-]{5,19}[A-Za-z0-9])(?![A-Za-z0-9])/giu;
 
 const VIN_RE =
-  /(?<![A-Za-z0-9])(?=[A-HJ-NPR-Z0-9]*\d)(?=[A-HJ-NPR-Z0-9]*[A-HJ-NPR-Z])[A-HJ-NPR-Z0-9]{17}(?![A-Za-z0-9])/g;
+  /(?<![A-Za-z0-9])(?=[A-HJ-NPR-Z0-9]{0,16}\d)(?=[A-HJ-NPR-Z0-9]{0,16}[A-HJ-NPR-Z])[A-HJ-NPR-Z0-9]{17}(?![A-Za-z0-9])/g;
 
 const PLATE_RE =
   /(?<![\p{L}\p{N}])\d{2}[ -]?[A-Z]{1,2}\d?[ .-]?(?:\d{3}\.\d{2}|\d{4,5})(?![\p{L}\p{N}])/gu;
@@ -367,12 +466,27 @@ function isMoneyContext(matched: string, offset: number, whole: string): boolean
   return MONEY_LABEL_LEAD_RE.test(lastClause);
 }
 
+const DIRECTORY_ROLE_NOISE_RE =
+  /^(?:phu\s+trach(?:\s+bo\s+phan)?|ban\s+dieu\s+hanh|ke\s+toan(?:\s+truong)?|giam\s+doc|tong\s+giam\s+doc|quan\s+ly|nhan\s+vien|bo\s+phan|chu\s+tich|chu\s+so\s+huu)$/;
+
 function buildDirectoryNameRegex(names?: string[]): RegExp | null {
   const keys = [
     ...new Set(
       (names ?? [])
-        .map((n) => normalizeSpaces(foldPiiText(String(n || '').normalize('NFC'))))
-        .filter((n) => /\S\s+\S/.test(n) && !STATIC_ALLOW_FOLDED.has(n)),
+        .map((n) => ({
+          raw: normalizeSpaces(String(n || '').normalize('NFC')),
+          folded: normalizeSpaces(foldPiiText(String(n || '').normalize('NFC'))),
+        }))
+        .filter(
+          ({ raw, folded }) =>
+            folded.length >= 2 &&
+            !STATIC_ALLOW_FOLDED.has(folded) &&
+            !DIRECTORY_ROLE_NOISE_RE.test(folded) &&
+            (/\S\s+\S/.test(folded) ||
+              (!LOWER_HONORIFIC_STOPWORDS.has(raw.toLowerCase()) &&
+                !ASCII_HONORIFIC_STOPWORDS.has(folded))),
+        )
+        .map(({ folded }) => folded),
     ),
   ].sort((a, b) => b.length - a.length);
   if (keys.length === 0) {
@@ -395,13 +509,41 @@ export function createPiiMasker(directory: PiiDirectory = {}): PiiMasker {
   const reserved = new Set<string>();
   let withheldFiles = 0;
 
-  const allowSet = buildCompanyAllowSet(directory.companyNames);
+  const rawCompanyNames: string[] = [...(directory.companyNames ?? [])];
+  let companyBrandsFolded = normalizeAllowedCompanyBrands(rawCompanyNames, directory.names);
+  let allowSet = buildCompanyAllowSet(companyBrandsFolded);
+  let companyBrandRe = buildCompanyBrandRegex(companyBrandsFolded);
   const dirNamesRe = buildDirectoryNameRegex(directory.names);
   const dirTaxRe = buildDirectoryTaxRegex(directory.taxCodes);
+
+  function addCompanyNames(names: string[]): void {
+    let added = false;
+    for (const n of names) {
+      if (n && n.trim()) {
+        rawCompanyNames.push(n);
+        added = true;
+      }
+    }
+    if (added) {
+      companyBrandsFolded = normalizeAllowedCompanyBrands(rawCompanyNames, directory.names);
+      allowSet = buildCompanyAllowSet(companyBrandsFolded);
+      companyBrandRe = buildCompanyBrandRegex(companyBrandsFolded);
+    }
+  }
 
   const isAllowedName = (candidate: string): boolean => {
     const norm = normalizeSpaces(foldPiiText(candidate.normalize('NFC')));
     return !norm || allowSet.has(norm);
+  };
+
+  const hasStaticGazetteerPrefix = (honorificLead: string, namePart: string): boolean => {
+    const leadLastWord = normalizeSpaces(honorificLead).split(' ').pop() ?? '';
+    const firstWord = normalizeSpaces(namePart).split(' ')[0] ?? '';
+    if (!leadLastWord || !firstWord) {
+      return false;
+    }
+    const twoWords = normalizeSpaces(foldPiiText(`${leadLastWord} ${firstWord}`));
+    return STATIC_ALLOW_FOLDED.has(twoWords);
   };
 
   function placeholder(kind: PiiKind, original: string, key: string): string {
@@ -446,7 +588,7 @@ export function createPiiMasker(directory: PiiDirectory = {}): PiiMasker {
     return out + text.slice(last);
   }
 
-  function maskHeuristicNames(inputText: string): string {
+  function maskHeuristicNamesSegment(inputText: string): string {
     let text = maskDirectoryNames(inputText);
 
     text = text.replace(LABELED_NAME_RE, (full, lead: string, namePart: string) => {
@@ -480,6 +622,22 @@ export function createPiiMasker(directory: PiiDirectory = {}): PiiMasker {
     text = text.replace(STANDALONE_ASCII_VN_RE, replaceStandalone);
     text = text.replace(STANDALONE_UPPER_VN_RE, replaceStandalone);
     text = text.replace(STANDALONE_LOWER_VN_RE, replaceStandalone);
+    text = text.replace(STANDALONE_ASCII_LOWER_VN_RE, replaceStandalone);
+
+    text = text.replace(
+      ENGLISH_HONORIFIC_NAME_RE,
+      (full, lead: string, namePart: string) => {
+        const nameTrimmed = namePart.trim();
+        if (
+          !nameTrimmed ||
+          isAllowedName(nameTrimmed) ||
+          ENTITY_FIRST_WORD_RE.test(nameTrimmed)
+        ) {
+          return full;
+        }
+        return `${lead}${placeholder('KH', nameTrimmed, normalizeSpaces(foldPiiText(nameTrimmed)))}`;
+      },
+    );
 
     text = text.replace(
       HONORIFIC_NAME_RE,
@@ -490,6 +648,7 @@ export function createPiiMasker(directory: PiiDirectory = {}): PiiMasker {
           !nameTrimmed ||
           isAllowedName(fullTrimmed) ||
           isAllowedName(nameTrimmed) ||
+          hasStaticGazetteerPrefix(lead, nameTrimmed) ||
           ENTITY_FIRST_WORD_RE.test(nameTrimmed)
         ) {
           return full;
@@ -506,7 +665,60 @@ export function createPiiMasker(directory: PiiDirectory = {}): PiiMasker {
       },
     );
 
+    const replaceLowerHonorific = (
+      full: string,
+      lead: string,
+      namePart: string,
+      offset: number,
+      whole: string,
+    ): string => {
+      const nameTrimmed = namePart.trim();
+      const lower = nameTrimmed.toLowerCase();
+      const folded = normalizeSpaces(foldPiiText(nameTrimmed));
+      const isAsciiWord = /^[a-z]+$/.test(lower);
+      if (
+        !nameTrimmed ||
+        LOWER_HONORIFIC_STOPWORDS.has(lower) ||
+        (isAsciiWord && ASCII_HONORIFIC_STOPWORDS.has(folded)) ||
+        isAllowedName(normalizeSpaces(full)) ||
+        isAllowedName(nameTrimmed) ||
+        hasStaticGazetteerPrefix(lead, nameTrimmed)
+      ) {
+        return full;
+      }
+      const before = whole.slice(Math.max(0, offset - 28), offset);
+      if (SHOP_OR_FOOD_BEFORE_HONORIFIC_RE.test(before)) {
+        return full;
+      }
+      return `${lead}${placeholder('KH', nameTrimmed, folded)}`;
+    };
+
+    text = text.replace(HONORIFIC_LOWER_DIACRITIC_RE, replaceLowerHonorific);
+    text = text.replace(HONORIFIC_LOWER_ASCII_CHI_RE, replaceLowerHonorific);
+
     return text;
+  }
+
+  function maskHeuristicNames(inputText: string): string {
+    if (!companyBrandRe) {
+      return maskHeuristicNamesSegment(inputText);
+    }
+    const folded = foldPiiText(inputText);
+    let out = '';
+    let last = 0;
+    for (const m of folded.matchAll(companyBrandRe)) {
+      const start = m.index ?? 0;
+      const end = start + m[0].length;
+      if (start > last) {
+        out += maskHeuristicNamesSegment(inputText.slice(last, start));
+      }
+      out += inputText.slice(start, end);
+      last = end;
+    }
+    if (last < inputText.length) {
+      out += maskHeuristicNamesSegment(inputText.slice(last));
+    }
+    return out;
   }
 
   function maskCccd(text: string): string {
@@ -533,13 +745,8 @@ export function createPiiMasker(directory: PiiDirectory = {}): PiiMasker {
       : withLabeled;
   }
 
-  function mask(raw: string): string {
-    const source = String(raw ?? '');
-    if (!source) {
-      return source;
-    }
-    reserve(source);
-    let text = source.normalize('NFC');
+  function maskChunk(chunk: string): string {
+    let text = chunk;
 
     if (INLINE_FILE_OR_IMAGE_RE.test(text)) {
       INLINE_FILE_OR_IMAGE_RE.lastIndex = 0;
@@ -590,6 +797,38 @@ export function createPiiMasker(directory: PiiDirectory = {}): PiiMasker {
 
     text = maskHeuristicNames(text);
     return text;
+  }
+
+  function mask(raw: string): string {
+    const source = String(raw ?? '');
+    if (!source) {
+      return source;
+    }
+    const normalized = source.normalize('NFC');
+    reserve(normalized);
+    const CHUNK_LIMIT = 4_000;
+    if (normalized.length <= CHUNK_LIMIT) {
+      return maskChunk(normalized);
+    }
+    const parts: string[] = [];
+    let cursor = 0;
+    while (cursor < normalized.length) {
+      let end = Math.min(cursor + CHUNK_LIMIT, normalized.length);
+      if (end < normalized.length) {
+        const nl = normalized.lastIndexOf('\n', end);
+        if (nl > cursor + CHUNK_LIMIT - 1_000) {
+          end = nl + 1;
+        } else {
+          const sp = normalized.lastIndexOf(' ', end);
+          if (sp > cursor + CHUNK_LIMIT - 500) {
+            end = sp + 1;
+          }
+        }
+      }
+      parts.push(maskChunk(normalized.slice(cursor, end)));
+      cursor = end;
+    }
+    return parts.join('');
   }
 
   function maskAddress(text: string): string {
@@ -664,6 +903,7 @@ export function createPiiMasker(directory: PiiDirectory = {}): PiiMasker {
     maskTaxCode,
     restore,
     reserve,
+    addCompanyNames,
     counts: activeCounts,
     categories,
     streamRestorer,
@@ -710,19 +950,25 @@ export function maskStrings(
   const named = record.name;
   const taxCode = special.taxCode ?? ((text: string) => text);
   const address = special.address ?? fn;
-  const fieldFn = isTaxCodeKey(named) ? taxCode : isAddressKey(named) ? address : null;
+  let fieldFn: ((text: string) => string) | null = null;
+  if (isTaxCodeKey(named)) {
+    fieldFn = taxCode;
+  } else if (isAddressKey(named)) {
+    fieldFn = address;
+  }
   return Object.fromEntries(
     Object.entries(record).map(([key, item]) => {
       if (KEEP_KEYS.has(key) || KEEP_OBJECT_KEYS.has(key)) {
         return [key, item];
       }
-      const keyFn = isTaxCodeKey(key)
-        ? taxCode
-        : isAddressKey(key)
-          ? address
-          : key === 'value'
-            ? fieldFn
-            : null;
+      let keyFn: ((text: string) => string) | null = null;
+      if (isTaxCodeKey(key)) {
+        keyFn = taxCode;
+      } else if (isAddressKey(key)) {
+        keyFn = address;
+      } else if (key === 'value') {
+        keyFn = fieldFn;
+      }
       return [key, keyFn ? maskStrings(item, keyFn) : maskStrings(item, fn, special)];
     }),
   );
@@ -739,6 +985,42 @@ export const restoreValue = <T>(masker: PiiMasker, value: T): T =>
     taxCode: masker.restore,
     address: masker.restore,
   }) as T;
+
+const SINGLE_PLACEHOLDER_TEST_RE = /\[(?:KH|SDT|EMAIL|CCCD|MSTCN|STK|DIACHI|BSX|VIN)_\d+\]/;
+
+/** Kiểm tra chuỗi còn chứa mã giả danh [KH_n]/[SDT_n]/... hay FILE_WITHHELD không (dùng cho fail-closed). */
+export function hasPiiPlaceholder(text: string): boolean {
+  if (!text) {
+    return false;
+  }
+  return SINGLE_PLACEHOLDER_TEST_RE.test(text) || text.includes(FILE_WITHHELD);
+}
+
+/**
+ * Ghép ngược mã giả danh trên chuỗi do mô hình sinh ra; nếu vẫn sót mã giả danh không khôi phục được
+ * (hoặc mã lạ từ ngữ cảnh khác), trả về `null` để điểm gọi bỏ trường đó (fail closed).
+ */
+export function restoreCleanString(
+  masker: PiiMasker,
+  text: string | null | undefined,
+): string | null {
+  if (typeof text !== 'string') {
+    return null;
+  }
+  const restored = masker.restore(text);
+  return hasPiiPlaceholder(restored) ? null : restored;
+}
+
+/** Chốt chặn độ dài đầu vào cho các điểm gọi không giới hạn trước khi chạy `mask`. */
+export const MAX_OUTBOUND_MASK_CHARS = 32_000;
+
+export function capOutboundMaskText(
+  text: string,
+  maxChars: number = MAX_OUTBOUND_MASK_CHARS,
+): string {
+  const source = String(text ?? '');
+  return source.length <= maxChars ? source : source.slice(0, maxChars);
+}
 
 /** Ghi nhật ký chỉ gồm tên điểm gọi và số lượng mỗi nhóm mã giả danh, tuyệt đối không ghi giá trị thật hay bảng ánh xạ. */
 export function logScrub(call: string, masker: PiiMasker): void {

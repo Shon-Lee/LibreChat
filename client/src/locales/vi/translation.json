@@ -2348,5 +2348,9 @@
   "com_cos_vault_tier_owner": "số chủ nhập",
   "com_cos_vault_tier_estimate": "em ước theo ngành",
   "com_cos_org_capacity_title": "Tải việc, kiêm nhiệm & thưởng",
-  "com_cos_org_capacity_sub": "Vạch 80% là mức làm bền; bấm huy hiệu để xem cách chặn."
+  "com_cos_org_capacity_sub": "Vạch 80% là mức làm bền; bấm huy hiệu để xem cách chặn.",
+  "com_cos_err_create_company": "Chưa tạo được hồ sơ doanh nghiệp trên máy chủ. Anh/chị vui lòng thử lại.",
+  "com_cos_err_xlsx_unsupported": "Trình duyệt không hỗ trợ kết nối nạp tệp Excel.",
+  "com_cos_err_xlsx_parse": "Chưa thể nhập số liệu từ tệp Excel. Hãy kiểm tra tệp rồi thử lại.",
+  "com_cos_err_xlsx_network": "Không kết nối được máy chủ đọc Excel. Anh/chị có thể lưu tệp dưới dạng CSV/TSV để nạp tức thì."
 }

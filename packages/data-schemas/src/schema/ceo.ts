@@ -71,7 +71,10 @@ export const ceoCompanySchema: Schema<CeoCompanyStorage> = new Schema<CeoCompany
   options,
 );
 ceoCompanySchema.index({ user: 1, tenantId: 1, createdAt: 1 });
-ceoCompanySchema.index({ user: 1, idempotencyKey: 1 }, { unique: true, sparse: true });
+ceoCompanySchema.index(
+  { user: 1, idempotencyKey: 1 },
+  { unique: true, partialFilterExpression: { idempotencyKey: { $type: 'string' } } },
+);
 
 export interface CeoMessageStorage {
   id: string;

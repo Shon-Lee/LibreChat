@@ -3,6 +3,7 @@ import type { ResearchClient, ResearchProgress } from './client';
 import type { RejectRule } from './normalize';
 import type { SiteSeed } from './store';
 import { ObservedUrls, normalizeSection } from './normalize';
+import { getSafeErrorMetadata } from './safeError';
 import { synthesisPrompt } from './prompts';
 
 /** Quy tắc hỏng ở dòng xét loại (số lợi ích, năm, mục tiêu số 1, vốn): hỏi lại lượt xét loại, không chỉ lượt phương án. */
@@ -43,7 +44,15 @@ export async function reviewKinds(run: KindsRun, fix = ''): Promise<aop.KindRevi
     const reviews = result.items.find((i) => i.elementId === 'F4')?.kindsConsidered ?? [];
     return reviews.length > 0 ? reviews : undefined;
   } catch (error) {
-    if (error instanceof Error) console.error(JSON.stringify({ level: 'warn', msg: 'research kinds failed', name: error.name, detail: error.message.slice(0, 80) }));
+    if (error instanceof Error) {
+      console.error(
+        JSON.stringify({
+          level: 'warn',
+          msg: 'research kinds failed',
+          ...getSafeErrorMetadata(error),
+        }),
+      );
+    }
     return undefined;
   }
 }

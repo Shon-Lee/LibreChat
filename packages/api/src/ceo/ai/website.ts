@@ -194,6 +194,34 @@ const isReading = (v: unknown): v is WebsiteReading => {
   );
 };
 
+function restoreGroundedWebsite(
+  g: aop.GroundedWebsite,
+  masker: aop.PiiMasker,
+): aop.GroundedWebsite {
+  const cleanOpt = (val: string | null): string | null =>
+    val === null ? null : aop.restoreCleanString(masker, val);
+  return {
+    ...g,
+    name: cleanOpt(g.name),
+    industry: cleanOpt(g.industry),
+    products: g.products.flatMap((p) => {
+      const clean = aop.restoreCleanString(masker, p);
+      return clean ? [clean] : [];
+    }),
+    channels: cleanOpt(g.channels),
+    customers: cleanOpt(g.customers),
+    location: cleanOpt(g.location),
+    scaleHints: g.scaleHints.flatMap((h) => {
+      const quote = aop.restoreCleanString(masker, h.quote);
+      return quote ? [{ ...h, quote }] : [];
+    }),
+    evidence: g.evidence.flatMap((e) => {
+      const quote = aop.restoreCleanString(masker, e.quote);
+      return quote ? [{ ...e, quote }] : [];
+    }),
+  };
+}
+
 /** Reads a business website: robust fetch, up to two more pages, model extraction checked against the page text. */
 export async function readWebsite(args: ReadWebsiteArgs): Promise<WebsiteOutcome> {
   const { ai, siteCache, input } = args;
@@ -223,9 +251,20 @@ export async function readWebsite(args: ReadWebsiteArgs): Promise<WebsiteOutcome
   const extra = await Promise.all(findSubpages(home.html, home.url).map((u) => fetchPage(u, deps)));
   const pages = [homePage, ...extra.flatMap((p) => (p.ok ? [readPage(p.url, p.html)] : []))];
   const pagesRead = pages.map((p) => p.url);
-  const { cleaned, strippedCategories } = aop.stripPersonalInfo(composePageText(pages), {
-    companyNames: rules.profile.name ? [rules.profile.name] : [],
+  const companyNames = [
+    ...(args.directory?.companyNames ?? []),
+    ...(rules.profile.name ? [rules.profile.name] : []),
+  ].filter(Boolean);
+  const masker = aop.createPiiMasker({
+    ...args.directory,
+    companyNames,
   });
+  const cleaned = masker
+    .mask(aop.capOutboundMaskText(composePageText(pages), AI_TEXT_CAP))
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim();
+  const strippedCategories = masker.categories();
+  aop.logScrub('ceo_website', masker);
   const cats = [...new Set([...rules.strippedCategories, ...strippedCategories])];
   const fallback: WebsiteOutcome = {
     kind: 'ok',
@@ -242,8 +281,9 @@ export async function readWebsite(args: ReadWebsiteArgs): Promise<WebsiteOutcome
       timeoutMs: args.aiTimeoutMs ?? WEBSITE_AI_TIMEOUT_MS,
       effort: 'low',
     });
-    const grounded = aop.groundWebsiteExtraction(run.value, cleaned);
-    if (!grounded) return fallback;
+    const groundedRaw = aop.groundWebsiteExtraction(run.value, cleaned);
+    if (!groundedRaw) return fallback;
+    const grounded = restoreGroundedWebsite(groundedRaw, masker);
     const merged = applyGrounded(rules, grounded, input);
     const reading: WebsiteReading = {
       ...merged,

@@ -493,6 +493,15 @@ function resolveInsight(
   return fallback;
 }
 
+const ADVISOR_TEXT_CAP = 8_000;
+const ADVISOR_FILE_SUMMARY_CAP = 8_000;
+const ADVISOR_HISTORY_TURN_CAP = 4_000;
+
+function neutralAdvisorFileLabel(rawName: string, index: number): string {
+  const extMatch = /(\.[a-z0-9]{1,8})$/i.exec(String(rawName ?? '').trim());
+  return extMatch ? `Tệp ${index + 1} (${extMatch[1].toLowerCase()})` : `Tệp ${index + 1}`;
+}
+
 /** Real advisor: OpenAI-compatible chat completions with a JSON reply validated by Zod. */
 export function createLlmAdvisor(options: LlmAdvisorOptions): CeoAdvisor {
   const doFetch = options.fetch ?? fetch;
@@ -539,68 +548,99 @@ export function createLlmAdvisor(options: LlmAdvisorOptions): CeoAdvisor {
   return {
     mode: 'ai',
     async reply(input) {
-      const current = input.pendingPlan ?? input.plan;
+      const boundedText = aop.capOutboundMaskText(input.text, ADVISOR_TEXT_CAP);
+      const boundedHistory = input.history.map((m) => ({
+        ...m,
+        text: aop.capOutboundMaskText(m.text, ADVISOR_HISTORY_TURN_CAP),
+      }));
+      // MN-2 & MN-3: Tên tệp gốc không bao giờ gửi ra ngoài (thay bằng "Tệp 1 (.pdf)"...); tóm tắt được giới hạn độ dài trước khi che PII.
+      const neutralFiles = input.files.map((f, idx) => ({
+        ...f,
+        name: neutralAdvisorFileLabel(f.name, idx),
+        summary: aop.capOutboundMaskText(f.summary ?? '', ADVISOR_FILE_SUMMARY_CAP),
+      }));
+      const boundedInput: AdvisorInput = {
+        ...input,
+        text: boundedText,
+        history: boundedHistory,
+        files: neutralFiles,
+      };
+      const current = boundedInput.pendingPlan ?? boundedInput.plan;
       const route = routeConsultingSkill({
-        text: input.text,
-        explicitMode: input.skillMode,
-        history: input.history,
+        text: boundedText,
+        explicitMode: boundedInput.skillMode,
+        history: boundedHistory,
       });
       const executed = executeConsultingPlaybook({
         route,
-        company: input.company,
+        company: boundedInput.company,
         plan: current,
-        files: input.files,
-        text: input.text,
+        files: neutralFiles,
+        text: boundedText,
       });
       const skillPrompt =
         options.skills?.promptFor({
-          text: input.text,
+          text: boundedText,
           mode: executed?.skill ?? route.matchedSkill,
         }) ?? '';
       const masker = aop.createPiiMasker({
-        companyNames: input.company.name ? [input.company.name] : [],
+        companyNames: boundedInput.company.name ? [boundedInput.company.name] : [],
       });
       const maskedForKnowledge: AdvisorInput = {
-        ...input,
-        company: aop.maskValue(masker, input.company),
-        history: input.history.map((m) => ({ ...m, text: masker.mask(m.text) })),
-        files: input.files.map((f) => aop.maskValue(masker, f)),
-        text: masker.mask(input.text),
+        ...boundedInput,
+        company: aop.maskValue(masker, boundedInput.company),
+        history: boundedHistory.map((m) => ({ ...m, text: masker.mask(m.text) })),
+        files: neutralFiles.map((f) => aop.maskValue(masker, f)),
+        text: masker.mask(boundedText),
       };
-      const knowledgePrompt = (await options.knowledge?.(maskedForKnowledge)) ?? '';
+      const knowledgePrompt = aop.capOutboundMaskText(
+        (await options.knowledge?.(maskedForKnowledge)) ?? '',
+        aop.MAX_OUTBOUND_MASK_CHARS,
+      );
       const grillInterviewActive = executed?.skill === 'grill-me' && (route.grillBranch ?? 1) <= 4;
 
       const rawMessages: ChatMessage[] = [
         { role: 'system', content: `${options.systemPrompt}\n${CEO_OS_INSTRUCTION}` },
-        { role: 'system', content: contextMessage(input) },
+        {
+          role: 'system',
+          content: aop.capOutboundMaskText(
+            contextMessage(boundedInput),
+            aop.MAX_OUTBOUND_MASK_CHARS,
+          ),
+        },
         ...(knowledgePrompt ? [{ role: 'system' as const, content: knowledgePrompt }] : []),
         ...(skillPrompt ? [{ role: 'system' as const, content: skillPrompt }] : []),
         ...(executed
           ? [
               {
                 role: 'system' as const,
-                content: [
-                  '## KỸ NĂNG TƯ VẤN & SỐ TOÁN TẤT ĐỊNH ĐƯỢC MCP NẠP CHO LƯỢT NÀY',
-                  executed.playbookPrompt,
-                  grillInterviewActive
-                    ? 'BẮT BUỘC đặt "action": "none" ở lượt này vì đang phỏng vấn Phản biện thẳng (hỏi đúng 1 câu, chưa sinh kế hoạch).'
-                    : '',
-                ]
-                  .filter(Boolean)
-                  .join('\n'),
+                content: aop.capOutboundMaskText(
+                  [
+                    '## KỸ NĂNG TƯ VẤN & SỐ TOÁN TẤT ĐỊNH ĐƯỢC MCP NẠP CHO LƯỢT NÀY',
+                    executed.playbookPrompt,
+                    grillInterviewActive
+                      ? 'BẮT BUỘC đặt "action": "none" ở lượt này vì đang phỏng vấn Phản biện thẳng (hỏi đúng 1 câu, chưa sinh kế hoạch).'
+                      : '',
+                  ]
+                    .filter(Boolean)
+                    .join('\n'),
+                  aop.MAX_OUTBOUND_MASK_CHARS,
+                ),
               },
             ]
           : []),
-        ...input.history.map(
+        ...boundedHistory.map(
           (message): ChatMessage => ({
             role: message.role === 'owner' ? 'user' : 'assistant',
             content: message.text,
           }),
         ),
-        { role: 'user', content: input.text },
+        { role: 'user', content: boundedText },
       ];
       const messages: ChatMessage[] = rawMessages.map((msg, idx) =>
-        idx === 0 ? msg : { ...msg, content: masker.mask(msg.content) },
+        idx === 0
+          ? msg
+          : { ...msg, content: masker.mask(aop.capOutboundMaskText(msg.content)) },
       );
       aop.logScrub('ceo_advisor_llm', masker);
       for (let attempt = 0; attempt < 2; attempt++) {

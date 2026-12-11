@@ -129,8 +129,8 @@ async function inspectPublicWebsiteUrl(
   fetchImpl: typeof fetch | undefined,
   aiDeps: CeoAiDeps,
 ): Promise<PublicWebsiteIntakeResult> {
-  const { cleaned, strippedCategories: inputStripped } = aop.stripPersonalInfo(rawInput);
-  const trimmed = cleaned.trim();
+  const trimmed = String(rawInput ?? '').trim();
+  const inputStripped: string[] = [];
   if (!trimmed || !aop.looksLikeUrl(trimmed)) {
     return {
       ok: false,

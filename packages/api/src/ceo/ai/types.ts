@@ -1,3 +1,5 @@
+import type { aop } from 'librechat-data-provider';
+
 /** One model call's output plus which model answered and what it cost in tokens. */
 export interface AiResult<T> {
   value: T;
@@ -44,4 +46,5 @@ export interface CeoSiteCache {
 export interface CeoAiDeps {
   ai?: CeoAiClient;
   siteCache?: CeoSiteCache;
+  directory?: aop.PiiDirectory;
 }
