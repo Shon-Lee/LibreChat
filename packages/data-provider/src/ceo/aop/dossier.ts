@@ -461,7 +461,7 @@ export const DossierSchema: z.ZodType<Dossier> = z
     }),
     createdAt: z.string().min(1).max(40),
     items: z.array(DossierItemSchema).max(ELEMENT_IDS.length),
-    openQuestions: z.array(OpenQuestionSchema).max(8),
+    openQuestions: z.array(OpenQuestionSchema).max(24),
     failures: z.array(DossierFailureSchema).max(12),
     cached: z
       .object({ macro: z.boolean().optional(), industry: z.boolean().optional(), company: z.boolean().optional() })
