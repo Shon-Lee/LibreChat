@@ -16,7 +16,7 @@ const SAMPLE_STORY =
 
 /** The link and host a typed site will be read from, or null for a story or a built-in sample site. */
 function websiteOf(text: string): { url: string; host: string } | null {
-  const { url } = aop.splitIntakeInput(aop.stripPersonalInfo(text).cleaned);
+  const { url } = aop.splitIntakeInput(text);
   const host = url ? aop.extractUrlHostname(url) : null;
   return url && host && !aop.DEMO_WEBSITE_PROFILES[host] ? { url, host } : null;
 }

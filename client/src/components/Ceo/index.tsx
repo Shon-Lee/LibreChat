@@ -198,6 +198,7 @@ function SettingsDialog({
   onSelectCompany,
   onOpenNewCompany,
   onOpenEngine,
+  onSaved,
   onClose,
 }: {
   company: CeoCompany;
@@ -205,6 +206,7 @@ function SettingsDialog({
   onSelectCompany: (companyId: string) => void;
   onOpenNewCompany: () => void;
   onOpenEngine: () => void;
+  onSaved: (updated: CeoCompany) => void;
   onClose: () => void;
 }) {
   const localize = useLocalize();
@@ -287,7 +289,14 @@ function SettingsDialog({
           busy={patch.isLoading}
           error={patch.isError}
           onCancel={close}
-          onSubmit={(input) => patch.mutate(input, { onSuccess: close })}
+          onSubmit={(input) =>
+            patch.mutate(input, {
+              onSuccess: (updated) => {
+                onSaved(updated);
+                close();
+              },
+            })
+          }
         />
         <p className="cos-muted cos-small cos-settings-note">{localize('com_cos_settings_note')}</p>
         <VoiceSetting />
@@ -617,17 +626,21 @@ function Shell({
 
   const ensureHostCompany = useCallback(
     async (input: CeoCompanyInput): Promise<CeoCompany | null> => {
-      const created = await createCompany.mutateAsync(input);
-      queryClient.setQueryData<{ items: CeoCompany[] }>([QueryKeys.ceoCompanies], (prev) => {
-        const cur = prev?.items ?? [];
-        return {
-          items: cur.some((c) => c.id === created.id)
-            ? cur.map((c) => (c.id === created.id ? created : c))
-            : [...cur, created],
-        };
-      });
-      onCompanyUpserted(created, true);
-      return created;
+      try {
+        const created = await createCompany.mutateAsync(input);
+        queryClient.setQueryData<{ items: CeoCompany[] }>([QueryKeys.ceoCompanies], (prev) => {
+          const cur = prev?.items ?? [];
+          return {
+            items: cur.some((c) => c.id === created.id)
+              ? cur.map((c) => (c.id === created.id ? created : c))
+              : [...cur, created],
+          };
+        });
+        onCompanyUpserted(created, true);
+        return created;
+      } catch {
+        return null;
+      }
     },
     [createCompany, onCompanyUpserted, queryClient],
   );
@@ -934,6 +947,7 @@ function Shell({
                   onSelectCompany={onSelectCompany}
                   onOpenNewCompany={() => setNewCompanyOpen(true)}
                   onOpenEngine={() => setEngineOpen(true)}
+                  onSaved={(updated) => onCompanyUpserted(updated, false)}
                   onClose={() => setSettings(false)}
                 />
               ))}
@@ -988,7 +1002,14 @@ export default function CeoApp() {
     const remote = companies.data?.items ?? [];
     const byId = new Map<string, CeoCompany>();
     for (const item of remote) {
-      byId.set(item.id, localCompanies[item.id] ?? item);
+      const local = localCompanies[item.id];
+      if (!local) {
+        byId.set(item.id, item);
+        continue;
+      }
+      const remoteMs = Date.parse(item.updatedAt) || 0;
+      const localMs = Date.parse(local.updatedAt) || 0;
+      byId.set(item.id, remoteMs >= localMs ? item : local);
     }
     for (const item of Object.values(localCompanies)) {
       if (!byId.has(item.id)) {
