@@ -4,7 +4,9 @@ import {
   chatTarget,
   mergeFacts,
   chatHistory,
+  pageTitle,
   sourceCount,
+  uniqueCitations,
   askAnswerText,
   readChatEvent,
 } from '../aop/chat';
@@ -127,5 +129,28 @@ describe('what the chat reads', () => {
         ],
       }),
     ).toBe(3);
+  });
+
+  it('keeps one chip per place a citation leads to', () => {
+    const pdf = 'https://example.vn/bctc.pdf#page=4';
+    const chips = uniqueCitations([
+      { kind: 'web', title: 'Catalogue HDPE', url: 'https://tienphongnam.vn/catalogue/' },
+      { kind: 'web', title: 'tienphongnam.vn', url: 'https://tienphongnam.vn/catalogue/' },
+      { kind: 'dossier', elementId: 'E7', title: 'Báo cáo quý III', url: pdf },
+      { kind: 'dossier', elementId: 'E1', title: 'Báo cáo quý III', url: pdf },
+      { kind: 'dossier', elementId: 'C6', title: 'Tài sản cuối quý', url: `${pdf}5` },
+      { kind: 'dossier', elementId: 'C6', title: 'Nợ vay', url: `${pdf}6` },
+    ]);
+    expect(chips.map((c) => c.elementId ?? c.title)).toEqual(['Catalogue HDPE', 'E7', 'E1', 'C6']);
+  });
+
+  it('names a web chip by its page, not only by its host', () => {
+    const at = (title: string, url: string) => pageTitle({ title, url });
+    expect(at('Bảng giá ống HDPE', 'https://tienphongnam.vn/bang-gia')).toBe('Bảng giá ống HDPE');
+    expect(at('tienphongnam.vn', 'https://tienphongnam.vn/catalogue/catalogue-hdpe/')).toBe(
+      'catalogue hdpe',
+    );
+    expect(at('www.tienphongnam.vn', 'https://www.tienphongnam.vn/')).toBe('Trang chủ');
+    expect(at('', 'https://a.vn/tin-tuc/gia-pvc-thang-12.html')).toBe('gia pvc thang 12');
   });
 });

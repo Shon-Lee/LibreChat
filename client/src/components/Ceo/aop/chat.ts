@@ -15,6 +15,13 @@ import { aiUrl } from './ai';
 /** Shown for `CEO_CHAT_FAILED`, any other code, and a stream that ends without an answer. */
 export const CHAT_FAILED_TEXT = 'Quân sư chưa trả lời được lần này, anh/chị hỏi lại sau.';
 
+/**
+ * A what-if when the adviser cannot be reached: the rules have no numbers of their own for it, and an
+ * assumption changed outright still recomputes the plan.
+ */
+export const CHAT_OFFLINE_TEXT =
+  'Câu hỏi này cần quân sư trả lời mà lúc này chưa kết nối được. Anh/chị hỏi lại sau, hoặc đổi thẳng giả định (vd: tăng giá 5%) để xem bảng tính lại.';
+
 /** The server reads pages and checks every sentence; past this the question is given up. */
 export const CHAT_TIMEOUT_MS = 180_000;
 
@@ -307,11 +314,62 @@ export async function streamChat(
   });
 }
 
+/** "tienphongnam.vn" from a page address; the address itself when it does not parse. */
+export function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return url;
+  }
+}
+
+/**
+ * The name a web chip shows first: the page's title, or, when the server only had the host, the
+ * readable end of the address ("catalogue hdpe"), or "Trang chủ" for the site's front page.
+ */
+export function pageTitle(cite: Pick<aop.AiChatCitation, 'title' | 'url'>): string {
+  const title = cite.title.trim();
+  const url = cite.url ?? '';
+  const host = hostOf(url);
+  if (title && title.toLowerCase().replace(/^www\./, '') !== host.toLowerCase()) {
+    return title;
+  }
+  let last = '';
+  try {
+    last = new URL(url).pathname.split('/').filter(Boolean).pop() ?? '';
+    last = decodeURIComponent(last);
+  } catch {
+    return title || host;
+  }
+  const words = last
+    .replace(/\.[a-z0-9]{2,5}$/i, '')
+    .replace(/[-_+]+/g, ' ')
+    .trim();
+  return words || 'Trang chủ';
+}
+
+/** Where a chip leads: a page by its address, a dossier source by its element. */
+export const citationKey = (c: aop.AiChatCitation): string =>
+  c.kind === 'web' && c.url ? c.url : (c.elementId ?? c.url ?? c.title);
+
+/** One chip per place: citations that lead to the same page or element keep the first title. */
+export function uniqueCitations(citations: readonly aop.AiChatCitation[]): aop.AiChatCitation[] {
+  const seen = new Set<string>();
+  return citations.filter((c) => {
+    const key = citationKey(c);
+    if (seen.has(key)) {
+      return false;
+    }
+    seen.add(key);
+    return true;
+  });
+}
+
 /** Distinct sources the answer looked at: what it cites and the pages it read. */
 export function sourceCount(extra: Pick<ChatExtra, 'steps' | 'citations'>): number {
   const keys = new Set<string>();
   for (const c of extra.citations) {
-    keys.add(c.url ?? c.elementId ?? c.title);
+    keys.add(citationKey(c));
   }
   for (const s of extra.steps) {
     if (s.source) {

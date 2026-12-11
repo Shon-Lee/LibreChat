@@ -3,8 +3,8 @@ import { useSetAtom } from 'jotai';
 import { aop } from 'librechat-data-provider';
 import { ExternalLink, FileText } from 'lucide-react';
 import type { ChatExtra, ChatPhase } from '../aop/chat';
+import { hostOf, pageTitle, citationKey, sourceCount, uniqueCitations } from '../aop/chat';
 import { ELEMENT_NAMES, ELEMENT_PLACES } from '../research/elements';
-import { sourceCount } from '../aop/chat';
 import { THINKING_TEXT } from '../aop/ai';
 import { studioPaneAtom } from './layout';
 import { AdvisorLabel } from './parts';
@@ -17,15 +17,6 @@ const PHASE_LABEL: Record<ChatPhase, string> = {
   read: 'Đọc',
   check: 'Kiểm',
 };
-
-/** "tienphongnam.vn" from a page address; the address itself when it does not parse. */
-function hostOf(url: string): string {
-  try {
-    return new URL(url).hostname.replace(/^www\./, '');
-  } catch {
-    return url;
-  }
-}
 
 function StepList({ steps, id }: { steps: readonly aop.AiChatStep[]; id?: string }) {
   return (
@@ -123,6 +114,7 @@ function Citation({ cite, open }: { cite: aop.AiChatCitation; open: (id: aop.Ele
   if (cite.kind === 'web' && cite.url) {
     const host = hostOf(cite.url);
     const when = cite.publishedAt ? ` · ${cite.publishedAt}` : '';
+    const title = pageTitle(cite);
     return (
       <a
         className="ci-chat-cite"
@@ -130,11 +122,12 @@ function Citation({ cite, open }: { cite: aop.AiChatCitation; open: (id: aop.Ele
         href={cite.url}
         target="_blank"
         rel="noopener noreferrer"
-        title={cite.title}
-        aria-label={`${cite.title}, ${host}${when}, mở trong thẻ mới`}
+        title={`${title}, ${host}${when}`}
+        aria-label={`${title}, ${host}${when}, mở trong thẻ mới`}
       >
         <ExternalLink size={12} aria-hidden="true" />
-        <span>
+        <span className="ci-chat-cite-title">{title}</span>
+        <span className="ci-chat-cite-meta">
           {host}
           {when}
         </span>
@@ -230,6 +223,7 @@ export function ChatExtras({ extra }: { extra?: ChatExtra }) {
     return null;
   }
   const sources = sourceCount(extra);
+  const cites = uniqueCitations(extra.citations);
   return (
     <div className="ci-chat-extra" data-route={extra.route}>
       {extra.computed.length > 0 && (
@@ -241,14 +235,10 @@ export function ChatExtras({ extra }: { extra?: ChatExtra }) {
           ))}
         </ul>
       )}
-      {extra.citations.length > 0 && (
+      {cites.length > 0 && (
         <div className="ci-chat-cites" role="group" aria-label="Nguồn">
-          {extra.citations.map((cite, i) => (
-            <Citation
-              key={`${cite.url ?? cite.elementId ?? cite.title}:${i}`}
-              cite={cite}
-              open={openElement}
-            />
+          {cites.map((cite) => (
+            <Citation key={citationKey(cite)} cite={cite} open={openElement} />
           ))}
         </div>
       )}

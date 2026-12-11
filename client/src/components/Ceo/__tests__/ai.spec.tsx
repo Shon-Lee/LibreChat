@@ -19,7 +19,7 @@ import {
   readingStepIndex,
   buildAdviseContext,
 } from '../aop/ai';
-import { CHAT_FAILED_TEXT, chatLiveAtom, chatMemoryAtom } from '../aop/chat';
+import { CHAT_FAILED_TEXT, CHAT_OFFLINE_TEXT, chatLiveAtom, chatMemoryAtom } from '../aop/chat';
 import { ownerFieldsAfterLine } from '../aop/evidence';
 import { CeoChatIntakeStudio } from '../intake';
 import { AopGraphProvider } from '../aop';
@@ -814,6 +814,12 @@ describe('the client with the model behind it', () => {
                 url: 'https://www.tienphongnam.vn/bang-gia',
                 publishedAt: '03/2026',
               },
+              {
+                kind: 'web',
+                title: 'Bảng giá ống HDPE',
+                url: 'https://www.tienphongnam.vn/bang-gia',
+                publishedAt: '03/2026',
+              },
             ],
           }),
         ),
@@ -826,7 +832,8 @@ describe('the client with the model behind it', () => {
     expect(link).toHaveAttribute('href', 'https://www.tienphongnam.vn/bang-gia');
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
-    expect(link).toHaveTextContent('tienphongnam.vn · 03/2026');
+    expect(link).toHaveTextContent(/^Bảng giá ống HDPEtienphongnam\.vn · 03\/2026$/);
+    expect(screen.getAllByRole('link', { name: /tienphongnam\.vn/ })).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: 'Đã xem 2 nguồn' }));
     expect(screen.getByText('Đang đọc: Catalogue HDPE (tienphongnam.vn, 2 trang)')).toBeVisible();
   });
@@ -895,5 +902,59 @@ describe('the client with the model behind it', () => {
     code = 'CEO_SOMETHING_NEW';
     typeInStudio('Có nên thuê thêm một kế toán không?');
     await waitFor(() => expect(screen.getAllByText(CHAT_FAILED_TEXT)).toHaveLength(2));
+  });
+
+  const MINH_HUNG = 'Cơ khí Minh Hùng ở Hải Phòng, gia công chi tiết máy. Xưởng khoảng 30 người.';
+
+  it('a what-if goes to the adviser whole, and none of its numbers change the plan', async () => {
+    const WHAT_IF = 'Nếu tôi mở thêm 10 xưởng, mỗi xưởng khoảng 15 tỷ, thì tiền có đủ không?';
+    const sent: Array<Record<string, unknown>> = [];
+    mockServer({
+      '/aop/advise': (_url, body) => {
+        sent.push(body);
+        return sse(chatDone('Chưa đủ: 10 xưởng cần khoảng 150 tỷ, gấp nhiều lần tiền đang có.'));
+      },
+    });
+    renderApp();
+    sendFrontDoor(MINH_HUNG);
+    await screen.findByLabelText(STUDIO_INPUT);
+
+    typeInStudio(WHAT_IF);
+    expect(await screen.findByText(/Chưa đủ: 10 xưởng cần khoảng 150 tỷ/)).toBeInTheDocument();
+    expect(sent).toHaveLength(1);
+    expect(sent[0].question).toBe(WHAT_IF);
+    expect(sent[0].facts).toBeUndefined();
+    expect(screen.queryByText(/10 xưởng;|; 10 xưởng|Đã đổi|Đã ghi/)).toBeNull();
+  });
+
+  it('a what-if with no adviser to reach says so and changes nothing', async () => {
+    mockServer({});
+    renderApp();
+    sendFrontDoor(MINH_HUNG);
+    await screen.findByLabelText(STUDIO_INPUT);
+    typeInStudio('Nếu tăng giá bán 5% thì doanh thu năm nay được bao nhiêu?');
+    expect(await screen.findByText(CHAT_OFFLINE_TEXT)).toBeInTheDocument();
+    expect(screen.queryByText(/chênh giá bán sang \+5/)).toBeNull();
+  });
+
+  it('keeps what the owner asserts as a correction and sends what they ask with that fact', async () => {
+    const sent: Array<Record<string, unknown>> = [];
+    mockServer({
+      '/aop/advise': (_url, body) => {
+        sent.push(body);
+        return sse(chatDone('Mở thêm 1 xưởng thì cần thêm người và vốn lưu động.'));
+      },
+    });
+    renderApp();
+    sendFrontDoor(MINH_HUNG);
+    await screen.findByLabelText(STUDIO_INPUT);
+
+    typeInStudio('Xưởng có 2 cơ sở, nếu mở thêm 1 cơ sở nữa thì sao?');
+    expect(await screen.findByText(/Mở thêm 1 xưởng thì cần thêm người/)).toBeInTheDocument();
+    expect(screen.getAllByText(/2 cơ sở/).length).toBeGreaterThan(1);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].question).toBe('nếu mở thêm 1 cơ sở nữa thì sao?');
+    expect(sent[0].facts).toEqual(['Xưởng có 2 cơ sở']);
+    expect(aop.AiChatRequestSchema.safeParse(sent[0]).success).toBe(true);
   });
 });

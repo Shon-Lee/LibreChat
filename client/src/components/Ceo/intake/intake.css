@@ -2303,6 +2303,18 @@
   white-space: nowrap;
 }
 
+/* The page's name keeps its width; the host and date give way first. */
+.cos .ci-chat-cite > .ci-chat-cite-title {
+  flex: none;
+  max-width: 60%;
+  color: var(--ci-ink);
+}
+
+.cos .ci-chat-cite > .ci-chat-cite-meta {
+  min-width: 0;
+  color: var(--ci-muted);
+}
+
 .cos :is(a, button).ci-chat-cite {
   cursor: pointer;
 }

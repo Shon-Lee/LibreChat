@@ -3334,6 +3334,10 @@ function askAgain(
   };
 }
 
+/** Hỏi khách trả tiền trong bao nhiêu ngày thì vẫn đủ tiền: luật tự dò ngược, không cần quân sư. */
+export const GOAL_SEEK_DAYS =
+  /(bao nhiêu ngày|mấy ngày|trả tiền trong bao nhiêu|thu tiền trong bao nhiêu|tối đa mấy ngày)/i;
+
 export function interpretStudioChatMessage(
   input: StudioTurnMutationInput,
   userText: string,
@@ -3344,11 +3348,7 @@ export function interpretStudioChatMessage(
   const lower = userText.toLowerCase();
 
   // 1. Always answer Goal-Seek questions FIRST (even if active artifact is still in 'questioning'!)
-  if (
-    /(bao nhiêu ngày|mấy ngày|trả tiền trong bao nhiêu|thu tiền trong bao nhiêu|tối đa mấy ngày)/i.test(
-      lower,
-    )
-  ) {
+  if (GOAL_SEEK_DAYS.test(lower)) {
     let openedPrefix = '';
     let nextArtifacts = input.artifacts;
     let nextShowGoalSeek = input.showGoalSeekCard;

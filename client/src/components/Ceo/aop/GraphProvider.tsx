@@ -20,21 +20,8 @@ import type {
 } from './companyBridge';
 import type { AiMerge, AiState, WebsiteRead } from './ai';
 import {
-  UNDERSTAND_TIMEOUT_MS,
-  WEBSITE_READ_TIMEOUT_MS,
-  aiUrl,
-  postAi,
-  undoAiMerge,
-  canReachServer,
-  mergeAiUpdates,
-  readWebsiteMeta,
-  reconcileRulesTurn,
-  fetchWithDeadline,
-  aiUnderstoodLine,
-  readUnderstanding,
-} from './ai';
-import {
   CHAT_FAILED_TEXT,
+  CHAT_OFFLINE_TEXT,
   CHAT_TIMEOUT_MS,
   chatTarget,
   streamChat,
@@ -48,6 +35,20 @@ import {
   clearChatMemory,
   markAskAnswered,
 } from './chat';
+import {
+  UNDERSTAND_TIMEOUT_MS,
+  WEBSITE_READ_TIMEOUT_MS,
+  aiUrl,
+  postAi,
+  undoAiMerge,
+  canReachServer,
+  mergeAiUpdates,
+  readWebsiteMeta,
+  reconcileRulesTurn,
+  fetchWithDeadline,
+  aiUnderstoodLine,
+  readUnderstanding,
+} from './ai';
 import {
   OWNER_SOURCE,
   ESTIMATE_CHIP_TEXT,
@@ -2404,9 +2405,13 @@ export function AopGraphProvider({
         replaceIdx?: number;
         replaceAlways?: boolean;
       }) => chatInBackground({ question: trimmed, artifactId, history, ...input });
+      // What the owner asserts corrects the profile; what they ask, and every number in it, goes to
+      // the adviser ("Nếu tôi mở thêm 10 cửa hàng..." is not a company with 10 stores).
+      const said = aop.splitOwnerMessage(trimmed);
 
       const fix = aop.parseCorrection(aop.stripPersonalInfo(trimmed).cleaned, pre);
       if (fix.changes.length > 0) {
+        const asksToo = said.question !== '';
         const fixedCompany = aop.buildCompanyFromIntakeFacts(
           fix.profile,
           fix.facts,
@@ -2426,13 +2431,29 @@ export function AopGraphProvider({
             ownerProfileFields: ruledOwners,
             stage: 'studio',
             isUserSaved: true,
-            studioTurns: turnsWith(fix.reply),
+            studioTurns:
+              asksToo && !aiOn
+                ? [
+                    ...turnsWith(fix.reply),
+                    { role: 'advisor', artifactId, text: CHAT_OFFLINE_TEXT },
+                  ]
+                : turnsWith(fix.reply),
           },
           scenarioId,
           true,
         );
+        if (asksToo && aiOn) {
+          // The adviser answers the question on the corrected facts, the asserted one among them.
+          addChatFacts(hostCompany.id, [aop.stripPersonalInfo(said.assertion).cleaned]);
+          chatInBackground({
+            question: said.question,
+            artifactId,
+            history,
+            fallbackText: CHAT_OFFLINE_TEXT,
+          });
+        }
         understandInBackground(
-          trimmed,
+          asksToo ? said.assertion : trimmed,
           { ...pre, ownerProfileFields: owners },
           artifactId,
           openQuestion,
@@ -2445,7 +2466,14 @@ export function AopGraphProvider({
         return;
       }
       const asked = aop.answerQuestion(trimmed, company, evaluated, baseIntake.facts);
-      if (asked?.understood) {
+      // A what-if always goes to the adviser, past any rule answer that would ignore its "nếu"; a
+      // question the rules did not understand too. Asking for the days customers may take stays with
+      // the rules, which solve it backwards.
+      const toAdviser =
+        said.question !== '' &&
+        !aop.GOAL_SEEK_DAYS.test(trimmed) &&
+        (said.whatIf || (asked != null && !asked.understood));
+      if (asked?.understood && !toAdviser) {
         const turns = turnsWith(asked.text);
         persistAll(
           company,
@@ -2458,8 +2486,9 @@ export function AopGraphProvider({
         }
         return;
       }
-      // A typed question with no figure in it is never an answer to the open build question.
-      if (asked && !asked.understood && /\?\s*$/.test(trimmed) && !/\d/.test(trimmed)) {
+      // A question is never an answer to the open build question, and its numbers change nothing.
+      if (toAdviser) {
+        const fallbackText = asked && !said.whatIf ? asked.text : CHAT_OFFLINE_TEXT;
         persistAll(
           company,
           batches,
@@ -2467,12 +2496,12 @@ export function AopGraphProvider({
             ...baseIntake,
             stage: 'studio',
             isUserSaved: true,
-            studioTurns: aiOn ? [...baseIntake.studioTurns, userTurn] : turnsWith(asked.text),
+            studioTurns: aiOn ? [...baseIntake.studioTurns, userTurn] : turnsWith(fallbackText),
           },
           scenarioId,
         );
         if (aiOn) {
-          chat({ fallbackText: asked.text });
+          chat({ fallbackText });
         }
         return;
       }
@@ -2543,7 +2572,16 @@ export function AopGraphProvider({
           : undefined,
       );
     },
-    [company, scenarioId, batches, intakeV2, persistAll, chatInBackground, understandInBackground],
+    [
+      company,
+      scenarioId,
+      batches,
+      intakeV2,
+      persistAll,
+      chatInBackground,
+      understandInBackground,
+      hostCompany.id,
+    ],
   );
 
   const confirmActiveStudioArtifact = useCallback(() => {

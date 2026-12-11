@@ -436,10 +436,78 @@ function joinList(items: string[]): string {
   return `${items.slice(0, -1).join(', ')} và ${items[items.length - 1]}`;
 }
 
+/** Điều chưa xảy ra mà chủ muốn biết hệ quả: "nếu", "giả sử", "mở thêm", "thêm ... thì". */
+const WHAT_IF = new RegExp(
+  String.raw`(?<![\p{L}])(?:nếu|giả sử|giả như|giả dụ|lỡ như|trường hợp|(?<!(?:đã|vừa|mới)\s)mở thêm)(?![\p{L}])|(?<![\p{L}])thêm(?![\p{L}])[^.?!;\n]*(?<![\p{L}])thì(?![\p{L}])`,
+  'iu',
+);
+/** Một câu hỏi: dấu hỏi cuối câu, hay các cách hỏi quen của chủ công ty. */
+const ASKS = new RegExp(
+  String.raw`\?\s*$|(?<![\p{L}])(?:có đủ không|đủ không|có nên|nên không|bao nhiêu|được không|thì sao|thế nào|ra sao|có kịp|nổi không|bao lâu|khi nào)(?![\p{L}])|(?<![\p{L}])có(?![\p{L}])[^.?!;\n]*(?<![\p{L}])(?:không|chưa)\s*[.!]*\s*$`,
+  'iu',
+);
+/** Mở đầu một lời khẳng định điều đang đúng hôm nay, đứng trước câu hỏi trong cùng một câu. */
+const ASSERTS = new RegExp(
+  String.raw`^\s*(?:thực ra|thật ra|đúng là|đúng ra|sửa(?: lại)?|đính chính|nói lại|chính xác(?: là)?|(?:công ty|xưởng|bên)\s*(?:tôi|em|mình|ta)?\s*(?:đang |hiện )?có|hiện(?: tại| nay| giờ)?\s*(?:đang )?có|năm (?:ngoái|rồi|trước|qua)\s*(?:đã )?(?:bán|đạt|lãi|lỗ)|doanh thu năm (?:ngoái|rồi|trước|qua))(?![\p{L}])|(?<![\p{L}])đổi thành(?![\p{L}])`,
+  'iu',
+);
+const THEN = /(?<![\p{L}])thì(?![\p{L}])/iu;
+
+export interface OwnerMessage {
+  /** Điều chủ khẳng định đang đúng hôm nay: đọc như lời đính chính hồ sơ. */
+  assertion: string;
+  /** Điều chủ hỏi: gửi quân sư; con số trong phần này là của câu hỏi, không phải dữ kiện mới. */
+  question: string;
+  /** Câu hỏi giả định ("nếu", "giả sử", "mở thêm", "... thì ..."): luật không có số để tự trả lời. */
+  whatIf: boolean;
+}
+
+/**
+ * Tách một câu gõ tay thành phần khẳng định và phần hỏi. Một câu không hỏi gì là lời khẳng định, kể cả
+ * câu ra lệnh đổi giả định ("thu tiền 45 ngày", "tăng giá 5%"). Một câu có hỏi hay có giả định là câu
+ * hỏi, trừ các vế đứng trước có từ khẳng định rõ ("Công ty có 5 cửa hàng, nếu mở thêm 3 thì sao?"): vế
+ * đó vẫn là lời đính chính.
+ */
+export function splitOwnerMessage(rawText: string): OwnerMessage {
+  const text = String(rawText ?? '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const assertion: string[] = [];
+  const question: string[] = [];
+  for (const sentence of text.split(/(?<=[?!;])\s*|(?<=\.)\s+/u)) {
+    const s = sentence.trim();
+    if (!s) {
+      continue;
+    }
+    if (!ASKS.test(s) && !WHAT_IF.test(s)) {
+      assertion.push(s);
+      continue;
+    }
+    const clauses = s.split(/\s*,\s*/u);
+    const at = clauses.findIndex(
+      (c, i) => WHAT_IF.test(c) || ASKS.test(i === clauses.length - 1 ? c : c.replace(/\?/gu, '')),
+    );
+    if (at > 0 && ASSERTS.test(clauses[0])) {
+      assertion.push(clauses.slice(0, at).join(', '));
+      question.push(clauses.slice(at).join(', '));
+    } else {
+      question.push(s);
+    }
+  }
+  const asked = question.join(' ');
+  return {
+    assertion: assertion.join(' '),
+    question: asked,
+    whatIf: asked !== '' && (WHAT_IF.test(asked) || THEN.test(asked)),
+  };
+}
+
 /**
  * Đọc một câu gõ tay như lời đính chính hồ sơ: số người, doanh thu, ngành, kênh bán, nhóm khách, vùng,
  * tên công ty, tiền mặt, công nợ (hoặc tồn kho), chi phí cố định mỗi tháng. Trả về hồ sơ đã sửa và một câu
- * nói rõ đã đổi gì. Mục nào anh/chị đã nói thì có giá trị trong hồ sơ nên không bị hỏi lại.
+ * nói rõ đã đổi gì. Mục nào anh/chị đã nói thì có giá trị trong hồ sơ nên không bị hỏi lại. Ngoài bước tóm
+ * tắt ban đầu, chỉ phần khẳng định của câu được đọc (`splitOwnerMessage`): "nếu mở thêm 10 cửa hàng" không
+ * phải là công ty có 10 cửa hàng.
  */
 export function parseCorrection(
   rawText: string,
@@ -447,7 +515,9 @@ export function parseCorrection(
   options: CorrectionOptions = {},
 ): CorrectionResult {
   const whole = options.whole === true;
-  const text = spokenToDigits(String(rawText ?? '')).replace(/\s+/g, ' ').trim();
+  // Số trong câu hỏi hay câu giả định là của câu hỏi: chỉ phần khẳng định sửa hồ sơ.
+  const said = whole ? String(rawText ?? '') : splitOwnerMessage(String(rawText ?? '')).assertion;
+  const text = spokenToDigits(said).replace(/\s+/g, ' ').trim();
   const profile: IntakeCompanyProfile = { ...current.profile };
   const facts: Record<FactKey, FactEntry> = { ...current.facts };
   const changes: CorrectionChange[] = [];
