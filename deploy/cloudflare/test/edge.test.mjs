@@ -16,6 +16,15 @@ const call = async (method, path, body) => {
   return { res, data };
 };
 
+// The provider account can be out of balance (403 INSUFFICIENT_BALANCE). The advise route then answers with code CEO_AI_QUOTA,
+// and assertions that need a real model answer are replaced by the paused contract instead of being dropped.
+let pausedProbe;
+const aiPaused = () =>
+  (pausedProbe ??= call('POST', `/api/ceo/companies/${companyId}/aop/advise`, {
+    question: 'Vì sao tiền mặt thấp?',
+    context: { numbers: [{ label: 'Tiền mặt', text: '0,3 tỷ' }], trace: [], sources: [] },
+  }).then(({ data }) => data?.code === 'CEO_AI_QUOTA'));
+
 test('health', async () => {
   const res = await fetch(`${BASE}/health`);
   assert.equal(res.status, 200);
@@ -147,6 +156,9 @@ test('file upload + hybrid retrieval', async () => {
   assert.equal(up.status, 201, await up.text());
   const { res, data } = await call('POST', `/api/ceo/companies/${companyId}/threads/${threadId}/messages`, { text: 'Công ty Hoàng Long còn nợ bao nhiêu?' });
   assert.equal(res.status, 200);
+  const reply = (data.thread?.messages ?? data.messages ?? []).at(-1);
+  assert.ok(reply?.text, 'the advisor always answers');
+  if (await aiPaused()) return; // Retrieval is read back by the model; a paused service still answers 200 with a plain reply.
   assert.ok(JSON.stringify(data).includes('420'), 'retrieved file number should surface in the answer');
 });
 
@@ -337,6 +349,128 @@ test('aop/advise answers from the given numbers only', { ...SLOW, skip: process.
   assert.equal(res.status, 200, JSON.stringify(data).slice(0, 300));
   assert.ok(data.answer && data.answer.length > 20);
   assert.ok(['ai', 'template'].includes(data.source));
+  if (data.code === 'CEO_AI_QUOTA') {
+    // Paused: the answer is built from the saved plan by rules and says so plainly.
+    assert.equal(data.source, 'template');
+    assert.match(data.answer, /Dịch vụ AI đang tạm dừng/);
+    return;
+  }
   const digits = (data.answer.match(/\d+(?:[.,]\d+)?/g) ?? []).map((d) => d.replace(',', '.'));
   for (const d of digits) assert.ok(['0.3', '9', '2.4'].includes(d), `number ${d} is not in the context`);
+});
+
+// Free chat (AI-CONTRACT 3b): the same advise route with `stream: true` answers as an SSE stream.
+const QUOTA_CODE = 'CEO_AI_QUOTA';
+async function readEvents(res, { maxMs = 120_000 } = {}) {
+  const events = [];
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  const stop = setTimeout(() => reader.cancel().catch(() => undefined), maxMs);
+  let buffer = '';
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let cut;
+      while ((cut = buffer.indexOf('\n\n')) >= 0) {
+        const block = buffer.slice(0, cut);
+        buffer = buffer.slice(cut + 2);
+        const data = /^data: (.*)$/m.exec(block);
+        if (data) events.push(JSON.parse(data[1]));
+      }
+    }
+  } catch {
+    // A cancelled read ends the loop; what arrived is still checked.
+  } finally {
+    clearTimeout(stop);
+  }
+  return events;
+}
+const advise = (body) =>
+  fetch(`${BASE}/api/ceo/companies/${companyId}/aop/advise`, { method: 'POST', headers: auth(), body: JSON.stringify(body) });
+
+test('chat stream: SSE with step events then exactly one done, nothing else leaks', SLOW, async () => {
+  const res = await advise({ question: 'Đối thủ của tôi đang làm gì tháng này?', stream: true });
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('content-type') || '', /text\/event-stream/);
+  assert.match(res.headers.get('cache-control') || '', /no-cache/);
+  const events = await readEvents(res, { maxMs: 240_000 });
+  assert.ok(events.length >= 2, 'at least one step and the end');
+  assert.equal(events[0].type, 'step');
+  assert.ok(events[0].label && events[0].label.length > 3);
+  const ends = events.filter((e) => e.type === 'done' || e.type === 'error');
+  assert.equal(ends.length, 1, 'exactly one terminal event');
+  assert.equal(events[events.length - 1], ends[0], 'the terminal event is last');
+  const end = ends[0];
+  if (end.type === 'error') {
+    assert.deepEqual(Object.keys(end).sort(), ['code', 'type'], 'an error carries only a stable code');
+    assert.match(end.code, /^CEO_[A-Z_]+$/);
+    return;
+  }
+  assert.ok(['ai', 'template'].includes(end.source));
+  assert.ok(['dossier', 'web', 'owner'].includes(end.route));
+  assert.ok(end.answer && end.answer.length > 10);
+  for (const key of ['citations', 'asks', 'computed', 'ownerFacts', 'checks']) assert.ok(Array.isArray(end[key]), key);
+  assert.doesNotMatch(JSON.stringify(events), /sk-|Bearer |stack|INSUFFICIENT_BALANCE|api[_-]?key/i);
+});
+
+test('chat stream: a malformed request is 400 CEO_INVALID, an anonymous one is 401', async () => {
+  for (const body of [{ stream: true }, { stream: true, question: '' }, { stream: true, question: 'x'.repeat(1001) }, { stream: true, question: 'ok', history: 'no' }]) {
+    const res = await advise(body);
+    assert.equal(res.status, 400, JSON.stringify(body).slice(0, 60));
+    assert.equal((await res.json()).code, 'CEO_INVALID');
+  }
+  const anon = await fetch(`${BASE}/api/ceo/companies/${companyId}/aop/advise`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ question: 'x', stream: true }) });
+  assert.equal(anon.status, 401);
+});
+
+test('chat stream: personal data is filtered before the model and never echoed in a step', SLOW, async () => {
+  const res = await advise({ question: 'Gọi anh Nguyễn Văn An số 0912345678 email an@example.com giúp tôi tính tiền mặt dùng được', stream: true });
+  const events = await readEvents(res, { maxMs: 240_000 });
+  const text = JSON.stringify(events.filter((e) => e.type === 'step'));
+  assert.doesNotMatch(text, /0912345678|an@example\.com/);
+});
+
+// When the AI account is out of balance (403 INSUFFICIENT_BALANCE), every AI path must say so plainly with a stable code, never break.
+test('quota: the chat answers with the plain paused message and CEO_AI_QUOTA, or with a model answer when the account is live', SLOW, async () => {
+  const events = await readEvents(await advise({ question: 'Giá bán của đối thủ gần nhất là bao nhiêu?', stream: true }), { maxMs: 240_000 });
+  const done = events.find((e) => e.type === 'done');
+  assert.ok(done, `a done event, got ${events.map((e) => e.type).join(',')}`);
+  if (done.code === QUOTA_CODE) {
+    assert.equal(done.source, 'template');
+    assert.match(done.answer, /Dịch vụ AI đang tạm dừng/);
+    assert.ok(done.checks.includes(QUOTA_CODE));
+    assert.doesNotMatch(done.answer, /403|INSUFFICIENT|balance|http/i);
+  } else {
+    assert.equal(done.code, undefined);
+    assert.ok(['ai', 'template'].includes(done.source));
+  }
+});
+
+test('quota: a research run ends with a stable code, a plain reason and a full 87-row dossier', { ...SLOW, skip: process.env.EDGE_SKIP_AI === '1' }, async () => {
+  const res = await fetch(`${BASE}/api/ceo/companies/${companyId}/aop/research`, { method: 'POST', headers: auth(), body: JSON.stringify({ url: 'https://www.pnj.com.vn' }) });
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('content-type') || '', /text\/event-stream/);
+  const events = await readEvents(res, { maxMs: 150_000 });
+  const job = events.find((e) => e.type === 'job');
+  assert.ok(job?.jobId, 'the first event names the job');
+  assert.ok(events.some((e) => e.type === 'step'));
+  const end = events.find((e) => e.type === 'done' || e.type === 'error');
+  if (!end) return; // A live account is still researching after the wait; the stream itself worked.
+  const snap = await call('GET', `/api/ceo/companies/${companyId}/aop/research/${job.jobId}`);
+  assert.equal(snap.res.status, 200);
+  if (snap.data.errorCode !== QUOTA_CODE) return;
+  assert.equal(snap.data.status, 'error');
+  assert.match(snap.data.errorMessage, /Dịch vụ AI đang tạm dừng/);
+  assert.ok(snap.data.failures.length > 0);
+  assert.ok(snap.data.failures.every((f) => f.code === QUOTA_CODE && /tạm dừng/.test(f.message)));
+  assert.equal(snap.data.dossier.items.length, 87, 'no row is dropped when the service is paused');
+  assert.doesNotMatch(JSON.stringify(snap.data), /403|INSUFFICIENT_BALANCE/);
+});
+
+test('quota: a what-if question outside the stream path still answers 200 from rules', SLOW, async () => {
+  const { res, data } = await call('POST', `/api/ceo/companies/${companyId}/aop/advise`, { question: 'Vì sao tiền mặt thấp?', context: { numbers: [{ label: 'Tiền mặt thấp nhất', text: '0,3 tỷ' }], trace: [], sources: [] } });
+  assert.equal(res.status, 200, JSON.stringify(data).slice(0, 200));
+  assert.ok(['ai', 'template'].includes(data.source));
 });
