@@ -1009,10 +1009,14 @@ describe('CEO OS Chat-First Intake v2 API layer (0-value preservation, SSRF & PI
       });
 
       const baseInput = ceoTestInput(
-        'Kiểm công nợ cho Nguyễn Văn Bình 0909888777 binh@pho.vn, doanh thu 84.000.000.000 đ tại Bà Rịa - Vũng Tàu',
+        'Kiểm công nợ cho Nguyễn Văn Bình 0909888777 binh@pho.vn, Sáu ký tại Việt Nam, doanh thu 84.000.000.000 đ tại Bà Rịa - Vũng Tàu',
       );
       const turn = await advisor.reply({
         ...baseInput,
+        directory: {
+          names: ['Trần Văn Sáu', 'Nguyễn Văn Nam'],
+          companyNames: [baseInput.company.name],
+        },
         history: [
           {
             id: 'm1',
@@ -1080,6 +1084,8 @@ describe('CEO OS Chat-First Intake v2 API layer (0-value preservation, SSRF & PI
       ]) {
         expect(outboundLlm).not.toContain(secret);
       }
+      expect(outboundLlm).not.toContain('Sáu ký');
+      expect(outboundLlm).toContain('Việt Nam');
       expect(outboundLlm).toContain('Tệp 1 (.pdf)');
       expect(outboundLlm).toContain('Tệp 2 (.pdf)');
       expect(outboundLlm).toContain('Tệp 3 (.pdf)');
