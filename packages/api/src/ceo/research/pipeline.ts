@@ -2,6 +2,7 @@ import { aop, foldVietnamese } from 'librechat-data-provider';
 import type { CompanyMeta, ResearchJob, ResearchStore, SiteSeed } from './store';
 import type { NormalizedSection, RejectRule, Rejection } from './normalize';
 import type { ResearchClient, ResearchProgress } from './client';
+import type { OwnReader, OwnSite } from './site';
 import type { ResearchTuning } from './tuning';
 import type { SelfIdentity } from './compete';
 import type { SectionKey } from './elements';
@@ -16,12 +17,12 @@ import { ADDENDUM_ELEMENTS, SECTION_SLICES } from './elements';
 import { competitorCount, withoutSelf } from './compete';
 import { foundByPress, pressTargets } from './press';
 import { SEASON_MARK, seasonItem } from './season';
+import { getSafeErrorMetadata } from './safeError';
 import { KIND_RULES, reviewKinds } from './kinds';
 import { buildOpenQuestions } from './questions';
 import { askedItems, askedPages } from './asked';
 import { consistentItems } from './consistent';
 import { Book, pagedItems } from './sources';
-import { getSafeErrorMetadata } from './safeError';
 import { CeoAiError } from '../ai/types';
 import { scopeMismatch } from './scope';
 import { listingHint } from './listing';
@@ -30,6 +31,7 @@ import { applyAssets } from './scale';
 import { isQuota } from '../ai/quota';
 import { slicesFor } from './tuning';
 import { daysItems } from './days';
+import { ownBlock } from './site';
 
 export const WEEK_MS: number = 7 * 24 * 3_600_000;
 const LEASE_MS = 90_000;
@@ -57,6 +59,8 @@ export interface ResearchDeps {
   store: ResearchStore;
   /** Đọc website thành hạt giống; trả null khi không đọc được. */
   readSite?: (url: string) => Promise<SiteSeed | null>;
+  /** Đọc các trang của website công ty không qua mô hình (giới thiệu, hệ thống phân phối, tin mới nhất, tên miền khác của thương hiệu); vắng thì bỏ bước này. */
+  readOwn?: OwnReader;
   /** Dò một địa chỉ mô hình nêu mà lượt tìm không báo đã mở; vắng thì chỉ nhận địa chỉ đã thấy. */
   verifyUrl?: UrlProbe;
   /** Mở tệp nguồn thành chữ từng trang để kiểm số có đúng trang trích (`page`); vắng thì không kiểm. */
@@ -117,11 +121,8 @@ export function sweepExpiredJobMaskers(nowMs: number = Date.now()): number {
   return dropped;
 }
 
-const maskerSweepTimer = setInterval(() => {
-  sweepExpiredJobMaskers(Date.now());
-}, 5 * 60_000);
-(maskerSweepTimer as { unref?: () => void }).unref?.();
-
+// No module-level timer: Cloudflare Workers forbid timers in global scope. Expired entries are swept lazily by
+// setJobMasker/getJobMasker, which every research step goes through.
 function setJobMasker(
   jobId: string,
   masker: aop.PiiMasker,
@@ -561,6 +562,8 @@ interface RunState {
   job: ResearchJob;
   emit: ResearchEmit;
   seed?: SiteSeed;
+  /** Các trang website công ty động cơ đã mở; vắng khi không có địa chỉ hay không đọc được. */
+  own?: OwnSite;
   company?: CompanyMeta;
   addenda: Map<aop.ElementId, aop.DossierItem>;
   deadline: number;
@@ -719,14 +722,18 @@ export async function executeJob(
     await commit();
     // Phần vĩ mô không cần biết công ty nên chạy song song với việc đọc website.
     const macro = runSection(deps, state, 'macro', now(), step, land);
+    const ownRead = readOwn(deps, state, step);
     if (!job.seed && !state.seed) {
-      state.seed = job.seed = (await readSeed(deps, job, step)) ?? undefined;
+      const [seed, own] = await Promise.all([readSeed(deps, job, step), ownRead]);
+      state.own = own;
+      state.seed = job.seed = seed ?? undefined;
       if (state.seed?.companyName) {
         activeMasker.addCompanyNames([state.seed.companyName]);
       }
       await commit();
     } else {
       state.seed = job.seed;
+      state.own = await ownRead;
       if (state.seed?.companyName) {
         activeMasker.addCompanyNames([state.seed.companyName]);
       }
@@ -1117,9 +1124,10 @@ async function pressPass(deps: ResearchDeps, state: RunState, at: Date, land: (i
   if (!ids.length || left <= MIN_RETRY_MS) return;
   await step({ label: 'Đang tìm lần hai ở báo chí, hội chợ, hồ sơ xuất khẩu và tin tuyển dụng', section: 'company', phase: 'start' });
   try {
-    const input = pressPrompt(at, job.host, state.seed, job.request.text, ids, deps.tuning?.lean === true);
+    const input = pressPrompt(at, job.host, state.seed, job.request.text, ids, deps.tuning?.lean === true, listingHint(state.company ?? job.companyMeta, state.seed, job.request.text) === true ? '' : ownBlock(state.own));
     const call = await deps.client.search({ input, timeoutMs: Math.max(5_000, Math.min(deps.callTimeoutMs ?? DEFAULT_CALL_MS, left)), effort: 'low', onProgress: (p) => state.live('company', p) });
     const observed = new ObservedUrls(call.observedUrls);
+    if (state.own) observed.add(state.own.opened);
     if (deps.verifyUrl) observed.add((await verifyCited(call.text, observed, job.host, deps.verifyUrl)).opened);
     const result = normalizeSection(call.text, { allowed: ids, observed, now: at, host: job.host });
     logRejected('company', result, 1);
@@ -1140,6 +1148,34 @@ async function pressPass(deps: ResearchDeps, state: RunState, at: Date, land: (i
     console.error(JSON.stringify({ level: 'warn', msg: 'research press pass failed', name: error instanceof Error ? error.name : 'unknown' }));
     await step({ label: 'Chưa tìm thêm được ở lượt hai; giữ nguyên kết quả đã có', section: 'company', phase: 'failed' });
   }
+}
+
+/** Số trang website công ty động cơ tự mở mặc định, và thời gian tối đa cho bước đó. */
+export const OWN_PAGES = 14;
+const OWN_MS = 45_000;
+
+/**
+ * Bước không dùng mô hình, chạy trước nhóm công ty: mở trang giới thiệu, hệ thống phân phối, tin mới nhất và các tên miền khác của thương hiệu bằng bộ đọc trang của động cơ.
+ * Chỉ cần khi nhóm công ty chạy; lỗi hay không có trang thì nhóm chạy như trước, không ghi lỗi (website đã có dòng báo ở bước đọc hạt giống).
+ */
+async function readOwn(deps: ResearchDeps, state: RunState, step: StepFn): Promise<OwnSite | undefined> {
+  const url = state.job.request.url;
+  const pages = deps.tuning?.ownPages ?? OWN_PAGES;
+  if (!url || !deps.readOwn || !deps.client || pages <= 0) return undefined;
+  const retry = state.job.request.retry;
+  if (retry && !retry.includes('company')) return undefined;
+  await step({ label: 'Đang đọc trang giới thiệu, hệ thống phân phối và tin mới nhất trên website', section: 'site', phase: 'start' });
+  try {
+    const site = await deps.readOwn(url, { maxPages: pages, deadline: Date.now() + OWN_MS, readPages: deps.readPages });
+    if (site && site.pages.length) {
+      await step({ label: `Đã đọc ${site.pages.length} trang riêng của website`, section: 'site', phase: 'done', count: site.pages.length });
+      return site;
+    }
+  } catch {
+    // nhóm công ty chạy như trước
+  }
+  await step({ label: 'Chưa đọc thêm được trang nào của website; việc tìm dựa vào tìm kiếm web', section: 'site', phase: 'failed' });
+  return undefined;
 }
 
 async function readSeed(deps: ResearchDeps, job: ResearchJob, step: StepFn): Promise<SiteSeed | null> {
@@ -1420,6 +1456,9 @@ async function attempt(
   const owner = job.request.ownerAnswers ?? [];
   const ownerText = owner.map((a) => a.answer).join(' ');
   const unlisted = !isListedCompany(state.company ?? job.companyMeta, job.items);
+  const listing = listingHint(state.company ?? job.companyMeta, seed, job.request.text);
+  // Công ty niêm yết lấy số từ báo cáo thường niên, không từ trang web riêng; còn lại (chưa niêm yết hay chưa rõ) nhận chữ của các trang đã mở.
+  const own = listing === true ? '' : ownBlock(state.own);
   switch (key) {
     case 'macro':
       input = macroPrompt(now, ids, lean);
@@ -1442,7 +1481,8 @@ async function attempt(
         job.request.text,
         ids,
         lean,
-        listingHint(state.company ?? job.companyMeta, seed, job.request.text),
+        listing,
+        own,
       );
       break;
     case 'regulation':
@@ -1453,7 +1493,7 @@ async function attempt(
         industryLabel,
         ids,
         lean,
-        listingHint(state.company ?? job.companyMeta, seed, job.request.text),
+        listing,
       );
       break;
     default:
@@ -1509,6 +1549,7 @@ async function attempt(
       });
       const observed = new ObservedUrls(call.observedUrls);
       if (synthesis) observed.add(known.flatMap((i) => (i.sources ?? []).map((s) => s.url)));
+      if (state.own) observed.add(state.own.opened);
       if (deps.verifyUrl) {
         const { opened, probed } = await verifyCited(call.text, observed, job.host, deps.verifyUrl);
         observed.add(opened);

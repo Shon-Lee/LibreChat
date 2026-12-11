@@ -1,6 +1,9 @@
 import type { CeoAiDeps } from '../ai/types';
+import type { PageReader } from './sources';
+import type { OwnReader } from './site';
 import type { SiteSeed } from './store';
-import { inspectPublicWebsiteForIntake } from '../onboard';
+import { findBlockedUrlHost, inspectPublicWebsiteForIntake } from '../onboard';
+import { readOwnSite } from './site';
 
 /** Đọc website bằng bộ đọc sẵn có (trang chủ, giới thiệu, sản phẩm) và rút ra hạt giống cho các lượt tìm web. */
 export async function readSiteSeed(url: string, deps: CeoAiDeps): Promise<SiteSeed | null> {
@@ -17,4 +20,9 @@ export async function readSiteSeed(url: string, deps: CeoAiDeps): Promise<SiteSe
     pagesRead: read.ai?.pagesRead ?? [],
     summary: [p.customers && `Khách hàng: ${p.customers}`, p.channels && `Kênh bán: ${p.channels}`, p.location && `Địa điểm: ${p.location}`, ...quotes].filter(Boolean).join('. ').slice(0, 900),
   };
+}
+
+/** Bộ đọc website riêng của công ty không qua mô hình: dùng bộ tải trang của động cơ (chặn địa chỉ nội bộ, theo chuyển hướng, chỉ nhận HTML) và bộ đọc PDF cho báo cáo. */
+export function readOwnPages(readPages?: PageReader): OwnReader {
+  return (url, options) => readOwnSite(url, { fetchImpl: globalThis.fetch, blockedHost: (u) => findBlockedUrlHost(u) }, { ...options, readPages: options.readPages ?? readPages });
 }

@@ -7,12 +7,14 @@ import { SECTION_SLICES } from './elements';
  * `lean`: lời nhắc rút gọn (luật chung ngắn hơn, cùng nội dung bắt buộc).
  * `refreshMacro`: làm mới số vĩ mô dùng chung của tuần (cập nhật hằng tuần): bỏ bản đã lưu, tìm lại và ghi đè; để trống là dùng bản của tuần.
  * `splitKinds`: F4 tách hai lượt gọi (xét chín loại, rồi viết phương án cho loại đã giữ); để trống là bật, `false` là một lượt như trước.
+ * `ownPages`: số trang website công ty động cơ tự mở trước nhóm công ty (giới thiệu, hệ thống phân phối, tin mới nhất, tên miền khác của thương hiệu); để trống là `OWN_PAGES`, 0 là tắt.
  */
 export interface ResearchTuning {
   sliceSize?: number;
   lean?: boolean;
   splitKinds?: boolean;
   refreshMacro?: boolean;
+  ownPages?: number;
 }
 
 function whole(value: string | undefined, min: number, max: number): number | undefined {
@@ -26,7 +28,8 @@ export function researchTuningFromEnv(env: Record<string, string | undefined>): 
   const lean = /^(1|true|yes)$/i.test((env.CEO_OS_RESEARCH_LEAN ?? '').trim());
   const single = /^(0|false|no|off)$/i.test((env.CEO_OS_RESEARCH_SPLIT_KINDS ?? '').trim());
   const refreshMacro = /^(1|true|yes|on)$/i.test((env.CEO_OS_RESEARCH_REFRESH_MACRO ?? '').trim());
-  return { ...(refreshMacro ? { refreshMacro: true } : {}), ...(sliceSize ? { sliceSize } : {}), ...(lean ? { lean: true } : {}), ...(single ? { splitKinds: false } : {}) };
+  const ownPages = whole(env.CEO_OS_RESEARCH_OWN_PAGES, 0, 30);
+  return { ...(ownPages !== undefined ? { ownPages } : {}), ...(refreshMacro ? { refreshMacro: true } : {}), ...(sliceSize ? { sliceSize } : {}), ...(lean ? { lean: true } : {}), ...(single ? { splitKinds: false } : {}) };
 }
 
 /** Các lát của một nhóm; có `sliceSize` thì gộp lại thành lát cỡ đó, giữ thứ tự mục. */

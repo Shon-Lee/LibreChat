@@ -124,11 +124,12 @@ function ownSite(ids: readonly ElementId[]): string {
     .join(String.fromCharCode(10));
 }
 
-export function companyPrompt(now: Date, host: string, seed: SiteSeed | undefined, text: string | undefined, ids: readonly ElementId[] = SECTION_ELEMENTS.company, lean = false, listed?: boolean): string {
+export function companyPrompt(now: Date, host: string, seed: SiteSeed | undefined, text: string | undefined, ids: readonly ElementId[] = SECTION_ELEMENTS.company, lean = false, listed?: boolean, own = ''): string {
   return `${rules(now, lean)}
 
 SECTION: the company itself.
 ${seedBlock(seed, host, text)}
+${own}
 
 Find who this company is from its website and the web: the annual report (báo cáo thường niên), audited financial statements (báo cáo tài chính), shareholder-meeting resolutions, stock-exchange filings.
 ${listed === false ? '- The company looks private. If its parent group is listed, take the group figures from the group statements, say so, and set "consolidated": true.' : `- If the company or its group is listed, take every figure from its annual report or financial statements, the newest year and the two before, and the newest quarter published (period "Q3/2026" form). A group uses consolidated (hợp nhất) figures; say so and set "consolidated": true. Segments come from the segment note: C5 gets one "entries" item of kind "segment" per segment: {"kind":"segment","name":"","revenue":"... tỷ đồng năm 2024","share":"..%"}. Give the page of the report in "sources".`}
@@ -204,11 +205,12 @@ ${asked.map((id) => `- ${id} ${ELEMENT_BRIEFS[id].name}: ${NOTES_ASKS[id]}`).joi
  * Lượt tìm thứ hai cho công ty chưa niêm yết khi hơn một phần ba yếu tố còn vắng sau lượt đầu: các nguồn công khai khác ngoài trang công ty.
  * Mỗi nguồn chỉ cho một phần; phần vẫn không có thì để vắng, không đoán.
  */
-export function pressPrompt(now: Date, host: string, seed: SiteSeed | undefined, text: string | undefined, ids: readonly ElementId[], lean = false): string {
+export function pressPrompt(now: Date, host: string, seed: SiteSeed | undefined, text: string | undefined, ids: readonly ElementId[], lean = false, own = ''): string {
   return `${rules(now, lean)}
 
 SECTION: second search for a private company. The first search left many of the elements below without a public fact; search again in places that are not the company's own pages.
 ${seedBlock(seed, host, text)}
+${own}
 
 Search these, each with the company name, the brand name and the names of its leaders:
 - Press interviews and articles about the company and its leaders (báo chí, phỏng vấn lãnh đạo): staff, revenue, plants, capacity, stores, markets, targets, loans, investment. Take each figure with the article as the source and say "theo báo <name>, <date of the article>" in "summary"; it is not audited.

@@ -40,8 +40,8 @@ import type { Request, Response, RequestHandler, ErrorRequestHandler } from 'exp
 import type { CeoScope, CeoMethods, CeoAopBundle } from '@librechat/data-schemas';
 import type { AdvisorInput, AdvisorTurn, CeoAdvisor } from './advisor/types';
 import type { CeoAiClient, CeoSiteCache } from './ai/types';
-import type { PdfTextExtractor } from './files';
 import type { ResearchDeps, ResearchJob } from './research';
+import type { PdfTextExtractor } from './files';
 import {
   applyAopAction,
   hydrateAopFromHostCompany,
@@ -57,6 +57,7 @@ import { assignPlanIds, assignWeeklyIds, planTitle, weeklyTitle } from './conten
 import { checkCeoUpload, parseCeoFile, ceoFilePath, storeCeoFile } from './files';
 import { executeConsultingPlaybook, routeConsultingSkill } from './skills';
 import { adviseGrounded, contextTemplate, understandMessage } from './ai';
+import { readOwnPages, readSiteSeed } from './research/seed';
 import { mergeStrategyBlockLocks } from './advisor/blocks';
 import { isQuota, pauseLine, withPause } from './ai/quota';
 import { ensurePlanEaSystem } from './advisor/eaSystem';
@@ -65,7 +66,6 @@ import { applyStrategyBlocksPatch } from './strategy';
 import { createDemoAdvisor } from './advisor/demo';
 import { CeoAdvisorError } from './advisor/types';
 import { formatMoney } from './advisor/numbers';
-import { readSiteSeed } from './research/seed';
 import { fetchProbe } from './research/verify';
 import { fetchPages } from './research/pages';
 import { chatPost, wantsChat } from './chat';
@@ -1942,6 +1942,7 @@ export function createCeoHandlers(
           const research: ResearchDeps | undefined = deps.research && {
             verifyUrl: fetchProbe(),
             readPages: fetchPages(),
+            readOwn: readOwnPages(fetchPages()),
             ...deps.research,
             directory,
             readSite: (url) =>
@@ -1991,6 +1992,7 @@ export function createCeoHandlers(
         const research: ResearchDeps = {
           verifyUrl: fetchProbe(),
           readPages: fetchPages(),
+          readOwn: readOwnPages(fetchPages()),
           ...deps.research,
           directory,
           readSite: (url) =>
