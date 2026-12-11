@@ -22,10 +22,12 @@ describe('latest quarter (latest)', () => {
   it('BMP stops at 2025 so C6 is re-read; PNJ has Q3/2026 so C6 is left alone', () => {
     const q = latestQuarter(new Date('2026-12-11T00:00:00Z'));
     const bmp = [item('C6', 'sourced', 'Năm 2025.', [fig('Doanh thu thuần', 5200, '2025')]), item('E7', 'missing', 'Chưa tìm thấy.')];
-    const pnj = [item('C6', 'sourced', 'Q3/2026.', [fig('Doanh thu thuần', 12000, 'Q3/2026')])];
+    const pnj = [item('C6', 'sourced', 'Q3/2026.', [fig('Doanh thu thuần quý III', 12000, 'Q3/2026'), fig('Lợi nhuận gộp quý III', 2000, 'Q3/2026'), fig('Lợi nhuận sau thuế quý III', 700, 'Q3/2026'), fig('Lũy kế 9 tháng doanh thu thuần', 33000, 'Q3/2026'), fig('Lũy kế 9 tháng lợi nhuận gộp', 5500, 'Q3/2026'), fig('Lũy kế 9 tháng lợi nhuận sau thuế', 1900, 'Q3/2026'), fig('Lũy kế 9 tháng lưu chuyển tiền thuần từ hoạt động kinh doanh', 900, 'Q3/2026')])];
+    const quarterOnly = [item('C6', 'sourced', 'Q3/2026.', [fig('Doanh thu thuần', 12000, 'Q3/2026')])];
     expect(hasLatest(bmp[0], q)).toBe(false);
     expect(notesTargets(bmp, q)).toEqual(expect.arrayContaining(['C6', 'E7', 'E6', 'D4', 'D5', 'D6', 'D8', 'E1', 'C5']));
     expect(notesTargets(pnj, q)).not.toContain('C6');
+    expect(notesTargets(quarterOnly, q)).toContain('C6');
   });
 
   it('a re-read adds the quarter to C6 and keeps the old years', () => {

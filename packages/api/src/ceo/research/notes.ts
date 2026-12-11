@@ -1,4 +1,5 @@
-import { aop } from 'librechat-data-provider';
+import { aop, foldVietnamese } from 'librechat-data-provider';
+import { periodKind } from './cadence';
 import { periodRank } from './period';
 
 type Item = aop.DossierItem;
@@ -45,14 +46,70 @@ export function statementUrls(items: readonly Item[]): string[] {
   return [...urls];
 }
 
-/** Yếu tố nào của hàng phải đọc lại: dòng vắng, hay C6 chưa có quý mới nhất. */
+/** Năm của báo cáo thường niên mới nhất mà công ty niêm yết đã phải công bố tại ngày `now`: báo cáo năm Y ra trước tháng 4 năm Y+1. */
+export function newestAnnualYear(now: Date): number {
+  return now.getUTCMonth() >= 3 ? now.getUTCFullYear() - 1 : now.getUTCFullYear() - 2;
+}
+
+const MEASURES: readonly (readonly [string, RegExp])[] = [
+  ['revenue', /doanh thu/],
+  ['gross profit', /(lai|loi nhuan) gop/],
+  ['profit after tax', /sau thue/],
+  ['net operating cash flow', /(hoat dong kinh doanh|dong tien (thuan )?(tu )?kinh doanh)/],
+];
+
+const fold = (text: string): string => foldVietnamese(text).toLowerCase();
+
+/**
+ * Số của quý mới nhất mà C6 còn thiếu: cột của riêng quý và cột cộng dồn từ đầu năm cho doanh thu, lãi gộp, lãi sau thuế; dòng tiền kinh doanh chỉ có cột cộng dồn
+ * (báo cáo lưu chuyển tiền tệ quý lũy kế). Quý I thì hai cột là một nên chỉ cần một. Trả mô tả từng số thiếu, bằng chữ cho lời nhắc.
+ */
+export function quarterGaps(c6: Item | undefined, quarter: Quarter): string[] {
+  if (!c6 || c6.status === 'missing') return [];
+  const latest = (c6.figures ?? []).filter((f) => f.value !== undefined && periodRank(f.period) >= quarter.rank);
+  if (!latest.length) return [];
+  const first = quarter.label.startsWith('Q1/');
+  const out: string[] = [];
+  for (const [name, test] of MEASURES) {
+    const of = latest.filter((f) => test.test(fold(f.label)));
+    const cash = name === 'net operating cash flow';
+    if (!cash && !of.some((f) => periodKind(f) === 'single' || first)) out.push(`${name} of the quarter alone`);
+    if ((!first || cash) && !of.some((f) => periodKind(f) === 'cumulative' || (first && cash))) out.push(`${name} year to date`);
+  }
+  return out;
+}
+
+/**
+ * Dòng thuyết minh đã có nhưng còn mỏng: E7 không có dòng vay theo từng bên cho vay hay không có cổ tức, D6 chưa có hai số, C5 chưa có tỷ trọng từng mảng, E6 chưa có số cam kết.
+ * Lượt đọc lại bổ sung phần còn thiếu, không đổi số đã có (`mergeNotes`).
+ */
+export function thinNotes(item: Item | undefined): boolean {
+  if (!item || item.status === 'missing') return false;
+  const figures = item.figures ?? [];
+  switch (item.elementId) {
+    case 'E7':
+      return !figures.some((f) => /^vay /.test(fold(f.label))) || !figures.some((f) => /co tuc/.test(fold(f.label)));
+    case 'D6':
+      return figures.length < 2;
+    case 'C5': {
+      const segments = (item.entries ?? []).filter((e): e is aop.SegmentEntry => e.kind === 'segment');
+      return segments.length === 0 || segments.some((e) => !e.share);
+    }
+    case 'E6':
+      return figures.length === 0;
+    default:
+      return false;
+  }
+}
+
+/** Yếu tố nào của hàng phải đọc lại: dòng vắng, dòng thuyết minh còn mỏng, hay C6 chưa có quý mới nhất hoặc còn thiếu cột của quý. */
 export function notesTargets(items: readonly Item[], quarter: Quarter): aop.ElementId[] {
   const by = new Map(items.map((i) => [i.elementId, i]));
   return NOTES_IDS.filter((id) => {
     const item = by.get(id);
     if (!item || item.status === 'missing') return true;
-    if (id === 'C6') return !hasLatest(item, quarter);
-    return false;
+    if (id === 'C6') return !hasLatest(item, quarter) || quarterGaps(item, quarter).length > 0;
+    return thinNotes(item);
   });
 }
 

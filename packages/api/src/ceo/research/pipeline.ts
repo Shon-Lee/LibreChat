@@ -8,7 +8,7 @@ import type { SectionKey } from './elements';
 import type { PageReader } from './sources';
 import type { UrlProbe } from './verify';
 import { SECTION_LABELS, companyPrompt, digestItems, industryPrompt, kindReviewText, macroPrompt, notesPrompt, regulationPrompt, rejectionNote, synthesisPrompt, ownerDigest } from './prompts';
-import { LATEST_NOTE, hasLatest, latestQuarter, mergeNotes, notesTargets, settleSameDoc, statementUrls } from './notes';
+import { LATEST_NOTE, hasLatest, latestQuarter, mergeNotes, notesTargets, quarterGaps, settleSameDoc, statementUrls } from './notes';
 import { MAX_LIVE_STEPS, PROGRESS_GAP_MS, describeProgress } from './progress';
 import { ObservedUrls, mergeAddendum, normalizeSection } from './normalize';
 import { ceilingItem, groundSynthesis, liquidityItem } from './synth';
@@ -475,7 +475,7 @@ async function readNotes(deps: ResearchDeps, state: RunState, at: Date, land: (i
   const left = state.deadline - Date.now();
   if (ids.length && left > MIN_RETRY_MS) {
     await step('Đang đọc thuyết minh báo cáo tài chính đã mở');
-    const input = notesPrompt(at, job.host, statementUrls(job.items), ids, quarter.label, deps.tuning?.lean === true);
+    const input = notesPrompt(at, job.host, statementUrls(job.items), ids, quarter.label, deps.tuning?.lean === true, quarterGaps(job.items.find((i) => i.elementId === 'C6'), quarter));
     try {
       const call = await deps.client.search({ input, timeoutMs: Math.max(5_000, Math.min(deps.callTimeoutMs ?? DEFAULT_CALL_MS, left)), effort: 'low', onProgress: (p) => state.live('regulation', p) });
       const observed = new ObservedUrls(call.observedUrls);

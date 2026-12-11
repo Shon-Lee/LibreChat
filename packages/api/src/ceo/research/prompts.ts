@@ -3,6 +3,7 @@ import type { RejectRule, Rejection } from './normalize';
 import type { SectionKey } from './elements';
 import type { SiteSeed } from './store';
 import { ELEMENT_BRIEFS, SECTION_ELEMENTS, briefLines } from './elements';
+import { newestAnnualYear } from './notes';
 import { cadenceFloors } from './cadence';
 
 type ElementId = aop.ElementId;
@@ -126,6 +127,7 @@ ${pick(ids, ['C5', 'C6'], `- Take the financial statements from the company's ow
 ${pick(ids, ['C6'], `- The cash in the statements (C6): report TWO separate figures each year. "Tiền và tương đương tiền" (key "cash") and "Tiền gửi có kỳ hạn và đầu tư ngắn hạn giữ đến đáo hạn" held as short-term investments (key "term_deposits"; 0 when none). Never fold the second into the first, and say in "summary" the sum of both as the money the company holds. For each of the 3 years and for the newest quarter also give consolidated revenue, gross profit and profit after tax (negative for a loss), each with its own period.`)}
 ${pick(ids, ['C5', 'C6', 'C12'], `- Revenue scope: every revenue figure says in its label "thuần" (doanh thu thuần, net of deductions) or "gộp" (before deductions). A plan in a shareholder-meeting resolution (C12) is often stated on gross revenue: say which, and when the statements give the net revenue of the same year give both, so plan and actual are compared like with like. Never write a plain "Doanh thu" label.`)}
 ${pick(ids, ['C5'], `- C5: when the segment note has one segment only, read the management section of the annual report for the split by channel or product line.`)}
+${listed === false ? '' : pick(ids, ['C3', 'C5', 'C6', 'C7', 'C9', 'C10', 'C11', 'F2'], `- Annual report: the newest annual report a listed company has published at ${now.toISOString().slice(0, 10)} is the one for ${newestAnnualYear(now)}; open it first and cite it. An older annual report is used only for what the newest one lacks, and then "summary" names that report's year. Never cite an older report for a fact the newest one states.`)}
 ${pick(ids, ['F2'], `- F2: the mission sentence the company itself publishes (annual report page on mission and vision, or the About page of the site); quote it in "summary", cite that page. If the company publishes none, F2 is "missing".`)}
 ${pick(ids, ['F12'], `- F12: acquisitions, mergers, spin-offs or disposals by this company or its peers in the last 12 months, "sourced" with URLs, else "missing".`)}
 Also add a top-level key "company": {"name":"full legal name or brand","industryLabel":"what it does, at most 8 Vietnamese words","archetype":"manufacturing_b2b|trade_retail|service_education|project_agency|saas","vsic":"VSIC code if you found one, else empty","listed":true or false (true when the company or its parent group is listed on HOSE, HNX or UPCoM),"ticker":"stock code if listed, else empty"} next to "items".
@@ -153,27 +155,30 @@ ${briefLines(ids)}`;
 /** Việc phải đọc ở từng mục khi đọc lại báo cáo tài chính đã mở (`same_doc`): mục thuyết minh nào điền yếu tố nào. */
 const NOTES_ASKS: Readonly<Partial<Record<ElementId, string>>> = {
   C5: 'segment note and revenue breakdown: one "entries" item of kind "segment" per segment or channel ({"kind":"segment","name":"","revenue":"... tỷ đồng năm 2025","share":"..%"}); when the note has one segment only, read the management report of the annual report for the channel or product split',
-  C6: 'consolidated revenue (say "thuần" or "gộp" in the label), gross profit, profit after tax, operating cash flow, inventory, receivables, borrowings, "Tiền và tương đương tiền" (key cash) and "Tiền gửi có kỳ hạn" (key term_deposits) for the 3 latest years AND for the newest quarter published, both the quarter alone and the year to date, each figure with its own period',
+  C6: 'consolidated revenue (say "thuần" or "gộp" in the label), gross profit, profit after tax, operating cash flow, inventory, receivables, borrowings, "Tiền và tương đương tiền" (key cash) and "Tiền gửi có kỳ hạn" (key term_deposits) for the 3 latest years AND for the newest quarter published: the quarter column AND the year-to-date column (label starts "Lũy kế") for revenue, gross profit and profit after tax, and the net operating cash flow year to date, each figure with its own period',
   E1: 'cash note (restricted cash, deposits pledged), borrowings due within 12 months, the subsequent-events note, and every cash payout approved after the balance date by a board or shareholder resolution (interim dividend, buyback): one figure per payout, label starting "Cổ tức" or "Mua lại cổ phiếu", period = the month of the resolution (for example "10/2026"), amount in tỷ đồng',
-  E6: 'operating-lease commitments (minimum non-cancellable payments within 1 year, 1 to 5 years, over 5 years, and the total with its date), capital commitments, guarantees, take-or-pay purchase commitments',
-  E7: 'borrowings note: each lender (banks, individuals, related parties), amount, interest rate, due date, security; dividends declared; resolutions of the shareholder meetings (private placement, dividend, issue). A figure for each loan: label "Vay <lender>", amount in tỷ đồng, and a separate figure in % for its rate, due date in "summary"',
+  E6: 'operating-lease commitments of the lease note (minimum non-cancellable payments within 1 year, 1 to 5 years, over 5 years, and the total with its date), capital commitments, guarantees, take-or-pay purchase commitments',
+  E7: 'borrowings note: each lender (banks, individuals, related parties), amount, interest rate, due date, security; dividends declared; resolutions of the shareholder meetings (private placement, dividend, issue). A figure for each loan: label "Vay <lender>", amount in tỷ đồng, and a separate figure in % for its rate, due date and security in "summary"; every lender listed, none left out; the interim dividend: one figure per share (label "Cổ tức tạm ứng ... đồng/cổ phiếu") and one for its total in tỷ đồng',
   D4: 'total borrowings, short-term borrowings and the part due within 12 months, equity, interest expense, profit before tax and interest',
   D5: 'the receivables note listing large customers, and revenue from related parties; say it is a share of receivables, not of revenue',
-  D6: 'related-party note: purchases from each supplier or group (name, amount, the year and the year to date of the newest quarter) and the cost-of-materials total as denominator',
-  D8: 'the note on financial risk management and derivative instruments: exchange-rate, interest-rate and commodity exposure and whether the company hedges; a statement that it uses no derivative instrument is a fact, status "sourced"',
+  D6: 'related-party note: purchases from and sales to related parties, totalled by counterparty group (the companies of one group are one line), for the year and for the year to date of the newest quarter, and the cost-of-materials total as denominator',
+  D8: 'the note on financial risk management and derivative instruments: exchange-rate, interest-rate and commodity exposure and whether the company hedges, yes or no, with the derivative statement of the balance sheet; a statement that it uses no derivative instrument is a fact, status "sourced"',
 };
 
 /**
  * Lượt đọc lại báo cáo tài chính đã mở: các yếu tố cùng một tài liệu (phần 3 của tài liệu phương pháp) được đọc một lần.
  * `urls` là các tệp lượt công ty đã trích; `latest` là quý mới nhất đã công bố mà C6 phải có.
  */
-export function notesPrompt(now: Date, host: string, urls: readonly string[], ids: readonly ElementId[], latest: string, lean = false): string {
+export function notesPrompt(now: Date, host: string, urls: readonly string[], ids: readonly ElementId[], latest: string, lean = false, gaps: readonly string[] = []): string {
   const asked = ids.filter((id) => NOTES_ASKS[id]);
   return `${rules(now, lean)}
 
 SECTION: read the financial statements of ${host} again, once, and fill every element below from them.
 ${urls.length ? `Statements already opened for this company (open them again, then read the notes): ${urls.slice(0, 6).join(' ; ')}` : 'No statement was opened yet: find the newest consolidated statements on the company investor page or on HOSE/HNX.'}
 - The newest quarter published is ${latest}. For C6 find the consolidated statements of that quarter (company investor page, HOSE or HNX filings) when they are not in the files above; its figures carry period "${latest}"; a year-to-date figure says "lũy kế" in its label.
+${gaps.length ? `- C6 of ${latest} still lacks: ${gaps.join('; ')}. Read the statements of ${latest} for exactly these first.
+` : ''}- The newest annual report is the one for ${newestAnnualYear(now)}: cite it first; an older one only for what it lacks, naming its year.
+- Read every page of the statements and the notes for the elements below, not only the first pages that match: each note (lenders, related parties, leases, derivatives, segments, dividends) sits on its own page.
 - Cite the file and the page where each figure sits ("#page=N", "page"); a figure must be on the page you cite. If the notes are a scanned image with no text, say "bản quét" in "summary".
 - If an element is not in these documents, answer status "missing" and write in "summary": "Đã đọc <name of the note> của <title of the document>, không có". Never write the general "chưa tìm được nguồn" for an element whose note you can open.
 - Money in tỷ đồng (1 tỷ = 1.000.000.000 đồng; 1 triệu đồng = 0,001 tỷ), keep decimals.
