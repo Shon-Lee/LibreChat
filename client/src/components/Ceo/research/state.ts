@@ -55,6 +55,8 @@ export interface ResearchRecord {
   dossier: aop.Dossier | null;
   /** Plain line for a whole-run error or a lost connection. */
   message: string | null;
+  /** The whole run stopped because the AI service is paused (`CEO_AI_QUOTA`); absent on older records. */
+  paused?: boolean;
   /** Groups being read again after a "Thử lại". */
   retrying: RetryGroup[];
   answers: Record<string, OwnerAnswer>;
@@ -123,6 +125,7 @@ export function applyEvent(
         items: event.dossier.items,
         failures: event.dossier.failures,
         message: null,
+        paused: false,
         retrying: [],
       };
     case 'error':
@@ -131,6 +134,7 @@ export function applyEvent(
         status: 'error',
         finishedAt: now,
         message: event.message,
+        paused: event.code === aop.AI_QUOTA_CODE,
         retrying: [],
       };
     default:
@@ -164,7 +168,8 @@ export function applySnapshot(
   }
   if (snap.status === 'error') {
     const message = snap.errorMessage ?? snap.message ?? 'Chưa tìm được thông tin nào lần này.';
-    return ended(applyEvent(next, { type: 'error', message }, now));
+    const code = snap.errorCode === aop.AI_QUOTA_CODE ? { code: snap.errorCode } : {};
+    return ended(applyEvent(next, { type: 'error', message, ...code }, now));
   }
   return next;
 }
@@ -176,9 +181,22 @@ export function startRetry(rec: ResearchRecord, groups: RetryGroup[]): ResearchR
     status: 'running',
     finishedAt: null,
     message: null,
+    paused: false,
     retrying: groups,
     failures: rec.failures.filter((f) => !groups.includes(f.group as RetryGroup)),
   };
+}
+
+/** A group the paused AI service left unrun: the card says why once, and offers no retry of its own. */
+export const isPauseFailure = (failure: Pick<aop.DossierFailure, 'code'>): boolean =>
+  failure.code === aop.AI_QUOTA_CODE;
+
+/** The short line an element the pause left unread shows; the reason itself is said once, on the card. */
+export const PAUSED_LINE = 'Chưa chạy vì dịch vụ AI tạm dừng.';
+
+/** The research stopped because the AI service is paused: the whole run, or any group left unrun. */
+export function isPaused(rec: Pick<ResearchRecord, 'status' | 'paused' | 'failures'>): boolean {
+  return rec.status !== 'running' && (rec.paused === true || rec.failures.some(isPauseFailure));
 }
 
 const REGULATION_B = new Set<aop.ElementId>(['B14', 'B15', 'B18']);

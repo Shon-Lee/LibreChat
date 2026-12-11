@@ -101,6 +101,21 @@ export function readUnderstanding(raw: unknown): aop.AiUnderstandResponse | null
     source: r.source === 'ai' ? 'ai' : 'rules',
     ...(typeof r.question === 'string' ? { question: r.question } : {}),
     ...(typeof r.model === 'string' ? { model: r.model } : {}),
+    ...pauseOf(r),
+  };
+}
+
+/** `code` and `notice` of a reply the paused AI service cut short; nothing for any other reply. */
+function pauseOf(r: { code?: unknown; notice?: unknown }): {
+  code?: 'CEO_AI_QUOTA';
+  notice?: string;
+} {
+  if (r.code !== aop.AI_QUOTA_CODE) {
+    return {};
+  }
+  return {
+    code: aop.AI_QUOTA_CODE,
+    ...(typeof r.notice === 'string' && r.notice.trim() !== '' ? { notice: r.notice } : {}),
   };
 }
 
@@ -147,6 +162,7 @@ export function readWebsiteMeta(raw: unknown): aop.AiWebsiteMeta | null {
         }
       : {}),
     ...(r.cached === true ? { cached: true } : {}),
+    ...pauseOf(r),
   };
 }
 
@@ -688,6 +704,10 @@ export const pagesReadTitle = (meta: aop.AiWebsiteMeta): string =>
 /** True when the model answered (not the rule-based fallback reader). */
 export const readByModel = (meta: aop.AiWebsiteMeta | null | undefined): boolean =>
   meta != null && meta.model !== RULES_MODEL;
+
+/** Why the quick reader read the site: the paused AI service, or a model that did not answer in time. */
+export const quickReadWhy = (meta: aop.AiWebsiteMeta | null | undefined): string =>
+  meta?.code === aop.AI_QUOTA_CODE ? 'dịch vụ AI đang tạm dừng' : 'mô hình chưa trả lời kịp';
 
 const SCALE_WORD: Record<aop.AiScaleHint['kind'], string> = {
   staff: 'người',

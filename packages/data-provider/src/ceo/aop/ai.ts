@@ -57,6 +57,10 @@ export interface AiWebsiteMeta {
   scaleHints?: AiScaleHint[];
   /** true khi kết quả lấy từ bộ nhớ đệm 7 ngày theo tên miền. */
   cached?: boolean;
+  /** `CEO_AI_QUOTA` khi dịch vụ AI từ chối vì tài khoản: kết quả là bộ đọc theo luật, không lưu đệm. */
+  code?: 'CEO_AI_QUOTA';
+  /** Câu báo đi cùng `code` (`AI_QUOTA_REASON`), để màn hình nói một lần. */
+  notice?: string;
 }
 
 export const AI_WEBSITE_FIELDS = [
@@ -164,6 +168,10 @@ export interface AiUnderstandResponse {
   /** 'ai' khi mô hình đọc, 'rules' khi mô hình lỗi và parseCorrection/inferIntakeFromFreeText được dùng. */
   source: 'ai' | 'rules';
   model?: string;
+  /** `CEO_AI_QUOTA` khi dịch vụ AI từ chối vì tài khoản: kết quả theo luật giữ nguyên, `reply` có thêm câu lý do. */
+  code?: 'CEO_AI_QUOTA';
+  /** Câu báo dịch vụ tạm dừng, khi máy chủ gửi riêng khỏi `reply`. */
+  notice?: string;
 }
 
 export const AiUnderstandRequestSchema = z.object({

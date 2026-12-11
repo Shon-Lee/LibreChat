@@ -520,6 +520,32 @@
   font-size: 12.5px;
 }
 
+/* The AI service is paused: said once at the top of the card, with one rerun for what did not run. */
+.cos .rs-paused {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--ci-warn-line);
+  border-radius: 9px;
+  background: var(--ci-warn-soft);
+  color: var(--ci-warn);
+  font-size: 12.5px;
+}
+
+.cos .rs-paused p {
+  flex: 1 1 240px;
+  margin: 0;
+}
+
+.cos .rs-paused button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
 .cos .rs-counts {
   font-variant-numeric: tabular-nums;
 }

@@ -3,6 +3,7 @@ import { aop } from 'librechat-data-provider';
 import { Circle, CircleAlert, CircleCheck, CircleDot, CircleSlash, RotateCcw } from 'lucide-react';
 import type { ChecklistRow } from './checklist';
 import type { ResearchView } from './hooks';
+import { isPauseFailure, isPaused } from './state';
 import { checklist } from './checklist';
 import { Lines } from './Line';
 
@@ -29,7 +30,7 @@ function titleOf(rec: ResearchView['rec']): string {
       ? `Đang đọc lại phần lỗi của ${rec.host}`
       : `Đang tìm hiểu ${rec.host} trên website và trên mạng`;
   }
-  return rec.status === 'done'
+  return rec.status === 'done' && !isPaused(rec)
     ? `Đã tìm xong hồ sơ ${rec.host}`
     : `Chưa tìm xong hồ sơ ${rec.host}`;
 }
@@ -37,13 +38,19 @@ function titleOf(rec: ResearchView['rec']): string {
 /** Lines found out of 87, the same words while running and after. */
 function overallLine(rec: ResearchView['rec'], found: number): string {
   const of = `${found} trên ${aop.ELEMENT_IDS.length} mục`;
+  if (isPaused(rec)) {
+    return `Đã có ${of}, mỗi mục đã nằm ở đúng tài liệu, kèm nhãn nguồn`;
+  }
   if (rec.status === 'done') {
     return `Có ${of}, mỗi mục đã nằm ở đúng tài liệu, kèm nhãn nguồn`;
   }
   return rec.status === 'running' ? `Đã có ${of}` : `Dừng ở ${of}`;
 }
 
-/** Failure lines: what is missing, in plain words, each with its own "Thử lại". */
+/**
+ * Failure lines: what is missing, in plain words, each with its own "Thử lại". A group the paused AI
+ * service left unrun has no retry of its own; the card offers one rerun for all of them.
+ */
 export function FailureLines({ view }: { view: ResearchView }) {
   const { rec } = view;
   if (rec.failures.length === 0) {
@@ -54,15 +61,17 @@ export function FailureLines({ view }: { view: ResearchView }) {
       {rec.failures.map((failure) => (
         <li key={`${failure.group}-${failure.message}`} data-group={failure.group}>
           <span>{failure.message}</span>
-          <button
-            type="button"
-            className="ci-btn ci-btn-sm"
-            onClick={() => view.retry(failure.group)}
-            disabled={rec.status === 'running'}
-          >
-            <RotateCcw size={12} aria-hidden="true" />
-            <span>Thử lại</span>
-          </button>
+          {!isPauseFailure(failure) && (
+            <button
+              type="button"
+              className="ci-btn ci-btn-sm"
+              onClick={() => view.retry(failure.group)}
+              disabled={rec.status === 'running'}
+            >
+              <RotateCcw size={12} aria-hidden="true" />
+              <span>Thử lại</span>
+            </button>
+          )}
         </li>
       ))}
     </ul>
@@ -77,7 +86,14 @@ const STATE_ICON = {
   stopped: CircleSlash,
 } as const;
 
+/** A step the paused AI service left unrun: the reason is said once at the top of the card. */
+const pausedRow = (row: ChecklistRow): boolean =>
+  row.state === 'failed' && row.failure != null && isPauseFailure(row.failure);
+
 function stateText(row: ChecklistRow): string {
+  if (pausedRow(row)) {
+    return 'chưa chạy';
+  }
   switch (row.state) {
     case 'wait':
       return 'chờ';
@@ -99,14 +115,20 @@ export function Checklist({ view }: { view: ResearchView }) {
   return (
     <ol className="rs-checklist" aria-label="Các bước tìm hiểu">
       {rows.map((row) => {
-        const Icon = STATE_ICON[row.state];
+        const paused = pausedRow(row);
+        const Icon = paused ? CircleSlash : STATE_ICON[row.state];
         return (
-          <li key={row.step} data-step={row.step} data-state={row.state}>
+          <li
+            key={row.step}
+            data-step={row.step}
+            data-state={row.state}
+            data-paused={paused || undefined}
+          >
             <Icon size={15} className="rs-check-icon" aria-hidden="true" />
             <span className="rs-check-name">{row.name}</span>
             <span className="rs-check-state">{stateText(row)}</span>
             {row.live && <p className="rs-check-live">{row.live}</p>}
-            {row.state === 'failed' && (
+            {row.state === 'failed' && !paused && (
               <div className="rs-check-fail">
                 <span>{row.failure?.message ?? 'Phần này chưa đọc được lần này.'}</span>
                 {row.step !== 'site' && (
@@ -177,6 +199,7 @@ export default function ResearchProgress({ view }: { view: ResearchView }) {
   const found = rec.items.filter((i) => i.status !== 'missing').length;
   // The time waited only when it is known: while running, or for a run this tab saw end.
   const timed = running || (rec.finishedAt != null && seconds > 0);
+  const paused = isPaused(rec);
 
   return (
     <section
@@ -187,6 +210,15 @@ export default function ResearchProgress({ view }: { view: ResearchView }) {
       <div className="rs-progress-head">
         <strong>{titleOf(rec)}</strong>
       </div>
+      {paused && (
+        <div className="rs-paused" data-research-paused="">
+          <p>{aop.AI_QUOTA_REASON}</p>
+          <button type="button" className="ci-btn ci-btn-sm" onClick={view.retryAll}>
+            <RotateCcw size={12} aria-hidden="true" />
+            <span>Chạy lại phần chưa chạy</span>
+          </button>
+        </div>
+      )}
       <p className="rs-progress-now" role="status" aria-live="polite">
         {overallLine(rec, found)}
         {timed && ` · ${duration(seconds)}`}
@@ -198,7 +230,7 @@ export default function ResearchProgress({ view }: { view: ResearchView }) {
         </p>
       )}
       <GroupLines view={view} />
-      {rec.status === 'error' && (
+      {rec.status === 'error' && !paused && (
         <>
           {rec.message && <p className="rs-error">{rec.message}</p>}
           <button type="button" className="ci-btn ci-btn-sm" onClick={view.retryAll}>

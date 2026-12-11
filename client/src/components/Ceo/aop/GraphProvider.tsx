@@ -20,11 +20,13 @@ import type {
 } from './companyBridge';
 import type { AiMerge, AiState, WebsiteRead } from './ai';
 import {
-  CHAT_FAILED_TEXT,
   CHAT_OFFLINE_TEXT,
   CHAT_TIMEOUT_MS,
+  chatFailureText,
   chatTarget,
   streamChat,
+  notePause,
+  noteResume,
   endChatLive,
   chatHistory,
   addChatFacts,
@@ -726,6 +728,34 @@ export function AopGraphProvider({
   }, [hostCompany.id]);
 
   /**
+   * The AI service is paused: the rule reading already stands, and the chat says why the model did
+   * not add to it, once until a call goes through again.
+   */
+  const sayPause = useCallback(
+    (artifactId: aop.ArtifactId, notice?: string) => {
+      if (!notePause(hostCompany.id)) {
+        return;
+      }
+      const latest = bundleRef.current;
+      const intake = latest.intakeV2;
+      persistRef.current(
+        latest.company,
+        latest.batches,
+        {
+          ...intake,
+          studioTurns: [
+            ...intake.studioTurns,
+            { role: 'advisor', artifactId, text: notice ?? aop.AI_QUOTA_REASON },
+          ],
+        },
+        intake.scenarioId,
+        true,
+      );
+    },
+    [hostCompany.id],
+  );
+
+  /**
    * Asks the model what a typed line says, after the rules already applied what they read. When
    * the rules answered the line with their own reply (`turn`), that reading is provisional: the
    * model's reading replaces it field by field and the reply becomes one line naming what really
@@ -754,9 +784,17 @@ export function AopGraphProvider({
       void postAi<unknown>(aiUrl(hostCompany.id, 'understand'), body, UNDERSTAND_TIMEOUT_MS).then(
         (raw) => {
           const understood = readUnderstanding(raw);
-          if (!understood || understood.source !== 'ai' || epoch !== aiEpochRef.current) {
+          if (!understood || epoch !== aiEpochRef.current) {
             return;
           }
+          if (understood.code === aop.AI_QUOTA_CODE) {
+            sayPause(artifactId, understood.notice);
+            return;
+          }
+          if (understood.source !== 'ai') {
+            return;
+          }
+          noteResume(hostCompany.id);
           if (understood.intent === 'question') {
             onQuestion?.();
             return;
@@ -829,7 +867,7 @@ export function AopGraphProvider({
         },
       );
     },
-    [hostCompany.id],
+    [hostCompany.id, sayPause],
   );
 
   /**
@@ -866,6 +904,7 @@ export function AopGraphProvider({
       const steps: aop.AiChatStep[] = [];
       let done: aop.AiChatDone | null = null;
       let refused = false;
+      let refusedCode: string | undefined;
       setChatLive(companyId, { id: askId, artifactId: input.artifactId, steps });
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), CHAT_TIMEOUT_MS);
@@ -879,6 +918,12 @@ export function AopGraphProvider({
         }
         if (!current()) {
           return;
+        }
+        // The pause is said in this answer, so a rule reading right after does not say it again.
+        if (refusedCode === aop.AI_QUOTA_CODE || done?.code === aop.AI_QUOTA_CODE) {
+          notePause(companyId);
+        } else if (done?.source === 'ai') {
+          noteResume(companyId);
         }
         const latest = bundleRef.current;
         const turns = latest.intakeV2.studioTurns;
@@ -898,11 +943,11 @@ export function AopGraphProvider({
           if (done) {
             text = answer;
           } else if (refused) {
-            text = CHAT_FAILED_TEXT;
+            text = chatFailureText(refusedCode);
           }
           nextTurns = [
             ...turns,
-            { role: 'advisor', artifactId: input.artifactId, text: text ?? CHAT_FAILED_TEXT },
+            { role: 'advisor', artifactId: input.artifactId, text: text ?? chatFailureText() },
           ];
           idx = done ? nextTurns.length - 1 : null;
         }
@@ -951,6 +996,7 @@ export function AopGraphProvider({
             done = answer;
           } else {
             refused = true;
+            refusedCode = event.code;
           }
         },
         ctrl.signal,
@@ -1729,6 +1775,7 @@ export function AopGraphProvider({
       let mergedStripped = [...strippedCategories];
       let summaryConfirmed = false;
       let read: WebsiteRead | null = null;
+      let pause: { notice?: string } | null = null;
 
       if (frontUrl) {
         const host = aop.extractUrlHostname(frontUrl);
@@ -1778,6 +1825,9 @@ export function AopGraphProvider({
               nextFacts = data.facts;
               const meta = readWebsiteMeta(data.ai);
               read = meta && host ? { url: frontUrl, host, meta } : null;
+              if (meta?.code === aop.AI_QUOTA_CODE) {
+                pause = meta.notice ? { notice: meta.notice } : {};
+              }
               if (Array.isArray(data.strippedCategories)) {
                 mergedStripped = [...new Set([...mergedStripped, ...data.strippedCategories])];
               }
@@ -1886,6 +1936,16 @@ export function AopGraphProvider({
 
       if (knowsCompany) {
         nextIntake = { ...buildStudioEntryIntake(nextCompany, nextIntake, false), studioTurns: [] };
+      }
+      // The site was read by rules because the AI service is paused: said once, under the result.
+      if (pause && notePause(hostCompany.id)) {
+        nextIntake = {
+          ...nextIntake,
+          studioTurns: [
+            ...nextIntake.studioTurns,
+            { role: 'advisor', artifactId: 'today', text: pause.notice ?? aop.AI_QUOTA_REASON },
+          ],
+        };
       }
 
       persistAll(nextCompany, batches, nextIntake, 'base', true);

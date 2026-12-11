@@ -6,6 +6,7 @@ import {
   scaleText,
   staffHint,
   readByModel,
+  quickReadWhy,
   pagesReadText,
   pagesReadTitle,
 } from '../aop/ai';
@@ -123,7 +124,7 @@ export default function Understood() {
         >
           {readByModel(meta)
             ? `Đã đọc ${pagesReadText(meta) || 'trang chủ'} của ${websiteRead?.host}${meta.cached ? ' (lần đọc trong 7 ngày qua)' : ''}. Không lấy số tiền nào từ trang.`
-            : `Đã đọc ${websiteRead?.host} bằng bộ đọc nhanh vì mô hình chưa trả lời kịp; chỉ có ý chính, anh/chị sửa chỗ chưa đúng.`}
+            : `Đã đọc ${websiteRead?.host} bằng bộ đọc nhanh vì ${quickReadWhy(meta)}; chỉ có ý chính, anh/chị sửa chỗ chưa đúng.`}
         </p>
       )}
       <ul className="ci-understood-list">

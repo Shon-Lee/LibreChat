@@ -9,7 +9,14 @@ import {
   uniqueCitations,
   askAnswerText,
   readChatEvent,
+  notePause,
+  noteResume,
+  chatMemoryAtom,
+  readChatMemory,
+  chatFailureText,
+  CHAT_FAILED_TEXT,
 } from '../aop/chat';
+import { readUnderstanding, readWebsiteMeta } from '../aop/ai';
 import { parseBlock, splitBlocks } from '../research/stream';
 import { researchAtom } from '../research/store';
 import { newRecord } from '../research/state';
@@ -152,5 +159,60 @@ describe('what the chat reads', () => {
     );
     expect(at('www.tienphongnam.vn', 'https://www.tienphongnam.vn/')).toBe('Trang chủ');
     expect(at('', 'https://a.vn/tin-tuc/gia-pvc-thang-12.html')).toBe('gia pvc thang 12');
+  });
+});
+
+describe('the paused AI service', () => {
+  afterEach(() => getDefaultStore().set(chatMemoryAtom, {}));
+
+  it('names the pause in place of the general sentence, for that code only', () => {
+    expect(chatFailureText(aop.AI_QUOTA_CODE)).toBe(aop.AI_QUOTA_REASON);
+    expect(chatFailureText('CEO_CHAT_FAILED')).toBe(CHAT_FAILED_TEXT);
+    expect(chatFailureText()).toBe(CHAT_FAILED_TEXT);
+  });
+
+  it('is news once until a call goes through again', () => {
+    expect(notePause('co-1')).toBe(true);
+    expect(notePause('co-1')).toBe(false);
+    expect(notePause('co-2')).toBe(true);
+    noteResume('co-1');
+    expect(readChatMemory('co-1').paused).toBeUndefined();
+    expect(notePause('co-1')).toBe(true);
+  });
+
+  it('keeps the code of a paused reply and drops any other', () => {
+    const done = readChatEvent({
+      type: 'done',
+      answer: `Câu mẫu. ${aop.AI_QUOTA_REASON}`,
+      source: 'template',
+      code: aop.AI_QUOTA_CODE,
+    });
+    expect(done).toMatchObject({ type: 'done', code: aop.AI_QUOTA_CODE });
+    expect(readChatEvent({ type: 'done', answer: 'x', code: 'OTHER' })).not.toHaveProperty('code');
+    expect(readChatEvent({ type: 'error', code: aop.AI_QUOTA_CODE })).toEqual({
+      type: 'error',
+      code: aop.AI_QUOTA_CODE,
+    });
+
+    const understood = readUnderstanding({
+      intent: 'correction',
+      updates: [],
+      source: 'rules',
+      code: aop.AI_QUOTA_CODE,
+      notice: aop.AI_QUOTA_REASON,
+    });
+    expect(understood).toMatchObject({ code: aop.AI_QUOTA_CODE, notice: aop.AI_QUOTA_REASON });
+    expect(readUnderstanding({ updates: [], code: 'OTHER', notice: 'x' })).not.toHaveProperty(
+      'notice',
+    );
+
+    const meta = readWebsiteMeta({
+      model: 'rules',
+      evidence: [],
+      pagesRead: [],
+      code: aop.AI_QUOTA_CODE,
+      notice: aop.AI_QUOTA_REASON,
+    });
+    expect(meta).toMatchObject({ code: aop.AI_QUOTA_CODE, notice: aop.AI_QUOTA_REASON });
   });
 });

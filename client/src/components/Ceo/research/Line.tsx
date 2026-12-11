@@ -14,6 +14,7 @@ import {
   headlineFigure,
 } from './Status';
 import { KindAnswer, Recompute, isWaiting } from './Awaiting';
+import { PAUSED_LINE, isPauseFailure } from './state';
 import { ELEMENT_NAMES } from './elements';
 
 const LEVEL: Record<aop.Level, string> = { low: 'thấp', medium: 'vừa', high: 'cao' };
@@ -556,14 +557,15 @@ export function Lines({
     <div className="rs-lines">
       {ids.map((id) => {
         const failure = view.unread.get(id);
+        const paused = failure != null && isPauseFailure(failure);
         return (
           <ElementLine
             key={id}
             id={id}
             item={view.items.get(id)}
             status={view.statusOf(id)}
-            unreadText={failure?.message}
-            onRetry={failure ? () => view.retry(failure.group) : undefined}
+            unreadText={paused ? PAUSED_LINE : failure?.message}
+            onRetry={failure && !paused ? () => view.retry(failure.group) : undefined}
             view={view}
             open={open}
             withSource={withSource}

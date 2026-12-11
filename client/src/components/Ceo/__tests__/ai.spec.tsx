@@ -958,3 +958,84 @@ describe('the client with the model behind it', () => {
     expect(aop.AiChatRequestSchema.safeParse(sent[0]).success).toBe(true);
   });
 });
+
+describe('the paused AI service in the chat', () => {
+  jest.setTimeout(60000);
+
+  const MINH_HUNG = 'Cơ khí Minh Hùng ở Hải Phòng, gia công chi tiết máy. Xưởng khoảng 30 người.';
+  const PAUSED = {
+    intent: 'correction',
+    updates: [],
+    source: 'rules',
+    code: aop.AI_QUOTA_CODE,
+    notice: aop.AI_QUOTA_REASON,
+  };
+  const notices = () => screen.queryAllByText(aop.AI_QUOTA_REASON).length;
+
+  it('answers a question with the pause in place of the general sentence', async () => {
+    mockServer({ '/aop/advise': () => sse({ type: 'error', code: aop.AI_QUOTA_CODE }) });
+    renderApp();
+    sendFrontDoor(MINH_HUNG);
+    await screen.findByLabelText(STUDIO_INPUT);
+    typeInStudio('Có nên mua thêm một máy cắt laser không?');
+    expect(await screen.findByText(aop.AI_QUOTA_REASON)).toBeInTheDocument();
+    expect(screen.queryByText(CHAT_FAILED_TEXT)).toBeNull();
+    expect(screen.queryByText(THINKING_TEXT)).toBeNull();
+  });
+
+  it('says the pause once over typed lines, keeps the rule reading, and again after a call goes through', async () => {
+    let reply: unknown = PAUSED;
+    const calls = mockServer({ '/aop/understand': () => reply });
+    const understands = () => calls.filter((c) => c.url.endsWith('/aop/understand')).length;
+    renderApp();
+    sendFrontDoor(MINH_HUNG);
+    await screen.findByLabelText(STUDIO_INPUT);
+    await waitFor(() => expect(notices()).toBe(1));
+
+    typeInStudio('Sửa lại: xưởng 45 người');
+    expect(
+      await screen.findByText(/Đã đổi số nhân sự (từ .+ )?thành 45 người/),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(understands()).toBe(2));
+    await act(async () => undefined);
+    expect(notices()).toBe(1);
+    const staff = document.querySelector('[data-item="staff"]') as HTMLElement;
+    expect(staff).toHaveTextContent('45');
+
+    reply = { intent: 'correction', updates: [], source: 'ai' };
+    typeInStudio('Sửa lại: xưởng 50 người');
+    await waitFor(() => expect(understands()).toBe(3));
+    await act(async () => undefined);
+
+    reply = PAUSED;
+    typeInStudio('Sửa lại: xưởng 55 người');
+    await waitFor(() => expect(notices()).toBe(2));
+  });
+
+  it('a website read by rules during the pause says so once and keeps the rule result', async () => {
+    mockServer({
+      '/aop/ingest': () =>
+        tvpIngest({
+          model: 'rules',
+          evidence: [],
+          pagesRead: ['https://tvpfood.com/'],
+          code: aop.AI_QUOTA_CODE,
+          notice: aop.AI_QUOTA_REASON,
+        }),
+      '/aop/understand': () => PAUSED,
+    });
+    renderApp();
+    sendFrontDoor('tvpfood.com');
+    const understood = await screen.findByRole('region', { name: /^App đang hiểu về TVP Food/ });
+    expect(understood).toHaveTextContent('bộ đọc nhanh vì dịch vụ AI đang tạm dừng');
+    expect(screen.queryByText(/mô hình chưa trả lời kịp/)).toBeNull();
+    expect(notices()).toBe(1);
+
+    typeInStudio('Sửa lại: xưởng 45 người');
+    expect(
+      await screen.findByText(/Đã đổi số nhân sự (từ .+ )?thành 45 người/),
+    ).toBeInTheDocument();
+    await act(async () => undefined);
+    expect(notices()).toBe(1);
+  });
+});

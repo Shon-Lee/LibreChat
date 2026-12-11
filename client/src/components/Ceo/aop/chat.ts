@@ -15,6 +15,10 @@ import { aiUrl } from './ai';
 /** Shown for `CEO_CHAT_FAILED`, any other code, and a stream that ends without an answer. */
 export const CHAT_FAILED_TEXT = 'Quân sư chưa trả lời được lần này, anh/chị hỏi lại sau.';
 
+/** What a failed question says: the paused AI service names itself, anything else is the general line. */
+export const chatFailureText = (code?: string): string =>
+  code === aop.AI_QUOTA_CODE ? aop.AI_QUOTA_REASON : CHAT_FAILED_TEXT;
+
 /**
  * A what-if when the adviser cannot be reached: the rules have no numbers of their own for it, and an
  * assumption changed outright still recomputes the plan.
@@ -53,6 +57,8 @@ export interface ChatMemory {
   /** `ownerFacts` of earlier answers, word for word, oldest first. */
   facts: string[];
   turns: ChatExtra[];
+  /** The AI service said it is paused and the chat already said so; cleared once a call succeeds. */
+  paused?: boolean;
 }
 
 /** A question on its way: the steps the server has sent so far. */
@@ -103,6 +109,30 @@ export function markAskAnswered(companyId: string, idx: number, ask: number): vo
       t.idx === idx && !t.answered.includes(ask) ? { ...t, answered: [...t.answered, ask] } : t,
     ),
   }));
+}
+
+/**
+ * The AI service answered `CEO_AI_QUOTA`. True only the first time since the last call that went
+ * through, so the chat says the pause once rather than on every turn.
+ */
+export function notePause(companyId: string): boolean {
+  if (readChatMemory(companyId).paused === true) {
+    return false;
+  }
+  updateMemory(companyId, (mem) => ({ ...mem, paused: true }));
+  return true;
+}
+
+/** A call went through: the next pause is news again. */
+export function noteResume(companyId: string): void {
+  if (readChatMemory(companyId).paused !== true) {
+    return;
+  }
+  updateMemory(companyId, (mem) => {
+    const next = { ...mem };
+    delete next.paused;
+    return next;
+  });
 }
 
 export function clearChatMemory(companyId: string): void {
@@ -260,6 +290,7 @@ function readDone(r: Record<string, unknown>): aop.AiChatDone | null {
     }),
     ownerFacts: list(r.ownerFacts, (v) => (isText(v) ? v : null)),
     checks: list(r.checks, (v) => (isText(v) ? v : null)),
+    ...(r.code === aop.AI_QUOTA_CODE ? { code: aop.AI_QUOTA_CODE } : {}),
   };
 }
 

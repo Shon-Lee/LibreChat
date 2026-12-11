@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   RULES_MODEL,
   readByModel,
+  quickReadWhy,
   revenueLead,
   pagesReadText,
   readingSteps,
@@ -69,7 +70,7 @@ export function WebsiteNote() {
         <p title={readByModel(meta) ? pagesReadTitle(meta) : undefined}>
           {readByModel(meta)
             ? `Tôi đã đọc ${pages || 'trang chủ'} của ${host} và ghi lại điều hiểu được ở khung bên phải, kèm câu trên trang làm căn cứ.`
-            : `Trang ${host} đọc bằng bộ đọc nhanh (mô hình chưa trả lời kịp), nên chỉ lấy được ý chính. Anh/chị xem bên phải và sửa chỗ chưa đúng.`}
+            : `Trang ${host} đọc bằng bộ đọc nhanh (${quickReadWhy(meta)}), nên chỉ lấy được ý chính. Anh/chị xem bên phải và sửa chỗ chưa đúng.`}
         </p>
       </div>
       {lead && (

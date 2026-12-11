@@ -28,6 +28,8 @@ export interface ResearchSnapshot {
   dossier?: aop.Dossier;
   message?: string;
   errorMessage?: string;
+  /** `CEO_AI_QUOTA` when the run stopped because the AI service is paused. */
+  errorCode?: 'CEO_AI_QUOTA';
 }
 
 const base = (companyId: string) =>
