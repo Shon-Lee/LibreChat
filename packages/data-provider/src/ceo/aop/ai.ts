@@ -49,6 +49,8 @@ export interface AiScaleHint {
   /** true khi trang nói "130+", "hơn 50": con số là mức sàn, giữ nguyên, không làm tròn lên. */
   floor: boolean;
   quote: string;
+  /** Trang liên kết đã nêu con số này; vắng khi con số nằm ngay trên trang chủ. */
+  url?: string;
 }
 
 /** Dấu hiệu công ty không nhỏ đọc từ trang (mã chứng khoán, quan hệ cổ đông, tập đoàn); không phải số tiền hay số người. */
@@ -57,6 +59,8 @@ export interface AiSizeSigns {
   group?: boolean;
   /** Lời trên trang cho thấy dấu hiệu đó. */
   quote?: string;
+  /** Trang liên kết có dấu hiệu đó; vắng khi nó nằm ngay trên trang chủ. */
+  url?: string;
 }
 
 /** Phần thêm tùy chọn trong phản hồi đọc website; máy khách cũ bỏ qua nó vẫn chạy. */

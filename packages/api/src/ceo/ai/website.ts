@@ -1,10 +1,10 @@
 import { aop } from 'librechat-data-provider';
+import type { PageFetch, PageFetchDeps } from './fetch';
 import type { CeoAiClient, CeoAiDeps } from './types';
-import type { PageFetchDeps } from './fetch';
-import type { SizeSigns } from './size';
+import type { SitePage, SizeSigns } from './size';
 import type { PageText } from './html';
-import { findSubpages, htmlToText, readPage } from './html';
-import { hasSizeSign, readSizeSigns } from './size';
+import { findSizeSubpages, findSubpages, readPage } from './html';
+import { hasSizeSign, readSiteSigns } from './size';
 import { fetchHome, fetchPage } from './fetch';
 import { CeoAiError } from './types';
 import { isQuota } from './quota';
@@ -172,6 +172,12 @@ function applyGrounded(
  * becomes the fact with its source, counts become scale hints, and a listing or a group is marked so the app does
  * not guess the size from the industry.
  */
+/** The source of a figure the page states; a figure found on a linked page names that page. */
+function statedSource(note: string, url?: string): string {
+  const parts = [note, url ? `tại ${url}` : ''].filter(Boolean);
+  return parts.length ? `${aop.AI_WEBSITE_SOURCE} (${parts.join(', ')})` : aop.AI_WEBSITE_SOURCE;
+}
+
 function withSize(reading: WebsiteReading, signs: SizeSigns): WebsiteReading {
   if (!hasSizeSign(signs)) return reading;
   const facts = { ...reading.facts };
@@ -180,14 +186,14 @@ function withSize(reading: WebsiteReading, signs: SizeSigns): WebsiteReading {
     facts.staff = {
       ...facts.staff,
       value: staff.value,
-      source: staff.floor ? `${aop.AI_WEBSITE_SOURCE} (trang nêu ${staff.value}+, lấy mức tối thiểu)` : aop.AI_WEBSITE_SOURCE,
+      source: statedSource(staff.floor ? `trang nêu ${staff.value}+, lấy mức tối thiểu` : '', staff.url),
     };
   }
   if (signs.revenue && facts.revenue.value === null) {
     facts.revenue = {
       ...facts.revenue,
       value: signs.revenue.billions,
-      source: `${aop.AI_WEBSITE_SOURCE} (trang nêu doanh thu ${signs.revenue.billions} tỷ)`,
+      source: statedSource(`trang nêu doanh thu ${signs.revenue.billions} tỷ`, signs.revenue.url),
     };
   }
   if (!reading.ai) return { ...reading, facts };
@@ -195,7 +201,12 @@ function withSize(reading: WebsiteReading, signs: SizeSigns): WebsiteReading {
   const scaleHints = [...(reading.ai.scaleHints ?? []), ...signs.hints.filter((h) => !known.has(h.kind))];
   const size: aop.AiSizeSigns | undefined =
     signs.listed || signs.group
-      ? { ...(signs.listed ? { listed: true } : {}), ...(signs.group ? { group: true } : {}), ...(signs.quote ? { quote: signs.quote } : {}) }
+      ? {
+          ...(signs.listed ? { listed: true } : {}),
+          ...(signs.group ? { group: true } : {}),
+          ...(signs.quote ? { quote: signs.quote } : {}),
+          ...(signs.url ? { url: signs.url } : {}),
+        }
       : undefined;
   return {
     ...reading,
@@ -213,6 +224,8 @@ export interface ReadWebsiteArgs extends CeoAiDeps {
   /** Rule-based reading of the home page; the fallback and the base the model's answer is laid over. */
   rules: (html: string) => WebsiteReading;
   aiTimeoutMs?: number;
+  /** How long the page fetches may take in all, home page and linked pages together. */
+  fetchBudgetMs?: number;
 }
 
 type CachedReading = WebsiteReading & { readingVersion?: number };
@@ -226,6 +239,23 @@ const isReading = (v: unknown): v is CachedReading => {
       Array.isArray(r.strippedCategories),
   );
 };
+
+/** Fetches pages in parallel; a page that does not answer before the budget ends counts as unreachable, and nothing waits past it. */
+async function fetchAll(urls: readonly string[], deps: PageFetchDeps): Promise<PageFetch[]> {
+  if (!urls.length) return [];
+  const none: PageFetch[] = urls.map(() => ({ ok: false, reason: 'unreachable' }));
+  const left = deps.deadline - Date.now();
+  if (left <= 0) return none;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const guard = new Promise<PageFetch[]>((resolve) => {
+    timer = setTimeout(() => resolve(none), left);
+  });
+  try {
+    return await Promise.race([Promise.all(urls.map((u) => fetchPage(u, deps))), guard]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /** Reads a business website: robust fetch, up to two more pages, model extraction checked against the page text. */
 export async function readWebsite(args: ReadWebsiteArgs): Promise<WebsiteOutcome> {
@@ -241,21 +271,31 @@ export async function readWebsite(args: ReadWebsiteArgs): Promise<WebsiteOutcome
   const deps: PageFetchDeps = {
     fetchImpl: args.fetchImpl,
     blockedHost: args.blockedHost,
-    deadline: Date.now() + FETCH_BUDGET_MS,
+    deadline: Date.now() + (args.fetchBudgetMs ?? FETCH_BUDGET_MS),
   };
   const home = await fetchHome(args.url, deps);
   if (!home.ok) return { kind: home.reason };
   const rules = args.rules(home.html);
-  if (!ai) return { kind: 'ok', ...withSize(rules, readSizeSigns(htmlToText(home.html), home.html)) };
-
   const homePage = readPage(home.url, home.html);
-  const extra = await Promise.all(findSubpages(home.html, home.url).map((u) => fetchPage(u, deps)));
-  const pages = [homePage, ...extra.flatMap((p) => (p.ok ? [readPage(p.url, p.html)] : []))];
+  const sitePage = (p: PageText, html: string): SitePage => ({ url: p.url, text: `${p.head}\n${p.body}`, html });
+  // The home page may be thin (a script-rendered shell, a nav without text): when it shows no size, the linked investor,
+  // store-system and about pages are asked too, in the same round as the pages the model reads, inside the same budget.
+  const homeSigns = readSiteSigns([sitePage(homePage, home.html)]);
+  const modelUrls = ai ? findSubpages(home.html, home.url) : [];
+  const sizeUrls = hasSizeSign(homeSigns) ? [] : findSizeSubpages(home.html, home.url, [home.url, ...modelUrls]);
+  const fetched = await fetchAll([...modelUrls, ...sizeUrls], deps);
+  const readOk = (r: PageFetch): Array<{ page: PageText; html: string }> =>
+    r.ok ? [{ page: readPage(r.url, r.html), html: r.html }] : [];
+  const modelPages = fetched.slice(0, modelUrls.length).flatMap(readOk);
+  const sizePages = fetched.slice(modelUrls.length).flatMap(readOk);
+  const signs = readSiteSigns([
+    sitePage(homePage, home.html),
+    ...[...modelPages, ...sizePages].map((p) => sitePage(p.page, p.html)),
+  ]);
+  if (!ai) return { kind: 'ok', ...withSize(rules, signs) };
+
+  const pages = [homePage, ...modelPages.map((p) => p.page)];
   const pagesRead = pages.map((p) => p.url);
-  const signs = readSizeSigns(
-    pages.map((p) => `${p.head}\n${p.body}`).join('\n'),
-    [home.html, ...extra.flatMap((p) => (p.ok ? [p.html] : []))].join('\n'),
-  );
   const { cleaned, strippedCategories } = aop.stripPersonalInfo(composePageText(pages));
   const cats = [...new Set([...rules.strippedCategories, ...strippedCategories])];
   const fallback: WebsiteOutcome = {

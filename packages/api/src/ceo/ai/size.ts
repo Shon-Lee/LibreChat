@@ -1,4 +1,5 @@
 import type { aop } from 'librechat-data-provider';
+import { attrLines, jsonLdOrg } from './html';
 
 /**
  * Signs of a company's size on a public page, read by rules (no model, no company named): a stock exchange or ticker,
@@ -10,10 +11,12 @@ export interface SizeSigns {
   group: boolean;
   /** The words on the page that showed a listing or a group, for the owner to check. */
   quote?: string;
+  /** The linked page that showed it; absent when it is on the home page. */
+  url?: string;
   /** Counts the page states, one per kind, the largest when it states several. */
   hints: aop.AiScaleHint[];
   /** Annual revenue the page states, in billions of dong. */
-  revenue?: { billions: number; quote: string };
+  revenue?: { billions: number; quote: string; url?: string };
 }
 
 const L = String.raw`[\p{L}\d]`;
@@ -21,7 +24,8 @@ const bare = (word: string): string => String.raw`(?<!${L})(?:${word})(?!${L})`;
 
 /** A stock exchange named as such, or a ticker given as "mã chứng khoán XXX": listed. Case matters so "hose" stays a hose. */
 const EXCHANGE = /(?<![A-Za-z0-9])(?:HOSE|HoSE|HSX|HNX|UPCoM|UPCOM)(?![A-Za-z0-9])|Sở [Gg]iao dịch [Cc]hứng khoán/u;
-const TICKER = /(?<!\p{L})(?:[Mm]ã|MÃ)\s*(?:CK|ck|Ck|chứng khoán|cổ phiếu)\s*[:\-–]?\s*[A-Z]{3,4}(?![A-Za-z0-9])/u;
+const TICKER =
+  /(?<!\p{L})(?:(?:[Mm]ã|MÃ)\s*(?:CK|ck|Ck|CP|chứng khoán|cổ phiếu)|[Ss]tock\s*(?:code|symbol)|[Tt]icker\s*symbol)\s*[:\-–]?\s*(?:\(?\s*(?:HOSE|HNX|UPCoM)\s*[:\-–]?\s*)?[A-Z][A-Z0-9]{2,3}(?![A-Za-z0-9])/u;
 const INVESTOR = new RegExp(
   ['quan hệ (?:cổ đông|nhà đầu tư)', 'investor relations', 'đại hội (?:đồng )?cổ đông', 'báo cáo thường niên', 'cổ đông và nhà đầu tư']
     .map(bare)
@@ -29,7 +33,8 @@ const INVESTOR = new RegExp(
   'iu',
 );
 /** Links such as /quan-he-co-dong or /investor, and a menu entry that is just "Nhà đầu tư" or "Cổ đông". */
-const INVESTOR_HREF = /href\s*=\s*["'][^"']*(?:quan-he-co-dong|quan-he-nha-dau-tu|nha-dau-tu|co-dong|investor|shareholder)[^"']*["']/i;
+const INVESTOR_HREF =
+  /href\s*=\s*["'][^"']*(?:quan-he-co-dong|quan-he-nha-dau-tu|nha-dau-tu|co-dong|investor|shareholder|\/\/ir\.|\/ir(?=[/?"']))[^"']*["']/i;
 const INVESTOR_MENU = />\s*(?:quan hệ )?(?:nhà đầu tư|cổ đông|investors?)\s*</iu;
 /** "tập đoàn" as what the company is, not a kind of customer ("phục vụ các tập đoàn"). */
 const GROUP = new RegExp(
@@ -96,7 +101,9 @@ function readRevenue(text: string): SizeSigns['revenue'] {
 }
 
 /** What the page shows about the company's size. `html` is the raw page(s), for the links the text drops. */
-export function readSizeSigns(text: string, html = ''): SizeSigns {
+export function readSizeSigns(page: string, html = ''): SizeSigns {
+  const text = html ? `${page}\n${attrLines(html)}` : page;
+  const org = html ? jsonLdOrg(html) : {};
   const exchange = EXCHANGE.exec(text) ?? TICKER.exec(text);
   const investorText = INVESTOR.exec(text);
   const investorLink = INVESTOR_HREF.exec(html) ?? INVESTOR_MENU.exec(html);
@@ -106,14 +113,54 @@ export function readSizeSigns(text: string, html = ''): SizeSigns {
     ? clip(text, (seen.index ?? 0) - 20, (seen.index ?? 0) + seen[0].length + 40)
     : investorLink
       ? 'Trang có mục quan hệ cổ đông, nhà đầu tư'
-      : undefined;
+      : org.ticker
+        ? `Dữ liệu trang nêu mã chứng khoán ${org.ticker}`
+        : undefined;
+  const hints = readCounts(text);
+  const staff = hints.find((h) => h.kind === 'staff');
+  if (org.employees && (!staff || staff.value < org.employees)) {
+    const stated: aop.AiScaleHint = { kind: 'staff', value: org.employees, floor: false, quote: `Dữ liệu trang nêu ${org.employees} nhân sự` };
+    hints.splice(0, hints.length, ...hints.filter((h) => h.kind !== 'staff'), stated);
+  }
   return {
-    listed: Boolean(exchange || investorText || investorLink),
+    listed: Boolean(exchange || investorText || investorLink || org.ticker),
     group: Boolean(group),
     ...(quote ? { quote } : {}),
-    hints: readCounts(text),
+    hints,
     revenue: readRevenue(text),
   };
+}
+
+export interface SitePage {
+  url: string;
+  /** Title, description, social tags and the readable text of the page. */
+  text: string;
+  html: string;
+}
+
+/**
+ * What the home page and the linked pages show about size together. The first page is the home page. A sign found on
+ * a linked page keeps that page's address; the largest stated count of each kind wins, the home page first on a tie.
+ */
+export function readSiteSigns(pages: readonly SitePage[]): SizeSigns {
+  const out: SizeSigns = { listed: false, group: false, hints: [] };
+  pages.forEach((p, i) => {
+    const s = readSizeSigns(p.text, p.html);
+    const url = i === 0 ? {} : { url: p.url };
+    if ((s.listed || s.group) && !out.listed && !out.group) {
+      if (s.quote) out.quote = s.quote;
+      if (i > 0) out.url = p.url;
+    }
+    out.listed ||= s.listed;
+    out.group ||= s.group;
+    for (const h of s.hints) {
+      const at = out.hints.findIndex((x) => x.kind === h.kind);
+      if (at === -1) out.hints.push({ ...h, ...url });
+      else if (out.hints[at].value < h.value) out.hints[at] = { ...h, ...url };
+    }
+    if (s.revenue && !out.revenue) out.revenue = { ...s.revenue, ...url };
+  });
+  return out;
 }
 
 /** True when the page shows any sign that the company is not a small shop. */
