@@ -6,7 +6,7 @@ import { checkSourcePeriods, expiringUrl } from './sources';
 import { OUTSIDE_NOTE, ownScaleFigures } from './scale';
 import { UNDATED_NOTE, datedFigures } from './dated';
 import { UNIT_NOTE, checkUnits } from './units';
-import { parseJsonReply } from '../ai/client';
+import { parseSectionReply } from './lenient';
 import { DEFAULT_AFFECTS } from './elements';
 
 type ElementId = aop.ElementId;
@@ -345,7 +345,7 @@ export interface NormalizeOptions {
  * dòng tự nhận `sourced` mà hết nguồn thì hạ xuống `missing` và xóa số liệu; số liệu không nguồn thì bị bỏ. Dòng sai hình dạng bị bỏ.
  */
 export function normalizeSection(rawText: string, options: NormalizeOptions): NormalizedSection {
-  const parsed = asRecord(parseJsonReply(rawText));
+  const parsed = asRecord(parseSectionReply(rawText));
   const list = parsed && Array.isArray(parsed.items) ? parsed.items : null;
   if (!parsed || !list) throw new SectionShapeError();
   const { items: _items, ...extra } = parsed;
