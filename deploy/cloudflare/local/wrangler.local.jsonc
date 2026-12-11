@@ -1,0 +1,36 @@
+{
+  // Local `wrangler dev` pointed at the Claude bridge (scripts/ceo/claude-bridge.mjs). No secrets in this file.
+  // It lives in its own folder on purpose: wrangler reads `.dev.vars` from the folder of the config file, so this
+  // config never loads deploy/cloudflare/.dev.vars (the real AIXING key stays out of local runs).
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "ceo-os-local",
+  "main": "../src/index.ts",
+  "compatibility_date": "2025-09-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "alias": {
+    "librechat-data-provider": "../vendor/provider.ts",
+    "node:fs/promises": "../src/fs-stub.ts"
+  },
+  "assets": {
+    "directory": "../public",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/health"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "ceo-os-db-local",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "../migrations"
+    }
+  ],
+  // No "ai" binding: Workers AI would need a Cloudflare login, and the bridge answers every model call.
+  "vars": {
+    "ALLOW_DEMO_SESSION": "true",
+    "CEO_OS_DEMO_EMAIL": "demo@ceo-os.local",
+    "AIXING_BASE_URL": "http://127.0.0.1:8799",
+    "AIXING_API_KEY": "bridge-local",
+    "CEO_OS_MODEL": "sonnet"
+  }
+}

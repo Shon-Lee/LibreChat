@@ -16,7 +16,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const PORT = Number(process.env.BRIDGE_PORT) || 8799;
@@ -31,6 +31,7 @@ const MODEL = 'sonnet';
 const SYSTEM_RESEARCH = [
   'You are a precise web research assistant. Follow the requested output format exactly. Cite sources as markdown links.',
   'Tool use: search in both Vietnamese and English. Open the primary sources (company annual and financial reports and filings, government statistics offices, the stock exchange) with read_page instead of relying on search snippets. read_page returns a long document in chunks: when the part you need is not in the first chunk, call it again with `from` set to the offset it gives at the end. Quote figures exactly as written, with their unit and date.',
+  'The final message is the requested JSON object and nothing else: no tool-call tags, no remarks before or after it.',
 ].join(' ');
 const READER = path.join(path.dirname(fileURLToPath(import.meta.url)), 'claude-pagereader-mcp.mjs');
 const WEB_TOOLS = ['WebSearch', 'mcp__pages__read_page'];
@@ -62,6 +63,111 @@ function audit(line) {
     appendFileSync(path.join(AUDIT_DIR, `calls-${day}.log`), `${JSON.stringify({ ts: new Date().toISOString(), ...line })}\n`);
   } catch {
     /* the audit must never break a call */
+  }
+}
+
+// ---------- raw replies ----------
+// The bridge cannot know which reply the engine later rejects, so it keeps the raw text of the last RAW_KEEP replies
+// that parse the way the engine parses them (ok-*) and, separately, of the last RAW_KEEP that do not (bad-*). Each file
+// holds the reply, how it ended and a short head of the prompt (engine boilerplate, no user data) to tell sections apart.
+const RAW_DIR = path.join(AUDIT_DIR, 'raw');
+const RAW_KEEP = Math.max(10, Number(process.env.BRIDGE_RAW_KEEP) || 200);
+let rawSeq = 0;
+
+/** Same steps as the engine's parseJsonReply (fence strip, then first `{` to last `}`), plus the `items` list a section needs. */
+function replyVerdict(text, wantItems) {
+  const t = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+  let parsed;
+  let how = 'plain';
+  try {
+    parsed = JSON.parse(t);
+  } catch {
+    const start = t.indexOf('{');
+    const end = t.lastIndexOf('}');
+    if (start < 0 || end <= start) return 'no_object';
+    try {
+      parsed = JSON.parse(t.slice(start, end + 1));
+      how = 'sliced';
+    } catch {
+      return 'bad_json';
+    }
+  }
+  if (wantItems && !(parsed && Array.isArray(parsed.items))) return 'no_items';
+  return how;
+}
+
+/** End index of the JSON object that opens at `start` (string- and escape-aware), or -1 when it never closes. */
+function objectEnd(text, start) {
+  let depth = 0;
+  let inString = false;
+  for (let i = start; i < text.length; i += 1) {
+    const ch = text[i];
+    if (inString) {
+      if (ch === '\\') i += 1;
+      else if (ch === '"') inString = false;
+    } else if (ch === '"') inString = true;
+    else if (ch === '{') depth += 1;
+    else if (ch === '}' && (depth -= 1) === 0) return i;
+  }
+  return -1;
+}
+
+/**
+ * The model sometimes leaks stray tool-call markup into its final message, apologises and prints the whole JSON again,
+ * so the reply holds a broken object followed by a good one. The engine slices from the first `{` to the last `}`,
+ * which then fails to parse. When the reply does not parse as is, hand back the LAST complete JSON object that
+ * parses (and carries `items` when the engine needs a section); otherwise the reply is returned unchanged.
+ */
+function repairReply(text, wantItems) {
+  let best;
+  for (let at = text.indexOf('{'); at >= 0; ) {
+    const end = objectEnd(text, at);
+    let next = text.indexOf('{', at + 1);
+    if (end >= 0) {
+      try {
+        const parsed = JSON.parse(text.slice(at, end + 1));
+        if (!wantItems || (parsed && Array.isArray(parsed.items))) {
+          best = text.slice(at, end + 1);
+          next = text.indexOf('{', end + 1);
+        }
+      } catch {
+        /* a broken object: keep looking inside and after it */
+      }
+    }
+    at = next;
+  }
+  if (best) return best;
+  // Second shape: markup leaked between two items of one list and the model went on writing the rest of the items
+  // ({"items":[{..}</parameter></invoke>{..},{..}]}). Drop the tags, put back the missing comma, keep it only if it parses.
+  const cleaned = text
+    .replace(/<\/?(?:antml:)?(?:parameter|invoke|function_calls|function_results)\b[^>]*>/g, '\n')
+    .replace(/\}\s*\n\s*\{/g, '},{');
+  const start = cleaned.indexOf('{');
+  const stop = cleaned.lastIndexOf('}');
+  if (start < 0 || stop <= start) return undefined;
+  try {
+    const parsed = JSON.parse(cleaned.slice(start, stop + 1));
+    if (!wantItems || (parsed && Array.isArray(parsed.items))) return cleaned.slice(start, stop + 1);
+  } catch {
+    /* not repairable this way */
+  }
+  return undefined;
+}
+
+function keepRaw(entry) {
+  try {
+    mkdirSync(RAW_DIR, { recursive: true });
+    const bad = !['plain', 'sliced'].includes(entry.verdict);
+    const stamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15);
+    const name = `${bad ? 'bad' : 'ok'}-${stamp}-${String((rawSeq += 1)).padStart(4, '0')}-${entry.endpoint.slice(1, 5)}-${entry.verdict}.json`;
+    writeFileSync(path.join(RAW_DIR, name), JSON.stringify({ ts: new Date().toISOString(), ...entry }, null, 1));
+    for (const prefix of ['ok-', 'bad-']) {
+      const files = readdirSync(RAW_DIR).filter((f) => f.startsWith(prefix)).sort();
+      for (const f of files.slice(0, Math.max(0, files.length - RAW_KEEP))) unlinkSync(path.join(RAW_DIR, f));
+    }
+    return name;
+  } catch {
+    return undefined;
   }
 }
 
@@ -110,7 +216,7 @@ function searchSources(content) {
 }
 
 // ---------- one CLI call ----------
-async function runClaude({ system, prompt, web, effort, signal }) {
+async function runClaude({ endpoint, wantJson, system, prompt, web, effort, signal }) {
   const cwd = mkdtempSync(path.join(os.tmpdir(), 'ceo-bridge-'));
   const args = [
     '-p',
@@ -132,7 +238,7 @@ async function runClaude({ system, prompt, web, effort, signal }) {
   const env = { ...process.env };
   for (const k of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX']) delete env[k];
 
-  const state = { model: undefined, calls: [], byId: new Map(), lastText: '', result: undefined, rejected: false, stderr: '' };
+  const state = { model: undefined, calls: [], byId: new Map(), lastText: '', turns: [], result: undefined, rejected: false, stderr: '' };
   try {
     await new Promise((resolve, reject) => {
       const child = spawn('claude', args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
@@ -158,9 +264,14 @@ async function runClaude({ system, prompt, web, effort, signal }) {
         else if (e.type === 'rate_limit_event' && e.rate_limit_info?.status === 'rejected') state.rejected = true;
         else if (e.type === 'assistant') {
           state.model = e.message?.model || state.model;
+          const turn = { stop: e.message?.stop_reason ?? null, textChars: 0, tools: 0 };
+          state.turns.push(turn);
           for (const b of e.message?.content ?? []) {
-            if (b.type === 'text') state.lastText = b.text;
-            else if (b.type === 'tool_use' && b.name === 'WebSearch') {
+            if (b.type === 'tool_use') turn.tools += 1;
+            if (b.type === 'text') {
+              state.lastText = b.text;
+              turn.textChars += b.text.length;
+            } else if (b.type === 'tool_use' && b.name === 'WebSearch') {
               const c = { kind: 'search', query: String(b.input?.query ?? ''), sources: [] };
               state.calls.push(c);
               state.byId.set(b.id, c);
@@ -211,7 +322,7 @@ async function runClaude({ system, prompt, web, effort, signal }) {
   }
 
   const r = state.result;
-  const text = typeof r?.result === 'string' && r.result.trim() ? r.result : state.lastText;
+  let text = typeof r?.result === 'string' && r.result.trim() ? r.result : state.lastText;
   const failedText = r?.is_error ? String(r.result ?? '') : '';
   if (state.rejected || QUOTA.test(failedText) || (!r && QUOTA.test(state.stderr))) {
     throw new BridgeError(429, 'quota', 'quota: Claude usage or session limit reached');
@@ -228,7 +339,38 @@ async function runClaude({ system, prompt, web, effort, signal }) {
     if (state.model && name === state.model) continue;
     side[name] = (m.inputTokens ?? 0) + (m.cacheReadInputTokens ?? 0) + (m.cacheCreationInputTokens ?? 0) + (m.outputTokens ?? 0);
   }
-  return { text, model: state.model || `claude-${MODEL}`, chars: text.length, jsonLike: /^\s*(```(?:json)?\s*)?\{/.test(text), input, output, calls: state.calls, side, costUsd: r.total_cost_usd };
+  const raw = text;
+  // Research prompts ask for {"items":[...]}; chat web-search calls also use /responses but may answer in prose.
+  const wantItems = endpoint === '/responses' && /"items"/.test(prompt);
+  let verdict = wantJson && (wantItems || endpoint !== '/responses') ? replyVerdict(raw, wantItems) : 'text';
+  if (['no_object', 'bad_json', 'no_items'].includes(verdict)) {
+    const fixed = repairReply(raw, wantItems);
+    if (fixed) {
+      text = fixed;
+      verdict = `repaired(${verdict})`;
+    }
+  }
+  const end = {
+    subtype: r.subtype,
+    numTurns: r.num_turns,
+    stopReason: r.stop_reason ?? state.turns.at(-1)?.stop ?? null,
+    denied: Array.isArray(r.permission_denials) ? r.permission_denials.length : 0,
+    outputTokens: output,
+    textChars: text.length,
+    usedLastText: !(typeof r.result === 'string' && r.result.trim()),
+  };
+  const rawFile = keepRaw({
+    endpoint,
+    verdict,
+    end,
+    turns: state.turns,
+    web: state.calls.map((c) => (c.kind === 'search' ? { search: c.query } : { open: c.url, failed: Boolean(c.failed) })),
+    promptChars: prompt.length,
+    promptHead: prompt.slice(0, 160),
+    text: raw,
+    ...(text !== raw ? { sentText: text } : {}),
+  });
+  return { text, model: state.model || `claude-${MODEL}`, chars: text.length, jsonLike: /^\s*(```(?:json)?\s*)?\{/.test(text), verdict, rawFile, end, input, output, calls: state.calls, side, costUsd: r.total_cost_usd };
 }
 
 // ---------- endpoints ----------
@@ -244,7 +386,7 @@ function responsesPrompt(body) {
 
 async function handleResponses(body, signal) {
   const { prompt, effort } = responsesPrompt(body);
-  const r = await runClaude({ system: SYSTEM_RESEARCH, prompt, web: true, effort, signal });
+  const r = await runClaude({ endpoint: '/responses', wantJson: true, system: SYSTEM_RESEARCH, prompt, web: true, effort, signal });
   const output = r.calls.map((c, i) => ({
     type: 'web_search_call',
     id: `ws_${i}`,
@@ -289,7 +431,7 @@ function chatPrompt(body) {
 
 async function handleChat(body, signal) {
   const { prompt, web, effort } = chatPrompt(body);
-  const r = await runClaude({ system: web ? SYSTEM_RESEARCH : SYSTEM_PLAIN, prompt, web, effort, signal });
+  const r = await runClaude({ endpoint: '/chat/completions', wantJson: ['json_object', 'json_schema'].includes(body.response_format?.type), system: web ? SYSTEM_RESEARCH : SYSTEM_PLAIN, prompt, web, effort, signal });
   return {
     r,
     json: {
@@ -369,6 +511,9 @@ const server = http.createServer(async (req, res) => {
     rec.fetchErrors = r.calls.filter((c) => c.kind === 'open' && c.failed).length;
     rec.chars = r.chars;
     rec.jsonLike = r.jsonLike;
+    rec.verdict = r.verdict;
+    rec.raw = r.rawFile;
+    rec.end = r.end;
     send(200, json);
   } catch (e) {
     if (e?.code === 'GONE') rec.status = 499;
