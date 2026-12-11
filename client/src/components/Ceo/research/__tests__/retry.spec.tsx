@@ -3,10 +3,15 @@ import { request } from 'librechat-data-provider';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { aop } from 'librechat-data-provider';
 import type { ResearchRecord } from '../state';
-import { clearResearch, researchAtom, useResearchRecord } from '../store';
+import { clearResearch, researchAtom, startResearch, useResearchRecord } from '../store';
 import { applyEvent, newRecord, unreadIds } from '../state';
-import { FailureLines } from '../Progress';
-import { splitBlocks } from '../stream';
+import ResearchProgress, { FailureLines } from '../Progress';
+import {
+  RESEARCH_SEED_UNAVAILABLE_MESSAGE,
+  ResearchHttpError,
+  postResearch,
+  splitBlocks,
+} from '../stream';
 import { viewOf } from '../hooks';
 
 const COMPANY = 'co-retry';
@@ -97,5 +102,37 @@ describe('failure line with retry', () => {
     });
     // The line goes away while that part is read again.
     expect(screen.queryByText(FAILURE.message)).not.toBeInTheDocument();
+  });
+
+  it('Round 7 M-2: carries code on ResearchHttpError and displays the Vietnamese ceo_seed_unavailable message in the research error state', async () => {
+    jest.spyOn(request, 'authenticatedFetch').mockResolvedValue({
+      ok: false,
+      status: 503,
+      json: async () => ({
+        code: 'ceo_seed_unavailable',
+        message: RESEARCH_SEED_UNAVAILABLE_MESSAGE,
+      }),
+    } as unknown as Response);
+
+    await expect(
+      postResearch(COMPANY, { url: 'https://example.com' }, () => undefined, new AbortController().signal),
+    ).rejects.toMatchObject({
+      status: 503,
+      code: 'ceo_seed_unavailable',
+    });
+
+    function ProgressHarness() {
+      const rec = useResearchRecord(COMPANY);
+      return rec ? <ResearchProgress view={viewOf(COMPANY, rec)} /> : null;
+    }
+
+    render(<ProgressHarness />);
+    act(() => {
+      startResearch(COMPANY, 'https://example.com', 'example.com');
+    });
+
+    const errNode = await screen.findByText(RESEARCH_SEED_UNAVAILABLE_MESSAGE);
+    expect(errNode).toBeInTheDocument();
+    expect(ResearchHttpError).toBeDefined();
   });
 });
