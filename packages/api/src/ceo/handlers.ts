@@ -62,12 +62,12 @@ import { checkCeoUpload, parseCeoFile, ceoFilePath, storeCeoFile } from './files
 import { executeConsultingPlaybook, routeConsultingSkill } from './skills';
 import { adviseGrounded, contextTemplate, understandMessage } from './ai';
 import { mergeStrategyBlockLocks } from './advisor/blocks';
+import { isQuota, pauseLine, withPause } from './ai/quota';
 import { ensurePlanEaSystem } from './advisor/eaSystem';
 import { researchGet, researchPost } from './research';
 import { applyStrategyBlocksPatch } from './strategy';
 import { createDemoAdvisor } from './advisor/demo';
 import { CeoAdvisorError } from './advisor/types';
-import { isQuota, withPause } from './ai/quota';
 import { formatMoney } from './advisor/numbers';
 import { readSiteSeed } from './research/seed';
 import { fetchProbe } from './research/verify';
@@ -288,7 +288,8 @@ export function createCeoHandlers(
       if (!isQuota(error)) throw error;
       const turn = await rulesAdvisor.reply(input);
       const { unmatched, ...rest } = turn;
-      return { ...rest, text: withPause(turn.text, unmatched) };
+      const previous = input.history.filter((m) => m.role === 'advisor').slice(-1)[0]?.text;
+      return { ...rest, text: withPause(turn.text, unmatched, pauseLine(previous)) };
     }
   }
   const now = deps.now ?? (() => new Date());

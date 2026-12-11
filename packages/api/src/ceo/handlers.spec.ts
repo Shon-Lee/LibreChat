@@ -383,7 +383,7 @@ describe('CEO OS handlers', () => {
         fetch: (async () =>
           new Response(JSON.stringify({ code: 'INSUFFICIENT_BALANCE' }), { status: 403 })) as unknown as typeof fetch,
       });
-    const times = (text: string) => text.split(aop.AI_QUOTA_REASON).length - 1;
+    const times = (text: string) => text.split(aop.AI_QUOTA_NOTICE).length - 1;
 
     it('thread message: the rules answer stays and the pause sentence is added once', async () => {
       const { base, threadId } = await setup();
@@ -394,8 +394,25 @@ describe('CEO OS handlers', () => {
       const advisor = res.body.thread.messages[1];
       expect(res.body.doc).toBeTruthy();
       expect(times(advisor.text)).toBe(1);
-      expect(advisor.text.length).toBeGreaterThan(aop.AI_QUOTA_REASON.length);
+      expect(advisor.text.length).toBeGreaterThan(aop.AI_QUOTA_NOTICE.length);
+      expect(advisor.text).not.toContain(aop.AI_QUOTA_ASK);
       expect(advisor).not.toHaveProperty('unmatched');
+    });
+
+    it('thread message: a question right after a pause line gets the short line only', async () => {
+      const { base, threadId } = await setup();
+      await request(app(userA, paused()))
+        .post(`${base}/threads/${threadId}/messages`)
+        .send({ text: 'asdf qwer zxcv' })
+        .expect(200);
+      const res = await request(app(userA, paused()))
+        .post(`${base}/threads/${threadId}/messages`)
+        .send({ text: 'zxcv asdf qwer' })
+        .expect(200);
+      const advisor = res.body.thread.messages[3];
+      expect(advisor.role).toBe('advisor');
+      expect(advisor.text).toBe(aop.AI_QUOTA_ASK);
+      expect(times(advisor.text)).toBe(0);
     });
 
     it('thread message: when the rules have nothing to say it shows the pause message, never "chưa hiểu"', async () => {
@@ -405,7 +422,7 @@ describe('CEO OS handlers', () => {
         .send({ text: 'asdf qwer zxcv' })
         .expect(200);
       const advisor = res.body.thread.messages[1];
-      expect(advisor.text).toBe(aop.AI_QUOTA_REASON);
+      expect(advisor.text).toBe(aop.AI_QUOTA_NOTICE);
       expect(advisor.text).not.toContain('chưa hiểu');
     });
 
@@ -422,8 +439,8 @@ describe('CEO OS handlers', () => {
         .map((line) => JSON.parse(line.slice(6)));
       expect(events.map((e) => e.type)).not.toContain('error');
       const done = events.find((e) => e.type === 'done');
-      expect(done.thread.messages[1].text).toBe(aop.AI_QUOTA_REASON);
-      expect(events.filter((e) => e.type === 'delta').map((e) => e.text).join('')).toContain(aop.AI_QUOTA_REASON);
+      expect(done.thread.messages[1].text).toBe(aop.AI_QUOTA_NOTICE);
+      expect(events.filter((e) => e.type === 'delta').map((e) => e.text).join('')).toContain(aop.AI_QUOTA_NOTICE);
     });
   });
 

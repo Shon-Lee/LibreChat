@@ -23,6 +23,12 @@ export const AI_ERROR_CODES = ['CEO_AI_UNAVAILABLE', 'CEO_AI_INVALID', 'CEO_AI_Q
  */
 export const AI_QUOTA_CODE = 'CEO_AI_QUOTA';
 export const AI_QUOTA_REASON = 'Dịch vụ AI đang tạm dừng, phần này chưa chạy. Hồ sơ giữ nguyên phần đã xong; chạy lại khi dịch vụ mở lại.';
+/** Câu báo trong trò chuyện, một lần khi mới thấy dịch vụ AI tạm dừng (cho tới khi một lần gọi thành công). Câu của việc tìm hiểu vẫn là `AI_QUOTA_REASON`. */
+export const AI_QUOTA_NOTICE = 'Dịch vụ AI đang tạm dừng: câu hỏi tự do chờ dịch vụ mở lại, số trong hồ sơ vẫn xem và sửa được.';
+/** Câu trả lời cho một câu hỏi khi dịch vụ AI đang tạm dừng và chủ đã được báo; không bao giờ đi cùng `AI_QUOTA_NOTICE` trong một tin. */
+export const AI_QUOTA_ASK = 'Câu này cần dịch vụ AI, đang tạm dừng. Anh/chị hỏi lại sau.';
+/** Một câu báo tạm dừng bất kỳ (việc tìm hiểu, báo một lần, trả lời câu hỏi). */
+export const AI_QUOTA_LINES = [AI_QUOTA_REASON, AI_QUOTA_NOTICE, AI_QUOTA_ASK] as const;
 
 // ---------------------------------------------------------------------------
 // 1. Đọc website: POST /api/ceo/companies/:id/aop/ingest {kind:'website'}

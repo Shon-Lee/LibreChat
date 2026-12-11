@@ -15,9 +15,17 @@ import { aiUrl } from './ai';
 /** Shown for `CEO_CHAT_FAILED`, any other code, and a stream that ends without an answer. */
 export const CHAT_FAILED_TEXT = 'Quân sư chưa trả lời được lần này, anh/chị hỏi lại sau.';
 
-/** What a failed question says: the paused AI service names itself, anything else is the general line. */
-export const chatFailureText = (code?: string): string =>
-  code === aop.AI_QUOTA_CODE ? aop.AI_QUOTA_REASON : CHAT_FAILED_TEXT;
+/**
+ * What a failed question says. The paused AI service names itself: the one notice when the pause is
+ * first seen (`first`), else the short answer, so the same fact never shows twice in a row. Anything
+ * else is the general line.
+ */
+export const chatFailureText = (code?: string, first = false): string => {
+  if (code !== aop.AI_QUOTA_CODE) {
+    return CHAT_FAILED_TEXT;
+  }
+  return first ? aop.AI_QUOTA_NOTICE : aop.AI_QUOTA_ASK;
+};
 
 /**
  * A what-if when the adviser cannot be reached: the rules have no numbers of their own for it, and an

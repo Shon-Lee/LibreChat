@@ -126,6 +126,6 @@ describe('free chat on a refused account', () => {
     expect(calls).toBe(1);
     expect(out).toMatchObject({ source: 'template', code: 'CEO_AI_QUOTA' });
     expect(out.answer).toContain('Tiền mặt 450 triệu.');
-    expect(out.answer).toContain(aop.AI_QUOTA_REASON);
+    expect(out.answer).toContain(aop.AI_QUOTA_ASK);
   });
 });

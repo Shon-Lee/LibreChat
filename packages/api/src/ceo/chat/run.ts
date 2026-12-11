@@ -11,10 +11,10 @@ import { closingPrompt, dossierPrompt, webPrompt } from './prompts';
 import { canonUrl, ObservedUrls } from '../research/normalize';
 import { digestOf, latestFigures, retrieve } from './dossier';
 import { enforce, hasDate, ownerFactsIn } from './check';
+import { isQuota, pauseLine } from '../ai/quota';
 import { citedUrls } from '../research/verify';
 import { CeoAiError } from '../ai/types';
 import { compareFor } from './compare';
-import { isQuota } from '../ai/quota';
 import { createSteps } from './steps';
 import { readCited } from './pages';
 import { calcFor } from './calc';
@@ -228,10 +228,14 @@ export async function adviseChat(deps: ChatDeps, input: ChatInput, emit: ChatEmi
     const tail = imp?.line ?? (await closing(draft, src, checks));
     done(shortCite([draft, ...(tail ? [tail] : [])].join('\n')), 'ai', route, { citations, checks, ...(model ? { model } : {}) });
   };
-  /** Dịch vụ AI từ chối vì tài khoản: dừng, không gọi lần nào nữa; trả câu dựng từ hồ sơ kèm đúng câu lý do và mã `CEO_AI_QUOTA`. */
+  /**
+   * Dịch vụ AI từ chối vì tài khoản: dừng, không gọi lần nào nữa; trả câu dựng từ hồ sơ kèm một câu báo và mã `CEO_AI_QUOTA`
+   * (`AI_QUOTA_NOTICE` lần đầu, `AI_QUOTA_ASK` khi lượt trước của quân sư đã báo).
+   */
   const paused = (route: aop.AiChatRoute): void => {
     const text = templateAnswer(hits, calc);
-    done([text, ...calc.asks.map(askLine), aop.AI_QUOTA_REASON].join(String.fromCharCode(10)), 'template', route, { citations: dossierCitations(digest, text, hits), checks: [aop.AI_QUOTA_CODE], code: aop.AI_QUOTA_CODE });
+    const line = pauseLine(history.filter((t) => t.role === 'adviser').slice(-1)[0]?.text);
+    done([text, ...calc.asks.map(askLine), line].join(String.fromCharCode(10)), 'template', route, { citations: dossierCitations(digest, text, hits), checks: [aop.AI_QUOTA_CODE], code: aop.AI_QUOTA_CODE });
   };
   const fallback = (route: aop.AiChatRoute, checks: string[] = []): void => {
     const text = templateAnswer(hits, calc);

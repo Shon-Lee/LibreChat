@@ -171,7 +171,7 @@ export async function understandMessage(
     if (!(error instanceof CeoAiError)) throw error;
     if (isQuota(error)) {
       const byRules = rules();
-      return { ...byRules, reply: withPause(byRules.reply ?? ''), code: aop.AI_QUOTA_CODE };
+      return { ...byRules, reply: withPause(byRules.reply ?? '', false, aop.AI_QUOTA_NOTICE), code: aop.AI_QUOTA_CODE };
     }
     return rules();
   }

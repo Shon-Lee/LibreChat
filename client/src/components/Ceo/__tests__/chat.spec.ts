@@ -166,7 +166,9 @@ describe('the paused AI service', () => {
   afterEach(() => getDefaultStore().set(chatMemoryAtom, {}));
 
   it('names the pause in place of the general sentence, for that code only', () => {
-    expect(chatFailureText(aop.AI_QUOTA_CODE)).toBe(aop.AI_QUOTA_REASON);
+    expect(chatFailureText(aop.AI_QUOTA_CODE, true)).toBe(aop.AI_QUOTA_NOTICE);
+    expect(chatFailureText(aop.AI_QUOTA_CODE)).toBe(aop.AI_QUOTA_ASK);
+    expect(chatFailureText('CEO_CHAT_FAILED', true)).toBe(CHAT_FAILED_TEXT);
     expect(chatFailureText('CEO_CHAT_FAILED')).toBe(CHAT_FAILED_TEXT);
     expect(chatFailureText()).toBe(CHAT_FAILED_TEXT);
   });

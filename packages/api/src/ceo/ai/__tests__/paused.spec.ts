@@ -2,9 +2,9 @@ import { aop } from 'librechat-data-provider';
 import { ceoTestCompany, ceoTestInput } from '../../fixtures.helper';
 import { inspectPublicWebsiteForIntake } from '../../onboard';
 import { createOpenAiCompatibleClient } from '../client';
+import { isQuota, pauseLine, withPause } from '../quota';
 import { createDemoAdvisor } from '../../advisor/demo';
 import { createLlmAdvisor } from '../../advisor/llm';
-import { isQuota, withPause } from '../quota';
 import { understandMessage } from '../chat';
 import { adviseGrounded } from '../advise';
 import { readWebsite } from '../website';
@@ -22,11 +22,25 @@ const facts = aop.makeEmptyFacts();
 const count = (text: string, part: string) => text.split(part).length - 1;
 
 describe('withPause', () => {
-  it('adds the pause sentence once, or stands alone when the rules had nothing to say', () => {
-    expect(withPause('Tiền mặt đủ 3 tháng.')).toBe(`Tiền mặt đủ 3 tháng. ${aop.AI_QUOTA_REASON}`);
-    expect(count(withPause(withPause('Tiền mặt đủ 3 tháng.')), aop.AI_QUOTA_REASON)).toBe(1);
-    expect(withPause('Em chưa hiểu rõ câu này.', true)).toBe(aop.AI_QUOTA_REASON);
-    expect(withPause('')).toBe(aop.AI_QUOTA_REASON);
+  it('adds one pause sentence, or stands alone when the rules had nothing to say', () => {
+    expect(withPause('Tiền mặt đủ 3 tháng.')).toBe(`Tiền mặt đủ 3 tháng. ${aop.AI_QUOTA_ASK}`);
+    expect(withPause('Tiền mặt đủ 3 tháng.', false, aop.AI_QUOTA_NOTICE)).toBe(`Tiền mặt đủ 3 tháng. ${aop.AI_QUOTA_NOTICE}`);
+    expect(count(withPause(withPause('Tiền mặt đủ 3 tháng.')), aop.AI_QUOTA_ASK)).toBe(1);
+    expect(withPause('Em chưa hiểu rõ câu này.', true)).toBe(aop.AI_QUOTA_ASK);
+    expect(withPause('')).toBe(aop.AI_QUOTA_ASK);
+  });
+
+  it('never stacks the notice and the short answer in one message', () => {
+    const once = withPause('Tiền mặt đủ 3 tháng.', false, aop.AI_QUOTA_NOTICE);
+    expect(withPause(once)).toBe(once);
+    expect(withPause(aop.AI_QUOTA_ASK, false, aop.AI_QUOTA_NOTICE)).toBe(aop.AI_QUOTA_ASK);
+  });
+
+  it('picks the notice the first time and the short answer right after a pause line', () => {
+    expect(pauseLine()).toBe(aop.AI_QUOTA_NOTICE);
+    expect(pauseLine('Tiền mặt đủ 3 tháng.')).toBe(aop.AI_QUOTA_NOTICE);
+    expect(pauseLine(`Tiền mặt đủ 3 tháng. ${aop.AI_QUOTA_NOTICE}`)).toBe(aop.AI_QUOTA_ASK);
+    expect(pauseLine(aop.AI_QUOTA_ASK)).toBe(aop.AI_QUOTA_ASK);
   });
 });
 
@@ -38,22 +52,23 @@ describe('paused AI service (403 INSUFFICIENT_BALANCE) on every model path', () 
     expect(out.code).toBe('CEO_AI_QUOTA');
     expect(out.source).toBe('rules');
     expect(out.updates).toEqual(rules.updates);
-    expect(out.reply).toContain(aop.AI_QUOTA_REASON);
-    expect(count(out.reply ?? '', aop.AI_QUOTA_REASON)).toBe(1);
+    expect(out.reply).toContain(aop.AI_QUOTA_NOTICE);
+    expect(count(out.reply ?? '', aop.AI_QUOTA_NOTICE)).toBe(1);
+    expect(out.reply).not.toContain(aop.AI_QUOTA_REASON);
     expect(out.reply).not.toContain('chưa hiểu');
   });
 
   it('/understand: a message the rules cannot read still gets the pause sentence, not a wrong reading', async () => {
     const out = await understandMessage(client(), { text: 'xin chào', profile, facts });
     expect(out.code).toBe('CEO_AI_QUOTA');
-    expect(out.reply).toBe(aop.AI_QUOTA_REASON);
+    expect(out.reply).toBe(aop.AI_QUOTA_NOTICE);
   });
 
   it('/advise keeps the table answer and adds the pause sentence once', async () => {
     const req = { question: 'Nên làm gì với tiền mặt?', context: { numbers: [{ label: 'Tiền mặt', text: '450 triệu' }], trace: [], sources: [] } };
     const out = await adviseGrounded(client(), req, () => 'Tiền mặt 450 triệu.');
     expect(out).toMatchObject({ source: 'template', code: 'CEO_AI_QUOTA' });
-    expect(out.answer).toBe(`Tiền mặt 450 triệu. ${aop.AI_QUOTA_REASON}`);
+    expect(out.answer).toBe(`Tiền mặt 450 triệu. ${aop.AI_QUOTA_ASK}`);
   });
 
   const HOME = '<html><head><title>TVP Food</title></head><body><p>TVP Food sản xuất bánh mì tại Bình Dương, hơn 130 nhân viên.</p></body></html>';

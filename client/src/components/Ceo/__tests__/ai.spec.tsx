@@ -970,17 +970,32 @@ describe('the paused AI service in the chat', () => {
     code: aop.AI_QUOTA_CODE,
     notice: aop.AI_QUOTA_REASON,
   };
-  const notices = () => screen.queryAllByText(aop.AI_QUOTA_REASON).length;
+  const notices = () => screen.queryAllByText(aop.AI_QUOTA_NOTICE).length;
+  const asks = () => screen.queryAllByText(aop.AI_QUOTA_ASK).length;
 
-  it('answers a question with the pause in place of the general sentence', async () => {
+  it('answers the first question with the notice, the next ones with the short line, never both', async () => {
     mockServer({ '/aop/advise': () => sse({ type: 'error', code: aop.AI_QUOTA_CODE }) });
     renderApp();
     sendFrontDoor(MINH_HUNG);
     await screen.findByLabelText(STUDIO_INPUT);
     typeInStudio('Có nên mua thêm một máy cắt laser không?');
-    expect(await screen.findByText(aop.AI_QUOTA_REASON)).toBeInTheDocument();
+    expect(await screen.findByText(aop.AI_QUOTA_NOTICE)).toBeInTheDocument();
+    expect(asks()).toBe(0);
     expect(screen.queryByText(CHAT_FAILED_TEXT)).toBeNull();
     expect(screen.queryByText(THINKING_TEXT)).toBeNull();
+
+    typeInStudio('Có nên thuê thêm một kế toán không?');
+    await waitFor(() => expect(asks()).toBe(1));
+    typeInStudio('Có nên mở thêm xưởng thứ hai không?');
+    await waitFor(() => expect(asks()).toBe(2));
+    expect(notices()).toBe(1);
+    expect(screen.queryByText(aop.AI_QUOTA_REASON)).toBeNull();
+    const advisor = [...document.querySelectorAll('.ci-msg-advisor')].map(
+      (m) => m.textContent ?? '',
+    );
+    expect(
+      advisor.some((t) => t.includes(aop.AI_QUOTA_NOTICE) && t.includes(aop.AI_QUOTA_ASK)),
+    ).toBe(false);
   });
 
   it('says the pause once over typed lines, keeps the rule reading, and again after a call goes through', async () => {
