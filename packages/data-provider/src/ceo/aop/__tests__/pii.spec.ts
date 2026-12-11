@@ -592,7 +592,7 @@ describe('CEO OS An Thái 9-class outbound PII pseudonymizer (pii.ts)', () => {
       Tâm: ['Tâm lý'],
       Thành: ['Thành phố', 'Thành Công'],
       Trung: ['Trung Quốc', 'Trung tâm', 'Trung bình'],
-      Nhật: ['Nhật Bản', 'Nhật ký'],
+      Nhật: ['Nhật Bản'],
       Hòa: ['Hòa Bình', 'Hòa vốn', 'Hòa Phát'],
       Đông: ['Đông Nam Á', 'Đông Anh'],
       Tây: ['Tây Ninh', 'Tây Nguyên'],
@@ -674,5 +674,214 @@ describe('CEO OS An Thái 9-class outbound PII pseudonymizer (pii.ts)', () => {
     expect(maskedBig).not.toContain('Nguyễn Văn Ab5');
     expect(maskedBig).toContain('Việt Nam');
     expect(elapsed3k).toBeLessThan(1_000);
+  });
+
+  it('Round 6 MJ-A, MJ-B, mn-A & mn-B: enforces exact-tone compound tails (0 fn2 regressions vs Round 4, 0 unambiguous pr2 changes), peels leading cue labels without vetoing Given+Surname, restricts cue-less brand exemptions, skips titles with/without dots, and masks cô giáo/thầy giáo/bác tài names', () => {
+    // MJ-A: Targeted issued-name predicate cases vs place/noun compounds
+    {
+      const mHoa = createPiiMasker();
+      mHoa.mask('Nguyễn Văn Hoa là nhân viên');
+      expect(mHoa.mask('Hoa ký hợp đồng')).toBe('[KH_2] ký hợp đồng');
+      expect(mHoa.mask('Hoa Kỳ và Hoa hồng')).toBe('Hoa Kỳ và Hoa hồng');
+    }
+    for (const [given, personSentences, untouchedCompounds] of [
+      ['Phong', ['Phong phụ trách kho', 'Phong phú quý'], ['Phong cách', 'Phong Điền']],
+      ['Loan', ['Loan báo giá cho khách', 'Loan báo cáo doanh thu', 'Loan tin tưởng đối tác'], []],
+      ['Nhật', ['Nhật báo giá cho khách', 'Nhật báo cáo doanh thu', 'Nhật ký hợp đồng'], ['Nhật Bản']],
+      ['Hòa', ['Hòa giải quyết khiếu nại', 'Hòa nhập hàng'], ['Hòa Bình', 'Hòa vốn', 'Hòa Phát']],
+      ['Hạnh', ['Hạnh kiểm tra kho'], ['Hạnh phúc']],
+      ['Trung', ['Trung lập kế hoạch'], ['Trung Quốc', 'Trung tâm', 'Trung bình']],
+      ['Văn', ['Văn bán hàng', 'Văn minh chứng đơn'], ['Văn bản', 'Văn phòng']],
+      ['Long', ['Long trong kho'], ['Long An', 'Hạ Long', 'Long Thành']],
+    ] as const) {
+      const m = createPiiMasker();
+      m.mask(`Nguyễn Văn ${given} là nhân viên`);
+      for (const s of personSentences) {
+        const out = m.mask(s);
+        expect(out.startsWith('[KH_')).toBe(true);
+        expect(m.restore(out)).toBe(s);
+      }
+      for (const keep of untouchedCompounds) {
+        expect(m.mask(keep)).toBe(keep);
+      }
+    }
+
+    // MJ-A: Ambiguous compounds must mask when the given name was issued
+    for (const [given, phrase] of [
+      ['Phát', 'Phát đạt'],
+      ['Kiên', 'Kiên quyết'],
+      ['Đức', 'Đức tin'],
+      ['Hòa', 'Hòa nhập'],
+      ['Bình', 'Bình minh'],
+      ['Phát', 'Phát sinh'],
+      ['Nhật', 'Nhật ký'],
+    ] as const) {
+      const m = createPiiMasker();
+      m.mask(`Nguyễn Văn ${given} là nhân viên`);
+      expect(m.mask(phrase).startsWith('[KH_')).toBe(true);
+    }
+
+    // MJ-A: Full fn2 probe (58 names x 38 predicate phrases = 2,204 sentences) -> 0 regressions vs Round 4 baseline (80)
+    const fn2Names = [
+      'Hoa', 'Phong', 'Nhật', 'Loan', 'Mai', 'Thu', 'Long', 'Hải', 'Lợi', 'Bình',
+      'Trung', 'Tín', 'Phát', 'Hòa', 'Nguyên', 'Nam', 'Quang', 'Quân', 'Văn', 'Xuân',
+      'Đức', 'Đạt', 'Định', 'Hiếu', 'Huy', 'Khoa', 'Khánh', 'Kiên', 'Kim', 'Lan',
+      'Linh', 'Ngọc', 'Như', 'Oanh', 'Phương', 'Quyết', 'Sơn', 'Thảo', 'Tâm', 'An',
+      'Minh', 'Nghĩa', 'Thắng', 'Hạnh', 'Phúc', 'Cường', 'Thịnh', 'Mỹ', 'Lâm', 'Vinh',
+      'Yến', 'Đông', 'Tiến', 'Hằng', 'Thành', 'Công', 'Bảo', 'Tài',
+    ];
+    const fn2Verbs = [
+      'ký hợp đồng', 'báo giá cho khách', 'báo cáo doanh thu', 'phụ trách kho', 'duyệt đơn',
+      'gọi khách', 'chốt đơn', 'gửi hàng', 'nhận hàng', 'xử lý đơn',
+      'kiểm tra kho', 'trả lời khách', 'nhập hàng', 'mua hàng', 'bán hàng',
+      'chi tiền', 'hẹn khách', 'họp với đối tác', 'nghỉ phép', 'trong kho',
+      'sẽ đến', 'đã duyệt', 'đang xử lý', 'tổng hợp số liệu', 'giải quyết khiếu nại',
+      'đạt chỉ tiêu', 'phát hiện lỗi', 'phát lương', 'hoàn tất đơn', 'sinh nhật hôm nay',
+      'quyết định nghỉ', 'định giá lại', 'lập kế hoạch', 'tiến hành kiểm kê', 'minh chứng đơn',
+      'tin tưởng đối tác', 'thanh toán tiền', 'phú quý',
+    ];
+    const round4BaselineUnmasked = new Set<string>([
+      ...fn2Verbs.map((v) => `An ${v}`),
+      ...fn2Verbs.map((v) => `Mỹ ${v}`),
+      'Thu nhập hàng',
+      'Thu mua hàng',
+      'Thu chi tiền',
+      'Thành lập kế hoạch',
+    ]);
+    expect(round4BaselineUnmasked.size).toBe(80);
+    const fn2Regressions: string[] = [];
+    let fn2Total = 0;
+    for (const n of fn2Names) {
+      const m = createPiiMasker({});
+      m.mask(`Nguyễn Văn ${n} là nhân viên`);
+      for (const v of fn2Verbs) {
+        const sentence = `${n} ${v}`;
+        fn2Total += 1;
+        const out = m.mask(sentence);
+        if (!out.startsWith('[KH_') && !round4BaselineUnmasked.has(sentence)) {
+          fn2Regressions.push(`${sentence} => ${out}`);
+        }
+      }
+    }
+    expect(fn2Total).toBe(2_204);
+    expect(fn2Regressions).toEqual([]);
+
+    // MJ-B: Strippable leading title/label words after cues mask the person while keeping the role/label word
+    expect(createPiiMasker().mask('Contact Person Sarah')).toBe('Contact Person [KH_1]');
+    expect(createPiiMasker().mask('Call Manager David')).toBe('Call Manager [KH_1]');
+    expect(createPiiMasker().mask('Contact Email Sarah')).toBe('Contact Email [KH_1]');
+    expect(createPiiMasker().mask('Contact Team Lead Sarah')).toBe('Contact Team Lead [KH_1]');
+    expect(createPiiMasker().mask('Contact Person: Sarah Jones')).toBe('Contact Person: [KH_1]');
+    expect(createPiiMasker().mask('Call Customer Service David Lee')).toBe(
+      'Call Customer Service [KH_1]',
+    );
+    expect(createPiiMasker().mask('Contact Support Engineer Tom')).toBe(
+      'Contact Support Engineer [KH_1]',
+    );
+
+    // MJ-B: Stop words never veto Given + Surname whose first word is an English given name
+    for (const [sample, expected] of [
+      ['Contact Larry Page', 'Contact [KH_1]'],
+      ['call Larry Page tomorrow', 'call [KH_1] tomorrow'],
+      ['Contact Sarah Page', 'Contact [KH_1]'],
+      ['my name is Emily Board', 'my name is [KH_1]'],
+      ['Call Robert Service', 'Call [KH_1]'],
+      ['Contact Jack Desk', 'Contact [KH_1]'],
+      ['From: John Form', 'From: [KH_1]'],
+      ['Regards, Sarah Center', 'Regards, [KH_1]'],
+      ['Contact Mark Sales', 'Contact [KH_1]'],
+      ['Contact David Info', 'Contact [KH_1]'],
+    ] as const) {
+      const m = createPiiMasker();
+      const out = m.mask(sample);
+      expect(out).toBe(expected);
+      expect(m.restore(out)).toBe(sample);
+    }
+
+    // MJ-B: Bare UI/sign-off labels stay untouched
+    for (const nonName of [
+      'Thanks, Form',
+      'Regards, Board',
+      'Thanks, Management',
+      'thanks Team',
+      'Contact Information',
+      'Contact Details',
+      'Contact Sales',
+      'Call Support',
+      'Call Center',
+    ]) {
+      expect(createPiiMasker().mask(nonName)).toBe(nonName);
+    }
+
+    // MJ-B: Product nouns do not exempt person names, and person cues override corporate suffixes & famous brands
+    for (const [sample, leakedName] of [
+      ['call Sarah Jones food order', 'Sarah'],
+      ['Alice Brown shoes size 40', 'Alice'],
+      ['David Brown food', 'David'],
+      ['Mark Davis wine importer', 'Mark'],
+      ['John Smith beer', 'John'],
+      ['my name is David Miller Co', 'David'],
+      ['Contact Sarah Jones Team', 'Sarah'],
+      ['Contact Sarah Support', 'Sarah'],
+      ['Thanks Anna Tran Group', 'Anna'],
+      ['Please call John Smith Group tomorrow', 'John'],
+      ['Contact John Group', 'John'],
+      ['Contact Mary Kay', 'Mary'],
+      ['Call Tom Ford', 'Tom'],
+    ] as const) {
+      const m = createPiiMasker();
+      const out = m.mask(sample);
+      expect(out).toContain('[KH_1]');
+      expect(out).not.toContain(leakedName);
+      expect(m.restore(out)).toBe(sample);
+    }
+
+    // MJ-B: Cue-less corporate suffixes & explicit famous competitor brands stay searchable
+    for (const searchable of [
+      'Bill Gates Foundation',
+      'Mark Anthony Brands',
+      'John Smith Group',
+      'Sarah Lee Co is a supplier',
+      'invoice for Robert Chen Corp',
+      'Our accountant Jennifer Lee Inc',
+      'Emma Wilson Holdings',
+      'Michael Brown Company',
+      'Bill Gates LLC',
+      'John Smith PLC',
+      'Mary Kay cosmetics',
+      'Louis Vuitton bag',
+      'Jack Daniels whisky',
+      'Johnnie Walker whisky',
+      'Tom Ford shoes',
+      'Calvin Klein',
+      'Ralph Lauren',
+      'Hugo Boss',
+      'Estee Lauder',
+      'Marc Jacobs',
+      'Michael Kors',
+      'Tommy Hilfiger',
+      'Martin Guitar',
+      'Ben & Jerry',
+      'Ben & Jerry Ice Cream',
+    ]) {
+      expect(createPiiMasker().mask(searchable)).toBe(searchable);
+    }
+
+    // mn-A: Titles with or without a dot after a cue skip the title and mask the surname
+    expect(createPiiMasker().mask('Call Mr. Smith')).toBe('Call Mr. [KH_1]');
+    expect(createPiiMasker().mask('Call Mr Smith')).toBe('Call Mr [KH_1]');
+    expect(createPiiMasker().mask('Call Mr. Smith Manager')).toBe('Call Mr. [KH_1] Manager');
+    expect(createPiiMasker().mask('Hi, call Dr. Brown')).toBe('Hi, call Dr. [KH_1]');
+    expect(createPiiMasker().mask('Hi, call Dr Brown')).toBe('Hi, call Dr [KH_1]');
+    expect(createPiiMasker().mask('Dear Ms. Clark')).toBe('Dear Ms. [KH_1]');
+    expect(createPiiMasker().mask('Call Prof. Taylor')).toBe('Call Prof. [KH_1]');
+
+    // mn-B: Compound Vietnamese role words mask the following capitalized name
+    expect(createPiiMasker().mask('cô giáo Lan dạy lớp 1')).toBe('cô giáo [KH_1] dạy lớp 1');
+    expect(createPiiMasker().mask('thầy giáo Hưng phụ trách')).toBe('thầy giáo [KH_1] phụ trách');
+    expect(createPiiMasker().mask('bác tài Hải giao hàng')).toBe('bác tài [KH_1] giao hàng');
+    for (const roleOnly of ['cô giáo', 'thầy giáo', 'bác tài', 'bác tài xế']) {
+      expect(createPiiMasker().mask(roleOnly)).toBe(roleOnly);
+    }
   });
 });
