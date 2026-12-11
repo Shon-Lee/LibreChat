@@ -143,6 +143,13 @@ describe('nhãn nhân sự, kỳ và tiền E1', () => {
       { ...fig('Tiền gửi có kỳ hạn', dep, 'tỷ đồng', period), key: 'term_deposits' },
     ];
     expect(e1([...keyed('Q2/2026', 100, 200), ...keyed('Q3/2026', 700, 1400)])?.value).toBe(2100e9);
-    expect(e1([fig('Tiền dùng được', 2057, 'tỷ đồng', 'Q3/2026')])).toBeNull();
+    // Số không khóa ở E1 không bao giờ được dùng; khi E1 không có số có khóa thì lấy tiền và tiền gửi có khóa cuối năm ở C6, kèm ngày của nó.
+    const unkeyed = e1([fig('Tiền dùng được', 2057, 'tỷ đồng', 'Q3/2026')]);
+    expect(unkeyed?.value).not.toBe(2057e9);
+    expect(unkeyed?.date).toBe('31/12/2025');
+    expect(unkeyed?.text).toContain('tại 31/12/2025');
+    // Cả E1 lẫn C6 đều không có số có khóa thì không có kết quả.
+    const bare = only(only(bmp, 'E1', [fig('Tiền dùng được', 2057, 'tỷ đồng', 'Q3/2026')]), 'C6', [fig('Doanh thu thuần', 5000, 'tỷ đồng', '2025')]);
+    expect(liquidNow(bare)).toBeNull();
   });
 });
