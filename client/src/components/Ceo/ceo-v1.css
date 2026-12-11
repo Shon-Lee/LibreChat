@@ -241,7 +241,8 @@
   background: var(--hover);
   color: var(--ink);
 }
-.cos-nav[aria-current='page'] {
+.cos-nav[aria-current='page'],
+.cos-nav[aria-pressed='true'] {
   background: var(--pri-soft);
   color: var(--pri);
   font-weight: 600;

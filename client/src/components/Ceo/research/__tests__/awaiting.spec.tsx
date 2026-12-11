@@ -80,6 +80,26 @@ describe('F4 kinds waiting for the owner', () => {
     expect(screen.getByText('Đã xét và bỏ (1)')).toBeInTheDocument();
   });
 
+  it('names kinds synthesis did not weigh on one quiet line, not under "Đã xét và bỏ"', () => {
+    const item: aop.DossierItem = {
+      ...f4,
+      kindsConsidered: [
+        { directionKind: 'streamline', kept: true, line: 'Tồn kho tăng từ 140,4 lên 192,9 ngày.' },
+        { directionKind: 'acquire', kept: false, line: 'Chưa có mục tiêu mua phù hợp.' },
+        { directionKind: 'green', kept: false, line: 'Chưa xét lần này.' },
+        { directionKind: 'export', kept: false, line: '  Chưa xét lần này vì thiếu số.' },
+      ],
+    };
+    const { container } = render(<ElementLine id="F4" item={item} status="inferred" open />);
+    const quiet = container.querySelector('[data-unexamined]') as HTMLElement;
+    expect(quiet).toHaveTextContent('Chưa xét lần này: Làm xanh, Xuất khẩu.');
+    expect(quiet).toHaveAttribute('data-unexamined', '2');
+    const dropped = screen.getByRole('list', { name: 'Đã xét và bỏ' });
+    expect(within(dropped).getByText('Mua lại')).toBeInTheDocument();
+    expect(within(dropped).queryByText('Làm xanh')).not.toBeInTheDocument();
+    expect(screen.getByText('Đã xét và bỏ (1)')).toBeInTheDocument();
+  });
+
   it('saves the number, then "Tính lại hướng đi" reruns synthesis with the answer', async () => {
     seed({
       items: [f4],

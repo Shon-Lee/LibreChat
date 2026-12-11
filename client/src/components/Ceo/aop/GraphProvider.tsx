@@ -20,12 +20,10 @@ import type {
 } from './companyBridge';
 import type { AiMerge, AiState, WebsiteRead } from './ai';
 import {
-  ADVISE_TIMEOUT_MS,
   UNDERSTAND_TIMEOUT_MS,
   WEBSITE_READ_TIMEOUT_MS,
   aiUrl,
   postAi,
-  readAdvice,
   undoAiMerge,
   canReachServer,
   mergeAiUpdates,
@@ -34,8 +32,22 @@ import {
   fetchWithDeadline,
   aiUnderstoodLine,
   readUnderstanding,
-  buildAdviseContext,
 } from './ai';
+import {
+  CHAT_FAILED_TEXT,
+  CHAT_TIMEOUT_MS,
+  chatTarget,
+  streamChat,
+  endChatLive,
+  chatHistory,
+  addChatFacts,
+  setChatLive,
+  askAnswerText,
+  saveChatExtra,
+  readChatMemory,
+  clearChatMemory,
+  markAskAnswered,
+} from './chat';
 import {
   OWNER_SOURCE,
   ESTIMATE_CHIP_TEXT,
@@ -197,6 +209,8 @@ export interface AopGraphContextValue {
   /** Index of the chat turn holding the last "Đã hiểu thêm" line while it can still be undone. */
   aiUndoTurn: number | null;
   undoAiUnderstanding: () => void;
+  /** The owner's answer to ask `ask` of the chat answer at turn `idx`; the question goes again. */
+  answerChatAsk: (idx: number, ask: number, value: string) => void;
 }
 
 const AopGraphContext = createContext<AopGraphContextValue | null>(null);
@@ -707,7 +721,8 @@ export function AopGraphProvider({
     aiEpochRef.current += 1;
     setAiThinking(null);
     setAiUndo(null);
-  }, []);
+    clearChatMemory(hostCompany.id);
+  }, [hostCompany.id]);
 
   /**
    * Asks the model what a typed line says, after the rules already applied what they read. When
@@ -723,6 +738,7 @@ export function AopGraphProvider({
       artifactId: aop.ArtifactId,
       lastQuestion?: string,
       turn?: { rules: AiState; replyIdx: number; replyText: string },
+      onQuestion?: () => void,
     ) => {
       if (!canReachServer() || !text.trim()) {
         return;
@@ -737,12 +753,11 @@ export function AopGraphProvider({
       void postAi<unknown>(aiUrl(hostCompany.id, 'understand'), body, UNDERSTAND_TIMEOUT_MS).then(
         (raw) => {
           const understood = readUnderstanding(raw);
-          if (
-            !understood ||
-            understood.source !== 'ai' ||
-            understood.intent === 'question' ||
-            epoch !== aiEpochRef.current
-          ) {
+          if (!understood || understood.source !== 'ai' || epoch !== aiEpochRef.current) {
+            return;
+          }
+          if (understood.intent === 'question') {
+            onQuestion?.();
             return;
           }
           const latest = bundleRef.current;
@@ -817,69 +832,169 @@ export function AopGraphProvider({
   );
 
   /**
-   * Asks the model to answer a question from the numbers on screen. With `replaceIdx`, the
-   * template answer already shown at that turn is replaced when the model answers; without it a
-   * "đang suy nghĩ" turn waits and the template is the fallback.
+   * Sends a typed question to the free chat (AI-CONTRACT §3b) and follows its steps live. With
+   * `replaceIdx` the rule answer already shown at that turn is replaced by the model's answer (any
+   * answer with `replaceAlways`, else only one the model wrote); without it a new turn lands. When the
+   * server says it could not answer, a new turn says so; when it cannot be reached the rule answer
+   * (`fallbackText`) stays or lands instead.
    */
-  const adviseInBackground = useCallback(
+  const chatInBackground = useCallback(
     (input: {
       question: string;
       artifactId: aop.ArtifactId;
-      context: aop.AiAdviseContext;
-      fallbackText: string;
-      basis: string;
+      history: aop.AiChatTurn[];
+      fallbackText?: string;
       replaceIdx?: number;
+      replaceAlways?: boolean;
     }) => {
+      const companyId = hostCompany.id;
       const epoch = aiEpochRef.current;
       const askId = (aiAskSeqRef.current += 1);
       const waiting = input.replaceIdx === undefined;
       if (waiting) {
         setAiThinking({ id: askId, artifactId: input.artifactId });
       }
-      const body: aop.AiAdviseRequest = {
+      const facts = readChatMemory(companyId).facts;
+      const body: aop.AiChatRequest = {
         question: input.question.slice(0, 1000),
-        context: input.context,
+        stream: true,
+        ...chatTarget(companyId, bundleRef.current.intakeV2.profile),
+        ...(input.history.length > 0 ? { history: input.history } : {}),
+        ...(facts.length > 0 ? { facts } : {}),
       };
-      void postAi<unknown>(aiUrl(hostCompany.id, 'advise'), body, ADVISE_TIMEOUT_MS).then((raw) => {
-        if (epoch !== aiEpochRef.current) {
-          return;
-        }
+      const steps: aop.AiChatStep[] = [];
+      let done: aop.AiChatDone | null = null;
+      let refused = false;
+      setChatLive(companyId, { id: askId, artifactId: input.artifactId, steps });
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), CHAT_TIMEOUT_MS);
+      const current = () => epoch === aiEpochRef.current;
+
+      const finish = () => {
+        clearTimeout(timer);
+        endChatLive(companyId, askId);
         if (waiting) {
           setAiThinking((cur) => (cur?.id === askId ? null : cur));
         }
-        const advice = readAdvice(raw);
-        const fromModel = advice?.source === 'ai';
+        if (!current()) {
+          return;
+        }
         const latest = bundleRef.current;
         const turns = latest.intakeV2.studioTurns;
-        let nextTurns: aop.StudioChatTurn[];
+        const answer = done?.answer ?? '';
+        let nextTurns = turns;
+        let idx: number | null = null;
         if (!waiting) {
-          const idx = input.replaceIdx as number;
-          const turn = turns[idx];
-          if (!fromModel || !turn || turn.text !== input.fallbackText) {
-            return;
+          const at = input.replaceIdx as number;
+          const shown = turns[at];
+          const replace = done && (done.source === 'ai' || input.replaceAlways === true);
+          if (replace && shown && shown.text === input.fallbackText) {
+            nextTurns = turns.map((t, i) => (i === at ? { ...t, text: answer } : t));
+            idx = at;
           }
-          nextTurns = turns.map((t, i) => (i === idx ? { ...t, text: advice.answer } : t));
         } else {
+          let text = input.fallbackText;
+          if (done) {
+            text = answer;
+          } else if (refused) {
+            text = CHAT_FAILED_TEXT;
+          }
           nextTurns = [
             ...turns,
-            {
-              role: 'advisor',
-              artifactId: input.artifactId,
-              text: fromModel ? advice.answer : input.fallbackText,
-              basis: input.basis,
-            },
+            { role: 'advisor', artifactId: input.artifactId, text: text ?? CHAT_FAILED_TEXT },
           ];
+          idx = done ? nextTurns.length - 1 : null;
         }
-        persistRef.current(
-          latest.company,
-          latest.batches,
-          { ...latest.intakeV2, studioTurns: nextTurns },
-          latest.intakeV2.scenarioId,
-          true,
-        );
-      });
+        if (nextTurns !== turns) {
+          persistRef.current(
+            latest.company,
+            latest.batches,
+            { ...latest.intakeV2, studioTurns: nextTurns },
+            latest.intakeV2.scenarioId,
+            true,
+          );
+        }
+        if (!done) {
+          return;
+        }
+        addChatFacts(companyId, done.ownerFacts);
+        if (idx !== null) {
+          saveChatExtra(companyId, {
+            idx,
+            answer,
+            question: input.question,
+            artifactId: input.artifactId,
+            route: done.route,
+            steps: [...steps],
+            citations: done.citations,
+            computed: done.computed,
+            asks: done.asks,
+            answered: [],
+          });
+        }
+      };
+
+      void streamChat(
+        companyId,
+        body,
+        (event) => {
+          if (!current() || done || refused) {
+            return;
+          }
+          if (event.type === 'step') {
+            const { type: _type, ...step } = event;
+            steps.push(step);
+            setChatLive(companyId, { id: askId, artifactId: input.artifactId, steps: [...steps] });
+          } else if (event.type === 'done') {
+            const { type: _type, ...answer } = event;
+            done = answer;
+          } else {
+            refused = true;
+          }
+        },
+        ctrl.signal,
+      )
+        .catch(() => undefined)
+        .finally(finish);
     },
     [hostCompany.id],
+  );
+
+  /**
+   * The owner gives a number the last answer asked for: it goes in as their turn, and the question
+   * that asked for it is sent again with that turn in the history.
+   */
+  const answerChatAsk = useCallback(
+    (idx: number, ask: number, value: string) => {
+      const companyId = hostCompany.id;
+      const extra = readChatMemory(companyId).turns.find((t) => t.idx === idx);
+      const latest = bundleRef.current;
+      const turns = latest.intakeV2.studioTurns;
+      if (!extra || !value.trim() || turns[idx]?.text !== extra.answer) {
+        return;
+      }
+      markAskAnswered(companyId, idx, ask);
+      const nextTurns: aop.StudioChatTurn[] = [
+        ...turns,
+        { role: 'user', artifactId: extra.artifactId, text: askAnswerText(extra.asks, ask, value) },
+      ];
+      persistRef.current(
+        latest.company,
+        latest.batches,
+        { ...latest.intakeV2, studioTurns: nextTurns },
+        latest.intakeV2.scenarioId,
+        true,
+      );
+      if (!canReachServer()) {
+        return;
+      }
+      chatInBackground({
+        question: extra.question,
+        artifactId: extra.artifactId,
+        history: chatHistory(nextTurns, extra.artifactId),
+      });
+    },
+    [hostCompany.id, chatInBackground],
   );
 
   const undoAiUnderstanding = useCallback(() => {
@@ -2282,16 +2397,13 @@ export function AopGraphProvider({
       const openQuestion = aop.getArtifactBuildPrompt(artifactId, company).question;
       const aiOn = canReachServer();
       const evaluated = aop.evaluateCompany(company, { scenarioId });
-      /** Rules answer first; the model answers from the same numbers the screen shows. */
-      const advise = (fallbackText: string, replaceIdx?: number) =>
-        adviseInBackground({
-          question: trimmed,
-          artifactId,
-          context: buildAdviseContext(company, evaluated, baseIntake.facts, [fallbackText]),
-          fallbackText,
-          basis: planBasis(company, scenarioId),
-          replaceIdx,
-        });
+      /** Rules answer first where they can; the free chat answers from the research and the owner. */
+      const history = chatHistory(baseIntake.studioTurns, artifactId);
+      const chat = (input: {
+        fallbackText: string;
+        replaceIdx?: number;
+        replaceAlways?: boolean;
+      }) => chatInBackground({ question: trimmed, artifactId, history, ...input });
 
       const fix = aop.parseCorrection(aop.stripPersonalInfo(trimmed).cleaned, pre);
       if (fix.changes.length > 0) {
@@ -2342,7 +2454,7 @@ export function AopGraphProvider({
           scenarioId,
         );
         if (aiOn) {
-          advise(asked.text, turns.length - 1);
+          chat({ fallbackText: asked.text, replaceIdx: turns.length - 1 });
         }
         return;
       }
@@ -2360,7 +2472,7 @@ export function AopGraphProvider({
           scenarioId,
         );
         if (aiOn) {
-          advise(asked.text);
+          chat({ fallbackText: asked.text });
         }
         return;
       }
@@ -2407,20 +2519,31 @@ export function AopGraphProvider({
         mutated.scenarioId,
       );
       if (readSummaryBack && aiOn) {
-        advise(asked.text);
+        chat({ fallbackText: asked.text });
         return;
       }
-      understandInBackground(trimmed, pre, artifactId, openQuestion);
+      // A line the rules only read back the summary for: when the model calls it a question, the
+      // free chat answers it in place of the summary.
+      const readback =
+        aiOn &&
+        asked == null &&
+        lastTurn?.role === 'advisor' &&
+        lastTurn.text.startsWith(aop.SUMMARY_READBACK_PREFIX)
+          ? { idx: mutated.studioTurns.length - 1, text: lastTurn.text }
+          : null;
+      understandInBackground(
+        trimmed,
+        pre,
+        artifactId,
+        openQuestion,
+        undefined,
+        readback
+          ? () =>
+              chat({ fallbackText: readback.text, replaceIdx: readback.idx, replaceAlways: true })
+          : undefined,
+      );
     },
-    [
-      company,
-      scenarioId,
-      batches,
-      intakeV2,
-      persistAll,
-      adviseInBackground,
-      understandInBackground,
-    ],
+    [company, scenarioId, batches, intakeV2, persistAll, chatInBackground, understandInBackground],
   );
 
   const confirmActiveStudioArtifact = useCallback(() => {
@@ -2588,6 +2711,7 @@ export function AopGraphProvider({
       aiThinking: aiThinking ? { artifactId: aiThinking.artifactId } : null,
       aiUndoTurn: aiUndo?.turnIdx ?? null,
       undoAiUnderstanding,
+      answerChatAsk,
     }),
     [
       company,
@@ -2653,6 +2777,7 @@ export function AopGraphProvider({
       aiThinking,
       aiUndo,
       undoAiUnderstanding,
+      answerChatAsk,
     ],
   );
 

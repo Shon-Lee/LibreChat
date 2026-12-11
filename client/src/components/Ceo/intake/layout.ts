@@ -1,3 +1,4 @@
+import { atom } from 'jotai';
 import { createTabIsolatedAtom } from '~/store/jotai-utils';
 
 /** localStorage key of the chat column width the viewer dragged to; absent means the CSS default. */
@@ -14,9 +15,25 @@ export const STAGE_MIN = 440;
 export const SPLIT_STEP = 16;
 export const SPLIT_STEP_BIG = 64;
 
+/** localStorage key of the pane a phone shows: the chat or the document. */
+export const PANE_KEY = 'cos-studio-pane';
+/** Up to this width the shell has the bottom bar, and the studio shows one pane at a time. */
+export const PHONE_QUERY = '(max-width: 768px)';
+
+export type StudioPane = 'chat' | 'doc';
+
 /** Per viewer and per tab: two windows side by side may want different splits. */
 export const studioSplitAtom = createTabIsolatedAtom<number | null>(SPLIT_KEY, null);
 export const studioNavCollapsedAtom = createTabIsolatedAtom<boolean>(NAV_KEY, false);
+export const studioPaneAtom = createTabIsolatedAtom<StudioPane>(PANE_KEY, 'chat');
+/** The document list opened as a full-height sheet over the phone's document pane. */
+export const studioDocSheetAtom = atom(false);
+
+/** True on a phone-width window; false where there is no window to ask. */
+export const isPhoneWidth = (): boolean =>
+  typeof window !== 'undefined' &&
+  typeof window.matchMedia === 'function' &&
+  window.matchMedia(PHONE_QUERY).matches;
 
 /** A stored width from an older build or a hand edit can be anything; only a finite number counts. */
 export const storedSplit = (value: unknown): number | null =>

@@ -156,12 +156,15 @@ export function applySnapshot(
   for (const item of snap.items ?? []) {
     next = { ...next, items: upsertItem(next.items, item) };
   }
+  // A job this tab never saw run (opened after it ended) has no finish time the client knows.
+  const watched = rec.steps.length > 0 || rec.items.length > 0;
+  const ended = (done: ResearchRecord) => (watched ? done : { ...done, finishedAt: null });
   if (snap.status === 'done' && snap.dossier) {
-    return applyEvent(next, { type: 'done', dossier: snap.dossier }, now);
+    return ended(applyEvent(next, { type: 'done', dossier: snap.dossier }, now));
   }
   if (snap.status === 'error') {
     const message = snap.errorMessage ?? snap.message ?? 'Chưa tìm được thông tin nào lần này.';
-    return applyEvent(next, { type: 'error', message }, now);
+    return ended(applyEvent(next, { type: 'error', message }, now));
   }
   return next;
 }

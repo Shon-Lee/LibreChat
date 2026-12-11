@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { aop, CEO_SBSC_LAYERS } from 'librechat-data-provider';
 import {
   Sun,
   Moon,
@@ -14,7 +15,6 @@ import {
   MessageSquare,
   Upload,
 } from 'lucide-react';
-import { aop, CEO_SBSC_LAYERS } from 'librechat-data-provider';
 import type {
   CeoCompany,
   CeoOverview,
@@ -26,6 +26,7 @@ import type { MouseEvent } from 'react';
 import type { TranslationKeys } from '~/hooks/useLocalize';
 import type { CeoRoute, PlanViewKey } from './paths';
 import type { PendingAsk } from './chat/ChatScreen';
+import type { UnifiedPlanSpace } from './aop';
 import {
   useCeoStatusQuery,
   useCeoOverviewQuery,
@@ -41,23 +42,6 @@ import {
   parseRoute,
   PLAN_PATHS,
 } from './paths';
-import McpInspectorModal from './chat/McpInspectorModal';
-import StrategyDossierView from './dossier/StrategyDossierView';
-import { OnboardIntro } from './chat/FastOnboardHero';
-import { useAuthContext, useLocalize } from '~/hooks';
-import LibraryScreen from './library/LibraryScreen';
-import CompanyForm from './company/CompanyForm';
-import { CeoProvider, useCeo } from './context';
-import { useWorkspaceTheme } from './archify/theme';
-import LiquidSidebar from './LiquidSidebar';
-import IntakeModalHost from './ModalHost';
-import PillTabs from './PillTabs';
-import VoiceSetting from './voice/Setting';
-import ChatScreen from './chat/ChatScreen';
-import FlowsView, { countOpenGaps } from './plan/FlowsView';
-import WeekView from './plan/Week';
-import OrgView from './plan/Org';
-import Board from './plan/Board';
 import {
   AopGraphProvider,
   AopWorkspaceShell,
@@ -65,8 +49,25 @@ import {
   PlanCheckpoint,
   useAopGraph,
 } from './aop';
-import type { UnifiedPlanSpace } from './aop';
+import StrategyDossierView from './dossier/StrategyDossierView';
+import FlowsView, { countOpenGaps } from './plan/FlowsView';
+import McpInspectorModal from './chat/McpInspectorModal';
+import { OnboardIntro } from './chat/FastOnboardHero';
+import { useAuthContext, useLocalize } from '~/hooks';
+import LibraryScreen from './library/LibraryScreen';
+import { useWorkspaceTheme } from './archify/theme';
+import CompanyForm from './company/CompanyForm';
+import { CeoProvider, useCeo } from './context';
 import { CeoChatIntakeStudio } from './intake';
+import LiquidSidebar from './LiquidSidebar';
+import VoiceSetting from './voice/Setting';
+import ChatScreen from './chat/ChatScreen';
+import { PhoneTabs } from './intake/Phone';
+import IntakeModalHost from './ModalHost';
+import WeekView from './plan/Week';
+import PillTabs from './PillTabs';
+import OrgView from './plan/Org';
+import Board from './plan/Board';
 import './ceo-v1.css';
 
 const LAST_THREAD_KEY = 'cos-last-thread';
@@ -866,7 +867,12 @@ function Shell({
               )}
             </div>
             <nav className="cos-bottombar" aria-label={localize('com_cos_nav_label')}>
-              {phoneNav}
+              <PhoneTabs
+                studio={route.screen === 'chat' && !route.threadId}
+                chatLabel={localize('com_cos_nav_chat')}
+                planLabel={localize('com_cos_nav_plan')}
+                fallback={phoneNav}
+              />
             </nav>
             {settings && (
               <SettingsDialog

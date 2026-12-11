@@ -589,6 +589,10 @@
   gap: 6px;
 }
 
+.cos .rs-unexamined {
+  margin-top: 2px;
+}
+
 .cos .rs-dropped > summary {
   margin-bottom: 6px;
   cursor: pointer;

@@ -328,6 +328,10 @@ const keptFirst = (kinds: aop.KindReview[]): aop.KindReview[] => {
   ];
 };
 
+/** What synthesis writes for a kind the model did not name; such a kind was never weighed, so it is not "bỏ". */
+const UNEXAMINED_PREFIX = 'Chưa xét lần này';
+const isUnexamined = (k: aop.KindReview) => k.line.trimStart().startsWith(UNEXAMINED_PREFIX);
+
 function Directions({
   item,
   status,
@@ -343,7 +347,9 @@ function Directions({
   const entries = item.entries ?? [];
   const kept = keptFirst(kinds);
   const waiting = kinds.filter(isWaiting);
-  const dropped = kinds.filter((k) => !k.kept && !isWaiting(k));
+  const notKept = kinds.filter((k) => !k.kept && !isWaiting(k));
+  const unexamined = notKept.filter(isUnexamined);
+  const dropped = notKept.filter((k) => !isUnexamined(k));
   const keptKinds = new Set<aop.DirectionKind>(kept.map((k) => k.directionKind));
   const ofKind = (kind: aop.DirectionKind) =>
     entries.filter((e) => e.kind === 'option' && e.directionKind === kind);
@@ -412,6 +418,13 @@ function Directions({
             ))}
           </ul>
         </details>
+      )}
+      {unexamined.length > 0 && (
+        <p className="rs-muted rs-unexamined" data-unexamined={unexamined.length}>
+          {`${UNEXAMINED_PREFIX}: ${unexamined
+            .map((k) => aop.DIRECTION_KIND_LABELS[k.directionKind])
+            .join(', ')}.`}
+        </p>
       )}
     </div>
   );

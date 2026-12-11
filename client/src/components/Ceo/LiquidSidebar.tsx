@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAtom } from 'jotai';
+import { useMediaQuery } from '@librechat/client';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { foldVietnamese, resolveCeoCompanyFinancials, aop } from 'librechat-data-provider';
 import {
@@ -21,6 +22,7 @@ import {
   Table2,
   TrendingUp,
   Type,
+  X,
 } from 'lucide-react';
 import type { CeoCompany, CeoFunctionKey, CeoOverview } from 'librechat-data-provider';
 import type { MouseEvent, ReactNode } from 'react';
@@ -28,13 +30,14 @@ import type { AopGraphContextValue } from './aop';
 import type { DocTone } from './intake/docGuide';
 import type { CeoRoute } from './paths';
 import { ESTIMATE_CHIP_LABEL, adviseDoc, countEstimatedFacts } from './intake/docGuide';
+import { studioDocSheetAtom, studioNavCollapsedAtom } from './intake/layout';
 import { useCeoDocsQuery, useCeoThreadsQuery } from '~/data-provider';
 import { CEO_PRODUCT_NAME, chatPath, PLAN_PATHS } from './paths';
 import { INDUSTRY_SHORT, formatDate } from './format';
-import { studioNavCollapsedAtom } from './intake/layout';
-import { enter } from './intake/motion';
 import { useResetGuard } from './intake/ResetGuard';
 import { useOptionalAopGraph } from './aop';
+import { useSheet } from './intake/Phone';
+import { enter } from './intake/motion';
 import { useLocalize } from '~/hooks';
 import './intake/intake.css';
 
@@ -141,7 +144,12 @@ function ArtifactProgressSidebar({
   } = aopCtx;
   const reset = useResetGuard({ companyName: aopCompany.name, intakeV2, previousVersion });
   const [collapsed, setCollapsed] = useAtom(studioNavCollapsedAtom);
+  const [sheet, setSheet] = useAtom(studioDocSheetAtom);
+  // Between phone and 960 px the list stays a rail so the chat and the document keep side by side.
+  const tablet = useMediaQuery('(min-width: 769px) and (max-width: 960px)');
   const asideRef = useRef<HTMLElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  useSheet(asideRef, closeRef, sheet, () => setSheet(false));
   const navLabel = collapsed ? 'Mở rộng danh sách tài liệu' : 'Thu gọn danh sách tài liệu';
   const doneCount = aop.countConfirmedArtifacts(intakeV2.artifacts);
   const estimatedFacts = countEstimatedFacts(intakeV2.facts);
@@ -191,7 +199,10 @@ function ArtifactProgressSidebar({
                 data-status={st.status}
                 data-attention={watch ? 'true' : undefined}
                 title={m.fullTitle}
-                onClick={() => selectStudioArtifact(m.id)}
+                onClick={() => {
+                  selectStudioArtifact(m.id);
+                  setSheet(false);
+                }}
               >
                 <span className="ci-sb-item-main">
                   {confirmed ? (
@@ -242,7 +253,10 @@ function ArtifactProgressSidebar({
       id="ci-art-sidebar"
       ref={asideRef}
       className="ci-art-sidebar"
-      data-collapsed={collapsed ? 'true' : undefined}
+      data-collapsed={collapsed || tablet ? 'true' : undefined}
+      data-sheet={sheet ? 'open' : undefined}
+      role={sheet ? 'dialog' : undefined}
+      aria-modal={sheet ? true : undefined}
       aria-label={`Danh sách ${aop.TOTAL_ARTIFACTS} tài liệu, mở tài liệu nào cũng được`}
     >
       <div className="ci-sb-top">
@@ -278,6 +292,16 @@ function ArtifactProgressSidebar({
             onClick={onOpenSettings}
           >
             <Settings size={15} aria-hidden="true" />
+          </button>
+          <button
+            ref={closeRef}
+            type="button"
+            className="ci-icon-btn ci-sb-close"
+            aria-label="Đóng danh sách tài liệu"
+            title="Đóng danh sách tài liệu"
+            onClick={() => setSheet(false)}
+          >
+            <X size={16} aria-hidden="true" />
           </button>
         </div>
 

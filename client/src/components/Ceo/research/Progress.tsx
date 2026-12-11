@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Circle, CircleAlert, CircleCheck, CircleDot, CircleSlash, RotateCcw } from 'lucide-react';
 import { aop } from 'librechat-data-provider';
+import { Circle, CircleAlert, CircleCheck, CircleDot, CircleSlash, RotateCcw } from 'lucide-react';
 import type { ChecklistRow } from './checklist';
 import type { ResearchView } from './hooks';
 import { checklist } from './checklist';
@@ -175,6 +175,8 @@ export default function ResearchProgress({ view }: { view: ResearchView }) {
   const running = rec.status === 'running';
   const seconds = useSeconds(rec.startedAt, running, rec.finishedAt);
   const found = rec.items.filter((i) => i.status !== 'missing').length;
+  // The time waited only when it is known: while running, or for a run this tab saw end.
+  const timed = running || (rec.finishedAt != null && seconds > 0);
 
   return (
     <section
@@ -186,7 +188,8 @@ export default function ResearchProgress({ view }: { view: ResearchView }) {
         <strong>{titleOf(rec)}</strong>
       </div>
       <p className="rs-progress-now" role="status" aria-live="polite">
-        {overallLine(rec, found)} · {duration(seconds)}
+        {overallLine(rec, found)}
+        {timed && ` · ${duration(seconds)}`}
       </p>
       <Checklist view={view} />
       {running && (

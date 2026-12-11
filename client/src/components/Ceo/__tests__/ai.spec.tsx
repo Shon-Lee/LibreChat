@@ -1,3 +1,4 @@
+import { getDefaultStore } from 'jotai';
 import { MemoryRouter } from 'react-router-dom';
 import { aop, request } from 'librechat-data-provider';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -18,6 +19,7 @@ import {
   readingStepIndex,
   buildAdviseContext,
 } from '../aop/ai';
+import { CHAT_FAILED_TEXT, chatLiveAtom, chatMemoryAtom } from '../aop/chat';
 import { ownerFieldsAfterLine } from '../aop/evidence';
 import { CeoChatIntakeStudio } from '../intake';
 import { AopGraphProvider } from '../aop';
@@ -133,7 +135,12 @@ function mockServer(routes: Record<string, Route>) {
       return { ok: false, status: 404, json: async () => ({}) } as Response;
     }
     const payload = await routes[key](url, body);
-    return { ok: true, status: 200, json: async () => payload } as Response;
+    return {
+      ok: true,
+      status: 200,
+      json: async () => payload,
+      text: async () => (typeof payload === 'string' ? payload : JSON.stringify(payload)),
+    } as Response;
   });
   return calls;
 }
@@ -170,6 +177,35 @@ function typeInStudio(text: string) {
   fireEvent.submit(input.closest('form') as HTMLFormElement);
 }
 
+/** A server-sent event stream as the chat route writes it, keepalive line included. */
+function sse(...events: aop.AiChatEvent[]): string {
+  const blocks = events.map(
+    (e) => `event: ${e.type}
+data: ${JSON.stringify(e)}
+
+`,
+  );
+  return `: keepalive
+
+${blocks.join('')}`;
+}
+
+/** A finished chat answer with nothing beyond its text unless the test adds it. */
+function chatDone(answer: string, extra: Partial<aop.AiChatDone> = {}): aop.AiChatEvent {
+  return {
+    type: 'done',
+    answer,
+    source: 'ai',
+    route: 'dossier',
+    citations: [],
+    asks: [],
+    computed: [],
+    ownerFacts: [],
+    checks: [],
+    ...extra,
+  };
+}
+
 /** A promise the test resolves by hand, to hold a model answer back until the rules have shown. */
 function deferred<T>() {
   let resolve: (v: T) => void = () => undefined;
@@ -185,6 +221,8 @@ afterEach(() => {
   jest.useRealTimers();
   delete (global as unknown as { fetch?: unknown }).fetch;
   window.localStorage.clear();
+  getDefaultStore().set(chatMemoryAtom, {});
+  getDefaultStore().set(chatLiveAtom, {});
 });
 
 describe('AI update merge (rules first, AI later, undo)', () => {
@@ -651,14 +689,17 @@ describe('the client with the model behind it', () => {
     expect(await screen.findByText(/gồm khấu hao tài sản hiện có/)).toBeInTheDocument();
     const sent = calls.find((c) => c.url.endsWith('/aop/advise'));
     expect(sent?.body.question).toBe('Khấu hao và lãi vay lấy từ đâu ra?');
-    expect(aop.AiAdviseRequestSchema.safeParse(sent?.body).success).toBe(true);
+    expect(sent?.body.stream).toBe(true);
+    expect(aop.AiChatRequestSchema.safeParse(sent?.body).success).toBe(true);
 
     await act(async () => {
-      advise.resolve({
-        answer:
-          'Khấu hao lấy theo tài sản đang có; lãi vay theo dư nợ. Nên xem tiếp bảng dòng tiền.',
-        source: 'ai',
-      });
+      advise.resolve(
+        sse(
+          chatDone(
+            'Khấu hao lấy theo tài sản đang có; lãi vay theo dư nợ. Nên xem tiếp bảng dòng tiền.',
+          ),
+        ),
+      );
     });
     expect(await screen.findByText(/lãi vay theo dư nợ/)).toBeInTheDocument();
     expect(screen.queryByText(/gồm khấu hao tài sản hiện có/)).not.toBeInTheDocument();
@@ -676,10 +717,7 @@ describe('the client with the model behind it', () => {
     expect(screen.queryByText(/Tôi chưa hiểu câu hỏi này/)).not.toBeInTheDocument();
 
     await act(async () => {
-      advise.resolve({
-        answer: 'Chưa nên, tiền đủ chi còn mỏng. Nên xem tiếp bảng dòng tiền.',
-        source: 'ai',
-      });
+      advise.resolve(sse(chatDone('Chưa nên, tiền đủ chi còn mỏng. Nên xem tiếp bảng dòng tiền.')));
     });
     expect(await screen.findByText(/Chưa nên, tiền đủ chi còn mỏng/)).toBeInTheDocument();
     expect(screen.queryByText(THINKING_TEXT)).not.toBeInTheDocument();
@@ -693,5 +731,169 @@ describe('the client with the model behind it', () => {
     typeInStudio('Thời tiết Hà Nội cuối tuần thế nào?');
     expect(await screen.findByText(/Tôi chưa hiểu câu hỏi này/)).toBeInTheDocument();
     expect(screen.queryByText(THINKING_TEXT)).not.toBeInTheDocument();
+  });
+
+  const LASER = 'Có nên mua thêm một máy cắt laser không?';
+
+  it('answers from the dossier with the element it cites, the sums code did and its steps folded', async () => {
+    const sent: Array<Record<string, unknown>> = [];
+    await websiteThenStudio({
+      '/aop/advise': (_url, body) => {
+        sent.push(body);
+        return sse(
+          { type: 'step', label: 'Đang xem hồ sơ: B5', phase: 'dossier' },
+          { type: 'step', label: 'Đang tính thị phần', phase: 'compute' },
+          chatDone('Thị phần ước 4%, đủ chỗ để mở thêm một dòng máy.', {
+            citations: [{ kind: 'dossier', elementId: 'B5', title: 'Thị phần' }],
+            computed: [{ label: 'Thị phần', text: '120 tỷ / 3.000 tỷ = 4%' }],
+          }),
+        );
+      },
+    });
+    typeInStudio(LASER);
+    expect(await screen.findByText(/Thị phần ước 4%/)).toBeInTheDocument();
+    expect(sent[0]).toMatchObject({ question: LASER, stream: true, host: 'tvpfood.com' });
+    expect(aop.AiChatRequestSchema.safeParse(sent[0]).success).toBe(true);
+
+    const computed = screen.getByRole('list', { name: 'Phép tính' });
+    expect(computed).toHaveTextContent('Thị phần: 120 tỷ / 3.000 tỷ = 4%');
+
+    const toggle = screen.getByRole('button', { name: 'Đã xem 1 nguồn' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('Đang tính thị phần')).toBeNull();
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('Đang tính thị phần')).toBeInTheDocument();
+    expect(screen.getByText('Tính')).toBeInTheDocument();
+
+    // The document pane scrolls; the shell around it must not move.
+    const sheet = document.createElement('style');
+    sheet.textContent = '#ci-artifact-stage { overflow-y: auto; }';
+    document.head.appendChild(sheet);
+    const panes: Element[] = [];
+    const scrolled = jest.fn();
+    const { scrollIntoView, scrollTo } = Element.prototype;
+    Element.prototype.scrollIntoView = scrolled;
+    Element.prototype.scrollTo = jest.fn(function (this: Element) {
+      panes.push(this);
+    }) as Element['scrollTo'];
+    fireEvent.click(screen.getByRole('button', { name: 'Mở B5 Thị phần trong tài liệu' }));
+    await waitFor(() =>
+      expect(document.querySelector('[data-active-artifact]')).toHaveAttribute(
+        'data-active-artifact',
+        'sheet-5',
+      ),
+    );
+    await waitFor(() => expect(panes).toHaveLength(1));
+    expect(panes[0]).toBe(document.querySelector('#ci-artifact-stage'));
+    expect(scrolled).not.toHaveBeenCalled();
+    const line = document.querySelector('#ci-artifact-stage details[data-element="B5"]');
+    expect(line).toHaveProperty('open', true);
+    Element.prototype.scrollIntoView = scrollIntoView;
+    Element.prototype.scrollTo = scrollTo;
+    sheet.remove();
+  });
+
+  it('answers from the web with the page it read, opened in a new tab', async () => {
+    await websiteThenStudio({
+      '/aop/advise': () =>
+        sse(
+          { type: 'step', label: 'Đang tìm: giá ống HDPE', phase: 'search', query: 'giá ống HDPE' },
+          {
+            type: 'step',
+            label: 'Đang đọc: Catalogue HDPE (tienphongnam.vn, 2 trang)',
+            phase: 'read',
+            source: { title: 'Catalogue HDPE', host: 'tienphongnam.vn' },
+          },
+          chatDone('Giá ống HDPE của Tiền Phong tăng khoảng một phần mười so với năm trước.', {
+            route: 'web',
+            citations: [
+              {
+                kind: 'web',
+                title: 'Bảng giá ống HDPE',
+                url: 'https://www.tienphongnam.vn/bang-gia',
+                publishedAt: '03/2026',
+              },
+            ],
+          }),
+        ),
+    });
+    typeInStudio(LASER);
+    await screen.findByText(/Giá ống HDPE của Tiền Phong/);
+    const link = screen.getByRole('link', {
+      name: /^Bảng giá ống HDPE, tienphongnam\.vn · 03\/2026/,
+    });
+    expect(link).toHaveAttribute('href', 'https://www.tienphongnam.vn/bang-gia');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(link).toHaveTextContent('tienphongnam.vn · 03/2026');
+    fireEvent.click(screen.getByRole('button', { name: 'Đã xem 2 nguồn' }));
+    expect(screen.getByText('Đang đọc: Catalogue HDPE (tienphongnam.vn, 2 trang)')).toBeVisible();
+  });
+
+  it('asks the owner for the number it lacks, then asks the same question again with the answer', async () => {
+    const ASK = 'Biên lợi nhuận gộp năm rồi của công ty là bao nhiêu?';
+    const OWNER_TEXT = `Tôi chưa có số này của công ty mình nên chưa trả lời được. Để trả lời chắc hơn, tôi cần một số từ anh/chị: ${ASK}`;
+    const sent: Array<Record<string, unknown>> = [];
+    await websiteThenStudio({
+      '/aop/advise': (_url, body) => {
+        sent.push(body);
+        if (sent.length === 1) {
+          return sse(
+            chatDone(OWNER_TEXT, {
+              route: 'owner',
+              source: 'template',
+              asks: [{ question: ASK, unit: '%' }],
+              checks: ['own_scale'],
+            }),
+          );
+        }
+        if (sent.length === 2) {
+          return sse(
+            chatDone('Với biên gộp 18%, máy mới hoàn vốn trong khoảng hai năm.', {
+              route: 'owner',
+              ownerFacts: ['Biên lợi nhuận gộp năm rồi 18%'],
+            }),
+          );
+        }
+        return sse(chatDone('Chưa nên tăng giá lúc này.'));
+      },
+    });
+    typeInStudio(LASER);
+    const input = await screen.findByLabelText(ASK);
+    expect(input.closest('form')).toHaveTextContent('%');
+
+    fireEvent.change(input, { target: { value: '18' } });
+    fireEvent.submit(input.closest('form') as HTMLFormElement);
+    expect(await screen.findByText(/Với biên gộp 18%/)).toBeInTheDocument();
+    expect(screen.getByText(`Đã gửi số cho câu: ${ASK}`)).toBeInTheDocument();
+    expect(screen.queryByLabelText(ASK)).toBeNull();
+
+    expect(sent[1].question).toBe(LASER);
+    const history = sent[1].history as aop.AiChatTurn[];
+    expect(history[history.length - 1]).toEqual({ role: 'owner', text: '18 %' });
+    expect(history).toContainEqual({ role: 'adviser', text: OWNER_TEXT });
+    expect(aop.AiChatRequestSchema.safeParse(sent[1]).success).toBe(true);
+
+    typeInStudio('Vậy có nên tăng giá không?');
+    await waitFor(() => expect(sent).toHaveLength(3));
+    expect(sent[2].facts).toEqual(['Biên lợi nhuận gộp năm rồi 18%']);
+  });
+
+  it('says plainly when the chat could not answer, for its own code and any other', async () => {
+    let code = 'CEO_CHAT_FAILED';
+    mockServer({ '/aop/advise': () => sse({ type: 'error', code }) });
+    renderApp();
+    sendFrontDoor('Cơ khí Minh Hùng ở Hải Phòng, gia công chi tiết máy. Xưởng khoảng 30 người.');
+    await screen.findByLabelText(STUDIO_INPUT);
+
+    typeInStudio(LASER);
+    expect(await screen.findByText(CHAT_FAILED_TEXT)).toBeInTheDocument();
+    expect(screen.queryByText(THINKING_TEXT)).toBeNull();
+    expect(screen.queryByText(/Tôi chưa hiểu câu hỏi này/)).toBeNull();
+
+    code = 'CEO_SOMETHING_NEW';
+    typeInStudio('Có nên thuê thêm một kế toán không?');
+    await waitFor(() => expect(screen.getAllByText(CHAT_FAILED_TEXT)).toHaveLength(2));
   });
 });

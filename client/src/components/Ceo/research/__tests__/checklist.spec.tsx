@@ -199,6 +199,32 @@ describe('the wait screen', () => {
     expect(within(groupA).getAllByText(/Ngân hàng Thế giới/).length).toBeGreaterThan(0);
   });
 
+  it('shows how long the research took only when it was watched, never "0 giây"', () => {
+    const loaded = applySnapshot(newRecord('https://hoaphat.com.vn', 'hoaphat.com.vn', 0), {
+      id: 'job-1',
+      status: 'done',
+      steps: [LABELS.macro],
+      items: [item('A1')],
+      failures: [],
+      dossier: { id: 'd1', items: [item('A1')], failures: [] } as unknown as aop.Dossier,
+    });
+    expect(loaded.status).toBe('done');
+    expect(loaded.finishedAt).toBeNull();
+    const { unmount } = render(<ResearchProgress view={viewOf('co-wait', loaded)} />);
+    expect(screen.getByRole('status')).not.toHaveTextContent(/giây|phút/);
+    unmount();
+
+    const watched: ResearchRecord = {
+      ...fold([{ type: 'step', label: LABELS.macro }]),
+      status: 'done',
+      jobId: 'job-1',
+      startedAt: 0,
+      finishedAt: 95_000,
+    };
+    render(<ResearchProgress view={viewOf('co-wait', watched)} />);
+    expect(screen.getByRole('status')).toHaveTextContent(' · 1 phút 35 giây');
+  });
+
   it('gives a failed step its own "Thử lại" that reruns only that step', () => {
     const rec: ResearchRecord = {
       ...fold(STEPS.map((s) => ({ type: 'step', label: LABELS[s] }) as const)),

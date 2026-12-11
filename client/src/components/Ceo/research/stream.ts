@@ -33,8 +33,11 @@ export interface ResearchSnapshot {
 const base = (companyId: string) =>
   `/api/ceo/companies/${encodeURIComponent(companyId)}/aop/research`;
 
+/** Any server-sent event of the `aop` routes: the data is the whole event object, `type` included. */
+type StreamEvent = { type: string };
+
 /** Reads one `event:`/`data:` block; the data is the whole event object. */
-export function parseBlock(block: string): ResearchEvent | null {
+export function parseBlock<E extends StreamEvent = ResearchEvent>(block: string): E | null {
   let type = '';
   const data: string[] = [];
   for (const line of block.split(/\r?\n/)) {
@@ -53,19 +56,21 @@ export function parseBlock(block: string): ResearchEvent | null {
     if (!kind) {
       return null;
     }
-    return { ...parsed, type: kind } as ResearchEvent;
+    return { ...parsed, type: kind } as E;
   } catch {
     return null;
   }
 }
 
 /** Splits a growing text buffer into complete blocks; returns the events and the unfinished tail. */
-export function splitBlocks(buffer: string): { events: ResearchEvent[]; rest: string } {
+export function splitBlocks<E extends StreamEvent = ResearchEvent>(
+  buffer: string,
+): { events: E[]; rest: string } {
   const parts = buffer.split(/\r?\n\r?\n/);
   const rest = parts.pop() ?? '';
-  const events: ResearchEvent[] = [];
+  const events: E[] = [];
   for (const part of parts) {
-    const event = parseBlock(part);
+    const event = parseBlock<E>(part);
     if (event) {
       events.push(event);
     }
@@ -74,12 +79,12 @@ export function splitBlocks(buffer: string): { events: ResearchEvent[]; rest: st
 }
 
 /** Feeds every event of a streamed response to `onEvent`; resolves when the server closes the stream. */
-export async function readStream(
+export async function readStream<E extends StreamEvent = ResearchEvent>(
   res: Response,
-  onEvent: (event: ResearchEvent) => void,
+  onEvent: (event: E) => void,
 ): Promise<void> {
   if (!res.body) {
-    const { events } = splitBlocks(`${await res.text()}\n\n`);
+    const { events } = splitBlocks<E>(`${await res.text()}\n\n`);
     events.forEach(onEvent);
     return;
   }
@@ -92,11 +97,11 @@ export async function readStream(
       break;
     }
     buffer += decoder.decode(value, { stream: true });
-    const { events, rest } = splitBlocks(buffer);
+    const { events, rest } = splitBlocks<E>(buffer);
     buffer = rest;
     events.forEach(onEvent);
   }
-  const { events } = splitBlocks(`${buffer}${decoder.decode()}\n\n`);
+  const { events } = splitBlocks<E>(`${buffer}${decoder.decode()}\n\n`);
   events.forEach(onEvent);
 }
 

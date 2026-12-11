@@ -1,6 +1,7 @@
 import { useMemo, useState, useEffect, useRef } from 'react';
+import { useAtom } from 'jotai';
 import { aop } from 'librechat-data-provider';
-import { ArrowDown, ArrowRight, Check, Undo2 } from 'lucide-react';
+import { ArrowDown, ArrowRight, Check, ChevronDown, Undo2 } from 'lucide-react';
 import type { CSSProperties } from 'react';
 import type { DocAction } from './docGuide';
 import type { AopSheetIndex } from '../aop';
@@ -21,20 +22,24 @@ import {
   WhatChangedBar,
   useAopGraph,
 } from '../aop';
+import { useEnterOnChange, useNumberFlash, useReplayOnChange, useRevealKey } from './motion';
+import { isPhoneWidth, studioDocSheetAtom, studioPaneAtom } from './layout';
 import { isStaleTurn, planBasis, thresholdSummary } from '../aop/evidence';
 import { nextMonthCashQuestion, readMonthCash } from './monthCash';
 import { EstimateNote, NeedFact, guessedFacts } from './FactAsk';
 import ResearchPlace, { CapFlags } from '../research/Place';
-import { useEnterOnChange, useNumberFlash, useReplayOnChange, useRevealKey } from './motion';
-import SplitHandle, { useSplitWidth } from './Split';
 import DataChatArtifactView from './DataChatArtifactView';
+import { useChatLive, useChatMemory } from '../aop/chat';
+import SplitHandle, { useSplitWidth } from './Split';
 import ResearchProgress from '../research/Progress';
 import OpenQuestions from '../research/Questions';
+import { ChatExtras, ChatLiveCard } from './Chat';
 import { useResearch } from '../research/hooks';
 import MonthCashCard from './MonthCashCard';
 import ResearchSync from '../research/Sync';
-import { THINKING_TEXT } from '../aop/ai';
 import { useStickToBottom } from './scroll';
+import { useKeyboardInset } from './Phone';
+import { THINKING_TEXT } from '../aop/ai';
 import { WebsiteNote } from './Website';
 import { AdvisorLabel } from './parts';
 import { AnswerText } from './Answer';
@@ -83,6 +88,7 @@ export default function Studio() {
     aiThinking,
     aiUndoTurn,
     undoAiUnderstanding,
+    hostCompanyId,
   } = useAopGraph();
   const research = useResearch();
   const [draft, setDraft] = useState('');
@@ -153,18 +159,61 @@ export default function Studio() {
     setChangingAnswer(false);
   }, [activeId, answer]);
 
+  const [pane, setPane] = useAtom(studioPaneAtom);
+  const [sheetOpen, setSheet] = useAtom(studioDocSheetAtom);
+  const rootRef = useRef<HTMLDivElement>(null);
+  useKeyboardInset(rootRef);
+
+  // On a phone, a document opened from the chat shows the document; a line sent from the document
+  // (a question asked inside it) shows the chat, where the answer lands.
+  const shownDoc = useRef(activeId);
+  useEffect(() => {
+    if (shownDoc.current !== activeId) {
+      shownDoc.current = activeId;
+      if (isPhoneWidth()) {
+        setPane('doc');
+      }
+    }
+  }, [activeId, setPane]);
+  const ownerLines = intakeV2.studioTurns.filter((t) => t.role === 'user').length;
+  const seenLines = useRef(ownerLines);
+  useEffect(() => {
+    if (ownerLines > seenLines.current && isPhoneWidth()) {
+      setPane('chat');
+    }
+    seenLines.current = ownerLines;
+  }, [ownerLines, setPane]);
+
   const workspaceRef = useRef<HTMLDivElement>(null);
   const chatRef = useRef<HTMLElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const splitWidth = useSplitWidth();
+  const chatMemory = useChatMemory(hostCompanyId);
+  const chatLive = useChatLive(hostCompanyId);
+  // Sources and asks stay with the answer they came with; a turn rewritten since shows none.
+  const extras = useMemo(
+    () =>
+      new Map(
+        chatMemory.turns
+          .filter((t) => intakeV2.studioTurns[t.idx]?.text === t.answer)
+          .map((t) => [t.idx, t]),
+      ),
+    [chatMemory.turns, intakeV2.studioTurns],
+  );
+  const liveSteps = chatLive?.artifactId === activeId ? chatLive.steps : null;
   const thinkingHere = aiThinking?.artifactId === activeId;
+  /** The live card and each step it shows; else the one thinking card. */
+  let waitRows = thinkingHere ? 1 : 0;
+  if (liveSteps) {
+    waitRows = 1 + liveSteps.length;
+  }
   const stick = useStickToBottom(
     scrollRef,
     listRef,
     activeId,
-    chatTurns.length + (thinkingHere ? 1 : 0) + (answered ? 1 : 0),
+    chatTurns.length + waitRows + (answered ? 1 : 0),
   );
   useEnterOnChange(listRef, activeId, { y: 6 });
   useEnterOnChange(stageRef, activeId, { y: 0, from: 0.25, duration: 220 });
@@ -225,7 +274,13 @@ export default function Studio() {
     (research.rec.status !== 'done' || research.rec.failures.length > 0 || activeId === 'today');
 
   return (
-    <div className="ci-root" data-intake-stage="studio" data-active-artifact={activeId}>
+    <div
+      ref={rootRef}
+      className="ci-root"
+      data-intake-stage="studio"
+      data-active-artifact={activeId}
+      data-phone-pane={pane}
+    >
       <ResearchSync />
       <div
         ref={workspaceRef}
@@ -389,6 +444,7 @@ export default function Studio() {
                       </p>
                     )}
                     <AdvisorCard text={turn.text} />
+                    <ChatExtras extra={extras.get(turn.idx)} />
                     {turn.idx === aiUndoTurn && (
                       <button type="button" className="ci-link-btn" onClick={undoAiUnderstanding}>
                         <Undo2 size={12} aria-hidden="true" />
@@ -399,18 +455,22 @@ export default function Studio() {
                 ),
               )}
 
-              {thinkingHere && (
-                <div className="ci-msg-advisor" data-thinking="true">
-                  <AdvisorLabel text="Quân sư kế hoạch" />
-                  <div className="ci-turn-card ci-turn-thinking" role="status" aria-live="polite">
-                    {THINKING_TEXT}
-                    <span className="ci-skeleton" aria-hidden="true">
-                      <span />
-                      <span />
-                      <span />
-                    </span>
+              {liveSteps ? (
+                <ChatLiveCard steps={liveSteps} />
+              ) : (
+                thinkingHere && (
+                  <div className="ci-msg-advisor" data-thinking="true">
+                    <AdvisorLabel text="Quân sư kế hoạch" />
+                    <div className="ci-turn-card ci-turn-thinking" role="status" aria-live="polite">
+                      {THINKING_TEXT}
+                      <span className="ci-skeleton" aria-hidden="true">
+                        <span />
+                        <span />
+                        <span />
+                      </span>
+                    </div>
                   </div>
-                </div>
+                )
               )}
 
               {showAdvice && advice.next && (
@@ -492,10 +552,27 @@ export default function Studio() {
 
         <SplitHandle workspaceRef={workspaceRef} chatRef={chatRef} chatId="ci-studio-chat" />
 
-        <section className="ci-artifact-stage" aria-label="Khung chi tiết tài liệu">
+        <section
+          id="ci-artifact-stage"
+          className="ci-artifact-stage"
+          aria-label="Khung chi tiết tài liệu"
+        >
           <div className="ci-stage-head">
             <div className="ci-stage-title-row">
               <h1 className="ci-stage-title">{meta.fullTitle}</h1>
+              <button
+                type="button"
+                className="ci-doc-switch"
+                data-doc-sheet-open=""
+                aria-haspopup="dialog"
+                aria-expanded={sheetOpen}
+                aria-controls="ci-art-sidebar"
+                aria-label={`Đổi tài liệu, đang xem ${meta.shortTitle}`}
+                onClick={() => setSheet(true)}
+              >
+                <span>{meta.shortTitle}</span>
+                <ChevronDown size={16} aria-hidden="true" />
+              </button>
               {confirmed ? (
                 <span className="ci-pill" data-tone="good">
                   <Check size={12} aria-hidden="true" />
