@@ -4,11 +4,17 @@ import type { CeoAopBundle, CeoMethods } from '@librechat/data-schemas';
 import { aop } from 'librechat-data-provider';
 import { ingestEightNumbers, parseIntakeWorkbookBuffer } from '../aop/ingest';
 import {
+  JOB_MASKER_IDLE_TTL_MS,
   attachResearch,
   clearJobMaskersForTest,
   createJob,
+  executeJob,
+  hasJobMaskerForTest,
+  restoreProgress,
   startResearch,
+  sweepExpiredJobMaskers,
 } from '../research/pipeline';
+import { composePageText } from '../ai/website';
 import { createMemoryResearchStore } from '../research/store';
 import { ceoTestCompany, ceoTestInput } from '../fixtures.helper';
 import { createHybridRetriever } from '../knowledge/retriever';
@@ -753,10 +759,206 @@ describe('CEO OS Chat-First Intake v2 API layer (0-value preservation, SSRF & PI
         );
         const afterRestart = await store.getJob({ userId: 'u1', companyId: 'c1' }, createdMid.job.id);
         expect(afterRestart?.status).toBe('error');
-        expect(midEvents.some((e) => (e as { type?: string }).type === 'error')).toBe(true);
+        expect(afterRestart?.errorCode).toBe('research_masker_lost');
+        expect(
+          midEvents.some(
+            (e) =>
+              (e as { type?: string; code?: string }).type === 'error' &&
+              (e as { code?: string }).code === 'research_masker_lost',
+          ),
+        ).toBe(true);
         expect(JSON.stringify(afterRestart)).not.toMatch(/\[(?:KH|SDT)_/);
       }
       void startResearch;
+    });
+
+    it('Round 4 M1, m2, m3 & m4: seeds chat masker with names from stored research request/answers, cleans read-progress URLs, expires idle job maskers after TTL with research_masker_lost, and marks provider cuts without 32k advisor truncation', async () => {
+      // M1 end-to-end: research discovers "chị Lan" and "ông Trần Văn Sáu"; dossier stores real bare "Lan" & "Sáu";
+      // chat masks bare "Lan" & "Sáu" in outbound prompt via its own seeded masker without cross-masker token sharing.
+      const store = createMemoryResearchStore();
+      const researchEvents: unknown[] = [];
+      await startResearch(
+        {
+          store,
+          client: {
+            search: async (callArgs: { input: string }) => {
+              expect(callArgs.input).not.toContain('chị Lan');
+              expect(callArgs.input).not.toContain('Trần Văn Sáu');
+              if (callArgs.input.includes('C1')) {
+                return {
+                  text: JSON.stringify({
+                    company: {
+                      name: 'Bao Bì Phú An',
+                      industryLabel: 'Sản xuất bao bì',
+                      archetype: 'manufacturing_b2b',
+                    },
+                    items: [
+                      {
+                        elementId: 'C1',
+                        status: 'sourced',
+                        asOf: '2026-12',
+                        summary:
+                          'Bao Bì Phú An hoạt động từ năm 2018; Lan phụ trách bán hàng và Sáu ký hợp đồng.',
+                        sources: [{ url: 'https://phuan.example.vn/gioi-thieu', title: 'Giới thiệu Phú An' }],
+                      },
+                    ],
+                  }),
+                  model: 'test-search',
+                  observedUrls: ['https://phuan.example.vn/gioi-thieu'],
+                  usage: { input: 10, output: 10 },
+                };
+              }
+              return {
+                text: JSON.stringify({ items: [] }),
+                model: 'test-search',
+                observedUrls: [],
+                usage: { input: 5, output: 5 },
+              };
+            },
+          },
+          verifyUrl: async () => ({ ok: true, status: 200 }),
+        } as never,
+        { userId: 'u-r4', companyId: 'c-r4' },
+        {
+          url: 'https://phuan.example.vn',
+          text: 'Công ty Bao Bì Phú An, cố vấn chị Lan 0912345678',
+          ownerAnswers: [{ directionKind: 'direct', answer: 'Ông Trần Văn Sáu duyệt hợp đồng' }],
+        },
+        (e) => researchEvents.push(e),
+      );
+
+      const jobs = await store.listCompanyJobs?.({ userId: 'u-r4', companyId: 'c-r4' });
+      expect(jobs).toHaveLength(1);
+      const doneJob = jobs![0]!;
+      expect(doneJob.status).toBe('done');
+      expect(
+        doneJob.dossier?.items.find((i) => i.elementId === 'C1')?.summary,
+      ).toContain('Lan phụ trách bán hàng và Sáu ký hợp đồng');
+
+      const chatOutboundPrompts: string[] = [];
+      const chatSse: string[] = [];
+      const chatRes = {
+        writableEnded: false,
+        status: () => chatRes,
+        setHeader: () => undefined,
+        flushHeaders: () => undefined,
+        write: (chunk: string) => {
+          chatSse.push(chunk);
+          return true;
+        },
+        end: () => {
+          (chatRes as { writableEnded: boolean }).writableEnded = true;
+        },
+      } as unknown as Response;
+
+      await chatPost(
+        {
+          research: { store } as never,
+          directory: { companyNames: ['Bao Bì Phú An'] },
+          ai: {
+            json: async () => ({ model: 'chat-r4', value: {} }),
+            text: async (opts) => {
+              chatOutboundPrompts.push(opts.user);
+              return {
+                model: 'chat-r4',
+                value:
+                  'TRẢ LỜI:\n- Tại Bao Bì Phú An (từ năm 2018), [KH_1] phụ trách bán hàng và [KH_2] ký hợp đồng (C1).\nVới Bao Bì Phú An, điều này nghĩa là đầu mối từ năm 2018 đã rõ, nên anh/chị có thể làm việc trực tiếp.',
+              };
+            },
+          },
+        },
+        {
+          body: {
+            stream: true,
+            jobId: doneJob.id,
+            question: 'Ai phụ trách bán hàng và ký hợp đồng tại Bao Bì Phú An năm 2018?',
+          },
+        } as unknown as Request,
+        chatRes,
+        { userId: 'u-r4', companyId: 'c-r4' },
+      );
+
+      expect(chatOutboundPrompts.length).toBeGreaterThan(0);
+      const chatPromptDump = chatOutboundPrompts.join('\n');
+      expect(chatPromptDump).not.toContain('Lan phụ trách');
+      expect(chatPromptDump).not.toContain('Sáu ký');
+      expect(chatPromptDump).toContain('Bao Bì Phú An');
+      const sseJoined = chatSse.join('');
+      expect(sseJoined).not.toMatch(/\[KH_\d+\]/);
+
+      // m2: restoreProgress cleans { kind: 'read', url } and drops unmapped or percent-encoded tokens
+      const pm = aop.createPiiMasker();
+      const khTok = pm.mask('Nguyễn Văn An');
+      expect(
+        restoreProgress({ kind: 'read', url: `https://example.vn/profile/${khTok}` }, pm),
+      ).toEqual({
+        kind: 'read',
+        url: 'https://example.vn/profile/Nguyễn Văn An',
+      });
+      expect(
+        restoreProgress({ kind: 'read', url: 'https://example.vn/profile/[KH_99]' }, pm),
+      ).toBeNull();
+      expect(
+        restoreProgress({ kind: 'read', url: 'https://example.vn/profile/%5BKH_99%5D' }, pm),
+      ).toBeNull();
+
+      // m3: Idle job masker expires after JOB_MASKER_IDLE_TTL_MS without progress and fails closed with research_masker_lost
+      let fakeNow = 1_000_000;
+      const ttlStore = createMemoryResearchStore(() => fakeNow);
+      const ttlCreated = createJob(
+        { store: ttlStore } as never,
+        { userId: 'u-ttl', companyId: 'c-ttl' },
+        { url: 'https://ttl.example.vn', text: 'Công ty của anh Tuấn 0912345678' },
+      );
+      expect(ttlCreated.ok).toBe(true);
+      if (ttlCreated.ok) {
+        const ttlEvents: unknown[] = [];
+        await executeJob(
+          {
+            store: ttlStore,
+            clock: () => fakeNow,
+            maskerIdleTtlMs: JOB_MASKER_IDLE_TTL_MS,
+            client: {
+              search: async () => {
+                // Simulate 31 minutes without progress before search returns
+                fakeNow += JOB_MASKER_IDLE_TTL_MS + 60_000;
+                sweepExpiredJobMaskers(fakeNow);
+                expect(hasJobMaskerForTest(ttlCreated.job.id, fakeNow)).toBe(false);
+                return {
+                  text: JSON.stringify({ items: [] }),
+                  model: 'ttl-test',
+                  observedUrls: [],
+                  usage: { input: 1, output: 1 },
+                };
+              },
+            },
+          } as never,
+          ttlCreated.job,
+          (e) => ttlEvents.push(e),
+        );
+        const expiredSaved = await ttlStore.getJob(
+          { userId: 'u-ttl', companyId: 'c-ttl' },
+          ttlCreated.job.id,
+        );
+        expect(expiredSaved?.status).toBe('error');
+        expect(expiredSaved?.errorCode).toBe('research_masker_lost');
+        expect(
+          ttlEvents.some(
+            (e) =>
+              (e as { type?: string; code?: string }).type === 'error' &&
+              (e as { code?: string }).code === 'research_masker_lost',
+          ),
+        ).toBe(true);
+        expect(hasJobMaskerForTest(ttlCreated.job.id, fakeNow)).toBe(false);
+      }
+
+      // m4: composePageText adds visible truncation marker when cutting for provider, and advisor does not cap > 32k context
+      const hugePages = [
+        { url: 'https://a.vn', head: 'Tiêu đề', body: 'Nội dung trang chủ '.repeat(800) },
+      ];
+      const composed = composePageText(hugePages);
+      expect(composed.length).toBeLessThanOrEqual(12_000);
+      expect(composed).toContain(aop.PROVIDER_TRUNCATION_MARKER);
     });
 
     it('B2: createLlmAdvisor and createHybridRetriever pseudonymize outbound LLM & WeKnora payloads and restore tokens on the returned turn', async () => {

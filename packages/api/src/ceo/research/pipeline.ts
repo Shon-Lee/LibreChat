@@ -75,13 +75,85 @@ export interface ResearchDeps {
   quotaProbeMs?: number;
   /** Danh bạ tên người và tên công ty để ẩn danh trên đường ra và giữ nguyên thương hiệu khi tìm kiếm. */
   directory?: aop.PiiDirectory;
+  /** Hạn không có tiến độ trước khi xóa bảng ánh xạ PII khỏi bộ nhớ và đóng việc an toàn (m3); mặc định 30 phút. */
+  maskerIdleTtlMs?: number;
 }
 
-const jobMaskers = new Map<string, aop.PiiMasker>();
+/** m3: Sau 30 phút không có tiến độ mới, bảng ánh xạ PII của việc nghiên cứu bị xóa khỏi RAM và việc đóng an toàn (fail-closed). */
+export const JOB_MASKER_IDLE_TTL_MS: number = 30 * 60_000;
+const MAX_EXPIRED_JOB_IDS = 2_000;
+
+interface JobMaskerEntry {
+  masker: aop.PiiMasker;
+  touchedAt: number;
+  ttlMs: number;
+}
+
+class ResearchMaskerLostError extends Error {
+  readonly code = 'research_masker_lost' as const;
+  constructor() {
+    super('research_masker_lost');
+    this.name = 'ResearchMaskerLostError';
+  }
+}
+
+const jobMaskers = new Map<string, JobMaskerEntry>();
+const expiredMaskerJobIds = new Set<string>();
+
+export function sweepExpiredJobMaskers(nowMs: number = Date.now()): number {
+  let dropped = 0;
+  for (const [id, entry] of jobMaskers.entries()) {
+    if (nowMs - entry.touchedAt > entry.ttlMs) {
+      jobMaskers.delete(id);
+      expiredMaskerJobIds.add(id);
+      while (expiredMaskerJobIds.size > MAX_EXPIRED_JOB_IDS) {
+        const oldest = expiredMaskerJobIds.values().next().value;
+        if (oldest === undefined) break;
+        expiredMaskerJobIds.delete(oldest);
+      }
+      dropped += 1;
+    }
+  }
+  return dropped;
+}
+
+const maskerSweepTimer = setInterval(() => {
+  sweepExpiredJobMaskers(Date.now());
+}, 5 * 60_000);
+(maskerSweepTimer as { unref?: () => void }).unref?.();
+
+function setJobMasker(
+  jobId: string,
+  masker: aop.PiiMasker,
+  nowMs: number,
+  ttlMs: number = JOB_MASKER_IDLE_TTL_MS,
+): void {
+  sweepExpiredJobMaskers(nowMs);
+  expiredMaskerJobIds.delete(jobId);
+  jobMaskers.set(jobId, { masker, touchedAt: nowMs, ttlMs });
+}
+
+function getJobMasker(jobId: string, nowMs: number, touch = false): aop.PiiMasker | null {
+  sweepExpiredJobMaskers(nowMs);
+  const entry = jobMaskers.get(jobId);
+  if (!entry) {
+    return null;
+  }
+  if (touch) {
+    entry.touchedAt = nowMs;
+  }
+  return entry.masker;
+}
+
+/** Chỉ dành cho kiểm thử: kiểm tra xem bảng ánh xạ PII của một việc còn nằm trong RAM không (m3). */
+export function hasJobMaskerForTest(jobId: string, nowMs: number = Date.now()): boolean {
+  return getJobMasker(jobId, nowMs, false) !== null;
+}
 
 /** Dọn bảng ánh xạ giả danh trong bộ nhớ cho kiểm thử mô phỏng khởi động lại tiến trình giữa chừng (BL-1). */
 export function clearJobMaskersForTest(): void {
   jobMaskers.clear();
+  expiredMaskerJobIds.clear();
 }
 
 function createJobMasker(job: ResearchJob, directory?: aop.PiiDirectory): aop.PiiMasker {
@@ -96,41 +168,56 @@ function createJobMasker(job: ResearchJob, directory?: aop.PiiDirectory): aop.Pi
   });
   // Pre-mask raw owner text & answers once so their token assignments stay stable across every parallel section.
   if (job.request.text) {
-    masker.mask(aop.capOutboundMaskText(job.request.text));
+    masker.mask(job.request.text);
   }
   for (const ans of job.request.ownerAnswers ?? []) {
     if (ans.answer) {
-      masker.mask(aop.capOutboundMaskText(ans.answer));
+      masker.mask(ans.answer);
     }
   }
   return masker;
 }
 
-function restoreProgress(
+export function restoreProgress(
   progress: ResearchProgress,
   masker: aop.PiiMasker,
 ): ResearchProgress | null {
-  const rec = progress as unknown as Record<string, unknown>;
-  if (typeof rec.query === 'string') {
-    const cleanQuery = aop.restoreCleanString(masker, rec.query);
+  if (progress.kind === 'search') {
+    const cleanQuery = aop.restoreCleanString(masker, progress.query);
     if (cleanQuery === null) {
       return null;
     }
-    return { ...progress, query: cleanQuery } as ResearchProgress;
+    return { kind: 'search', query: cleanQuery };
+  }
+  if (progress.kind === 'read') {
+    const cleanUrl = aop.restoreCleanString(masker, progress.url);
+    if (cleanUrl === null) {
+      return null;
+    }
+    try {
+      if (aop.hasPiiPlaceholder(decodeURIComponent(cleanUrl))) {
+        return null;
+      }
+    } catch {
+      // Malformed percent encoding; cleanUrl already passed restoreCleanString.
+    }
+    return { kind: 'read', url: cleanUrl };
   }
   return progress;
 }
 
 function maskingResearchClient(
   client: NonNullable<ResearchDeps['client']>,
-  masker: aop.PiiMasker,
+  getActiveMasker: () => aop.PiiMasker,
 ): NonNullable<ResearchDeps['client']> {
   return {
     async search(options) {
-      const maskedInput = masker.mask(aop.capOutboundMaskText(options.input, 64_000));
+      const masker = getActiveMasker();
+      const maskedInput = masker.mask(options.input);
       const onProgress = options.onProgress
         ? (p: ResearchProgress) => {
-            const restored = restoreProgress(p, masker);
+            const currentMasker = getActiveMasker();
+            const restored = restoreProgress(p, currentMasker);
             if (restored) {
               options.onProgress?.(restored);
             }
@@ -143,7 +230,7 @@ function maskingResearchClient(
       });
       return {
         ...call,
-        text: masker.restore(call.text),
+        text: getActiveMasker().restore(call.text),
       };
     },
   };
@@ -514,7 +601,9 @@ export async function executeJob(
   job: ResearchJob,
   emit: ResearchEmit,
 ): Promise<void> {
-  let masker = jobMaskers.get(job.id);
+  const clock = given.clock ?? Date.now;
+  const ttlMs = given.maskerIdleTtlMs ?? JOB_MASKER_IDLE_TTL_MS;
+  let masker = getJobMasker(job.id, clock(), false);
   if (!masker) {
     const probeMasker = createJobMasker(job, given.directory);
     const resumedMidJob =
@@ -522,26 +611,34 @@ export async function executeJob(
     const jobHasPiiOrTokens =
       Object.keys(probeMasker.counts()).length > 0 ||
       aop.hasPiiPlaceholder(JSON.stringify({ items: job.items, steps: job.steps, meta: job.companyMeta }));
-    if (resumedMidJob && jobHasPiiOrTokens) {
-      // Tiến trình khởi động lại giữa chừng làm mất bảng ánh xạ của job có PII/token: fail-closed thay vì lưu mã giả danh.
+    if (expiredMaskerJobIds.has(job.id) || (resumedMidJob && jobHasPiiOrTokens)) {
+      // Tiến trình khởi động lại giữa chừng hoặc hết hạn TTL 30 phút làm mất bảng ánh xạ của job có PII/token: fail-closed kèm mã research_masker_lost (m1, m3).
       job.status = 'error';
+      job.errorCode = 'research_masker_lost';
       job.errorMessage =
-        'Phiên nghiên cứu bị gián đoạn khi khởi động lại máy chủ. Anh/chị vui lòng bấm chạy lại.';
-      emit({ type: 'error', message: job.errorMessage });
+        'Phiên nghiên cứu bị gián đoạn hoặc quá hạn chờ trên máy chủ. Anh/chị vui lòng bấm chạy lại.';
+      emit({ type: 'error', code: job.errorCode, message: job.errorMessage });
       await given.store.saveJob(job).catch(() => undefined);
       return;
     }
     masker = probeMasker;
-    jobMaskers.set(job.id, masker);
+    setJobMasker(job.id, masker, clock(), ttlMs);
   }
   const activeMasker = masker;
+  const requireActiveMasker = (touch = false): aop.PiiMasker => {
+    const found = getJobMasker(job.id, clock(), touch);
+    if (!found) {
+      throw new ResearchMaskerLostError();
+    }
+    return found;
+  };
   // Nhà cung cấp từ chối vì tài khoản (hết số dư, hạn mức, khóa): lần gọi đầu báo, các lần sau không gọi nữa; phần đã xong giữ nguyên.
   const quota = { hit: false };
   const deps: ResearchDeps = given.client
     ? {
         ...given,
         client: quotaGuard(
-          maskingResearchClient(given.client, activeMasker),
+          maskingResearchClient(given.client, () => requireActiveMasker(false)),
           quota,
           given.quotaProbeMs ?? QUOTA_PROBE_MS,
         ),
@@ -555,11 +652,11 @@ export async function executeJob(
   };
   // Việc lưu trước khi có `stepEvents`: dựng lại cho đủ dòng, để hai mảng luôn cùng thứ tự và cùng số dòng.
   job.stepEvents = job.steps.map((label, at) => job.stepEvents?.[at] ?? { label });
-  const clock = deps.clock ?? Date.now;
   const record = (input: StepInput): aop.ResearchStep => {
+    const currentMasker = requireActiveMasker(true);
     const base = typeof input === 'string' ? { label: input } : input;
     const cleanLabel =
-      aop.restoreCleanString(activeMasker, base.label) ?? 'Đang tra cứu dữ liệu công khai';
+      aop.restoreCleanString(currentMasker, base.label) ?? 'Đang tra cứu dữ liệu công khai';
     const entry: aop.ResearchStep = {
       ...base,
       label: cleanLabel,
@@ -607,8 +704,9 @@ export async function executeJob(
   const timer = setInterval(() => void commit().catch(() => undefined), HEARTBEAT_MS);
   (timer as { unref?: () => void }).unref?.();
   const land = async (items: readonly aop.DossierItem[]): Promise<void> => {
+    const currentMasker = requireActiveMasker(true);
     for (const rawItem of items) {
-      const item = restoreCleanItem(rawItem, activeMasker);
+      const item = restoreCleanItem(rawItem, currentMasker);
       const at = job.items.findIndex((i) => i.elementId === item.elementId);
       if (at >= 0) job.items[at] = item;
       else job.items.push(item);
@@ -725,17 +823,25 @@ export async function executeJob(
     await finishDone(job, state, emit, commit, now());
   } catch (error) {
     job.status = 'error';
-    job.errorMessage = 'Việc nghiên cứu bị gián đoạn. Anh/chị thử lại.';
-    console.error(
-      JSON.stringify({ level: 'error', msg: 'research crashed', ...getSafeErrorMetadata(error) }),
-    );
-    emit({ type: 'error', message: job.errorMessage });
+    if (error instanceof ResearchMaskerLostError) {
+      job.errorCode = 'research_masker_lost';
+      job.errorMessage =
+        'Phiên nghiên cứu quá hạn chờ trên máy chủ nên bảng ẩn danh tạm thời đã đóng. Anh/chị vui lòng bấm chạy lại.';
+      emit({ type: 'error', code: job.errorCode, message: job.errorMessage });
+    } else {
+      job.errorMessage = 'Việc nghiên cứu bị gián đoạn. Anh/chị thử lại.';
+      console.error(
+        JSON.stringify({ level: 'error', msg: 'research crashed', ...getSafeErrorMetadata(error) }),
+      );
+      emit({ type: 'error', message: job.errorMessage });
+    }
     await deps.store.saveJob(job).catch(() => undefined);
   } finally {
     clearInterval(timer);
     aop.logScrub('ceo_research', activeMasker);
     if (job.status === 'done' || job.status === 'error') {
       jobMaskers.delete(job.id);
+      expiredMaskerJobIds.delete(job.id);
     }
   }
 }
@@ -1781,7 +1887,13 @@ export async function startResearch(
     await attachResearch(deps, scope, active.id, emit, () => false);
     return 'attached';
   }
-  jobMaskers.set(created.job.id, createJobMasker(created.job, deps.directory));
+  const clockNow = (deps.clock ?? Date.now)();
+  setJobMasker(
+    created.job.id,
+    createJobMasker(created.job, deps.directory),
+    clockNow,
+    deps.maskerIdleTtlMs ?? JOB_MASKER_IDLE_TTL_MS,
+  );
   emit({ type: 'job', jobId: created.job.id });
   await executeJob(deps, created.job, emit);
   return 'started';

@@ -1,10 +1,12 @@
 import {
   FILE_WITHHELD,
+  PROVIDER_TRUNCATION_MARKER,
   SAMPLE_PREVIEW_COMPANY_ID,
   ZERO_COMPANY_DRAFT_ID,
   buildPreset,
   createInitialIntakeV2State,
   createPiiMasker,
+  extractNamesFromTexts,
   hasPiiPlaceholder,
   inferIntakeFromWebsiteHtml,
   interpretStudioChatMessage,
@@ -19,6 +21,7 @@ import {
   sanitizeCompanyPii,
   sanitizeIntakeV2Session,
   stripPersonalInfo,
+  truncateWithMarker,
 } from '../index';
 
 describe('CEO OS An Thái 9-class outbound PII pseudonymizer (pii.ts)', () => {
@@ -384,5 +387,144 @@ describe('CEO OS An Thái 9-class outbound PII pseudonymizer (pii.ts)', () => {
       expect(typeof out).toBe('string');
       expect(elapsedMs).toBeLessThan(1_000);
     }
+  });
+
+  it('Round 4 B1: 0 seam leaks across every offset 3,900..4,100 for multi-word names, spaced phones, and addresses', () => {
+    const fillerUnit = 'doanh thu bao bi tang truong deu ';
+    const basePad = fillerUnit.repeat(130); // > 4,200 chars of clean prose with spaces
+    const tail = ' ket qua kinh doanh quy bon on dinh.'.repeat(25);
+    for (let offset = 3_900; offset <= 4_100; offset += 1) {
+      const prefix = basePad.slice(0, offset);
+      const sample = `${prefix} Liên hệ Nguyễn Văn An qua 0912 345 678 tại địa chỉ: 12 Lê Lợi, Quận 1.${tail}`;
+      const m = createPiiMasker();
+      const masked = m.mask(sample);
+      expect(masked).not.toContain('Nguyễn Văn An');
+      expect(masked).not.toContain('0912 345 678');
+      expect(masked).not.toContain('12 Lê Lợi');
+      expect(m.restore(masked)).toBe(sample);
+    }
+  });
+
+  it('Round 4 M1, M2, M3, M4(2) & m4: sweeps repeated bare names, fixes directory & honorific over/under-masking, catches foreign/Western names, and marks provider truncation', () => {
+    // M1: Bare repeat of an already-issued full name and last word (>= 3 letters) of a multi-word name
+    const repeatMasker = createPiiMasker();
+    expect(repeatMasker.mask('Cố vấn chị Lan, ông Trần Văn Sáu')).toBe(
+      'Cố vấn chị [KH_2], ông [KH_1]',
+    );
+    const secondPass = repeatMasker.mask('Lan phụ trách bán hàng; Sáu ký');
+    expect(secondPass).not.toContain('Lan');
+    expect(secondPass).not.toContain('Sáu');
+    expect(repeatMasker.restore(secondPass)).toBe('Lan phụ trách bán hàng; Sáu ký');
+
+    // M1: extractNamesFromTexts returns discovered names as raw seeds without leaking tokens across maskers
+    const seeds = extractNamesFromTexts([
+      'Cố vấn chị Lan, ông Trần Văn Sáu, SĐT 0912345678',
+      'Bà Hoa duyệt chi',
+    ]);
+    expect(seeds).toEqual(expect.arrayContaining(['Lan', 'Trần Văn Sáu', 'Hoa']));
+    const seededChatMasker = createPiiMasker({ names: seeds });
+    const chatMasked = seededChatMasker.mask('Hồ sơ ghi Lan phụ trách và Sáu ký duyệt');
+    expect(chatMasked).not.toContain('Lan');
+    expect(chatMasked).not.toContain('Sáu');
+    expect(seededChatMasker.restore(chatMasked)).toBe('Hồ sơ ghi Lan phụ trách và Sáu ký duyệt');
+
+    // M2: Directory names are never dropped by the honorific stopword list, and 1-word directory names only match capitalized forms
+    const dirMasker = createPiiMasker({ names: ['Minh', 'Bảo', 'Hoa', 'Lan', 'Dũng', 'An', 'Thành', 'Tâm'] });
+    expect(dirMasker.mask('Minh báo giá; Bảo chốt đơn')).toBe('[KH_1] báo giá; [KH_2] chốt đơn');
+    expect(dirMasker.mask('hoa hồng, lan can, dũng cảm')).toBe('hoa hồng, lan can, dũng cảm');
+    expect(dirMasker.mask('An toàn lao động; Thành lập xưởng; Tâm lý khách hàng')).toBe(
+      'An toàn lao động; Thành lập xưởng; Tâm lý khách hàng',
+    );
+
+    // M3: Positive Vietnamese given-name list for lowercase & no-diacritic honorifics
+    for (const [input, expectedPrefix] of [
+      ['anh minh kiểm kho', 'anh [KH_1]'],
+      ['chị minh kế toán', 'chị [KH_1]'],
+      ['anh bảo giao hàng', 'anh [KH_1]'],
+      ['ong tuan duyet', 'ong [KH_1]'],
+      ['ba hoa thu quy', 'ba [KH_1]'],
+      ['co lan nhan don', 'co [KH_1]'],
+      ['chu hung xuong in', 'chu [KH_1]'],
+      ['bac minh bao ve', 'bac [KH_1]'],
+      ['thay long day toan', 'thay [KH_1]'],
+    ] as const) {
+      expect(createPiiMasker().mask(input)).toContain(expectedPrefix);
+    }
+
+    // M3: Business role/noun combinations and case-sensitive English honorific non-names stay untouched
+    for (const untouched of [
+      'chị giám đốc',
+      'anh khách hàng',
+      'anh hợp đồng',
+      'anh nhân viên',
+      'anh ngân hàng',
+      'chị trưởng phòng',
+      'MS Excel',
+      'MS Office 365',
+      'ms excel',
+      'miss you',
+      'dr pepper',
+      'xuất khẩu sang Anh Quốc',
+    ]) {
+      expect(createPiiMasker().mask(untouched)).toBe(untouched);
+    }
+
+    // M3: "Anh Quốc" regression fixed when followed by a person's given name, plus cue verbs & role words
+    for (const personSample of [
+      'anh Quốc Tuấn phụ trách',
+      'anh Quốc Hưng báo giá',
+      'Anh Quốc Việt ký duyệt',
+      'gọi cho Tuấn ngay',
+      'nhờ Lan chốt giá',
+      'bảo Hùng gửi file',
+      'gặp Thảo chiều nay',
+      'báo cho Dũng biết',
+      'hỏi Thảo số tồn kho',
+      'chuyển cho Minh duyệt',
+      'tên Lan',
+      'tên là Lan',
+      'tên: Hùng',
+      'kế toán Lan',
+      'thủ kho Hùng',
+      'giám đốc Tuấn',
+      'trưởng phòng Hoa',
+    ]) {
+      const m = createPiiMasker();
+      const out = m.mask(personSample);
+      expect(out).toContain('[KH_1]');
+      expect(m.restore(out)).toBe(personSample);
+    }
+
+    // M4(2): Foreign full names, English cue phrases, and Western-order Vietnamese names
+    for (const foreignSample of [
+      'John Smith sent the quote',
+      'Sarah Johnson and Jennifer Lee joined',
+      'Tom Hanks reviewed it',
+      'my name is John Smith',
+      'Call John Smith tomorrow',
+      'Contact Sarah for pricing',
+      'Regards, Sarah',
+      'Thanks, Tom',
+      'From: Jennifer Lee',
+      'Tuan Nguyen approved the budget',
+    ]) {
+      const m = createPiiMasker();
+      const out = m.mask(foreignSample);
+      expect(out).toContain('[KH_1]');
+      expect(m.restore(out)).toBe(foreignSample);
+    }
+    for (const nonForeign of [
+      'nhà máy tại Bình Dương và Binh Duong',
+      'chi nhánh Thái Nguyên và Mai Linh',
+      'shipped from Vietnam on Monday',
+    ]) {
+      expect(createPiiMasker().mask(nonForeign)).toBe(nonForeign);
+    }
+
+    // m4: Provider truncation helper appends visible marker only when cut
+    expect(truncateWithMarker('ngắn gọn', 100)).toBe('ngắn gọn');
+    const cut = truncateWithMarker('a'.repeat(200), 120);
+    expect(cut.length).toBeLessThanOrEqual(120);
+    expect(cut.endsWith(PROVIDER_TRUNCATION_MARKER)).toBe(true);
   });
 });

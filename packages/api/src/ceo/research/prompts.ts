@@ -45,7 +45,7 @@ function seedBlock(seed: SiteSeed | undefined, host: string, text: string | unde
     if (seed.products.length) lines.push(`Products on the site: ${seed.products.join(', ')}`);
     if (seed.summary) lines.push(`Site summary: ${seed.summary}`);
   }
-  if (text) lines.push(`The owner wrote: ${text.slice(0, 1500)}`);
+  if (text) lines.push(`The owner wrote: ${aop.truncateWithMarker(text, 1500)}`);
   return lines.join('\n');
 }
 

@@ -44,8 +44,8 @@ export interface ResearchJob {
   companyMeta?: CompanyMeta;
   dossier?: aop.Dossier;
   errorMessage?: string;
-  /** `CEO_AI_QUOTA` khi việc lỗi vì dịch vụ AI tạm dừng. */
-  errorCode?: 'CEO_AI_QUOTA';
+  /** `CEO_AI_QUOTA` khi việc lỗi vì dịch vụ AI tạm dừng; `research_masker_lost` khi mất hoặc hết hạn bảng ánh xạ PII. */
+  errorCode?: aop.ResearchErrorCode;
   createdAt: number;
   updatedAt: number;
   /** Hết hạn này mà chưa xong thì việc coi như bị bỏ dở và lần tải lại sau sẽ làm tiếp. */
@@ -59,6 +59,8 @@ export interface ResearchStore {
   findActiveJob(scope: { userId: string; companyId: string }, host: string, now: number): Promise<ResearchJob | null>;
   /** Việc đã kết thúc (xong hoặc lỗi) gần nhất của công ty và tên miền này; nền cho `retry`. */
   findLatestJob(scope: { userId: string; companyId: string }, host: string): Promise<ResearchJob | null>;
+  /** Các việc nghiên cứu đã lưu của công ty này (mới nhất trước), dùng để nạp danh sách tên người đã phát hiện cho chat (M1). */
+  listCompanyJobs?(scope: { userId: string; companyId: string }): Promise<ResearchJob[]>;
   /** Nhận làm tiếp một việc bị bỏ dở: chỉ một người thắng, người đó được giữ chỗ tới `leaseUntil`. */
   claimJob(scope: { userId: string; companyId: string }, id: string, expectedLeaseUntil: number, leaseUntil: number): Promise<boolean>;
   /** Kết quả dùng chung đã lưu, nếu còn trong hạn `maxAgeMs`. */
@@ -98,6 +100,15 @@ export function createMemoryResearchStore(now: () => number = Date.now): Researc
         if (!best || job.updatedAt >= best.updatedAt) best = job;
       }
       return best ? structuredClone(best) : null;
+    },
+    async listCompanyJobs(scope) {
+      const matched: ResearchJob[] = [];
+      for (const job of jobs.values()) {
+        if (job.userId === scope.userId && job.companyId === scope.companyId) {
+          matched.push(structuredClone(job));
+        }
+      }
+      return matched.sort((a, b) => b.updatedAt - a.updatedAt);
     },
     async claimJob(scope, id, expectedLeaseUntil, leaseUntil) {
       const job = jobs.get(id);

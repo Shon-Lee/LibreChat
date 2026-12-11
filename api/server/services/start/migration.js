@@ -1,5 +1,9 @@
 const mongoose = require('mongoose');
-const { logger, warnOnMissingSearchTokens } = require('@librechat/data-schemas');
+const {
+  logger,
+  warnOnMissingSearchTokens,
+  migrateCeoCompanyIndexes,
+} = require('@librechat/data-schemas');
 const {
   logAgentMigrationWarning,
   logPromptMigrationWarning,
@@ -15,6 +19,13 @@ const { findRoleByIdentifier } = require('~/models');
 async function checkMigrations() {
   /** Started first so it overlaps the permission checks; it logs its own failures. */
   const searchTokens = warnOnMissingSearchTokens(mongoose.connection);
+  if (typeof migrateCeoCompanyIndexes === 'function') {
+    try {
+      await migrateCeoCompanyIndexes(mongoose.connection);
+    } catch (error) {
+      logger.error('Failed to migrate CeoCompany idempotency index:', error);
+    }
+  }
   try {
     const agentMigrationResult = await checkAgentPermissionsMigration({
       mongoose,

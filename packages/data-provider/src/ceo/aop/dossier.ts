@@ -556,13 +556,15 @@ export interface ResearchStep {
   total?: number;
 }
 
+export type ResearchErrorCode = 'CEO_AI_QUOTA' | 'research_masker_lost';
+
 /** Các sự kiện của luồng: `job` đi trước để máy khách giữ mã việc mà nối lại khi tải lại trang. */
 export type ResearchStreamEvent =
   | { type: 'job'; jobId: string }
   | ({ type: 'step' } & ResearchStep)
   | { type: 'item'; item: DossierItem }
   | { type: 'done'; dossier: Dossier }
-  | { type: 'error'; message: string; code?: 'CEO_AI_QUOTA' };
+  | { type: 'error'; message: string; code?: ResearchErrorCode };
 
 /** Phản hồi của GET .../research/:jobId (không kèm luồng). */
 export interface ResearchJobSnapshot {
@@ -577,8 +579,8 @@ export interface ResearchJobSnapshot {
   dossier?: Dossier;
   /** Lý do việc nghiên cứu lỗi (status 'error'), cùng tên với lúc lưu việc. */
   errorMessage?: string;
-  /** `CEO_AI_QUOTA` khi việc lỗi vì dịch vụ AI tạm dừng. */
-  errorCode?: 'CEO_AI_QUOTA';
+  /** `CEO_AI_QUOTA` khi việc lỗi vì dịch vụ AI tạm dừng; `research_masker_lost` khi mất bảng ánh xạ PII trong bộ nhớ. */
+  errorCode?: ResearchErrorCode;
   /** Cùng nội dung với `errorMessage`, giữ cho các bản giao diện cũ đọc `message`. */
   message?: string;
 }
