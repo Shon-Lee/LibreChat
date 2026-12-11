@@ -21,7 +21,12 @@ export function knownNumbers(item: Item, byId: ReadonlyMap<string, Item>): Set<s
   };
   const take = (i: Item | undefined, withText: boolean): void => {
     for (const f of i?.figures ?? []) {
-      for (const v of [f.value, f.low, f.high]) if (v !== undefined) for (const k of [1, 1e3, 1e6, 1e9]) add(v * k);
+      for (const v of [f.value, f.low, f.high]) {
+        if (v === undefined) continue;
+        // Số ghi theo đơn vị nhỏ hơn hay lớn hơn đơn vị của figure: 15.000.000 đồng được viết "15 triệu", 7.600 tỷ được viết "7,6 nghìn tỷ".
+        for (const k of [1, 1e3, 1e6, 1e9]) add(v * k);
+        for (const k of [1e3, 1e6, 1e9]) add(v / k);
+      }
       for (const n of numbersOn(`${f.label} ${f.period}`)) add(n);
     }
     for (const src of i?.sources ?? []) for (const n of numbersOn(src.title)) add(n);

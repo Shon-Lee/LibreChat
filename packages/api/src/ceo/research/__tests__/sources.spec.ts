@@ -231,6 +231,12 @@ describe('sourced_or_asked: a number in the words must be on the cited page, in 
     expect(out.items[0].summary).not.toContain('91.234');
   });
 
+  it('a figure kept in a small unit may be written in a bigger one in the words (15.000.000 đồng as 15 triệu đồng, 7.600 tỷ as 7,6 nghìn tỷ), and the other way round', () => {
+    const basis: aop.DossierItem = { elementId: 'C5', status: 'sourced', summary: 'x', figures: [fig('Lương tối thiểu', 15000000, '2026', 'đồng'), fig('Vốn', 750, '2026', 'triệu đồng')], sources: [{ title: 's', url: 'https://x.vn/a' }] };
+    const inferred: aop.DossierItem = { elementId: 'B2', status: 'inferred', basis: ['C5'], summary: 'Lương khoảng 15 triệu đồng một tháng. Vốn gần 0,75 tỷ đồng.' };
+    expect(askedItems([basis, inferred]).touched).toEqual([]);
+  });
+
   it('a sentence that writes its arithmetic from grounded figures is left alone', () => {
     const basis: aop.DossierItem = { elementId: 'B1', status: 'sourced', summary: 'x', figures: [fig('Sản lượng', 380000, '2025', 'tấn')], sources: [{ title: 's', url: 'https://x.vn/a' }] };
     const inferred: aop.DossierItem = { elementId: 'B2', status: 'inferred', basis: ['B1'], summary: 'Nhà ở: 380.000 x 70% = 266.000 tấn.' };
