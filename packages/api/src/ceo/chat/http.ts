@@ -1,6 +1,6 @@
 import { aop } from 'librechat-data-provider';
 import type { Request, Response } from 'express';
-import type { ResearchDeps, ResearchScope } from '../research';
+import type { ResearchDeps, ResearchJob, ResearchScope } from '../research';
 import type { ChatDeps } from './run';
 import { createCitedReader, createTitleReader } from './pages';
 import { normalizeHost } from '../research';
@@ -17,23 +17,57 @@ type Context = Pick<ChatDeps, 'ai' | 'now'> & {
   directory?: aop.PiiDirectory;
 };
 
-/** Hồ sơ mới nhất của công ty: theo `jobId` nếu có, không thì theo tên miền; chưa có thì chat chỉ dựa vào web. */
-async function loadDossier(
+/**
+ * Hồ sơ mới nhất của công ty và danh bạ tên riêng rút từ các yêu cầu nghiên cứu đã lưu (M1):
+ * chạy lượt nhận diện tên trên `request.text` và `request.ownerAnswers`, bỏ chuỗi đầu ra và chỉ lấy tên người đã phát
+ * làm hạt giống cho masker riêng của lượt chat này (mã giả danh không bao giờ dùng chung giữa hai masker).
+ */
+async function loadDossierAndSeededDirectory(
   research: ResearchDeps | undefined,
   scope: ResearchScope,
   jobId?: string,
   host?: string,
-): Promise<ChatDeps['dossier']> {
-  if (!research) return null;
+  baseDirectory?: aop.PiiDirectory,
+): Promise<{ dossier: ChatDeps['dossier']; directory?: aop.PiiDirectory }> {
+  if (!research) return { dossier: null, directory: baseDirectory };
   const hostName = host ? normalizeHost(host) : null;
+  const companyJobs: ResearchJob[] =
+    (await research.store.listCompanyJobs?.(scope).catch(() => [])) ?? [];
   const job = jobId
     ? await research.store.getJob(scope, jobId)
     : hostName
       ? await research.store.findLatestJob(scope, hostName)
-      : null;
-  if (!job) return null;
-  if (job.dossier) return job.dossier;
-  return job.items.length ? { items: job.items, openQuestions: [] } : null;
+      : (companyJobs.find((j) => j.status !== 'running') ?? companyJobs[0] ?? null);
+  const seedTexts: string[] = [];
+  const seenJobIds = new Set<string>();
+  for (const candidate of [...(job ? [job] : []), ...companyJobs]) {
+    if (!candidate || seenJobIds.has(candidate.id)) continue;
+    seenJobIds.add(candidate.id);
+    if (candidate.request?.text) {
+      seedTexts.push(candidate.request.text);
+    }
+    for (const ans of candidate.request?.ownerAnswers ?? []) {
+      if (ans?.answer) {
+        seedTexts.push(ans.answer);
+      }
+    }
+  }
+  const researchNames = aop.extractNamesFromTexts(seedTexts, baseDirectory);
+  const directory: aop.PiiDirectory | undefined =
+    researchNames.length > 0
+      ? {
+          ...baseDirectory,
+          names: [...new Set([...(baseDirectory?.names ?? []), ...researchNames])],
+        }
+      : baseDirectory;
+  const dossier = !job
+    ? null
+    : job.dossier
+      ? job.dossier
+      : job.items.length
+        ? { items: job.items, openQuestions: [] }
+        : null;
+  return { dossier, directory };
 }
 
 export function restoreChatEvent(
@@ -109,9 +143,17 @@ export async function chatPost(
   res: Response,
   scope: ResearchScope,
 ): Promise<ChatHttpOutcome> {
-  const input = parseChatRequest(req.body, ctx.directory);
+  const precheck = aop.AiChatRequestSchema.safeParse(req.body);
+  if (!precheck.success) return 'invalid';
+  const { dossier, directory } = await loadDossierAndSeededDirectory(
+    ctx.research,
+    scope,
+    precheck.data.jobId,
+    precheck.data.host,
+    ctx.directory,
+  );
+  const input = parseChatRequest(req.body, directory);
   if (!input) return 'invalid';
-  const dossier = await loadDossier(ctx.research, scope, input.jobId, input.host);
   res.status(200);
   res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache, no-transform');

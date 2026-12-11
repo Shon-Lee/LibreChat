@@ -280,9 +280,7 @@ export async function adviseChat(deps: ChatDeps, input: ChatInput, emit: ChatEmi
   }
 
   const maskOut = (s: string): string =>
-    input.masker
-      ? input.masker.mask(aop.capOutboundMaskText(s))
-      : aop.stripPersonalInfo(aop.capOutboundMaskText(s)).cleaned;
+    input.masker ? input.masker.mask(s) : aop.stripPersonalInfo(s).cleaned;
   const ownQuestion = OWN.test(fold(input.question));
   const maskedCalcTexts = calc.texts.map(maskOut);
   const maskedDigestCompany = digest.company.map(maskOut);

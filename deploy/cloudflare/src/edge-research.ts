@@ -46,6 +46,17 @@ export function createD1ResearchStore(db: D1Database, now: () => number = Date.n
         .first<{ payload: string }>();
       return row ? parseJob(row.payload) : null;
     },
+    async listCompanyJobs(scope) {
+      const rows = await db
+        .prepare(
+          'SELECT payload FROM research_jobs WHERE user_id = ? AND company_id = ? ORDER BY updated_at DESC LIMIT 5',
+        )
+        .bind(scope.userId, scope.companyId)
+        .all<{ payload: string }>();
+      return (rows.results ?? [])
+        .map((r) => parseJob(r.payload))
+        .filter((j): j is ResearchJob => j !== null);
+    },
     async claimJob(scope, id, expectedLeaseUntil, leaseUntil) {
       const result = await db
         .prepare(

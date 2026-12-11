@@ -91,14 +91,18 @@ ${SECTOR_LIST}
 - scaleHints: only counts the page states about staff, branches (chi nhánh, cơ sở), factories (xưởng), stores (cửa hàng) or years in operation. A count of cơ sở, chi nhánh, cửa hàng or xưởng is a scale hint, never a location. "value" is the number as written; floor is true when the page says "130+" or "hơn 130". Each needs its own quote containing that number and its label. A staff count must be labelled nhân sự, nhân viên, công nhân or similar; "600+ đối tác" or "50+ công trình" is not staff.
 Write the answer values in Vietnamese. Reply with one JSON object only.`;
 
-/** Titles, descriptions and the readable text of up to three pages, capped at 12k characters. */
+/** Titles, descriptions and the readable text of up to three pages, capped at 12k characters with a visible cut marker (m4). */
 export function composePageText(pages: readonly PageText[]): string {
   const parts = pages.map((p, i) =>
-    [`[Trang ${p.url}]`, p.head, p.body.slice(0, i === 0 ? HOME_BODY_CAP : SUB_BODY_CAP)]
+    [
+      `[Trang ${p.url}]`,
+      p.head,
+      aop.truncateWithMarker(p.body, i === 0 ? HOME_BODY_CAP : SUB_BODY_CAP),
+    ]
       .filter(Boolean)
       .join('\n'),
   );
-  return parts.join('\n\n').slice(0, AI_TEXT_CAP);
+  return aop.truncateWithMarker(parts.join('\n\n'), AI_TEXT_CAP);
 }
 
 const SITE_LABEL: Record<'branches' | 'factories' | 'stores', string> = {
@@ -260,7 +264,7 @@ export async function readWebsite(args: ReadWebsiteArgs): Promise<WebsiteOutcome
     companyNames,
   });
   const cleaned = masker
-    .mask(aop.capOutboundMaskText(composePageText(pages), AI_TEXT_CAP))
+    .mask(composePageText(pages))
     .replace(/[ \t]{2,}/g, ' ')
     .trim();
   const strippedCategories = masker.categories();

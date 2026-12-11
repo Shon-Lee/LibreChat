@@ -119,8 +119,9 @@ export {
   backfillMCPServerNormalizedNames,
   backfillSearchTokens,
   warnOnMissingSearchTokens,
+  migrateCeoCompanyIndexes,
 } from './migrations';
-export type { SearchTokenBackfillResult } from './migrations';
+export type { SearchTokenBackfillResult, CeoCompanyIndexMigrationResult } from './migrations';
 
 export { createBrowserSetupStore, createBrowserSetupBackend } from './methods/browserSetup';
 export type * from './types/browserSetup';

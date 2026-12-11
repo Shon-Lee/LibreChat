@@ -1850,7 +1850,13 @@ export function createCeoHandlers(
         const hostCompany = await requireCompany(scope);
         const current = await readAopBundle(scope, hostCompany);
         const baseDir = aop.extractKnownDirectoryFromCompany(current.company);
-        const directory: aop.PiiDirectory = {
+        const storedJobs =
+          (await deps.research?.store.listCompanyJobs?.(scope).catch(() => [])) ?? [];
+        const researchSeedTexts = storedJobs.flatMap((j) => [
+          j.request?.text ?? '',
+          ...(j.request?.ownerAnswers ?? []).map((a) => a.answer),
+        ]);
+        const baseWithCompany: aop.PiiDirectory = {
           ...baseDir,
           companyNames: [
             ...(baseDir.companyNames ?? []),
@@ -1858,6 +1864,14 @@ export function createCeoHandlers(
             current.intakeV2?.profile.name ?? '',
           ].filter(Boolean),
         };
+        const researchNames = aop.extractNamesFromTexts(researchSeedTexts, baseWithCompany);
+        const directory: aop.PiiDirectory =
+          researchNames.length > 0
+            ? {
+                ...baseWithCompany,
+                names: [...new Set([...(baseWithCompany.names ?? []), ...researchNames])],
+              }
+            : baseWithCompany;
         if (wantsChat(req.body)) {
           const research: ResearchDeps | undefined = deps.research && {
             verifyUrl: fetchProbe(),
@@ -1909,7 +1923,13 @@ export function createCeoHandlers(
         }
         const current = await readAopBundle(scope, hostCompany);
         const baseDir = aop.extractKnownDirectoryFromCompany(current.company);
-        const directory: aop.PiiDirectory = {
+        const storedJobs =
+          (await deps.research?.store.listCompanyJobs?.(scope).catch(() => [])) ?? [];
+        const researchSeedTexts = storedJobs.flatMap((j) => [
+          j.request?.text ?? '',
+          ...(j.request?.ownerAnswers ?? []).map((a) => a.answer),
+        ]);
+        const baseWithCompany: aop.PiiDirectory = {
           ...baseDir,
           companyNames: [
             ...(baseDir.companyNames ?? []),
@@ -1917,6 +1937,14 @@ export function createCeoHandlers(
             current.intakeV2?.profile.name ?? '',
           ].filter(Boolean),
         };
+        const researchNames = aop.extractNamesFromTexts(researchSeedTexts, baseWithCompany);
+        const directory: aop.PiiDirectory =
+          researchNames.length > 0
+            ? {
+                ...baseWithCompany,
+                names: [...new Set([...(baseWithCompany.names ?? []), ...researchNames])],
+              }
+            : baseWithCompany;
         const research: ResearchDeps = {
           verifyUrl: fetchProbe(),
           readPages: fetchPages(),

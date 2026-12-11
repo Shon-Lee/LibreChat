@@ -1,4 +1,4 @@
-import type { aop } from 'librechat-data-provider';
+import { aop } from 'librechat-data-provider';
 import type { Calc } from './calc';
 
 const RULES = `Bạn là quân sư cho chủ một doanh nghiệp ở Việt Nam. Xưng "tôi", gọi "anh/chị". Tiếng Việt thường, ngắn (tối đa 170 từ), thực tế, đi thẳng vào việc.
@@ -40,7 +40,7 @@ function context(c: Context): string {
     c.calc.computed.length ? `PHÉP TÍNH (do code làm, dùng đúng như viết):\n${c.calc.computed.map((x) => `- ${x.label}: ${x.text}`).join('\n')}` : '',
     c.calc.asks.length ? `CẦN HỎI (chưa có số, không được đoán):\n${c.calc.asks.map((a) => `- ${a.question}`).join('\n')}` : '',
     c.facts.length ? `ANH/CHỊ ĐÃ NÓI (dữ kiện của chính công ty, mới nhất ở dưới):\n${c.facts.map((f) => `- ${f}`).join('\n')}` : '',
-    c.history.length ? `HỘI THOẠI GẦN ĐÂY:\n${c.history.map((t) => `${t.role === 'owner' ? 'Anh/chị' : 'Tôi'}: ${t.text.slice(0, 500)}`).join('\n')}` : '',
+    c.history.length ? `HỘI THOẠI GẦN ĐÂY:\n${c.history.map((t) => `${t.role === 'owner' ? 'Anh/chị' : 'Tôi'}: ${aop.truncateWithMarker(t.text, 500)}`).join('\n')}` : '',
     `CÂU HỎI CỦA CHỦ: ${c.question}`,
   ]
     .filter(Boolean)
