@@ -23,7 +23,8 @@ export interface AdviseOutcome {
 }
 
 const ACRONYM = /\b(?:KPI|OKR|ROI|SWOT)\b/;
-const ASKS_WHY_LOSS = /(?:vì sao|tại sao|sao|do đâu)[^?]*(?:(?<![\p{L}])lỗ(?![\p{L}])|thua lỗ|(?<![\p{L}])âm(?![\p{L}]))/iu;
+const ASKS_WHY_LOSS =
+  /(?:vì sao|tại sao|sao|do đâu)[^?]*(?:(?<![\p{L}])lỗ(?![\p{L}])|thua lỗ|(?<![\p{L}])âm(?![\p{L}]))/iu;
 const PROFIT_LABEL = /lãi ròng|lợi nhuận/iu;
 
 /**
@@ -68,19 +69,27 @@ export async function adviseGrounded(
   req: aop.AiAdviseRequest,
   template: () => string,
   timeoutMs: number = ADVISE_AI_TIMEOUT_MS,
+  directory?: aop.PiiDirectory,
 ): Promise<AdviseOutcome> {
   const premise = falsePremiseSentence(req.question, req.context);
-  const fallback = (): AdviseOutcome => ({ answer: premise ? `${premise} ${template()}` : template(), source: 'template' });
+  const fallback = (): AdviseOutcome => ({
+    answer: premise ? `${premise} ${template()}` : template(),
+    source: 'template',
+  });
   if (!ai) return fallback();
+  const masker = aop.createPiiMasker(directory);
+  const maskedReq = aop.sanitizeAiAdviseRequest(req, masker);
+  aop.logScrub('ceo_advise', masker);
+  const maskedPremise = premise ? masker.mask(premise) : null;
   const allowed = [
-    req.question,
-    ...req.context.numbers.flatMap((n) => [n.label, n.text]),
-    ...req.context.trace,
-    ...req.context.sources,
+    maskedReq.question,
+    ...maskedReq.context.numbers.flatMap((n) => [n.label, n.text]),
+    ...maskedReq.context.trace,
+    ...maskedReq.context.sources,
   ];
   const deadline = Date.now() + timeoutMs;
-  let note = premise
-    ? `\n\nKIỂM TIỀN ĐỀ: câu hỏi cho rằng kế hoạch lỗ, nhưng bộ số ghi ${premise.replace(/^Kế hoạch hiện không lỗ: /, '').replace(/\.$/, '')}. Mở đầu câu trả lời đúng bằng: "${premise}" rồi mới giải thích.`
+  let note = maskedPremise
+    ? `\n\nKIỂM TIỀN ĐỀ: câu hỏi cho rằng kế hoạch lỗ, nhưng bộ số ghi ${maskedPremise.replace(/^Kế hoạch hiện không lỗ: /, '').replace(/\.$/, '')}. Mở đầu câu trả lời đúng bằng: "${maskedPremise}" rồi mới giải thích.`
     : '';
   let afterRefusal = false;
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -89,7 +98,7 @@ export async function adviseGrounded(
     try {
       const run = await ai.text({
         system: SYSTEM,
-        user: `${contextText(req.context)}\n\nCÂU HỎI CỦA CHỦ: ${req.question}${note}`,
+        user: `${contextText(maskedReq.context)}\n\nCÂU HỎI CỦA CHỦ: ${maskedReq.question}${note}`,
         maxTokens: 500,
         timeoutMs: attempt === 0 ? Math.floor(left * 0.6) : left,
         effort: 'medium',
@@ -97,14 +106,17 @@ export async function adviseGrounded(
       afterRefusal = afterRefusal || Boolean(run.afterRefusal);
       const answer = run.value.trim();
       const bad = answer ? aop.ungroundedNumbers(answer, allowed) : [0];
-      const missesPremise = Boolean(premise) && !/không lỗ|không phải lỗ|chưa lỗ|không âm/iu.test(answer.slice(0, 160));
+      const missesPremise =
+        Boolean(maskedPremise) &&
+        !/không lỗ|không phải lỗ|chưa lỗ|không âm/iu.test(answer.slice(0, 160));
       if (answer && !bad.length && !ACRONYM.test(answer) && !missesPremise) {
-        return { answer, source: 'ai', model: run.model };
+        return { answer: masker.restore(answer), source: 'ai', model: run.model };
       }
-      note = `\n\nLần trước bạn nêu số không có trong bộ số (${bad.slice(0, 4).join(', ')}), dùng chữ viết tắt${missesPremise ? ' hoặc chưa nói tiền đề của câu hỏi là sai' : ''}. Viết lại, chỉ dùng số trong BỘ SỐ${premise ? ` và mở đầu bằng "${premise}"` : ''}.`;
+      note = `\n\nLần trước bạn nêu số không có trong bộ số (${bad.slice(0, 4).join(', ')}), dùng chữ viết tắt${missesPremise ? ' hoặc chưa nói tiền đề của câu hỏi là sai' : ''}. Viết lại, chỉ dùng số trong BỘ SỐ${maskedPremise ? ` và mở đầu bằng "${maskedPremise}"` : ''}.`;
     } catch (error) {
       if (!(error instanceof CeoAiError)) throw error;
-      if (isQuota(error)) return { ...fallback(), answer: withPause(fallback().answer), code: aop.AI_QUOTA_CODE };
+      if (isQuota(error))
+        return { ...fallback(), answer: withPause(fallback().answer), code: aop.AI_QUOTA_CODE };
       break;
     }
   }

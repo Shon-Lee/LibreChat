@@ -105,19 +105,21 @@ export default function DataIntakeModal() {
         }
       }}
       onClose={() => setIntakeOpen(false)}
-      onCommit={(fileName, parsed, replaceCompany) => {
-        ingestParsedSpreadsheetToStudio(fileName, parsed, { replaceCompany });
-        setIntakeOpen(false);
-      }}
+      onCommit={(fileName, parsed, replaceCompany) =>
+        ingestParsedSpreadsheetToStudio(fileName, parsed, { replaceCompany })
+      }
     />
   );
 }
+
+type CommitResult = { ok: true } | { ok: false; error: string };
 
 type Pending = {
   fileName: string;
   parsed: ParsedOk;
   replacement: CompanyReplacement;
   previewing: boolean;
+  sourceTab: 'file' | 'eight';
 };
 
 function BooksDialog({
@@ -135,7 +137,11 @@ function BooksDialog({
   previousVersion: PreviousVersionInfo | null;
   onRestore: () => void;
   onClose: () => void;
-  onCommit: (fileName: string, parsed: ParsedOk, replaceCompany: boolean) => void;
+  onCommit: (
+    fileName: string,
+    parsed: ParsedOk,
+    replaceCompany: boolean,
+  ) => CommitResult | Promise<CommitResult>;
 }) {
   const units = { wcLabel: intake.profile.wcLabel, unitName: intake.profile.unitName };
   const [tab, setTab] = useState<'file' | 'eight'>('file');
@@ -203,13 +209,41 @@ function BooksDialog({
     }
   }, [confirmOpen, pending?.previewing]);
 
-  const commitOrConfirm = (fileName: string, parsed: ParsedOk) => {
-    const replacement = describeCompanyReplacement(intake, companyName, parsed);
-    if (replacement) {
-      setPending({ fileName, parsed, replacement, previewing: false });
+  const [submitting, setSubmitting] = useState(false);
+
+  const runCommit = (
+    fileName: string,
+    parsed: ParsedOk,
+    replaceCompany: boolean,
+    sourceTab: 'file' | 'eight',
+  ) => {
+    const finish = (res: CommitResult) => {
+      if (!res.ok) {
+        if (sourceTab === 'eight') {
+          setEightError(res.error);
+        } else {
+          setFileError(res.error);
+        }
+        return;
+      }
+      onClose();
+    };
+    const maybePromise = onCommit(fileName, parsed, replaceCompany);
+    if ('then' in maybePromise) {
+      setSubmitting(true);
+      void maybePromise.then(finish).finally(() => setSubmitting(false));
       return;
     }
-    onCommit(fileName, parsed, false);
+    finish(maybePromise);
+  };
+
+  const commitOrConfirm = (fileName: string, parsed: ParsedOk, sourceTab: 'file' | 'eight') => {
+    const replacement = describeCompanyReplacement(intake, companyName, parsed);
+    if (replacement) {
+      setPending({ fileName, parsed, replacement, previewing: false, sourceTab });
+      return;
+    }
+    runCommit(fileName, parsed, false, sourceTab);
   };
 
   const takeFile = async (file: File) => {
@@ -243,7 +277,7 @@ function BooksDialog({
       );
       return;
     }
-    commitOrConfirm(picked.fileName, picked.parsed);
+    commitOrConfirm(picked.fileName, picked.parsed, 'file');
   };
 
   const submitEight = () => {
@@ -278,12 +312,16 @@ function BooksDialog({
     }
     facts.name = { ...intake.facts.name, value: name, source: EIGHT_SOURCE };
     setEightError(null);
-    commitOrConfirm('8 thông tin cơ bản', {
-      ok: true,
-      extractedFacts: facts,
-      tabularRows: null,
-      summaryNote: `Đã nhận đủ 8 thông tin cơ bản của ${name}.`,
-    });
+    commitOrConfirm(
+      '8 thông tin cơ bản',
+      {
+        ok: true,
+        extractedFacts: facts,
+        tabularRows: null,
+        summaryNote: `Đã nhận đủ 8 thông tin cơ bản của ${name}.`,
+      },
+      'eight',
+    );
   };
 
   const fieldLabel = (key: aop.FactKey, idx: number): string => {
@@ -330,8 +368,9 @@ function BooksDialog({
               onKeep={() => setPending(null)}
               onPreview={() => setPending({ ...pending, previewing: true })}
               onReplace={() => {
+                const current = pending;
                 setPending(null);
-                onCommit(pending.fileName, pending.parsed, true);
+                runCommit(current.fileName, current.parsed, true, current.sourceTab);
               }}
             />
           ) : askDiscard ? (
@@ -479,7 +518,12 @@ function BooksDialog({
                       <button type="button" className="ci-btn" onClick={requestClose}>
                         Quay lại trò chuyện
                       </button>
-                      <button type="button" className="ci-btn ci-btn-primary" onClick={submitFile}>
+                      <button
+                        type="button"
+                        className="ci-btn ci-btn-primary"
+                        disabled={submitting}
+                        onClick={submitFile}
+                      >
                         Đọc sổ và mở tài liệu
                       </button>
                     </div>
@@ -514,7 +558,12 @@ function BooksDialog({
                     <button type="button" className="ci-btn" onClick={requestClose}>
                       Quay lại trò chuyện
                     </button>
-                    <button type="button" className="ci-btn ci-btn-primary" onClick={submitEight}>
+                    <button
+                      type="button"
+                      className="ci-btn ci-btn-primary"
+                      disabled={submitting}
+                      onClick={submitEight}
+                    >
                       Tạo ngay bộ tài liệu điều hành
                     </button>
                   </div>

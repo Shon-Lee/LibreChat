@@ -23,6 +23,7 @@ const options = { timestamps: true, versionKey: false, minimize: false } as cons
 export interface CeoCompanyStorage {
   user: Types.ObjectId;
   tenantId?: string;
+  idempotencyKey?: string;
   name: string;
   industry: CeoIndustry;
   customIndustry?: string;
@@ -51,6 +52,7 @@ export const ceoCompanySchema: Schema<CeoCompanyStorage> = new Schema<CeoCompany
   {
     user: owner,
     tenantId: tenant,
+    idempotencyKey: { type: String, maxlength: 120 },
     name: { type: String, required: true, maxlength: 160 },
     industry: {
       type: String,
@@ -69,6 +71,7 @@ export const ceoCompanySchema: Schema<CeoCompanyStorage> = new Schema<CeoCompany
   options,
 );
 ceoCompanySchema.index({ user: 1, tenantId: 1, createdAt: 1 });
+ceoCompanySchema.index({ user: 1, idempotencyKey: 1 }, { unique: true, sparse: true });
 
 export interface CeoMessageStorage {
   id: string;

@@ -12,13 +12,25 @@ const KEEPALIVE_MS = 15_000;
 
 export type ChatHttpOutcome = 'ok' | 'invalid';
 
-type Context = Pick<ChatDeps, 'ai' | 'now'> & { research?: ResearchDeps };
+type Context = Pick<ChatDeps, 'ai' | 'now'> & {
+  research?: ResearchDeps;
+  directory?: aop.PiiDirectory;
+};
 
 /** Hồ sơ mới nhất của công ty: theo `jobId` nếu có, không thì theo tên miền; chưa có thì chat chỉ dựa vào web. */
-async function loadDossier(research: ResearchDeps | undefined, scope: ResearchScope, jobId?: string, host?: string): Promise<ChatDeps['dossier']> {
+async function loadDossier(
+  research: ResearchDeps | undefined,
+  scope: ResearchScope,
+  jobId?: string,
+  host?: string,
+): Promise<ChatDeps['dossier']> {
   if (!research) return null;
   const hostName = host ? normalizeHost(host) : null;
-  const job = jobId ? await research.store.getJob(scope, jobId) : hostName ? await research.store.findLatestJob(scope, hostName) : null;
+  const job = jobId
+    ? await research.store.getJob(scope, jobId)
+    : hostName
+      ? await research.store.findLatestJob(scope, hostName)
+      : null;
   if (!job) return null;
   if (job.dossier) return job.dossier;
   return job.items.length ? { items: job.items, openQuestions: [] } : null;
@@ -34,7 +46,7 @@ export async function chatPost(
   res: Response,
   scope: ResearchScope,
 ): Promise<ChatHttpOutcome> {
-  const input = parseChatRequest(req.body);
+  const input = parseChatRequest(req.body, ctx.directory);
   if (!input) return 'invalid';
   const dossier = await loadDossier(ctx.research, scope, input.jobId, input.host);
   res.status(200);
@@ -47,8 +59,19 @@ export async function chatPost(
     if (!res.writableEnded) res.write(': keepalive\n\n');
   }, KEEPALIVE_MS);
   (timer as { unref?: () => void }).unref?.();
+  const restoreText = (s: string): string => (input.masker ? input.masker.restore(s) : s);
   const emit = (event: aop.AiChatEvent): void => {
-    if (!res.writableEnded) res.write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
+    if (res.writableEnded) return;
+    const restored: aop.AiChatEvent =
+      event.type === 'done'
+        ? {
+            ...event,
+            answer: restoreText(event.answer),
+            asks: event.asks.map((a) => ({ ...a, question: restoreText(a.question) })),
+            ownerFacts: event.ownerFacts.map(restoreText),
+          }
+        : event;
+    res.write(`event: ${restored.type}\ndata: ${JSON.stringify(restored)}\n\n`);
   };
   try {
     await adviseChat(

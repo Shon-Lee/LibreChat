@@ -1,3 +1,4 @@
+import os from 'os';
 import path from 'path';
 import type { PlaywrightTestConfig } from '@playwright/test';
 
@@ -7,6 +8,7 @@ const port = Number(process.env.CEO_AOP_E2E_PORT || 4189);
 
 const config: PlaywrightTestConfig = {
   testDir: path.resolve(__dirname, 'specs'),
+  outputDir: path.join(os.tmpdir(), 'ceo-aop-playwright-results'),
   testMatch: /ceo-(aop-unified|chat-intake-v2)\.spec\.ts$/,
   timeout: 45_000,
   expect: {
@@ -33,7 +35,7 @@ const config: PlaywrightTestConfig = {
     cwd: rootPath,
     url: `http://127.0.0.1:${port}/plan/today`,
     reuseExistingServer: false,
-    timeout: 60_000,
+    timeout: 180_000,
   },
 };
 

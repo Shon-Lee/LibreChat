@@ -16,7 +16,7 @@ const SAMPLE_STORY =
 
 /** The link and host a typed site will be read from, or null for a story or a built-in sample site. */
 function websiteOf(text: string): { url: string; host: string } | null {
-  const { url } = aop.splitIntakeInput(aop.stripPersonalInfo(text).cleaned);
+  const { url } = aop.splitIntakeInput(text);
   const host = url ? aop.extractUrlHostname(url) : null;
   return url && host && !aop.DEMO_WEBSITE_PROFILES[host] ? { url, host } : null;
 }
@@ -73,10 +73,11 @@ export default function Start() {
     setError(null);
     const site = websiteOf(text);
     setReadingHost(site?.host ?? null);
-    // The research runs beside the site read; a story or a file drops research of an earlier link.
-    if (site) {
+    const wasDraft = aop.isZeroCompanyDraftId(hostCompanyId);
+    // The research runs beside the site read; on a zero-company account it starts once the company record exists.
+    if (site && !wasDraft) {
       startResearch(hostCompanyId, site.url, site.host);
-    } else if (text.trim() || attached) {
+    } else if (!wasDraft && (text.trim() || attached)) {
       clearResearch(hostCompanyId);
     }
     const out = await submitFrontDoorInput(text, overrideText !== undefined ? null : attached);
@@ -85,6 +86,13 @@ export default function Start() {
     if (!out.ok) {
       setError(out.error);
       return;
+    }
+    if (wasDraft && !aop.isZeroCompanyDraftId(out.companyId)) {
+      if (site) {
+        startResearch(out.companyId, site.url, site.host);
+      } else {
+        clearResearch(out.companyId);
+      }
     }
     setDraft('');
     setAttached(null);

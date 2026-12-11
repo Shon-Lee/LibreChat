@@ -28,11 +28,24 @@ export interface WebsiteReading {
 /** The quick read, marked as read because the AI service is paused, not because the model was slow. */
 function paused(fallback: WebsiteOutcome, pagesRead: string[]): WebsiteOutcome {
   if (fallback.kind !== 'ok') return fallback;
-  return { ...fallback, ai: { ...fallback.ai, model: 'rules', evidence: [], pagesRead, code: aop.AI_QUOTA_CODE, notice: aop.AI_QUOTA_REASON } };
+  return {
+    ...fallback,
+    ai: {
+      ...fallback.ai,
+      model: 'rules',
+      evidence: [],
+      pagesRead,
+      code: aop.AI_QUOTA_CODE,
+      notice: aop.AI_QUOTA_REASON,
+    },
+  };
 }
 
 export type WebsiteMeta = aop.AiWebsiteMeta & { code?: 'CEO_AI_QUOTA'; notice?: string };
-export type WebsiteOutcome = ({ kind: 'ok' } & WebsiteReading) | { kind: 'blocked' } | { kind: 'unreachable' };
+export type WebsiteOutcome =
+  | ({ kind: 'ok' } & WebsiteReading)
+  | { kind: 'blocked' }
+  | { kind: 'unreachable' };
 
 const SECTOR_LIST = aop.SECTOR_IDS.map((id) => `${id}: ${aop.SECTORS[id].industry}`).join('\n');
 
@@ -40,7 +53,18 @@ const str = { type: ['string', 'null'] };
 export const WEBSITE_SCHEMA: Record<string, unknown> = {
   type: 'object',
   additionalProperties: false,
-  required: ['name', 'sectorId', 'archetype', 'industry', 'products', 'channels', 'customers', 'location', 'scaleHints', 'evidence'],
+  required: [
+    'name',
+    'sectorId',
+    'archetype',
+    'industry',
+    'products',
+    'channels',
+    'customers',
+    'location',
+    'scaleHints',
+    'evidence',
+  ],
   properties: {
     name: str,
     sectorId: { type: ['string', 'null'], enum: [...aop.SECTOR_IDS, null] },
@@ -93,7 +117,9 @@ Write the answer values in Vietnamese. Reply with one JSON object only.`;
 /** Titles, descriptions and the readable text of up to three pages, capped at 12k characters. */
 export function composePageText(pages: readonly PageText[]): string {
   const parts = pages.map((p, i) =>
-    [`[Trang ${p.url}]`, p.head, p.body.slice(0, i === 0 ? HOME_BODY_CAP : SUB_BODY_CAP)].filter(Boolean).join('\n'),
+    [`[Trang ${p.url}]`, p.head, p.body.slice(0, i === 0 ? HOME_BODY_CAP : SUB_BODY_CAP)]
+      .filter(Boolean)
+      .join('\n'),
   );
   return parts.join('\n\n').slice(0, AI_TEXT_CAP);
 }
@@ -110,7 +136,9 @@ function applyGrounded(
   sourceInput: string,
 ): { profile: aop.IntakeCompanyProfile; facts: Facts } {
   const base = rules.profile;
-  const archetype = g.sectorId ? aop.SECTORS[g.sectorId].archetype : (g.archetype ?? base.archetype);
+  const archetype = g.sectorId
+    ? aop.SECTORS[g.sectorId].archetype
+    : (g.archetype ?? base.archetype);
   const sector = g.sectorId
     ? aop.SECTORS[g.sectorId]
     : archetype !== base.archetype
@@ -148,7 +176,11 @@ function applyGrounded(
   const channels = g.channels ?? (g.sectorId ? aop.SECTORS[g.sectorId].channels : base.channels);
   const premises = g.scaleHints
     .filter((h) => h.kind === 'branches' || h.kind === 'factories' || h.kind === 'stores')
-    .map((h) => aop.readSiteCounts(h.quote) ?? `${h.value} ${SITE_LABEL[h.kind as 'branches' | 'factories' | 'stores']}`)[0];
+    .map(
+      (h) =>
+        aop.readSiteCounts(h.quote) ??
+        `${h.value} ${SITE_LABEL[h.kind as 'branches' | 'factories' | 'stores']}`,
+    )[0];
   return {
     profile: {
       ...base,
@@ -265,7 +297,12 @@ export async function readWebsite(args: ReadWebsiteArgs): Promise<WebsiteOutcome
     const hit = await siteCache.get(host).catch(() => null);
     if (isReading(hit) && hit.ai) {
       const { readingVersion: _version, ...cached } = hit;
-      return { kind: 'ok', ...cached, profile: { ...hit.profile, sourceInput: input }, ai: { ...hit.ai, cached: true } };
+      return {
+        kind: 'ok',
+        ...cached,
+        profile: { ...hit.profile, sourceInput: input },
+        ai: { ...hit.ai, cached: true },
+      };
     }
   }
   const deps: PageFetchDeps = {
@@ -296,7 +333,9 @@ export async function readWebsite(args: ReadWebsiteArgs): Promise<WebsiteOutcome
 
   const pages = [homePage, ...modelPages.map((p) => p.page)];
   const pagesRead = pages.map((p) => p.url);
-  const { cleaned, strippedCategories } = aop.stripPersonalInfo(composePageText(pages));
+  const { cleaned, strippedCategories } = aop.stripPersonalInfo(composePageText(pages), {
+    companyNames: rules.profile.name ? [rules.profile.name] : [],
+  });
   const cats = [...new Set([...rules.strippedCategories, ...strippedCategories])];
   const fallback: WebsiteOutcome = {
     kind: 'ok',

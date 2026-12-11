@@ -38,9 +38,16 @@ export function openStream(res: Response, keepaliveMs: number = KEEPALIVE_MS): S
  * POST .../aop/research: một luồng sự kiện (`job`, `step`, `item`, `done`, `error`). Việc chạy tiếp và lưu từng lượt
  * dù người xem đóng trang; tải lại thì GET .../research/:jobId nối vào.
  */
-export async function researchPost(deps: ResearchDeps, req: Request, res: Response, scope: ResearchScope): Promise<ResearchHttpOutcome> {
+export async function researchPost(
+  deps: ResearchDeps,
+  req: Request,
+  res: Response,
+  scope: ResearchScope,
+): Promise<ResearchHttpOutcome> {
   const parsed = aop.ResearchRequestSchema.safeParse(req.body ?? {});
   if (!parsed.success) return 'invalid';
+  const { request: safeRequest, masker } = aop.pseudonymizeResearchRequest(parsed.data);
+  aop.logScrub('ceo_research_http', masker);
   let closed = false;
   req.on('close', () => {
     closed = true;
@@ -50,7 +57,7 @@ export async function researchPost(deps: ResearchDeps, req: Request, res: Respon
     if (!closed) stream.emit(event);
   };
   try {
-    const outcome = await startResearch(deps, scope, parsed.data, emit);
+    const outcome = await startResearch(deps, scope, safeRequest, emit);
     return outcome === 'invalid' ? 'invalid' : 'ok';
   } finally {
     stream.stop();
@@ -58,7 +65,13 @@ export async function researchPost(deps: ResearchDeps, req: Request, res: Respon
 }
 
 /** GET .../aop/research/:jobId: ảnh chụp JSON, hoặc với `?stream=1` thì nối vào luồng. */
-export async function researchGet(deps: ResearchDeps, req: Request, res: Response, scope: ResearchScope, jobId: string): Promise<ResearchHttpOutcome> {
+export async function researchGet(
+  deps: ResearchDeps,
+  req: Request,
+  res: Response,
+  scope: ResearchScope,
+  jobId: string,
+): Promise<ResearchHttpOutcome> {
   const wantsStream = req.query?.stream === '1';
   if (!wantsStream) {
     const job = await deps.store.getJob(scope, jobId);
@@ -74,7 +87,13 @@ export async function researchGet(deps: ResearchDeps, req: Request, res: Respons
   });
   const stream = openStream(res);
   try {
-    await attachResearch(deps, scope, jobId, (event) => (closed ? undefined : stream.emit(event)), () => closed);
+    await attachResearch(
+      deps,
+      scope,
+      jobId,
+      (event) => (closed ? undefined : stream.emit(event)),
+      () => closed,
+    );
   } finally {
     stream.stop();
   }

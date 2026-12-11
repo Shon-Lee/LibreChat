@@ -140,8 +140,7 @@ export default function Questions() {
       return;
     }
     if (activeKey === 'name') {
-      const cleanName = aop.stripPersonalInfo(trimmed).cleaned || trimmed;
-      answerIntakeQuestion('name', cleanName, cleanName, false);
+      answerIntakeQuestion('name', trimmed, trimmed, false);
       setDockDraft('');
       setQuestionError(null);
       return;

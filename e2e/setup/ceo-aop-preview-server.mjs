@@ -9,7 +9,8 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const repoRoot = path.resolve(__dirname, '../..');
 const clientRoot = path.join(repoRoot, 'client');
-const distDir = path.join(os.tmpdir(), 'ceo-os-aop-e2e-preview');
+const PORT = Number(process.env.CEO_AOP_E2E_PORT || 4189);
+const distDir = path.join(os.tmpdir(), `ceo-os-aop-e2e-preview-${PORT}`);
 fs.mkdirSync(distDir, { recursive: true });
 
 const requireFromRepo = createRequire(path.join(repoRoot, 'package.json'));
@@ -19,21 +20,62 @@ const esbuild = requireFromClient('esbuild');
 const { aop } = requireFromRepo('./packages/data-provider/dist/index.js');
 const XLSX = requireFromRepo('xlsx');
 
-const PORT = Number(process.env.CEO_AOP_E2E_PORT || 4189);
 const HOST_ID = '65f000000000000000000002';
+const E2E_TOKEN = 'e2e-jwt-token';
+const {
+  aop: _unusedAop,
+  ceoCompanyInputSchema,
+  ceoCompanyPatchSchema,
+} = requireFromRepo('./packages/data-provider/dist/index.js');
 
-function freshPhuAnBundle() {
+function makeSeedHostCompany() {
+  const phuan = aop.buildPreset('phu-an');
+  return {
+    id: HOST_ID,
+    name: phuan.name,
+    industry: 'manufacturing',
+    region: 'Bình Dương',
+    headcount: 214,
+    revenueLastYear: 186_400_000_000,
+    cashOnHand: 29_000_000_000,
+    monthlyFixedCost: 1_650_000_000,
+    description: 'Sản xuất bao bì carton B2B cho nhà máy thực phẩm và kho lạnh',
+    roles: [],
+    createdAt: '2026-12-09T00:00:00.000Z',
+    updatedAt: '2026-12-09T00:00:00.000Z',
+  };
+}
+
+function freshPhuAnBundle(companyId = HOST_ID) {
   const company = aop.buildPreset('phu-an');
-  const withId = { ...company, id: HOST_ID };
+  const withId = { ...company, id: companyId };
   return {
     company: withId,
     batches: [],
     intakeV2: aop.createInitialIntakeV2State(withId),
+    updatedAt: new Date().toISOString(),
   };
 }
 
+let createdCounter = 100;
+const companiesStore = new Map();
+const idempotencyStore = new Map();
 const memoryStore = new Map();
-memoryStore.set(HOST_ID, freshPhuAnBundle());
+const outboundAiLog = [];
+
+function resetServerStores({ empty = false } = {}) {
+  companiesStore.clear();
+  idempotencyStore.clear();
+  memoryStore.clear();
+  outboundAiLog.length = 0;
+  createdCounter = 100;
+  if (!empty) {
+    companiesStore.set(HOST_ID, makeSeedHostCompany());
+    memoryStore.set(HOST_ID, freshPhuAnBundle(HOST_ID));
+  }
+}
+
+resetServerStores({ empty: false });
 
 const viJsonPath = path.join(clientRoot, 'src/locales/vi/translation.json');
 const viTranslations = fs.existsSync(viJsonPath)
@@ -66,175 +108,52 @@ export function useAuthContext() {
   'utf8',
 );
 
+const normClient = clientRoot.replace(/\\/g, '/');
+
 fs.writeFileSync(
   mockDataProviderTs,
-  `
-export function useCeoThreadsQuery() {
-  return {
-    data: {
-      items: [
-        {
-          id: 'th-01',
-          title: 'Rà kế hoạch 2027 và rút hạn thu nợ đại lý về 37 ngày',
-          lastText: 'Giải phóng 13,4 tỷ tiền mặt một lần để mua cụm phủ chống ẩm.',
-          updatedAt: '2026-12-09T03:00:00.000Z',
-        },
-      ],
-    },
-  };
-}
-export function useCeoDocsQuery() {
-  return { data: { items: [{ id: 'doc-1' }] } };
-}
-`,
+  `export * from '${normClient}/src/data-provider/Ceo/index.ts';\n`,
   'utf8',
 );
-
-const normClient = clientRoot.replace(/\\/g, '/');
 
 fs.writeFileSync(
   entryTsx,
   `
-import React, { useState } from 'react';
+import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter, useLocation, useNavigate } from 'react-router-dom';
-import { Upload, Sun, Plus, MessageSquare } from 'lucide-react';
-import { aop } from 'librechat-data-provider';
-import type { CeoCompany } from 'librechat-data-provider';
-import { CeoProvider } from '${normClient}/src/components/Ceo/context';
-import LiquidSidebar from '${normClient}/src/components/Ceo/LiquidSidebar';
-import { parseRoute } from '${normClient}/src/components/Ceo/paths';
-import { AopGraphProvider, AopWorkspaceShell } from '${normClient}/src/components/Ceo/aop';
-import type { UnifiedPlanSpace } from '${normClient}/src/components/Ceo/aop';
-import { CeoChatIntakeStudio } from '${normClient}/src/components/Ceo/intake';
-import IntakeModalHost from '${normClient}/src/components/Ceo/ModalHost';
+import { BrowserRouter } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { setTokenHeader } from 'librechat-data-provider';
+import CeoApp from '${normClient}/src/components/Ceo';
 import '${normClient}/src/components/Ceo/ceo-v1.css';
 import '${normClient}/src/components/Ceo/aop/aop.css';
 
-const phuan = aop.buildPreset('phu-an');
-const hostCompany: CeoCompany = {
-  id: '${HOST_ID}',
-  name: phuan.name,
-  industry: 'manufacturing',
-  region: 'Bình Dương',
-  headcount: 218,
-  revenueLastYear: 186_400_000_000,
-  cashOnHand: 29_000_000_000,
-  monthlyFixedCost: 1_650_000_000,
-  description: 'Sản xuất bao bì carton B2B cho nhà máy thực phẩm và kho lạnh',
-  roles: [],
-  createdAt: '2026-12-09T00:00:00.000Z',
-  updatedAt: '2026-12-09T00:00:00.000Z',
-};
-
-const TITLES: Record<UnifiedPlanSpace, string> = {
-  today: 'Hôm nay',
-  growth: 'Thị trường và tăng trưởng',
-  leaks: 'Rò rỉ lợi nhuận',
-  aop: 'Kế hoạch năm',
-};
-
-function PreviewShell() {
-  const { pathname } = useLocation();
-  const navigate = useNavigate();
-  const [largeFont, setLargeFont] = useState(false);
-  const route = parseRoute(pathname);
-  const space: UnifiedPlanSpace =
-    route.screen === 'plan' &&
-    (route.view === 'today' || route.view === 'growth' || route.view === 'leaks' || route.view === 'aop')
-      ? route.view
-      : 'today';
-
-  return (
-    <CeoProvider
-      company={hostCompany}
-      mode="demo"
-      askAdvisor={() => navigate('/chat')}
-      attachFile={() => navigate('/chat')}
-      theme="light"
-      setTheme={() => {}}
-      toggleTheme={() => {}}
-    >
-      <AopGraphProvider hostCompany={hostCompany}>
-        <div
-          className="cos"
-          data-cos-theme="light"
-          data-screen={route.screen}
-          style={{ height: '100vh', width: '100vw', overflow: 'hidden', fontFamily: 'Inter, system-ui, sans-serif' }}
-        >
-          <LiquidSidebar
-            company={hostCompany}
-            route={route}
-            largeFont={largeFont}
-            onToggleLargeFont={() => setLargeFont(!largeFont)}
-            onOpenSettings={() => {}}
-            companies={[hostCompany]}
-            onNewChat={() => navigate('/chat')}
-          />
-          <div
-            className="cos-main"
-            id="cos-main-workspace"
-            style={{ minWidth: 0, overflowY: route.screen === 'chat' ? 'hidden' : 'auto', display: 'flex', flexDirection: 'column' }}
-          >
-            {route.screen === 'plan' && (
-              <header className="cos-top cos-top-plan">
-                <div className="cos-company">
-                  <h1>{TITLES[space]}</h1>
-                  <small>{hostCompany.name}</small>
-                </div>
-                <div className="cos-top-actions">
-                  <span className="cos-icon-btn">
-                    <Sun size={16} aria-hidden="true" />
-                  </span>
-                  <button
-                    type="button"
-                    className="cos-btn cos-btn-sm cos-btn-pri"
-                    onClick={() => navigate('/chat')}
-                  >
-                    <Plus size={14} aria-hidden="true" />
-                    <span>Hỏi quân sư</span>
-                  </button>
-                </div>
-              </header>
-            )}
-            {route.screen === 'chat' ? (
-              <CeoChatIntakeStudio />
-            ) : (
-              <main className="cos-plan">
-                <AopWorkspaceShell space={space} />
-              </main>
-            )}
-          </div>
-          {/* Same place as the app (Ceo/index.tsx): a direct child of the row-flex .cos. */}
-          {route.screen === 'chat' && <IntakeModalHost />}
-        </div>
-      </AopGraphProvider>
-    </CeoProvider>
-  );
+if (!(window as unknown as { __CEO_E2E_STRIP_AUTH__?: boolean }).__CEO_E2E_STRIP_AUTH__) {
+  setTokenHeader('${E2E_TOKEN}');
 }
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: { retry: false, refetchOnWindowFocus: false },
+    mutations: { retry: false },
+  },
+});
 
 const el = document.getElementById('root')!;
 createRoot(el).render(
-  <BrowserRouter>
-    <PreviewShell />
-  </BrowserRouter>,
+  <QueryClientProvider client={queryClient}>
+    <BrowserRouter>
+      <div style={{ height: '100vh', width: '100vw', overflow: 'hidden', fontFamily: 'Inter, system-ui, sans-serif' }}>
+        <CeoApp />
+      </div>
+    </BrowserRouter>
+  </QueryClientProvider>,
 );
 `,
   'utf8',
 );
 
-/** The CEO module plus `request`: the preview has no sign-in, so the authed fetch is a plain one. */
-const mockProviderTs = path.join(distDir, 'mockProvider.ts');
-fs.writeFileSync(
-  mockProviderTs,
-  `
-export * from '${repoRoot.replace(/\\/g, '/')}/packages/data-provider/src/ceo';
-export const request = {
-  authenticatedFetch: (url: string, init?: RequestInit) => fetch(url, init),
-};
-`,
-  'utf8',
-);
+const realDataProviderMjs = path.join(repoRoot, 'packages/data-provider/dist/index.mjs');
 
 const aliasPlugin = {
   name: 'ceo-aop-e2e-aliases',
@@ -244,14 +163,29 @@ const aliasPlugin = {
     build.onResolve({ filter: /^~\// }, (args) => {
       const rel = args.path.slice(2);
       const base = path.join(clientRoot, 'src', rel);
-      for (const cand of [base, `${base}.ts`, `${base}.tsx`, path.join(base, 'index.ts'), path.join(base, 'index.tsx')]) {
+      for (const cand of [
+        base,
+        `${base}.ts`,
+        `${base}.tsx`,
+        path.join(base, 'index.ts'),
+        path.join(base, 'index.tsx'),
+      ]) {
         if (fs.existsSync(cand) && fs.statSync(cand).isFile()) {
           return { path: cand };
         }
       }
       return { path: base };
     });
-    build.onResolve({ filter: /^librechat-data-provider$/ }, () => ({ path: mockProviderTs }));
+    build.onResolve({ filter: /^librechat-data-provider$/ }, () => ({ path: realDataProviderMjs }));
+    build.onResolve({ filter: /^(node:)?crypto$/ }, () => ({
+      path: 'crypto',
+      namespace: 'browser-crypto-shim',
+    }));
+    build.onLoad({ filter: /.*/, namespace: 'browser-crypto-shim' }, () => ({
+      contents:
+        'const c = typeof globalThis !== "undefined" && globalThis.crypto ? globalThis.crypto : {}; export default c; export const randomUUID = () => (typeof c.randomUUID === "function" ? c.randomUUID() : Math.random().toString(36).slice(2));',
+      loader: 'js',
+    }));
   },
 };
 
@@ -267,6 +201,11 @@ await esbuild.build({
   nodePaths: [path.join(clientRoot, 'node_modules'), path.join(repoRoot, 'node_modules')],
   define: {
     'process.env.NODE_ENV': '"production"',
+    'import.meta.env.MODE': '"production"',
+    'import.meta.env.DEV': 'false',
+    'import.meta.env.PROD': 'true',
+    'import.meta.env.BASE_URL': '"/"',
+    'import.meta.env': '{"MODE":"production","DEV":false,"PROD":true,"BASE_URL":"/"}',
   },
 });
 
@@ -321,7 +260,11 @@ const TVP_FOOD = {
       { field: 'channels', quote: 'giao sỉ tận tiệm mỗi sáng' },
       { field: 'location', quote: 'Nhà máy tại Bình Dương' },
     ],
-    pagesRead: ['https://tvpfood.com/', 'https://tvpfood.com/gioi-thieu', 'https://tvpfood.com/san-pham'],
+    pagesRead: [
+      'https://tvpfood.com/',
+      'https://tvpfood.com/gioi-thieu',
+      'https://tvpfood.com/san-pham',
+    ],
     sectorId: 'food_processing',
     products: ['Pate', 'Chà bông'],
     scaleHints: [{ kind: 'staff', value: 130, floor: true, quote: 'đội ngũ 130+ nhân viên' }],
@@ -331,7 +274,11 @@ const TVP_FOOD = {
 function tvpFoodIngest(rawUrl) {
   const facts = aop.makeEmptyFacts(TVP_FOOD.profile.wcLabel, TVP_FOOD.profile.unitName);
   facts.name = { ...facts.name, value: 'TVP Food', source: 'Từ website công khai' };
-  facts.staff = { ...facts.staff, value: 130, source: 'Từ website công khai, trang nêu 130+ (mức tối thiểu)' };
+  facts.staff = {
+    ...facts.staff,
+    value: 130,
+    source: 'Từ website công khai, trang nêu 130+ (mức tối thiểu)',
+  };
   return {
     ok: true,
     profile: { ...TVP_FOOD.profile, sourceInput: rawUrl },
@@ -346,7 +293,9 @@ const VI_UNITS = { mốt: 1, hai: 2, ba: 3, bốn: 4, lăm: 5, năm: 5, sáu: 6,
 
 /** Reads a figure written in words ("hai mươi tám tỷ"), which the rules do not. */
 function wordsBillions(text) {
-  const m = text.match(/((?:hai|ba|bốn|năm) mươi)(?: (mốt|hai|ba|bốn|lăm|năm|sáu|bảy|tám|chín))? tỷ/u);
+  const m = text.match(
+    /((?:hai|ba|bốn|năm) mươi)(?: (mốt|hai|ba|bốn|lăm|năm|sáu|bảy|tám|chín))? tỷ/u,
+  );
   if (!m) return null;
   return { value: VI_TENS[m[1]] + (m[2] ? VI_UNITS[m[2]] : 0), quote: m[0] };
 }
@@ -357,13 +306,16 @@ function mockUnderstand(body) {
   const updates = [];
   const staff = text.match(/(\d+)\s*người/u);
   if (staff) updates.push({ key: 'staff', value: Number(staff[1]), quote: staff[0] });
-  const revenue = wordsBillions(lower) || (() => {
-    const m = lower.match(/(?:doanh thu|bán được|làm được)[^\d]{0,20}(\d+(?:[.,]\d+)?)\s*tỷ/u);
-    return m ? { value: Number(m[1].replace(',', '.')), quote: m[0] } : null;
-  })();
+  const revenue =
+    wordsBillions(lower) ||
+    (() => {
+      const m = lower.match(/(?:doanh thu|bán được|làm được)[^\d]{0,20}(\d+(?:[.,]\d+)?)\s*tỷ/u);
+      return m ? { value: Number(m[1].replace(',', '.')), quote: m[0] } : null;
+    })();
   if (revenue) updates.push({ key: 'revenue', value: revenue.value, quote: revenue.quote });
   const customers = text.match(/khách (?:chính )?là ([^,.;]+)/u);
-  if (customers) updates.push({ key: 'customers', value: customers[1].trim(), quote: customers[1].trim() });
+  if (customers)
+    updates.push({ key: 'customers', value: customers[1].trim(), quote: customers[1].trim() });
   const intent = /\?\s*$/.test(text)
     ? 'question'
     : /(sửa|nhầm|không phải)/u.test(lower)
@@ -388,7 +340,9 @@ function mockAdvise(body) {
       source: 'ai',
     };
   }
-  const base = runway ? `Tháng mỏng nhất tiền chỉ đủ chi ${runway}.` : 'Bộ số hiện chưa đủ để trả lời chắc.';
+  const base = runway
+    ? `Tháng mỏng nhất tiền chỉ đủ chi ${runway}.`
+    : 'Bộ số hiện chưa đủ để trả lời chắc.';
   return {
     answer: `${base} Một khoản mua lớn nên đợi đến khi tiền đủ chi trên hai tháng, hoặc trả góp để không dồn vào một tháng. Nên xem tiếp bảng dòng tiền theo tháng.`,
     source: 'ai',
@@ -444,17 +398,139 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (urlPath === '/api/ceo/__reset' && method === 'POST') {
-    memoryStore.clear();
-    memoryStore.set(HOST_ID, freshPhuAnBundle());
-    sendJson(res, 200, { ok: true });
+    const body = await readBody(req).catch(() => ({}));
+    resetServerStores({ empty: Boolean(body?.empty) });
+    sendJson(res, 200, { ok: true, companies: companiesStore.size });
     return;
   }
 
-  const aopMatch = urlPath.match(/^\/api\/ceo\/companies\/([^/]+)\/aop(\/(ingest|override|understand|advise))?$/);
+  if (urlPath === '/api/ceo/__state' && method === 'GET') {
+    sendJson(res, 200, {
+      companies: [...companiesStore.values()],
+      aopBundles: [...memoryStore.entries()].map(([id, b]) => ({
+        companyId: id,
+        companyName: b.company?.name ?? '',
+        confirmedCount: b.intakeV2 ? aop.countConfirmedArtifacts(b.intakeV2.artifacts) : 0,
+        isUserSaved: Boolean(b.intakeV2?.isUserSaved),
+        studioTurns: b.intakeV2?.studioTurns ?? [],
+      })),
+      outboundAiLog,
+    });
+    return;
+  }
+
+  if (urlPath.startsWith('/api/ceo/')) {
+    const auth = req.headers['authorization'] || '';
+    if (auth !== `Bearer ${E2E_TOKEN}`) {
+      sendJson(res, 401, { code: 'UNAUTHORIZED', message: 'Unauthorized' });
+      return;
+    }
+  }
+
+  if (urlPath === '/api/ceo/status' && method === 'GET') {
+    sendJson(res, 200, { mode: AI_ON ? 'ai' : 'demo' });
+    return;
+  }
+
+  if (urlPath === '/api/ceo/companies' && method === 'GET') {
+    sendJson(res, 200, { items: [...companiesStore.values()] });
+    return;
+  }
+
+  if (urlPath === '/api/ceo/companies' && method === 'POST') {
+    const body = await readBody(req);
+    const parsed = ceoCompanyInputSchema.safeParse(body);
+    if (!parsed.success) {
+      sendJson(res, 400, { code: 'CEO_INVALID', message: 'Dữ liệu hồ sơ công ty chưa hợp lệ.' });
+      return;
+    }
+    const { idempotencyKey, ...companyFields } = parsed.data;
+    if (idempotencyKey && idempotencyStore.has(idempotencyKey)) {
+      const existingId = idempotencyStore.get(idempotencyKey);
+      const existingCo = companiesStore.get(existingId);
+      if (existingCo) {
+        sendJson(res, 201, existingCo);
+        return;
+      }
+    }
+    createdCounter += 1;
+    const id = `65f000000000000000000${String(createdCounter).padStart(3, '0')}`;
+    const nowIso = new Date().toISOString();
+    const created = {
+      ...companyFields,
+      id,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    companiesStore.set(id, created);
+    if (idempotencyKey) {
+      idempotencyStore.set(idempotencyKey, id);
+    }
+    sendJson(res, 201, created);
+    return;
+  }
+
+  const companyItemMatch = urlPath.match(
+    /^\/api\/ceo\/companies\/([^/]+)(\/(overview|threads|docs|files))?$/,
+  );
+  if (companyItemMatch) {
+    const companyId = decodeURIComponent(companyItemMatch[1]);
+    const sub = companyItemMatch[3] || '';
+    const existing = companiesStore.get(companyId);
+    if (!existing) {
+      sendJson(res, 404, { code: 'CEO_NOT_FOUND', message: 'Không tìm thấy công ty.' });
+      return;
+    }
+    if (!sub && method === 'PATCH') {
+      const body = await readBody(req);
+      const parsed = ceoCompanyPatchSchema.safeParse(body);
+      if (!parsed.success) {
+        sendJson(res, 400, { code: 'CEO_INVALID', message: 'Dữ liệu cập nhật chưa hợp lệ.' });
+        return;
+      }
+      const updated = {
+        ...existing,
+        ...parsed.data,
+        updatedAt: new Date().toISOString(),
+      };
+      companiesStore.set(companyId, updated);
+      sendJson(res, 200, updated);
+      return;
+    }
+    if (sub === 'overview' && method === 'GET') {
+      sendJson(res, 200, { company: existing, plan: null, pendingPlan: null, weekly: null });
+      return;
+    }
+    if (sub === 'threads' && method === 'GET') {
+      sendJson(res, 200, { items: [] });
+      return;
+    }
+    if (sub === 'docs' && method === 'GET') {
+      sendJson(res, 200, { items: [] });
+      return;
+    }
+    if (sub === 'files' && method === 'GET') {
+      sendJson(res, 200, { items: [] });
+      return;
+    }
+  }
+
+  const aopMatch = urlPath.match(
+    /^\/api\/ceo\/companies\/([^/]+)\/aop(\/(ingest|override|understand|advise))?$/,
+  );
   if (aopMatch) {
     const companyId = decodeURIComponent(aopMatch[1]);
     const sub = aopMatch[3] || '';
-    const current = memoryStore.get(companyId) || freshPhuAnBundle();
+    const isStateless = aop.isStatelessPreviewOrDraftId(companyId);
+    if (!isStateless && !companiesStore.has(companyId)) {
+      sendJson(res, 404, { code: 'CEO_NOT_FOUND', message: 'Không tìm thấy công ty.' });
+      return;
+    }
+    if (isStateless && sub !== 'ingest') {
+      sendJson(res, 404, { code: 'CEO_NOT_FOUND', message: 'Chưa khởi tạo công ty.' });
+      return;
+    }
+    const current = memoryStore.get(companyId) || freshPhuAnBundle(companyId);
 
     if (!sub && method === 'GET') {
       const evaluated = aop.evaluateCompany(current.company);
@@ -462,6 +538,7 @@ const server = http.createServer(async (req, res) => {
         company: current.company,
         batches: current.batches,
         ...(current.intakeV2 ? { intakeV2: current.intakeV2 } : {}),
+        ...(current.updatedAt ? { updatedAt: current.updatedAt } : {}),
         summary: aop.summarize(evaluated),
         explanations: aop.explain(evaluated),
       });
@@ -473,14 +550,19 @@ const server = http.createServer(async (req, res) => {
     if (!sub && method === 'POST') {
       const checked = aop.Company.safeParse(body.company);
       if (!checked.success) {
-        sendJson(res, 400, { code: 'CEO_INVALID_AOP', message: 'Mô hình AOP không đúng cấu trúc chuẩn.' });
+        sendJson(res, 400, {
+          code: 'CEO_INVALID_AOP',
+          message: 'Mô hình AOP không đúng cấu trúc chuẩn.',
+        });
         return;
       }
       const intakeCheck = body.intakeV2 ? aop.IntakeV2SessionSchema.safeParse(body.intakeV2) : null;
+      const nowIso = new Date().toISOString();
       const next = {
         company: checked.data,
         batches: Array.isArray(body.batches) ? body.batches : current.batches,
         intakeV2: intakeCheck && intakeCheck.success ? intakeCheck.data : current.intakeV2,
+        updatedAt: nowIso,
       };
       memoryStore.set(companyId, next);
       const evaluated = aop.evaluateCompany(next.company);
@@ -488,20 +570,44 @@ const server = http.createServer(async (req, res) => {
         company: next.company,
         batches: next.batches,
         ...(next.intakeV2 ? { intakeV2: next.intakeV2 } : {}),
+        updatedAt: nowIso,
         summary: aop.summarize(evaluated),
       });
       return;
     }
 
-    if (sub === 'understand' && method === 'POST' && AI_ON) {
-      await waitForModel();
-      sendJson(res, 200, mockUnderstand(body));
+    if (sub === 'understand' && method === 'POST') {
+      const dir = aop.extractKnownDirectoryFromCompany(current.company);
+      const masker = aop.createPiiMasker(dir);
+      const maskedBody = aop.maskValue(masker, body);
+      outboundAiLog.push({ op: 'understand', payload: maskedBody });
+      if (AI_ON) {
+        await waitForModel();
+        sendJson(res, 200, aop.restoreValue(masker, mockUnderstand(maskedBody)));
+        return;
+      }
+      sendJson(res, 200, { intent: 'other', updates: [], reply: '', source: 'rules' });
       return;
     }
 
-    if (sub === 'advise' && method === 'POST' && AI_ON) {
-      await waitForModel();
-      sendJson(res, 200, mockAdvise(body));
+    if (sub === 'advise' && method === 'POST') {
+      const dir = aop.extractKnownDirectoryFromCompany(current.company);
+      const masker = aop.createPiiMasker(dir);
+      const maskedBody = aop.maskValue(masker, {
+        question: typeof body.question === 'string' ? body.question : '',
+        context: {
+          numbers: Array.isArray(body?.context?.numbers) ? body.context.numbers : [],
+          trace: Array.isArray(body?.context?.trace) ? body.context.trace : [],
+          sources: Array.isArray(body?.context?.sources) ? body.context.sources : [],
+        },
+      });
+      outboundAiLog.push({ op: 'advise', payload: maskedBody });
+      if (AI_ON) {
+        await waitForModel();
+        sendJson(res, 200, aop.restoreValue(masker, mockAdvise(maskedBody)));
+        return;
+      }
+      sendJson(res, 200, { answer: '', source: 'template' });
       return;
     }
 
@@ -513,8 +619,17 @@ const server = http.createServer(async (req, res) => {
           sendJson(res, 400, { code: 'CEO_INVALID_URL', message: 'Địa chỉ website chưa hợp lệ.' });
           return;
         }
-        if (host === 'localhost' || host === '127.0.0.1' || host.endsWith('.local') || host.startsWith('10.') || host.startsWith('192.168.')) {
-          sendJson(res, 400, { code: 'CEO_BLOCKED_URL', message: 'Địa chỉ mạng nội bộ hoặc máy chủ riêng tư không được phép đọc.' });
+        if (
+          host === 'localhost' ||
+          host === '127.0.0.1' ||
+          host.endsWith('.local') ||
+          host.startsWith('10.') ||
+          host.startsWith('192.168.')
+        ) {
+          sendJson(res, 400, {
+            code: 'CEO_BLOCKED_URL',
+            message: 'Địa chỉ mạng nội bộ hoặc máy chủ riêng tư không được phép đọc.',
+          });
           return;
         }
         if (AI_ON && (host === 'tvpfood.com' || host === 'www.tvpfood.com')) {
@@ -528,7 +643,12 @@ const server = http.createServer(async (req, res) => {
           for (const [k, v] of Object.entries(demo.initialFacts)) {
             if (v) facts[k] = { ...facts[k], value: v.value, source: v.source };
           }
-          sendJson(res, 200, { ok: true, profile: { ...demo.profile, sourceInput: rawUrl }, facts, strippedCategories: [] });
+          sendJson(res, 200, {
+            ok: true,
+            profile: { ...demo.profile, sourceInput: rawUrl },
+            facts,
+            strippedCategories: [],
+          });
           return;
         }
         const unreach = aop.buildUnreachableUrlIntake(rawUrl);
@@ -541,10 +661,17 @@ const server = http.createServer(async (req, res) => {
           const wb = XLSX.read(buf, { type: 'buffer' });
           const firstSheet = wb.SheetNames[0];
           if (!firstSheet) {
-            sendJson(res, 400, { code: 'CEO_INVALID_TABLE', message: 'Tệp Excel không có trang tính nào.' });
+            sendJson(res, 400, {
+              code: 'CEO_INVALID_TABLE',
+              message: 'Tệp Excel không có trang tính nào.',
+            });
             return;
           }
-          const matrix = XLSX.utils.sheet_to_json(wb.Sheets[firstSheet], { header: 1, raw: true, defval: '' });
+          const matrix = XLSX.utils.sheet_to_json(wb.Sheets[firstSheet], {
+            header: 1,
+            raw: true,
+            defval: '',
+          });
           const parsed = aop.parseIntakeSpreadsheetMatrix(
             typeof body.sourceName === 'string' ? body.sourceName : 'Tệp Excel',
             matrix,
@@ -562,13 +689,20 @@ const server = http.createServer(async (req, res) => {
           return;
         }
       }
+      if (isStateless) {
+        sendJson(res, 404, { code: 'CEO_NOT_FOUND', message: 'Chưa khởi tạo công ty.' });
+        return;
+      }
       if (body.kind === 'xlsx') {
         try {
           const buf = Buffer.from(typeof body.base64 === 'string' ? body.base64 : '', 'base64');
           const wb = XLSX.read(buf, { type: 'buffer' });
           const firstSheet = wb.SheetNames[0];
           if (!firstSheet) {
-            sendJson(res, 400, { code: 'CEO_INVALID_XLSX', message: 'Tệp Excel không có sheet dữ liệu nào.' });
+            sendJson(res, 400, {
+              code: 'CEO_INVALID_XLSX',
+              message: 'Tệp Excel không có sheet dữ liệu nào.',
+            });
             return;
           }
           const matrix = XLSX.utils.sheet_to_json(wb.Sheets[firstSheet], {
@@ -608,7 +742,9 @@ const server = http.createServer(async (req, res) => {
         }
       }
       if (body.kind === 'tabular') {
-        const parsed = aop.parseDelimitedAopText(typeof body.rawText === 'string' ? body.rawText : '');
+        const parsed = aop.parseDelimitedAopText(
+          typeof body.rawText === 'string' ? body.rawText : '',
+        );
         if (!parsed.ok) {
           sendJson(res, 400, { code: 'CEO_INVALID_CSV', message: parsed.error });
           return;
@@ -635,7 +771,10 @@ const server = http.createServer(async (req, res) => {
         });
         return;
       }
-      sendJson(res, 400, { code: 'CEO_UNSUPPORTED_INGEST', message: 'Loại dữ liệu nạp không hỗ trợ.' });
+      sendJson(res, 400, {
+        code: 'CEO_UNSUPPORTED_INGEST',
+        message: 'Loại dữ liệu nạp không hỗ trợ.',
+      });
       return;
     }
 

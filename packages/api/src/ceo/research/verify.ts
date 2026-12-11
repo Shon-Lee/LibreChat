@@ -13,7 +13,10 @@ const HOST_LITERAL = /^(localhost|\[.*\]|\d{1,3}(\.\d{1,3}){3})$/i;
  * Bộ dò thật bằng `fetch`: HEAD, rồi GET một byte nếu máy chủ không nhận HEAD. Tệp .pdf phải trả loại tệp pdf (trang báo lỗi 200 không tính).
  * Chỉ đọc đầu phản hồi, không tải thân.
  */
-export function fetchProbe(fetchImpl: typeof fetch = fetch, timeoutMs = PROBE_MS): UrlProbe {
+export function fetchProbe(
+  fetchImpl: typeof fetch = fetch,
+  timeoutMs: number = PROBE_MS,
+): UrlProbe {
   const call = async (url: string, init: RequestInit): Promise<Response | null> => {
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), timeoutMs);
@@ -50,7 +53,13 @@ export function citedUrls(text: string): string[] {
   return [...out];
 }
 
-const baseOf = (host: string): string => host.toLowerCase().replace(/^www\./, '').split('.').slice(-2).join('.');
+const baseOf = (host: string): string =>
+  host
+    .toLowerCase()
+    .replace(/^www\./, '')
+    .split('.')
+    .slice(-2)
+    .join('.');
 
 export interface VerifyOutcome {
   /** Địa chỉ chưa thấy trong lượt tìm nhưng mở được trên một trang mà lượt tìm đã đến. */
@@ -63,13 +72,23 @@ export interface VerifyOutcome {
  * Địa chỉ mô hình nêu mà chưa thấy được dò một lần, và chỉ khi nằm trên một tên miền lượt tìm đã đến hay chính tên miền của công ty:
  * địa chỉ bịa ra trả lỗi 404 và vẫn bị loại, tên miền lạ không bị dò.
  */
-export async function verifyCited(text: string, observed: ObservedUrls, companyHost: string, probe: UrlProbe): Promise<VerifyOutcome> {
+export async function verifyCited(
+  text: string,
+  observed: ObservedUrls,
+  companyHost: string,
+  probe: UrlProbe,
+): Promise<VerifyOutcome> {
   const known = new Set([...observed.hosts()].map(baseOf));
   if (companyHost) known.add(baseOf(companyHost));
   const todo = citedUrls(text)
     .filter((url) => {
       const host = new URL(url).hostname;
-      return !HOST_LITERAL.test(host) && !observed.has(url) && known.has(baseOf(host)) && canonUrl(url) !== null;
+      return (
+        !HOST_LITERAL.test(host) &&
+        !observed.has(url) &&
+        known.has(baseOf(host)) &&
+        canonUrl(url) !== null
+      );
     })
     .slice(0, MAX_PROBES);
   const results = await Promise.all(todo.map((url) => probe(url).catch(() => false)));

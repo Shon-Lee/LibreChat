@@ -52,11 +52,7 @@ import {
 } from './aop';
 import { buildPlanDraft, buildWeeklyDraft, buildStrategyBlocksForPlan } from './advisor/templates';
 import { ensurePlanDossier, withStrategyDossier, buildStrategyDossier } from './advisor/dossier';
-import {
-  findBlockedUrlHost,
-  inspectPublicWebsiteForIntake,
-  readOnboardInput,
-} from './onboard';
+import { findBlockedUrlHost, inspectPublicWebsiteForIntake, readOnboardInput } from './onboard';
 import { assignPlanIds, assignWeeklyIds, planTitle, weeklyTitle } from './content';
 import { checkCeoUpload, parseCeoFile, ceoFilePath, storeCeoFile } from './files';
 import { executeConsultingPlaybook, routeConsultingSkill } from './skills';
@@ -1724,10 +1720,11 @@ export function createCeoHandlers(
         return;
       }
       case 'aopIngest': {
-        const hostCompany = await requireCompany(scope);
-        const current = await readAopBundle(scope, hostCompany);
         const body = (req.body ?? {}) as Record<string, unknown>;
         if (body.kind === 'website') {
+          if (!aop.isStatelessPreviewOrDraftId(scope.companyId)) {
+            await requireCompany(scope);
+          }
           const rawUrl = typeof body.url === 'string' ? body.url : '';
           const inspected = await inspectPublicWebsiteForIntake(rawUrl, undefined, {
             ai: deps.ai,
@@ -1740,6 +1737,9 @@ export function createCeoHandlers(
           return;
         }
         if (body.kind === 'intake_xlsx') {
+          if (!aop.isStatelessPreviewOrDraftId(scope.companyId)) {
+            await requireCompany(scope);
+          }
           const rawB64 = typeof body.base64 === 'string' ? body.base64 : '';
           const buf = Buffer.from(rawB64, 'base64');
           const parsed = parseIntakeWorkbookBuffer(
@@ -1754,6 +1754,8 @@ export function createCeoHandlers(
           res.status(200).json(parsed);
           return;
         }
+        const hostCompany = await requireCompany(scope);
+        const current = await readAopBundle(scope, hostCompany);
         if (body.kind === 'xlsx') {
           const rawB64 = typeof body.base64 === 'string' ? body.base64 : '';
           const buf = Buffer.from(rawB64, 'base64');
@@ -1834,17 +1836,24 @@ export function createCeoHandlers(
           ...(parsed.data.facts as Partial<Record<aop.FactKey, aop.FactEntry>>),
         } as Record<aop.FactKey, aop.FactEntry>;
         res.status(200).json(
-          await understandMessage(deps.ai, {
-            text: parsed.data.text,
-            profile,
-            facts,
-            lastQuestion: parsed.data.lastQuestion,
-          }),
+          await understandMessage(
+            deps.ai,
+            {
+              text: parsed.data.text,
+              profile,
+              facts,
+              lastQuestion: parsed.data.lastQuestion,
+            },
+            undefined,
+            aop.extractKnownDirectoryFromCompany(current.company),
+          ),
         );
         return;
       }
       case 'aopAdvise': {
         const hostCompany = await requireCompany(scope);
+        const current = await readAopBundle(scope, hostCompany);
+        const directory = aop.extractKnownDirectoryFromCompany(current.company);
         if (wantsChat(req.body)) {
           const research: ResearchDeps | undefined = deps.research && {
             verifyUrl: fetchProbe(),
@@ -1852,14 +1861,22 @@ export function createCeoHandlers(
             ...deps.research,
             readSite: (url) => readSiteSeed(url, { ai: deps.ai, siteCache: deps.siteCache }),
           };
-          if ((await chatPost({ ai: deps.ai, research, now: deps.now }, req, res, scope)) === 'invalid') throw invalid();
+          if (
+            (await chatPost(
+              { ai: deps.ai, research, now: deps.now, directory },
+              req,
+              res,
+              scope,
+            )) === 'invalid'
+          ) {
+            throw invalid();
+          }
           return;
         }
         const parsed = aop.AiAdviseRequestSchema.safeParse(req.body);
         if (!parsed.success) {
           throw invalid();
         }
-        const current = await readAopBundle(scope, hostCompany);
         const template = (): string => {
           const answer = aop.answerQuestion(
             parsed.data.question,
@@ -1869,14 +1886,20 @@ export function createCeoHandlers(
           );
           return answer?.understood ? answer.text : contextTemplate(parsed.data.context);
         };
-        res.status(200).json(await adviseGrounded(deps.ai, parsed.data, template));
+        res
+          .status(200)
+          .json(await adviseGrounded(deps.ai, parsed.data, template, undefined, directory));
         return;
       }
       case 'aopResearch':
       case 'aopResearchGet': {
         await requireCompany(scope);
         if (!deps.research) {
-          throw new CeoHttpError(503, 'CEO_RESEARCH_UNAVAILABLE', 'Tính năng nghiên cứu trên web chưa bật.');
+          throw new CeoHttpError(
+            503,
+            'CEO_RESEARCH_UNAVAILABLE',
+            'Tính năng nghiên cứu trên web chưa bật.',
+          );
         }
         const research: ResearchDeps = {
           verifyUrl: fetchProbe(),
@@ -1927,11 +1950,13 @@ export function createCeoHandlers(
           return;
         }
         if (error instanceof CeoHttpError) {
-          res.status(error.status).json(
-            error.messageText
-              ? { code: error.code, message: error.messageText }
-              : { code: error.code },
-          );
+          res
+            .status(error.status)
+            .json(
+              error.messageText
+                ? { code: error.code, message: error.messageText }
+                : { code: error.code },
+            );
           return;
         }
         if (error instanceof CeoAdvisorError) {

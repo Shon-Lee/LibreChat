@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { aop, CEO_SBSC_LAYERS } from 'librechat-data-provider';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   Sun,
   Moon,
@@ -15,8 +15,11 @@ import {
   MessageSquare,
   Upload,
 } from 'lucide-react';
+import { aop, CEO_SBSC_LAYERS, dataService, QueryKeys } from 'librechat-data-provider';
 import type {
   CeoCompany,
+  CeoCompanyInput,
+  CeoCompanyPatch,
   CeoOverview,
   CeoSkillMode,
   CeoFunctionKey,
@@ -52,7 +55,6 @@ import {
 import StrategyDossierView from './dossier/StrategyDossierView';
 import FlowsView, { countOpenGaps } from './plan/FlowsView';
 import McpInspectorModal from './chat/McpInspectorModal';
-import { OnboardIntro } from './chat/FastOnboardHero';
 import { useAuthContext, useLocalize } from '~/hooks';
 import LibraryScreen from './library/LibraryScreen';
 import { useWorkspaceTheme } from './archify/theme';
@@ -74,6 +76,21 @@ const LAST_THREAD_KEY = 'cos-last-thread';
 const LARGE_FONT_KEY = 'cos-font-large';
 const ACTIVE_COMPANY_KEY = 'cos-active-company';
 const DEMO_COMPANY_NAME = aop.buildPreset('phu-an').name;
+
+const ZERO_DRAFT_COMPANY: CeoCompany = {
+  id: aop.ZERO_COMPANY_DRAFT_ID,
+  name: aop.DEFAULT_COMPANY_NAME,
+  industry: 'services',
+  region: '',
+  headcount: 0,
+  revenueLastYear: 0,
+  cashOnHand: 0,
+  monthlyFixedCost: 0,
+  description: '',
+  roles: [],
+  createdAt: '2026-12-09T00:00:00.000Z',
+  updatedAt: '2026-12-09T00:00:00.000Z',
+};
 
 const UNIFIED_SPACE_TITLES: Record<UnifiedPlanSpace, string> = {
   today: 'Hôm nay',
@@ -182,6 +199,7 @@ function SettingsDialog({
   onSelectCompany,
   onOpenNewCompany,
   onOpenEngine,
+  onSaved,
   onClose,
 }: {
   company: CeoCompany;
@@ -189,6 +207,7 @@ function SettingsDialog({
   onSelectCompany: (companyId: string) => void;
   onOpenNewCompany: () => void;
   onOpenEngine: () => void;
+  onSaved: (updated: CeoCompany) => void;
   onClose: () => void;
 }) {
   const localize = useLocalize();
@@ -271,7 +290,14 @@ function SettingsDialog({
           busy={patch.isLoading}
           error={patch.isError}
           onCancel={close}
-          onSubmit={(input) => patch.mutate(input, { onSuccess: close })}
+          onSubmit={(input) =>
+            patch.mutate(input, {
+              onSuccess: (updated) => {
+                onSaved(updated);
+                close();
+              },
+            })
+          }
         />
         <p className="cos-muted cos-small cos-settings-note">{localize('com_cos_settings_note')}</p>
         <VoiceSetting />
@@ -303,32 +329,6 @@ function SettingsDialog({
         </button>
       </div>
     </dialog>
-  );
-}
-
-function Onboarding() {
-  const localize = useLocalize();
-  const create = useCeoCreateCompanyMutation();
-  useEffect(() => {
-    document.title = CEO_PRODUCT_NAME;
-  }, []);
-  return (
-    <div className="cos">
-      <main className="cos-onboard">
-        <span className="cos-eyebrow">
-          {localize('com_cos_brand', { brand: CEO_PRODUCT_NAME })}
-        </span>
-        <h1 className="cos-onboard-title">{localize('com_cos_onboard_title')}</h1>
-        <OnboardIntro />
-        <p className="cos-muted cos-onboard-sub">{localize('com_cos_onboard_body')}</p>
-        <CompanyForm
-          submitLabel={localize('com_cos_onboard_submit')}
-          busy={create.isLoading}
-          error={create.isError}
-          onSubmit={(input) => create.mutate(input)}
-        />
-      </main>
-    </div>
   );
 }
 
@@ -583,18 +583,24 @@ function Shell({
   company,
   companies,
   onSelectCompany,
+  onCompanyUpserted,
 }: {
   company: CeoCompany;
   companies: CeoCompany[];
   onSelectCompany: (companyId: string) => void;
+  onCompanyUpserted: (company: CeoCompany, select?: boolean) => void;
 }) {
   const localize = useLocalize();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const createCompany = useCeoCreateCompanyMutation();
   const { pathname, search } = useLocation();
   const route = parseRoute(pathname);
+  const isDraftCompany = aop.isZeroCompanyDraftId(company.id);
+  const persistedCompanyId = isDraftCompany ? undefined : company.id;
   const canvasOpen = route.screen === 'chat' && new URLSearchParams(search).has(ARTIFACT_PARAM);
   const status = useCeoStatusQuery();
-  const overview = useCeoOverviewQuery(company.id);
+  const overview = useCeoOverviewQuery(persistedCompanyId);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [settings, setSettings] = useState(false);
   const [newCompanyOpen, setNewCompanyOpen] = useState(false);
@@ -607,12 +613,62 @@ function Shell({
   const demoCompany = companies.find((item) => item.name === DEMO_COMPANY_NAME);
   const ownCompany = companies.find((item) => item.name !== DEMO_COMPANY_NAME);
   const isDemoCompany = company.name === DEMO_COMPANY_NAME;
-  const threadId = route.screen === 'chat' ? route.threadId : undefined;
+  const threadId = !isDraftCompany && route.screen === 'chat' ? route.threadId : undefined;
 
   useEffect(() => rememberThread(threadId), [threadId]);
   useEffect(() => {
-    document.title = `${CEO_PRODUCT_NAME} - ${company.name}`;
-  }, [company.name]);
+    document.title = isDraftCompany ? CEO_PRODUCT_NAME : `${CEO_PRODUCT_NAME} - ${company.name}`;
+  }, [company.name, isDraftCompany]);
+  useEffect(() => {
+    if (isDraftCompany && (route.screen !== 'chat' || Boolean(route.threadId))) {
+      navigate(chatPath(), { replace: true });
+    }
+  }, [isDraftCompany, navigate, route]);
+
+  const ensureHostCompany = useCallback(
+    async (input: CeoCompanyInput): Promise<CeoCompany | null> => {
+      try {
+        const created = await createCompany.mutateAsync(input);
+        queryClient.setQueryData<{ items: CeoCompany[] }>([QueryKeys.ceoCompanies], (prev) => {
+          const cur = prev?.items ?? [];
+          return {
+            items: cur.some((c) => c.id === created.id)
+              ? cur.map((c) => (c.id === created.id ? created : c))
+              : [...cur, created],
+          };
+        });
+        onCompanyUpserted(created, true);
+        return created;
+      } catch {
+        return null;
+      }
+    },
+    [createCompany, onCompanyUpserted, queryClient],
+  );
+
+  const syncHostCompany = useCallback(
+    async (companyId: string, patch: CeoCompanyPatch): Promise<CeoCompany | null> => {
+      try {
+        const updated = await dataService.patchCeoCompany(companyId, patch);
+        queryClient.setQueryData<{ items: CeoCompany[] }>([QueryKeys.ceoCompanies], (prev) => {
+          if (!prev) {
+            return { items: [updated] };
+          }
+          return {
+            items: prev.items.some((c) => c.id === updated.id)
+              ? prev.items.map((c) => (c.id === updated.id ? updated : c))
+              : [...prev.items, updated],
+          };
+        });
+        onCompanyUpserted(updated, false);
+        void queryClient.invalidateQueries([QueryKeys.ceoOverview, companyId]);
+        return updated;
+      } catch {
+        return null;
+      }
+    },
+    [onCompanyUpserted, queryClient],
+  );
 
   const toggleLargeFont = useCallback(() => {
     setLargeFont((prev) => {
@@ -747,8 +803,12 @@ function Shell({
       toggleTheme={toggleTheme}
     >
       <PlanBoundary companyId={company.id} theme={theme}>
-        <AopGraphProvider hostCompany={company}>
-          <PlanCheckpoint companyId={company.id} />
+        <AopGraphProvider
+          hostCompany={company}
+          onEnsureHostCompany={ensureHostCompany}
+          onSyncHostCompany={syncHostCompany}
+        >
+          {!isDraftCompany && <PlanCheckpoint companyId={company.id} />}
           <div
             className="cos"
             data-cos-theme={theme}
@@ -847,7 +907,9 @@ function Shell({
                   </button>
                 </div>
               )}
-              {route.screen === 'chat' ? (
+              {isDraftCompany ? (
+                <CeoChatIntakeStudio />
+              ) : route.screen === 'chat' ? (
                 route.threadId ? (
                   <ChatScreen
                     key={route.threadId}
@@ -874,27 +936,38 @@ function Shell({
                 fallback={phoneNav}
               />
             </nav>
-            {settings && (
-              <SettingsDialog
-                company={company}
-                companies={companies}
-                onSelectCompany={onSelectCompany}
-                onOpenNewCompany={() => setNewCompanyOpen(true)}
-                onOpenEngine={() => setEngineOpen(true)}
-                onClose={() => setSettings(false)}
-              />
-            )}
+            {settings &&
+              (isDraftCompany ? (
+                <NewCompanyDialog
+                  onCreated={(created) => {
+                    setSettings(false);
+                    onCompanyUpserted(created, true);
+                    navigate(chatPath());
+                  }}
+                  onClose={() => setSettings(false)}
+                />
+              ) : (
+                <SettingsDialog
+                  company={company}
+                  companies={companies}
+                  onSelectCompany={onSelectCompany}
+                  onOpenNewCompany={() => setNewCompanyOpen(true)}
+                  onOpenEngine={() => setEngineOpen(true)}
+                  onSaved={(updated) => onCompanyUpserted(updated, false)}
+                  onClose={() => setSettings(false)}
+                />
+              ))}
             {newCompanyOpen && (
               <NewCompanyDialog
                 onCreated={(created) => {
                   setNewCompanyOpen(false);
-                  onSelectCompany(created.id);
+                  onCompanyUpserted(created, true);
                   navigate(chatPath());
                 }}
                 onClose={() => setNewCompanyOpen(false)}
               />
             )}
-            {route.screen === 'chat' && <IntakeModalHost />}
+            {(isDraftCompany || route.screen === 'chat') && <IntakeModalHost />}
             <McpInspectorModal open={engineOpen} onClose={() => setEngineOpen(false)} />
           </div>
         </AopGraphProvider>
@@ -909,6 +982,7 @@ export default function CeoApp() {
   const [selectedId, setSelectedId] = useState<string | null>(() =>
     readStoredString(ACTIVE_COMPANY_KEY),
   );
+  const [localCompanies, setLocalCompanies] = useState<Record<string, CeoCompany>>({});
 
   const selectCompany = useCallback((companyId: string) => {
     setSelectedId(companyId);
@@ -919,6 +993,37 @@ export default function CeoApp() {
       /* ignore */
     }
   }, []);
+
+  const upsertCompany = useCallback(
+    (saved: CeoCompany, select = false) => {
+      setLocalCompanies((prev) => ({ ...prev, [saved.id]: saved }));
+      if (select) {
+        selectCompany(saved.id);
+      }
+    },
+    [selectCompany],
+  );
+
+  const list = useMemo(() => {
+    const remote = companies.data?.items ?? [];
+    const byId = new Map<string, CeoCompany>();
+    for (const item of remote) {
+      const local = localCompanies[item.id];
+      if (!local) {
+        byId.set(item.id, item);
+        continue;
+      }
+      const remoteMs = Date.parse(item.updatedAt) || 0;
+      const localMs = Date.parse(local.updatedAt) || 0;
+      byId.set(item.id, remoteMs >= localMs ? item : local);
+    }
+    for (const item of Object.values(localCompanies)) {
+      if (!byId.has(item.id)) {
+        byId.set(item.id, item);
+      }
+    }
+    return [...byId.values()];
+  }, [companies.data?.items, localCompanies]);
 
   if (companies.isLoading) {
     return (
@@ -943,10 +1048,13 @@ export default function CeoApp() {
       </div>
     );
   }
-  const list = companies.data?.items ?? [];
-  const company = list.find((item) => item.id === selectedId) ?? list[0];
-  if (!company) {
-    return <Onboarding />;
-  }
-  return <Shell company={company} companies={list} onSelectCompany={selectCompany} />;
+  const company = list.find((item) => item.id === selectedId) ?? list[0] ?? ZERO_DRAFT_COMPANY;
+  return (
+    <Shell
+      company={company}
+      companies={list}
+      onSelectCompany={selectCompany}
+      onCompanyUpserted={upsertCompany}
+    />
+  );
 }

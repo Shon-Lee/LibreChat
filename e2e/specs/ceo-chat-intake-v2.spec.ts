@@ -1,10 +1,15 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import * as XLSX from 'xlsx';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { ceoScreenSpan } from './ceo-layout';
 
 const SIDEBAR = 'Danh sách 11 tài liệu, mở tài liệu nào cũng được';
 const ESTIMATE_CHIP = 'Không rõ, ước theo ngành giúp';
-const SHOT_DIR = 'test-results/ceo-intake-v2-shots';
+const SHOT_DIR = path.join(os.tmpdir(), 'ceo-intake-v2-shots');
+fs.mkdirSync(SHOT_DIR, { recursive: true });
 const COMPOSER = 'Dán website, gửi file, hoặc kể về công ty anh/chị';
 const SIDEBAR_DATE = /^chốt \d{2}\/\d{2}\/\d{4}$/;
 const LAPTOPS = [
@@ -84,7 +89,7 @@ const confirmButton = (page: Page) => page.getByRole('button', { name: 'Chốt b
 
 test.describe('CEO OS chat-first intake v2', () => {
   test.beforeEach(async ({ page, request }) => {
-    await request.post('/api/ceo/__reset');
+    await request.post('/api/ceo/__reset', { data: { empty: true } });
     await page.goto('/chat');
     await page.evaluate(() => window.localStorage.clear());
     await page.goto('/chat', { waitUntil: 'networkidle' });
@@ -512,4 +517,191 @@ test.describe('CEO OS chat-first intake v2', () => {
       expect(errors).toEqual([]);
     });
   }
+
+  test('zero-company account opens Start directly, creates CeoCompany on first authenticated Excel/Start submit, syncs CompanyForm fields, and restores confirmation in a fresh browser context', async ({
+    page,
+    browser,
+    request,
+  }) => {
+    const errors = watchErrors(page);
+    const beforeState = await (await request.get('/api/ceo/__state')).json();
+    expect(beforeState.companies).toHaveLength(0);
+
+    // Unauthenticated API requests without Bearer token are rejected with 401
+    const unauth = await request.get('/api/ceo/companies');
+    expect(unauth.status()).toBe(401);
+
+    // Attach a 2-column Excel (.xlsx) workbook on Start while still at 0 companies
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.aoa_to_sheet([
+      ['Chỉ tiêu', 'Giá trị'],
+      ['Tên doanh nghiệp', 'Xưởng In Minh Phát'],
+      ['Doanh thu năm trước (tỷ)', 18],
+      ['Nhân sự', 25],
+    ]);
+    XLSX.utils.book_append_sheet(wb, ws, 'TongHop');
+    const xlsxBuf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
+
+    await page.getByLabel('Đính kèm tệp Excel, CSV, TSV hoặc sổ MISA').setInputFiles({
+      name: 'minh-phat.xlsx',
+      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      buffer: xlsxBuf,
+    });
+    await expect(page.locator('.ci-attached-pill')).toContainText('minh-phat.xlsx');
+
+    // Attaching alone still has not created a company record
+    const preSubmitState = await (await request.get('/api/ceo/__state')).json();
+    expect(preSubmitState.companies).toHaveLength(0);
+
+    // Submit Start -> creates CeoCompany on server and opens Studio on Hôm nay
+    await page.getByRole('button', { name: 'Bắt đầu cùng quân sư' }).click();
+    await expect(sidebarOf(page)).toBeVisible();
+    await expect(companyNameOf(page)).toHaveText('Xưởng In Minh Phát');
+
+    // Answer missing cash & monthly spend in Tiền tháng này, and missing industry & location in Understood
+    const month = monthOf(page);
+    await month.getByLabel(/trong tài khoản và két/).fill('1,4 tỷ');
+    await month.getByRole('button', { name: 'Lưu' }).click();
+    await month.getByLabel(/lương, tiền thuê/).fill('220 triệu');
+    await month.getByRole('button', { name: 'Lưu' }).click();
+    await month.getByRole('button', { name: 'Chưa biết' }).click();
+    await month.getByRole('button', { name: 'Chưa biết' }).click();
+
+    const understood = page.getByRole('region', { name: /^App đang hiểu về / });
+    await understood.getByRole('button', { name: 'Xưởng sản xuất, gia công' }).click();
+    await understood.getByRole('button', { name: 'Bình Dương' }).click();
+
+    await answerWith(page, ESTIMATE_CHIP).click();
+    await confirmButton(page).click();
+    await expect(itemOf(page, 'today')).toHaveAttribute('data-status', 'confirmed');
+
+    // Verify all CompanyForm fields synced onto the persisted CeoCompany on server
+    await expect
+      .poll(async () => {
+        const st = await (await request.get('/api/ceo/__state')).json();
+        return st.companies[0];
+      })
+      .toMatchObject({
+        name: 'Xưởng In Minh Phát',
+        industry: 'manufacturing',
+        customIndustry: 'Xưởng sản xuất, gia công',
+        region: 'Bình Dương',
+        headcount: 25,
+        revenueLastYear: 18_000_000_000,
+        cashOnHand: 1_400_000_000,
+        monthlyFixedCost: 220_000_000,
+      });
+
+    // Open a brand-new browser context (empty localStorage) -> confirmation restores purely from server DB!
+    const freshCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const freshPage = await freshCtx.newPage();
+    const freshErrors = watchErrors(freshPage);
+    await freshPage.goto('/chat', { waitUntil: 'networkidle' });
+    await expect(sidebarOf(freshPage)).toBeVisible();
+    await expect(companyNameOf(freshPage)).toHaveText('Xưởng In Minh Phát');
+    await expect(itemOf(freshPage, 'today')).toHaveAttribute('data-status', 'confirmed');
+    await expect(sidebarOf(freshPage)).toContainText('1 đã chốt');
+    expect(freshErrors).toEqual([]);
+    await freshCtx.close();
+    expect(errors).toEqual([]);
+  });
+
+  test('Decision 1 + Outbound PII + M1/M2: keeps user own record (Phở Nguyễn Văn Bình, chat turns, 84.000.000.000 đ, Bà Rịa - Vũng Tàu) intact across reload while pseudonymizing outbound AI payloads', async ({
+    page,
+    request,
+  }) => {
+    const errors = watchErrors(page);
+
+    await page.getByLabel(COMPOSER).fill('Phở Nguyễn Văn Bình tại Bà Rịa - Vũng Tàu, 18 nhân sự');
+    await page.getByRole('button', { name: 'Bắt đầu cùng quân sư' }).click();
+    await expect(sidebarOf(page)).toBeVisible();
+    await expect(companyNameOf(page)).toHaveText('Phở Nguyễn Văn Bình');
+
+    const ownMessage =
+      'Đổi giả định thu tiền 45 ngày, doanh thu 84.000.000.000 đ tại Bà Rịa - Vũng Tàu, gửi Nguyễn Văn An qua an.nguyen@gmail.com, SĐT 0909123456 kèm avatar-ceo.jpg';
+    await page.getByLabel('Nhắn quân sư chỉnh số liệu hoặc hỏi dò mục tiêu').fill(ownMessage);
+    await page.locator('.ci-studio-chat').getByRole('button', { name: 'Gửi' }).click();
+    await expect(page.locator('.ci-studio-chat')).toContainText('45 ngày');
+
+    await expect
+      .poll(async () => {
+        const s = await (await request.get('/api/ceo/__state')).json();
+        return s.outboundAiLog?.length ?? 0;
+      })
+      .toBeGreaterThan(0);
+
+    // Reload and verify user's own company name, chat history, money and province survive unchanged
+    await page.reload({ waitUntil: 'networkidle' });
+    await expect(companyNameOf(page)).toHaveText('Phở Nguyễn Văn Bình');
+    await expect(page.locator('.ci-studio-chat')).toContainText('Nguyễn Văn An');
+    await expect(page.locator('.ci-studio-chat')).toContainText('84.000.000.000 đ');
+    await expect(page.locator('.ci-studio-chat')).toContainText('Bà Rịa - Vũng Tàu');
+
+    const serverState = await (await request.get('/api/ceo/__state')).json();
+    const outboundDump = JSON.stringify(serverState.outboundAiLog);
+    for (const rawPii of ['Nguyễn Văn An', 'an.nguyen@gmail.com', '0909123456', 'avatar-ceo.jpg']) {
+      expect(outboundDump).not.toContain(rawPii);
+    }
+    expect(outboundDump).toContain('[KH_');
+    expect(outboundDump).toContain('[SDT_');
+    expect(outboundDump).toContain('[EMAIL_');
+    expect(outboundDump).toContain('84.000.000.000 đ');
+    expect(outboundDump).toContain('Bà Rịa - Vũng Tàu');
+    expect(errors).toEqual([]);
+  });
+
+  test('isolates the 11/11 sample preview (including Excel upload via sample-preview ingest) so it creates 0 companies, fires 0 /aop saves, and exits cleanly', async ({
+    page,
+    request,
+  }) => {
+    const errors = watchErrors(page);
+    const saveUrls: string[] = [];
+    page.on('request', (req) => {
+      if (
+        req.method() === 'POST' &&
+        !req.url().endsWith('/api/ceo/companies/sample-preview/aop/ingest')
+      ) {
+        saveUrls.push(req.url());
+      }
+    });
+
+    await page.getByRole('button', { name: /^Xem mẫu đã hoàn tất/ }).click();
+    await expect(page.getByText('Phiên mẫu minh họa')).toBeVisible();
+    await expect(
+      page.getByText(/Thanh bên trái giữ trọn bộ 11\/11 tài liệu đã chốt/),
+    ).toBeVisible();
+
+    // Open Hôm nay inside the sample preview and upload an Excel workbook (m5)
+    await itemOf(page, 'today').click();
+    await expect(sidebarOf(page)).toContainText('Đang xem bộ mẫu minh họa');
+    await sidebarOf(page).getByRole('button', { name: 'Sổ sách' }).click();
+    const dialog = page.getByRole('dialog');
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.aoa_to_sheet([
+      ['Chỉ tiêu', 'Giá trị'],
+      ['Tên doanh nghiệp', 'Bao Bì Phú An'],
+      ['Doanh thu năm trước (tỷ)', 195],
+    ]);
+    XLSX.utils.book_append_sheet(wb, ws, 'Sheet1');
+    const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
+    await dialog.locator('input[type="file"]').setInputFiles({
+      name: 'phu-an-preview.xlsx',
+      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      buffer: buf,
+    });
+    await expect(dialog).toContainText('phu-an-preview.xlsx');
+    await dialog.getByRole('button', { name: 'Đọc sổ và mở tài liệu' }).click();
+    await expect(dialog).toBeHidden();
+
+    expect(saveUrls).toEqual([]);
+    const stateDuringPreview = await (await request.get('/api/ceo/__state')).json();
+    expect(stateDuringPreview.companies).toHaveLength(0);
+    expect(stateDuringPreview.aopBundles).toHaveLength(0);
+
+    // Exit sample preview -> back on Start with 0 companies
+    await sidebarOf(page).getByRole('button', { name: 'Thoát xem mẫu' }).click();
+    await expect(page.getByLabel(COMPOSER)).toBeVisible();
+    expect(saveUrls).toEqual([]);
+    expect(errors).toEqual([]);
+  });
 });
