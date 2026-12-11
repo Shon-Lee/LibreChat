@@ -733,7 +733,7 @@ function groundDirections(result: NormalizedSection, known: ReadonlySet<aop.Elem
 }
 
 /** Nguồn của các dòng đã có mang chính con số này (cùng giá trị ở `figures`, hoặc cùng chữ số trong chữ của dòng). */
-function holdersOf(value: number, items: readonly aop.DossierItem[], basis: readonly aop.ElementId[]): aop.DossierSource[] {
+function holdersOf(value: number, items: readonly aop.DossierItem[], basis: readonly string[]): aop.DossierSource[] {
   const token = numberTokens(String(value))[0];
   const holds = (i: aop.DossierItem): boolean => (i.figures ?? []).some((f) => f.value === value) || (token !== undefined && token.length >= 2 && numberTokens(i.summary).includes(token));
   const live = items.filter((i) => i.status !== 'missing' && i.elementId !== 'G7' && (i.sources?.length ?? 0) > 0);
