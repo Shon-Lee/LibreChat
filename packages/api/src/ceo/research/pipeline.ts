@@ -7,13 +7,14 @@ import type { SelfIdentity } from './compete';
 import type { SectionKey } from './elements';
 import type { PageReader } from './sources';
 import type { UrlProbe } from './verify';
-import { SECTION_LABELS, companyPrompt, digestItems, industryPrompt, kindReviewText, macroPrompt, notesPrompt, regulationPrompt, rejectionNote, synthesisPrompt, ownerDigest } from './prompts';
+import { SECTION_LABELS, companyPrompt, digestItems, industryPrompt, kindReviewText, macroPrompt, notesPrompt, pressPrompt, regulationPrompt, rejectionNote, synthesisPrompt, ownerDigest } from './prompts';
 import { LATEST_NOTE, hasLatest, latestQuarter, mergeNotes, notesTargets, quarterGaps, settleSameDoc, statementUrls } from './notes';
 import { MAX_LIVE_STEPS, PROGRESS_GAP_MS, describeProgress } from './progress';
 import { ObservedUrls, mergeAddendum, normalizeSection } from './normalize';
 import { ceilingItem, groundSynthesis, liquidityItem } from './synth';
 import { ADDENDUM_ELEMENTS, SECTION_SLICES } from './elements';
 import { competitorCount, withoutSelf } from './compete';
+import { foundByPress, pressTargets } from './press';
 import { KIND_RULES, reviewKinds } from './kinds';
 import { buildOpenQuestions } from './questions';
 import { askedItems, askedPages } from './asked';
@@ -97,6 +98,8 @@ const FINANCIALS_FAILED = 'Chưa đọc được báo cáo tài chính lần nà
 const LISTED_LOOKED = 'Đã tìm trong báo cáo thường niên, báo cáo tài chính và trang sở giao dịch chứng khoán nhưng chưa thấy mục này.';
 /** Số người, cơ cấu doanh thu, số liệu tài chính: công ty niêm yết đã công bố nên không hỏi chủ. */
 const PUBLIC_FIGURES: readonly aop.ElementId[] = ['C3', 'C5', 'C6'];
+/** Số tiền chỉ chủ của công ty chưa niêm yết biết: tiền dùng được, nợ vay, cam kết, điều kiện vay. */
+const OWNER_FIGURES: readonly aop.ElementId[] = ['E1', 'D4', 'E6', 'E7'];
 /** Các mục lấy từ báo cáo tài chính: bị hạ vì nguồn không đối chiếu được thì ghi chưa đọc được. */
 const STATEMENT_ELEMENTS: readonly aop.ElementId[] = ['C5', 'C6', 'E1'];
 
@@ -300,6 +303,7 @@ export async function executeJob(given: ResearchDeps, job: ResearchJob, emit: Re
     const rest = (['industry', 'company', 'regulation'] as const).map((key) => runSection(deps, state, key, now(), step, land));
     await Promise.all([macro, ...rest]);
     await readNotes(deps, state, now(), land, step);
+    await pressPass(deps, state, now(), land, step);
     await checkPageFigures(deps, state, land, step);
     const inferred = askedItems(job.items);
     for (const id of inferred.touched) console.error(JSON.stringify({ level: 'warn', msg: 'research item rejected', section: 'company', elementId: id, rule: 'sourced_or_asked', attempt: 1 }));
@@ -503,6 +507,44 @@ async function readNotes(deps: ResearchDeps, state: RunState, at: Date, land: (i
   if (c6 && c6.status !== 'missing' && !hasLatest(c6, quarter) && !c6.summary.includes(LATEST_NOTE(quarter.label))) {
     console.error(JSON.stringify({ level: 'warn', msg: 'research item rejected', section: 'company', elementId: 'C6', rule: 'latest', attempt: 1 }));
     await land([{ ...c6, summary: `${c6.summary} ${LATEST_NOTE(quarter.label)}`.slice(0, 1200) }]);
+  }
+}
+
+/**
+ * Công ty chưa niêm yết mà hơn một phần ba yếu tố còn vắng sau lượt đầu: một lượt tìm thứ hai ở báo chí, hội chợ, hồ sơ xuất khẩu, tin tuyển dụng, đăng ký kinh doanh
+ * và công bố trái phiếu. Chỉ dòng đang vắng được thay; dòng đã có không đổi. Hết thời gian hay lượt lỗi thì hồ sơ giữ nguyên.
+ */
+async function pressPass(deps: ResearchDeps, state: RunState, at: Date, land: (items: readonly aop.DossierItem[]) => Promise<void>, step: StepFn): Promise<void> {
+  const { job } = state;
+  if (!deps.client || isListedCompany(state.company ?? job.companyMeta, job.items) || state.quota.hit) return;
+  if (job.request.retry && !job.request.retry.includes('company') && !job.request.retry.includes('regulation')) return;
+  const ids = pressTargets(job.items);
+  const left = state.deadline - Date.now();
+  if (!ids.length || left <= MIN_RETRY_MS) return;
+  await step({ label: 'Đang tìm lần hai ở báo chí, hội chợ, hồ sơ xuất khẩu và tin tuyển dụng', section: 'company', phase: 'start' });
+  try {
+    const input = pressPrompt(at, job.host, state.seed, job.request.text, ids, deps.tuning?.lean === true);
+    const call = await deps.client.search({ input, timeoutMs: Math.max(5_000, Math.min(deps.callTimeoutMs ?? DEFAULT_CALL_MS, left)), effort: 'low', onProgress: (p) => state.live('company', p) });
+    const observed = new ObservedUrls(call.observedUrls);
+    if (deps.verifyUrl) observed.add((await verifyCited(call.text, observed, job.host, deps.verifyUrl)).opened);
+    const result = normalizeSection(call.text, { allowed: ids, observed, now: at, host: job.host });
+    logRejected('company', result, 1);
+    const found = result.items.flatMap((extra) => {
+      const hit = foundByPress(job.items.find((i) => i.elementId === extra.elementId), extra);
+      return hit ? [hit] : [];
+    });
+    if (found.length) {
+      await land(found);
+      const got = new Set(found.map((i) => i.elementId));
+      job.failures = job.failures.flatMap((f) => {
+        const left = f.elementIds?.filter((id) => !got.has(id));
+        return !f.elementIds || left?.length ? [left ? { ...f, elementIds: left } : f] : [];
+      });
+    }
+    await step({ label: `Xong lượt tìm lần hai: thêm ${found.length} mục`, section: 'company', phase: 'done', count: found.length });
+  } catch (error) {
+    console.error(JSON.stringify({ level: 'warn', msg: 'research press pass failed', name: error instanceof Error ? error.name : 'unknown' }));
+    await step({ label: 'Chưa tìm thêm được ở lượt hai; giữ nguyên kết quả đã có', section: 'company', phase: 'failed' });
   }
 }
 
@@ -954,9 +996,12 @@ export function assemble(job: ResearchJob, state: Pick<RunState, 'seed' | 'compa
     if (unread.has(id)) return [{ elementId: id, status: 'missing', summary: (reasons.get(id) ?? NOTHING_FOUND).slice(0, 1200) }];
     return [{ elementId: id, status: 'missing', summary: publicFigure ? LISTED_LOOKED : NOTHING_FOUND }];
   });
-  const skip = new Set(unread);
-  if (listed || unread.has('C2')) for (const id of PUBLIC_FIGURES) skip.add(id);
   const company = state.company ?? job.companyMeta;
+  // Công ty chưa niêm yết không có báo cáo công khai: số tiền dùng được, nợ vay, cam kết và điều kiện vay chỉ chủ biết, nên câu hỏi
+  // vẫn hỏi dù lượt đọc hỏng, và luôn nằm trong tám câu.
+  const unlisted = !listed && (company?.listed === false || !unread.has('C2'));
+  const skip = new Set([...unread].filter((id) => !(unlisted && OWNER_FIGURES.includes(id))));
+  if (listed || unread.has('C2')) for (const id of PUBLIC_FIGURES) skip.add(id);
   const seed = state.seed ?? job.seed;
   return {
     id: job.id,
@@ -969,7 +1014,7 @@ export function assemble(job: ResearchJob, state: Pick<RunState, 'seed' | 'compa
     },
     createdAt: new Date(job.createdAt || now.getTime()).toISOString(),
     items,
-    openQuestions: buildOpenQuestions(items, skip, listed),
+    openQuestions: buildOpenQuestions(items, skip, listed, unlisted ? OWNER_FIGURES : []),
     failures: job.failures,
     cached: job.cached,
   };

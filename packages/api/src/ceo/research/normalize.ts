@@ -2,6 +2,7 @@ import { aop } from 'librechat-data-provider';
 import { SCOPE_ELEMENTS, unstatedNote, unstatedRevenue } from './scope';
 import { lateNote, lateSeries, pairNote, unpaired } from './cadence';
 import { checkSourcePeriods, expiringUrl } from './sources';
+import { UNDATED_NOTE, datedFigures } from './dated';
 import { UNIT_NOTE, checkUnits } from './units';
 import { parseJsonReply } from '../ai/client';
 import { DEFAULT_AFFECTS } from './elements';
@@ -217,20 +218,38 @@ function endOfPeriod(date: string | undefined): number | null {
 const NO_AGING: readonly ElementId[] = ['B14', 'B15', 'B18', 'C1', 'A16'];
 export const STALE_MONTHS = 24;
 
-/** Nguồn mới nhất (lấy sớm hơn của `asOf` và ngày công bố mới nhất) đã quá hai năm so với hôm nay. */
-function isStale(asOf: string | undefined, sources: readonly aop.DossierSource[], id: ElementId, now: Date): boolean {
+/** Chữ nói về thị phần, xuất khẩu, quy mô hay đại hội: năm trong chữ đó là năm của sự việc. */
+const DATED_TOPIC = /thị phần|xuất khẩu|\bchiếm\b|công suất|nhân viên|nhân sự|lao động|sản lượng|đại hội|cổ tức|doanh thu/i;
+/** Mục nói về danh tính hay lịch sử: một năm cũ ở đó (năm lập) không làm dữ kiện thành cũ. */
+const NO_TEXT_AGING: readonly ElementId[] = ['C1', 'C2', 'C13', 'F2', 'F12'];
+
+/** Năm mới nhất mà chữ tóm tắt và kỳ của các số nhắc tới; không có thì null. */
+function newestYearMentioned(summary: string, figures: readonly aop.DossierFigure[]): number | null {
+  const years = [...summary.matchAll(/(?<![\d./])(19|20)\d{2}(?![\d])/g)].map((m) => Number(m[0]));
+  for (const f of figures) for (const m of f.period.matchAll(/(19|20)\d{2}/g)) years.push(Number(m[0]));
+  return years.length ? Math.max(...years) : null;
+}
+
+/**
+ * Nguồn mới nhất (lấy sớm hơn của `asOf` và ngày công bố mới nhất) đã quá hai năm so với hôm nay. Khi nguồn không ghi ngày nào,
+ * năm mới nhất mà chính chữ tóm tắt và các số nhắc tới thay cho ngày: một thị phần "năm 2003" là dữ kiện của năm 2003.
+ */
+function isStale(asOf: string | undefined, sources: readonly aop.DossierSource[], id: ElementId, now: Date, summary = '', figures: readonly aop.DossierFigure[] = []): boolean {
   if (NO_AGING.includes(id)) return false;
   const published = sources.map((s) => endOfPeriod(s.publishedAt)).filter((t): t is number => t !== null);
   const dates = [endOfPeriod(asOf), published.length ? Math.max(...published) : null].filter((t): t is number => t !== null);
-  if (dates.length === 0) return false;
   const cutoff = new Date(now);
   cutoff.setUTCMonth(cutoff.getUTCMonth() - STALE_MONTHS);
+  if (dates.length === 0) {
+    const year = newestYearMentioned(summary, figures);
+    return year !== null && !NO_TEXT_AGING.includes(id) && DATED_TOPIC.test(summary) && Date.UTC(year, 11, 31) < cutoff.getTime();
+  }
   return Math.min(...dates) < cutoff.getTime();
 }
 
-function agedFields(summary: string, sources: readonly aop.DossierSource[], asOf: string | undefined, now: Date): { status: 'inferred'; summary: string; basis: string[] } {
-  const year = (asOf ?? sources.map((s) => s.publishedAt).find(Boolean) ?? '').slice(0, 4);
-  const note = `Nguồn mới nhất${year ? ` là của năm ${year}` : ''}, đã hơn 2 năm tính đến ${now.toISOString().slice(0, 10)}, nên chỉ để tham khảo, chưa kiểm còn đúng hôm nay.`;
+function agedFields(summary: string, sources: readonly aop.DossierSource[], asOf: string | undefined, now: Date, mentioned: number | null = null): { status: 'inferred'; summary: string; basis: string[] } {
+  const year = (asOf ?? sources.map((s) => s.publishedAt).find(Boolean) ?? (mentioned ? String(mentioned) : '')).slice(0, 4);
+  const note = `Nguồn mới nhất${year ? ` là của năm ${year}` : ''}, đã hơn 2 năm tính đến ${now.toISOString().slice(0, 10)}, nên đây là dữ kiện của năm ${year || 'cũ'}, không phải hiện trạng: cần anh/chị xác nhận còn đúng không.`;
   return { status: 'inferred', summary: `${note} ${summary}`.slice(0, 1200), basis: sources.map((s) => s.url).slice(0, 20) };
 }
 
@@ -284,6 +303,8 @@ export const REJECT_RULES = [
   'sourced_or_asked',
   'same_doc',
   'owner_call',
+  // Số lấy từ trang không ghi ngày (tuyển dụng, liệt kê) mang kỳ "không rõ ngày", không đặt kỳ cho số.
+  'undated',
 ] as const;
 export type RejectRule = (typeof REJECT_RULES)[number];
 
@@ -378,21 +399,23 @@ export function normalizeSection(rawText: string, options: NormalizeOptions): No
       const units = checkUnits(sources.length ? cleanFigures(r.figures) : [], summary ?? '');
       if (units.converted.length || units.dropped.length) rejected.push({ elementId: id, rule: 'unit' });
       const checked = checkSourcePeriods(units.figures, sources, id);
-      const figures = checked.kept;
+      const dated = datedFigures(checked.kept, sources);
+      const figures = dated.figures;
+      if (dated.undated.length || dated.beaten.length) rejected.push({ elementId: id, rule: 'undated' });
       if (checked.dropped.length) rejected.push({ elementId: id, rule: 'source_period' });
       const affects = Array.isArray(r.affects)
         ? [...new Set(r.affects.filter((a): a is aop.AffectsLine => (aop.AFFECTS_LINES as readonly string[]).includes(String(a))))]
         : [];
       const fallbackAffects = DEFAULT_AFFECTS[id];
-      const aged = status === 'sourced' && isStale(asOf, sources, id, now);
+      const aged = status === 'sourced' && isStale(asOf, sources, id, now, summary ?? '', figures);
       if (aged) stats.aged += 1;
-      const aging = aged ? agedFields(summary ?? NO_SOURCE_NOTE, sources, asOf, now) : { status, summary: summary ?? NO_SOURCE_NOTE };
+      const aging = aged ? agedFields(summary ?? NO_SOURCE_NOTE, sources, asOf, now, newestYearMentioned(summary ?? '', figures)) : { status, summary: summary ?? NO_SOURCE_NOTE };
       const late = !aged && figures.length + (asOf ? 1 : 0) > 0 ? lateSeries({ elementId: id, status, summary: '', figures, ...(asOf ? { asOf } : {}) } as aop.DossierItem, now) : undefined;
       const missingPair = status === 'sourced' ? unpaired({ elementId: id, status, summary: '', figures } as aop.DossierItem) : undefined;
       if (late || missingPair) rejected.push({ elementId: id, rule: 'latest' });
       const unstated = SCOPE_ELEMENTS.includes(id) ? unstatedRevenue(figures) : [];
       if (unstated.length) rejected.push({ elementId: id, rule: 'scope' });
-      const notes = [late ? lateNote(late) : '', missingPair ? pairNote(missingPair) : '', checked.dropped.length ? PERIOD_NOTE(checked.dropped) : '', units.dropped.length ? UNIT_NOTE(units.dropped) : '', unstated.length ? unstatedNote(unstated) : ''].filter(Boolean);
+      const notes = [dated.undated.length ? UNDATED_NOTE : '', late ? lateNote(late) : '', missingPair ? pairNote(missingPair) : '', checked.dropped.length ? PERIOD_NOTE(checked.dropped) : '', units.dropped.length ? UNIT_NOTE(units.dropped) : '', unstated.length ? unstatedNote(unstated) : ''].filter(Boolean);
       item = {
         ...base,
         ...aging,

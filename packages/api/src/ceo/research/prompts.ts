@@ -14,7 +14,7 @@ const AFFECTS = aop.AFFECTS_LINES.join(', ');
 function leanRules(now: Date): string {
   return `Today is ${now.toISOString().slice(0, 10)}. Fill a Vietnamese company-strategy framework using web search on real pages. Reply with ONE JSON object only, no markdown, no prose.
 Shape: {"items":[{"elementId":"A1","status":"sourced","summary":"","asOf":"2025-11","figures":[{"label":"","key":"cash","value":1.5,"unit":"%","period":"Q3/2025","consolidated":false}],"sources":[{"title":"","url":"","page":12,"publishedAt":""}],"basis":[],"affects":[],"entries":[]}]}
-Rules: 1. One item per element id asked, no other ids. 2. "sourced" = a fact from a page you opened, its exact URL in "sources" (PDF page as #page=N plus "page"); "inferred" = your reasoning, "basis" lists element ids or URLs, no figures; "missing" = searched, nothing public, say so in "summary", no figures or sources. 3. Never guess or estimate any figure: a number needs a source you opened. 4. "summary": plain Vietnamese for a business owner, 1 to 3 sentences, name the period, no jargon (TOGAF, ADR, ROI, KPI, OKR, SWOT), no emoji. 5. Money in "tỷ đồng" (keep decimals), people "người", ratios "%", rates "VND/USD"; "period" is "2024", "Q3/2025" or "11/2025"; a range is "low" and "high" without "value"; a group uses consolidated figures with "consolidated": true. 6. "asOf" = date of the newest fact (YYYY-MM-DD, YYYY-MM or YYYY). 7. "affects" only from: ${AFFECTS}; omit when none. 8. Source order: the company's own site first (its annual-report and financial-statement PDFs), then the exchange (HOSE, HNX, UPCoM) and official bodies, then mirrors (simplize, fiingroup, fpts, vietstock) only when the official file is not found; if the same PDF is on the company site, cite that one. 9. A source older than 2 years does not show current practice: name its date in "summary" and use "inferred" or "missing". "key" is optional: only "cash" or "term_deposits", only where an element asks for it.`;
+Rules: 1. One item per element id asked, no other ids. 2. "sourced" = a fact from a page you opened, its exact URL in "sources" (PDF page as #page=N plus "page"); "inferred" = your reasoning, "basis" lists element ids or URLs, no figures; "missing" = searched, nothing public, say so in "summary", no figures or sources. 3. Never guess or estimate any figure: a number needs a source you opened. 4. "summary": plain Vietnamese for a business owner, 1 to 3 sentences, name the period, no jargon (TOGAF, ADR, ROI, KPI, OKR, SWOT), no emoji. 5. Money in "tỷ đồng" (keep decimals), people "người", ratios "%", rates "VND/USD"; "period" is "2024", "Q3/2025" or "11/2025"; a range is "low" and "high" without "value"; a group uses consolidated figures with "consolidated": true. 6. "asOf" = date of the newest fact (YYYY-MM-DD, YYYY-MM or YYYY). 7. "affects" only from: ${AFFECTS}; omit when none. 8. Source order: the company's own site first (its annual-report and financial-statement PDFs), then the exchange (HOSE, HNX, UPCoM) and official bodies, then mirrors (simplize, fiingroup, fpts, vietstock) only when the official file is not found; if the same PDF is on the company site, cite that one. 9. A source older than 2 years does not show current practice: name its date in "summary" and use "inferred" or "missing"; an old fact (a share, an export figure, a staff count, an old meeting article) is kept in "summary" with its year as "Năm <year>: ..., cần anh/chị xác nhận còn đúng không", never as the current state. "key" is optional: only "cash" or "term_deposits", only where an element asks for it.`;
 }
 
 /** Luật chung cho mọi lượt tìm: hình dạng JSON, nguồn, số liệu, giọng chữ. */
@@ -33,7 +33,7 @@ Rules:
 6. "asOf" is the date of the newest fact in the item (YYYY-MM-DD, YYYY-MM or YYYY). "publishedAt" is when the source was published.
 7. "affects": which lines of the company's plan the element touches, only from: ${AFFECTS}. Leave it out when the element does not touch the company.
 8. Source order: the company's own site first (its annual-report and financial-statement PDFs); then the stock exchange (HOSE, HNX, UPCoM) and official bodies (statistics office, central bank, ministries, the government gazette); mirrors such as simplize, fiingroup, fpts or vietstock only when the official file cannot be found. If the same PDF is on the company's own site, cite that one, not a copy.
-9. A source older than 2 years cannot show what the company does today. If the newest page you found is older than 2 years, name its date in "summary" and set status "inferred" (basis = that URL) or "missing"; never "sourced".
+9. A source older than 2 years cannot show what the company does today. If the newest page you found is older than 2 years, name its date in "summary" and set status "inferred" (basis = that URL) or "missing"; never "sourced". The old fact is not thrown away: keep it in "summary" with its year, written "Năm <year>: ..., cần anh/chị xác nhận còn đúng không", never as the current state and never as a figure of the current period (a share of 2003 is a fact of 2003).
 10. "key" on a figure is optional: only "cash" or "term_deposits", only where an element below asks for it.`;
 }
 
@@ -106,7 +106,19 @@ function unlistedSources(ids: readonly ElementId[]): string {
     pick(ids, ['C3', 'C7', 'C1'], `- Plants: the environmental impact assessment (ĐTM), the environmental permit (giấy phép môi trường) and the investment-policy decision of a provincial people's committee or an industrial zone give capacity, area, investment capital and sometimes staff of a plant: read them for C7 and C3 (plant staff), cite the decision number and date.`),
     pick(ids, ['C1', 'C3', 'C4', 'C5'], `- The company's own site: about, products, dealer or store network, careers. A staff count is taken from it only when the site states one.`),
     pick(ids, ['C3', 'C6', 'C12', 'F1'], `- Leadership interviews: one press article often gives revenue, staff, targets and markets. Take each such figure with the article as the source, say "theo báo <name>, <date of the article>" in "summary", and never treat it as audited.`),
+    pick(ids, ['C1', 'C2', 'C3', 'C4', 'C5', 'C7', 'E8', 'F2'], `- Same brand, other domains: when the company site links to another domain of the same brand or owner (a parent group, a brand or product site, an online store, a factory or distribution site), open that domain too, read it as part of this company, cite it and say whose site it is.`),
     `- A source for a private company covers only a part. What stays unfound is "missing" and "summary" says which of these sources you searched; never fill a gap by estimating.`,
+  ]
+    .filter(Boolean)
+    .join(String.fromCharCode(10));
+}
+
+/** Việc đọc chính trang của công ty và báo cáo của công ty, cho mọi công ty: trang giới thiệu, hệ thống phân phối, tin mới nhất; quét mọi trang báo cáo; trang không ngày không đặt kỳ cho số. */
+function ownSite(ids: readonly ElementId[]): string {
+  return [
+    pick(ids, ['C1', 'C3', 'C4', 'C5', 'C7', 'C13', 'E2', 'E3', 'E8', 'F2', 'F12'], `- The company's own site, whatever the company is: open (1) the about, vision or company-information page, (2) the page of the store, dealer or distribution system, and (3) the newest news posts, newest first: the posts of at least the last 12 months, up to 10 pages, the ones that carry numbers (factories, investment, capacity, staff, members, brands, stores) first. Cite each page a fact comes from.`),
+    pick(ids, ['C3', 'C4', 'C5', 'C7', 'C9', 'C10', 'E2', 'E3', 'E4', 'E8'], `- When you open a company report (annual report, sustainability report), scan every page of it for numbers on these elements (staff, plants, capacity, stores, members, brands, investment, certificates), not only the pages the search words point to.`),
+    pick(ids, ['C3', 'C4', 'C5', 'C6', 'C7', 'E2', 'E3', 'E8'], `- A page with no date (a job post, a listing, a directory entry) never sets the period of a figure: write the period of such a figure as "không rõ ngày" and say in "summary" that the page carries no date. When a dated page gives the same measure, the dated page wins.`),
   ]
     .filter(Boolean)
     .join(String.fromCharCode(10));
@@ -126,6 +138,7 @@ ${pick(ids, ['C3'], `- A staff count from the company's own site is allowed only
 ${pick(ids, ['C5', 'C6'], `- Take the financial statements from the company's own site (investor or shareholder section) first; use a mirror only when the official file is not there.`)}
 ${pick(ids, ['C6'], `- The cash in the statements (C6): report TWO separate figures each year. "Tiền và tương đương tiền" (key "cash") and "Tiền gửi có kỳ hạn và đầu tư ngắn hạn giữ đến đáo hạn" held as short-term investments (key "term_deposits"; 0 when none). Never fold the second into the first, and say in "summary" the sum of both as the money the company holds. For each of the 3 years and for the newest quarter also give consolidated revenue, gross profit and profit after tax (negative for a loss), each with its own period.`)}
 ${pick(ids, ['C5', 'C6', 'C12'], `- Revenue scope: every revenue figure says in its label "thuần" (doanh thu thuần, net of deductions) or "gộp" (before deductions). A plan in a shareholder-meeting resolution (C12) is often stated on gross revenue: say which, and when the statements give the net revenue of the same year give both, so plan and actual are compared like with like. Never write a plain "Doanh thu" label.`)}
+${ownSite(ids)}
 ${pick(ids, ['C5'], `- C5: when the segment note has one segment only, read the management section of the annual report for the split by channel or product line.`)}
 ${listed === false ? '' : pick(ids, ['C3', 'C5', 'C6', 'C7', 'C9', 'C10', 'C11', 'F2'], `- Annual report: the newest annual report a listed company has published at ${now.toISOString().slice(0, 10)} is the one for ${newestAnnualYear(now)}; open it first and cite it. An older annual report is used only for what the newest one lacks, and then "summary" names that report's year. Never cite an older report for a fact the newest one states.`)}
 ${pick(ids, ['F2'], `- F2: the mission sentence the company itself publishes (annual report page on mission and vision, or the About page of the site); quote it in "summary", cite that page. If the company publishes none, F2 is "missing".`)}
@@ -147,6 +160,7 @@ ${pick(ids, ['A15', 'A16'], `- A15 and A16: only the part that matters to this c
 ${pick(ids, ['G4'], `- G4: at least 5 risks and opportunities, "entries" of kind "risk": {"kind":"risk","title":"","why":"","likelihood":"low|medium|high","impact":"low|medium|high","polarity":"risk|opportunity","mitigation":"one sentence: a way to reduce the risk or capture the opportunity, written as a suggestion","url":"https://..."}. Every one has a URL you opened and a "mitigation". Do not name who holds it: the owner chooses. Include trade defence, input prices, exchange rate, legal cases, supply, demand.`)}
 ${pick(ids, ['D4', 'D5', 'D6', 'D8', 'E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'E7', 'E8'], `- D4, D5, D6, D8, E1, E2, E4, E5, E6, E7, E3, E8: what is public (financial-statement notes, annual report). D4: total and short-term borrowings and equity from the balance sheet and the borrowings note. D5: the largest customers in the receivables note (a share of receivables, not of revenue). E6: operating-lease and capital commitments, guarantees. E7: each lender with rate, due date and security, dividends declared, shareholder-meeting resolutions. D8: every financial statement has a note on financial risk management (exchange rate, interest rate, commodity price); read it and say what exposure the company states and whether it hedges or leaves it floating; a statement that it uses no hedging instrument is a fact, status "sourced". E8: the largest supplier (the related-party note names one), plants and warehouses, the distribution system the company publishes. E3: the staff count is in C3 and the market wage level in A11; add any hiring or cutting plan the company published. End each of D8, E8 and E3 with a sentence starting "Còn lại cho chủ:" naming what is not public (for example "mức đã khóa tỷ giá thực tế", "thời gian giao hàng thật", "kỹ năng đang thiếu"). If nothing at all is public the item is "missing".`)}
 ${listed === true ? '' : pick(ids, ['D4', 'D5', 'D6', 'E1', 'E2', 'E3', 'E4', 'E6', 'E7', 'E8'], `- Company that is not listed (it has no annual report): D4, E1, E6, E7 come from the bond-issue disclosures on HNX (hnx.vn: audited statements attached to the issue, loan terms, security, covenants) when the company or its parent issued bonds; E2 and E4 (capacity, plants, permits, waste limits) from the environmental impact assessment or environmental permit and the investment-policy decision; E3 and E8 from the company's own site (careers, dealer network, plants) and from interviews with its leaders in the press ("theo báo <name>, <date>"). If none exists the element is "missing", "summary" names the sources searched, and the owner is asked: never estimate a debt, a commitment or a capacity.`)}
+${ownSite(ids)}
 ${pick(ids, ['E5'], `- E5: only a source from the last 2 years can show current seasons and deadlines; an older annual report is "inferred" with its year named, or "missing".`)}
 Elements:
 ${briefLines(ids)}`;
@@ -184,6 +198,28 @@ ${gaps.length ? `- C6 of ${latest} still lacks: ${gaps.join('; ')}. Read the sta
 - Money in tỷ đồng (1 tỷ = 1.000.000.000 đồng; 1 triệu đồng = 0,001 tỷ), keep decimals.
 Per element:
 ${asked.map((id) => `- ${id} ${ELEMENT_BRIEFS[id].name}: ${NOTES_ASKS[id]}`).join(String.fromCharCode(10))}`;
+}
+
+/**
+ * Lượt tìm thứ hai cho công ty chưa niêm yết khi hơn một phần ba yếu tố còn vắng sau lượt đầu: các nguồn công khai khác ngoài trang công ty.
+ * Mỗi nguồn chỉ cho một phần; phần vẫn không có thì để vắng, không đoán.
+ */
+export function pressPrompt(now: Date, host: string, seed: SiteSeed | undefined, text: string | undefined, ids: readonly ElementId[], lean = false): string {
+  return `${rules(now, lean)}
+
+SECTION: second search for a private company. The first search left many of the elements below without a public fact; search again in places that are not the company's own pages.
+${seedBlock(seed, host, text)}
+
+Search these, each with the company name, the brand name and the names of its leaders:
+- Press interviews and articles about the company and its leaders (báo chí, phỏng vấn lãnh đạo): staff, revenue, plants, capacity, stores, markets, targets, loans, investment. Take each figure with the article as the source and say "theo báo <name>, <date of the article>" in "summary"; it is not audited.
+- Trade fairs and exhibitions (hội chợ, triển lãm, danh sách doanh nghiệp tham gia): products, markets, certificates, capacity.
+- Export and import records (customs data, export directories, buyer lists, trade promotion agencies): markets, buyers, volumes.
+- Job posts (tin tuyển dụng): the number of staff, the departments, the plants. A job post has no date: its figures get the period "không rõ ngày", never a year.
+- The business registry (dangkykinhdoanh.gov.vn, masothue.com): legal name, capital, legal representative, branches, owners.
+- Bond-issue and loan disclosures (hnx.vn, press on bank loans): debt, loan terms, security, due dates.
+- Do not repeat what the elements below already say about what was searched: look in other places. Never estimate a figure; an element still without a public fact stays "missing" and "summary" lists the places you searched.
+Elements:
+${briefLines(ids)}`;
 }
 
 /** Tóm tắt gọn các dòng đã có để đưa vào lượt tổng hợp. */
@@ -280,6 +316,7 @@ const REJECT_HINTS: Readonly<Record<RejectRule, string>> = {
   sourced_or_asked: 'a number in the summary must be a figure in "figures" with a source, or the owner is asked',
   same_doc: 'a statement already opened for another element holds this element too; read it there',
   owner_call: 'a choice that belongs to the owner must be asked, not decided by the model',
+  undated: 'a figure from a page with no date (a job post, a listing) has the period "không rõ ngày" and never sets a period',
   call_failed: 'the whole call failed or timed out, so no element of this slice was read (logged only; the dossier shows the element as missing with a reason)',
 };
 

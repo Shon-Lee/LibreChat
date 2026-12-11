@@ -51,8 +51,9 @@ export const MAX_OPEN_QUESTIONS = 8;
  * Hỏi những yếu tố nhóm C, D, E còn `missing` (và G7 khi chưa đặt mức lệch) (hoặc vắng), ưu tiên cao trước, tối đa 8 câu.
  * `skip`: yếu tố không được hỏi chủ, vì chưa đọc được (lượt tìm lỗi) hoặc vì đó là số liệu công ty niêm yết đã công bố.
  * `listed`: công ty niêm yết thì bỏ các câu về tiền dùng được, nợ vay, cam kết và điều kiện vay: báo cáo tài chính đã công bố các số đó.
+ * `reserve`: yếu tố mà câu hỏi luôn nằm trong giới hạn tám câu khi yếu tố còn vắng (công ty chưa niêm yết: E1, D4, E6, E7); các câu khác nhường chỗ.
  */
-export function buildOpenQuestions(items: readonly aop.DossierItem[], skip: ReadonlySet<ElementId> = new Set(), listed = false): aop.OpenQuestion[] {
+export function buildOpenQuestions(items: readonly aop.DossierItem[], skip: ReadonlySet<ElementId> = new Set(), listed = false, reserve: readonly ElementId[] = []): aop.OpenQuestion[] {
   const byId = new Map(items.map((i) => [i.elementId, i]));
   const open = TEMPLATES.filter((t) => {
     if (skip.has(t.elementId) || (listed && t.public)) return false;
@@ -63,17 +64,31 @@ export function buildOpenQuestions(items: readonly aop.DossierItem[], skip: Read
     return status === 'missing';
   });
   const waiting = awaitingQuestions(items);
-  return [...waiting, ...open
-    .map((t, order) => ({ t, order }))
-    .sort((a, b) => a.t.priority - b.t.priority || a.order - b.order)
-    .map(({ t }) => ({
-      elementId: t.elementId,
-      question: t.question,
-      acceptsRange: t.acceptsRange,
-      ...(t.unit ? { unit: t.unit } : {}),
-      why: t.why,
-      priority: t.priority,
-    }))].slice(0, MAX_OPEN_QUESTIONS);
+  const all: aop.OpenQuestion[] = [
+    ...waiting,
+    ...open
+      .map((t, order) => ({ t, order }))
+      .sort((a, b) => a.t.priority - b.t.priority || a.order - b.order)
+      .map(({ t }) => ({
+        elementId: t.elementId,
+        question: t.question,
+        acceptsRange: t.acceptsRange,
+        ...(t.unit ? { unit: t.unit } : {}),
+        why: t.why,
+        priority: t.priority,
+      })),
+  ];
+  if (all.length <= MAX_OPEN_QUESTIONS || reserve.length === 0) return all.slice(0, MAX_OPEN_QUESTIONS);
+  // Câu của yếu tố giữ chỗ vào trước; chỗ còn lại theo thứ tự cũ; danh sách giữ nguyên thứ tự ban đầu.
+  const seen = new Set<ElementId>();
+  const held = all.map((q, at) => ({ q, at })).filter(({ q }) => {
+    if (!reserve.includes(q.elementId) || q.directionKind !== undefined || seen.has(q.elementId)) return false;
+    seen.add(q.elementId);
+    return true;
+  });
+  const chosen = new Set(held.slice(0, MAX_OPEN_QUESTIONS).map(({ at }) => at));
+  for (let at = 0; at < all.length && chosen.size < MAX_OPEN_QUESTIONS; at++) chosen.add(at);
+  return all.filter((_, at) => chosen.has(at));
 }
 
 /** Câu hỏi của các loại hướng đi chờ số từ chủ (F4, `kindsConsidered[].awaiting`): mỗi loại một câu, ưu tiên 2. */
