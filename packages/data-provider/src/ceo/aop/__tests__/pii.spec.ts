@@ -5,12 +5,15 @@ import {
   buildPreset,
   createInitialIntakeV2State,
   createPiiMasker,
+  hasPiiPlaceholder,
+  inferIntakeFromWebsiteHtml,
   interpretStudioChatMessage,
   isStatelessPreviewOrDraftId,
   isZeroCompanyDraftId,
   logScrub,
   maskValue,
   pseudonymizeResearchRequest,
+  restoreCleanString,
   restoreValue,
   sanitizeAiAdviseRequest,
   sanitizeCompanyPii,
@@ -279,5 +282,107 @@ describe('CEO OS An Thái 9-class outbound PII pseudonymizer (pii.ts)', () => {
     expect(isStatelessPreviewOrDraftId(ZERO_COMPANY_DRAFT_ID)).toBe(true);
     expect(isStatelessPreviewOrDraftId(SAMPLE_PREVIEW_COMPANY_ID)).toBe(true);
     expect(isStatelessPreviewOrDraftId('65f000000000000000000002')).toBe(false);
+  });
+
+  it('MJ-1, MJ-2, MJ-3 & MN-1: preserves raw website titles locally, separates full brand from bare directory name, catches lowercase/English-honorific names, and keeps dashless province variants', () => {
+    // MJ-1: Offline HTML rules reader keeps all three reviewer website titles whole
+    expect(
+      inferIntakeFromWebsiteHtml(
+        'https://binhshop.vn',
+        '<html><head><title>Nguyễn Văn Bình Shop - Trang chủ</title></head><body></body></html>',
+      ).profile.name,
+    ).toBe('Nguyễn Văn Bình Shop');
+    expect(
+      inferIntakeFromWebsiteHtml(
+        'https://gomsuhoa.vn',
+        '<html><head><title>Gốm sứ Lê Thị Hoa</title></head><body></body></html>',
+      ).profile.name,
+    ).toBe('Gốm sứ Lê Thị Hoa');
+    expect(
+      inferIntakeFromWebsiteHtml(
+        'https://anhtuan.vn',
+        '<html><head><title>Cửa hàng anh Tuấn</title></head><body></body></html>',
+      ).profile.name,
+    ).toBe('Cửa hàng anh Tuấn');
+
+    // MJ-2: Full brand with lead word stays whole, while bare directory name is masked
+    const brandMasker = createPiiMasker({
+      names: ['Nguyễn Văn Bình'],
+      companyNames: ['Phở Nguyễn Văn Bình'],
+    });
+    expect(brandMasker.mask('Phở Nguyễn Văn Bình ký, Nguyễn Văn Bình là chủ')).toBe(
+      'Phở Nguyễn Văn Bình ký, [KH_1] là chủ',
+    );
+    expect(brandMasker.restore('Phở Nguyễn Văn Bình ký, [KH_1] là chủ')).toBe(
+      'Phở Nguyễn Văn Bình ký, Nguyễn Văn Bình là chủ',
+    );
+
+    // MN-1: companyNames keeps "Quán Bà Tư" whole for search while bare "Bà Tư" is masked
+    const shopMasker = createPiiMasker({ companyNames: ['Quán Bà Tư'] });
+    expect(shopMasker.mask('Tìm Quán Bà Tư ở Bà Rịa Vũng Tàu, chủ quán là Bà Tư')).toBe(
+      'Tìm Quán Bà Tư ở Bà Rịa Vũng Tàu, chủ quán là Bà [KH_1]',
+    );
+    expect(createPiiMasker().mask('Chi nhánh ở Bà Rịa Vũng Tàu')).toBe(
+      'Chi nhánh ở Bà Rịa Vũng Tàu',
+    );
+    expect(createPiiMasker().mask('Chi nhánh ở Bà Rịa, Vũng Tàu')).toBe(
+      'Chi nhánh ở Bà Rịa, Vũng Tàu',
+    );
+    expect(createPiiMasker().mask('Cơ sở tại Thừa Thiên, Huế và Phan Rang Tháp Chàm')).toBe(
+      'Cơ sở tại Thừa Thiên, Huế và Phan Rang Tháp Chàm',
+    );
+
+    // MJ-3: Lowercase honorific + name, lowercase no-diacritic 3-word names, and Mr./Ms. honorifics
+    expect(createPiiMasker().mask('anh tuấn bên kế toán gọi cho tôi')).toBe(
+      'anh [KH_1] bên kế toán gọi cho tôi',
+    );
+    expect(createPiiMasker().mask('chị lan phụ trách')).toBe('chị [KH_1] phụ trách');
+    expect(createPiiMasker().mask('gọi cho anh tuan 0912 345 678')).toBe(
+      'gọi cho anh [KH_1] [SDT_1]',
+    );
+    expect(createPiiMasker().mask('nguyen van an')).toBe('[KH_1]');
+    expect(createPiiMasker().mask('hoang van minh')).toBe('[KH_1]');
+    expect(createPiiMasker().mask('Mr. Tuan')).toBe('Mr. [KH_1]');
+    expect(createPiiMasker().mask('Ms Lan')).toBe('Ms [KH_1]');
+
+    // MJ-3 stopwords: common verbs/nouns after honorific syllables stay unchanged
+    for (const phrase of [
+      'anh đi công tác',
+      'anh tính lại doanh thu',
+      'bạn hàng lâu năm',
+      'chú ý dòng tiền',
+      'cô đọng báo cáo',
+      'anh em trong xưởng',
+      'chị em văn phòng',
+      'trung tâm anh ngữ',
+    ]) {
+      expect(createPiiMasker().mask(phrase)).toBe(phrase);
+    }
+
+    // Fail-closed restore helper drops unissued/foreign tokens
+    const m = createPiiMasker();
+    const tok = m.mask('Nguyễn Văn An');
+    expect(restoreCleanString(m, `Chủ là ${tok}`)).toBe('Chủ là Nguyễn Văn An');
+    expect(restoreCleanString(m, 'Chủ là [KH_99]')).toBeNull();
+    expect(hasPiiPlaceholder('Còn sót [SDT_2]')).toBe(true);
+  });
+
+  it('MN-3: masks >= 100k characters of worst-case inputs in under 1 second each', () => {
+    const worstNames = 'Nguyễn Văn An '.repeat(7_600); // > 106k chars
+    const worstZeros = '0'.repeat(105_000);
+    const worstAddresses = 'địa chỉ '.repeat(13_500); // 108k chars
+
+    expect(worstNames.length).toBeGreaterThan(100_000);
+    expect(worstZeros.length).toBeGreaterThan(100_000);
+    expect(worstAddresses.length).toBeGreaterThan(100_000);
+
+    for (const sample of [worstNames, worstZeros, worstAddresses]) {
+      const masker = createPiiMasker();
+      const t0 = Date.now();
+      const out = masker.mask(sample);
+      const elapsedMs = Date.now() - t0;
+      expect(typeof out).toBe('string');
+      expect(elapsedMs).toBeLessThan(1_000);
+    }
   });
 });

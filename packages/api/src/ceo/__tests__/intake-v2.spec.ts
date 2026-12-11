@@ -3,14 +3,22 @@ import type { Request, Response } from 'express';
 import type { CeoAopBundle, CeoMethods } from '@librechat/data-schemas';
 import { aop } from 'librechat-data-provider';
 import { ingestEightNumbers, parseIntakeWorkbookBuffer } from '../aop/ingest';
+import {
+  attachResearch,
+  clearJobMaskersForTest,
+  createJob,
+  startResearch,
+} from '../research/pipeline';
 import { createMemoryResearchStore } from '../research/store';
 import { ceoTestCompany, ceoTestInput } from '../fixtures.helper';
 import { createHybridRetriever } from '../knowledge/retriever';
 import { createLlmAdvisor } from '../advisor/llm';
 import { researchPost } from '../research/http';
+import { chatPost, restoreChatEvent } from '../chat/http';
 import { createCeoAdvisor } from '../advisor';
 import { createCeoHandlers } from '../handlers';
 import { inspectPublicWebsiteForIntake } from '../onboard';
+import type { CeoAiClient } from '../ai/types';
 
 describe('CEO OS Chat-First Intake v2 API layer (0-value preservation, SSRF & PII website reader, Excel intake)', () => {
   it('preserves 0 headcount, 0 cashOnHand, and 0 workingCapitalBalance in ingestEightNumbers without coercing 0 to 1', () => {
@@ -52,13 +60,13 @@ describe('CEO OS Chat-First Intake v2 API layer (0-value preservation, SSRF & PI
       new Response(
         `<html>
           <head>
-            <title>Xưởng Gỗ Minh Long | Nội thất xuất khẩu</title>
-            <meta name="description" content="Sản xuất bàn ghế gỗ xuất khẩu tại Bình Dương. Giám đốc: Lê Minh Long, Hotline: 0912 345 678, email long.le@minhlong.vn" />
+            <title>Gốm sứ Lê Thị Hoa - Trang chủ</title>
+            <meta name="description" content="Sản xuất gốm sứ thủ công tại Bình Dương. Giám đốc: Lê Minh Long, Hotline: 0912 345 678, email long.le@minhlong.vn" />
           </head>
           <body>
-            <h1>Xưởng Gỗ Minh Long</h1>
+            <h1>Gốm sứ Lê Thị Hoa</h1>
             <img src="https://example.com/ceo-portrait.jpg" />
-            <p>Liên hệ anh Lê Minh Long qua SĐT: 0912345678</p>
+            <p>Ảnh hồ sơ ceo-portrait.jpg. Liên hệ anh Lê Minh Long qua SĐT: 0912345678</p>
           </body>
         </html>`,
         {
@@ -67,14 +75,68 @@ describe('CEO OS Chat-First Intake v2 API layer (0-value preservation, SSRF & PI
         },
       )) as unknown as typeof fetch;
 
-    const publicRes = await inspectPublicWebsiteForIntake(
-      'https://xuonggominhlong.example.com',
+    // MJ-1: Offline website rules reader does NOT mask locally and keeps "Gốm sứ Lê Thị Hoa" whole
+    const offlineRes = await inspectPublicWebsiteForIntake(
+      'https://gomsulethihoa.example.com',
       fakeFetch,
     );
-    expect(publicRes.ok).toBe(true);
-    if (publicRes.ok && !publicRes.profile.unreachableUrl) {
-      expect(publicRes.profile.name).toBe('Xưởng Gỗ Minh Long');
-      expect(publicRes.strippedCategories).toEqual(
+    expect(offlineRes.ok).toBe(true);
+    if (offlineRes.ok && !offlineRes.profile.unreachableUrl) {
+      expect(offlineRes.profile.name).toBe('Gốm sứ Lê Thị Hoa');
+      expect(offlineRes.strippedCategories).toEqual([]);
+      expect(offlineRes.facts.revenue.value).toBeNull();
+    }
+
+    // MJ-1: Outbound AI website reader masks page text at ai.json, keeps company brand whole, restores issued tokens, and drops unissued tokens
+    const seenWebsitePrompts: string[] = [];
+    const mockWebsiteAi: CeoAiClient = {
+      json: async (opts) => {
+        seenWebsitePrompts.push(opts.user);
+        const pageText = opts.user.replace(/^PAGE TEXT:\n/, '');
+        const quoteLine =
+          pageText
+            .split('\n')
+            .find((l) => l.includes('Gốm sứ Lê Thị Hoa'))
+            ?.slice(0, 80) ?? 'Gốm sứ Lê Thị Hoa';
+        return {
+          model: 'mock-web-ai',
+          value: {
+            name: 'Gốm sứ Lê Thị Hoa',
+            sectorId: null,
+            archetype: 'manufacturing_b2b',
+            industry: 'sản xuất gốm sứ thủ công',
+            products: ['bình gốm thủ công', 'Bộ ấm [KH_99]'],
+            channels: 'bán sỉ tại xưởng',
+            customers: null,
+            location: 'Bình Dương',
+            scaleHints: [],
+            evidence: [
+              { field: 'name', quote: quoteLine },
+              { field: 'industry', quote: 'Sản xuất gốm sứ thủ công tại Bình Dương' },
+              { field: 'products', quote: 'Gốm sứ Lê Thị Hoa' },
+              { field: 'channels', quote: 'Sản xuất gốm sứ thủ công tại Bình Dương' },
+              { field: 'location', quote: 'tại Bình Dương' },
+            ],
+          },
+        };
+      },
+      text: async () => ({ model: 'mock-web-ai', value: '' }),
+    };
+    const aiRes = await inspectPublicWebsiteForIntake(
+      'https://gomsulethihoa.example.com',
+      fakeFetch,
+      { ai: mockWebsiteAi },
+    );
+    expect(aiRes.ok).toBe(true);
+    expect(seenWebsitePrompts).toHaveLength(1);
+    expect(seenWebsitePrompts[0]).toContain('Gốm sứ Lê Thị Hoa');
+    expect(seenWebsitePrompts[0]).not.toContain('Lê Minh Long');
+    expect(seenWebsitePrompts[0]).not.toContain('0912345678');
+    expect(seenWebsitePrompts[0]).not.toContain('long.le@minhlong.vn');
+    expect(seenWebsitePrompts[0]).not.toContain('ceo-portrait.jpg');
+    if (aiRes.ok) {
+      expect(aiRes.profile.name).toBe('Gốm sứ Lê Thị Hoa');
+      expect(aiRes.strippedCategories).toEqual(
         expect.arrayContaining([
           'hình ảnh cá nhân',
           'email cá nhân',
@@ -82,9 +144,9 @@ describe('CEO OS Chat-First Intake v2 API layer (0-value preservation, SSRF & PI
           'tên cá nhân',
         ]),
       );
-      expect(publicRes.profile.industry).not.toContain('0912');
-      expect(publicRes.profile.industry).not.toContain('long.le@minhlong.vn');
-      expect(publicRes.facts.revenue.value).toBeNull();
+      // Fail-closed: product containing unissued [KH_99] token was dropped
+      expect(aiRes.profile.products).toBe('bình gốm thủ công');
+      expect(JSON.stringify(aiRes)).not.toContain('[KH_');
     }
   });
 
@@ -451,40 +513,87 @@ describe('CEO OS Chat-First Intake v2 API layer (0-value preservation, SSRF & PI
       expect(understandPromptDump).toContain('[SDT_');
     });
 
-    it('B1: researchPost pseudonymizes raw text and ownerAnswers[].answer before creating job or calling client.search', async () => {
+    it('BL-1 + MN-1 + MN-4 + MN-8 + Path 4: stores raw research request & restored dossier text, preserves Quán Bà Tư for search, prevents cross-masker token swaps in chat, and fails closed on mid-job restart', async () => {
       const searchPrompts: string[] = [];
       const store = createMemoryResearchStore();
+      const errSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+      let failOnceWithEcho = true;
       const deps = {
         store,
+        directory: {
+          names: ['Trần Văn Sáu'],
+          companyNames: ['Quán Bà Tư'],
+        },
         client: {
           search: async (callArgs: { input: string }) => {
             searchPrompts.push(callArgs.input);
+            if (failOnceWithEcho && callArgs.input.includes('A1')) {
+              failOnceWithEcho = false;
+              throw new Error('http 400 provider echoed secret prompt anh Hùng 0912345678');
+            }
+            if (callArgs.input.includes('C1')) {
+              const tokMatch = /\[KH_\d+\]/.exec(callArgs.input);
+              const echoedTok = tokMatch ? tokMatch[0] : '[KH_1]';
+              return {
+                text: JSON.stringify({
+                  company: {
+                    name: 'Quán Bà Tư',
+                    industryLabel: 'Quán ăn gia đình',
+                    archetype: 'trade_retail',
+                  },
+                  items: [
+                    {
+                      elementId: 'C1',
+                      status: 'sourced',
+                      asOf: '2026-12',
+                      summary: `Quán Bà Tư do ${echoedTok} điều hành tại Cần Thơ từ năm 2020.`,
+                      sources: [{ url: 'https://quanbatu.example.vn/gioi-thieu', title: `Giới thiệu ${echoedTok}` }],
+                    },
+                    {
+                      elementId: 'C2',
+                      status: 'sourced',
+                      summary: 'Mục chứa mã lạ [KH_99] không có trong bảng ánh xạ.',
+                      sources: [{ url: 'https://quanbatu.example.vn/phap-ly' }],
+                    },
+                  ],
+                }),
+                model: 'test-search',
+                observedUrls: [
+                  'https://quanbatu.example.vn/gioi-thieu',
+                  'https://quanbatu.example.vn/phap-ly',
+                ],
+                usage: { input: 10, output: 10 },
+              };
+            }
             return {
               text: JSON.stringify({ items: [] }),
               model: 'test-search',
-              observed: new Set<string>(),
+              observedUrls: [],
+              usage: { input: 5, output: 5 },
             };
           },
         },
-        readSeed: async () => null,
         verifyUrl: async () => ({ ok: true, status: 200 }),
-        readPage: async () => null,
       };
       const req = {
         body: {
-          text: 'Xưởng cơ khí của Nguyễn Văn Hùng 0909111222 ở Bà Rịa - Vũng Tàu, doanh thu 84.000.000.000 đ',
+          text: 'Quán Bà Tư do anh Hùng điều hành, SĐT 0912345678 ở Bà Rịa Vũng Tàu, doanh thu 84.000.000.000 đ',
           ownerAnswers: [
-            { directionKind: 'region', answer: '20% là của anh Tuấn 0912345678 và tuan@cokhi.vn' },
+            { directionKind: 'region', answer: '20% là của chị Lan 0988777666' },
           ],
         },
         on: () => undefined,
       } as unknown as Request;
+      const sseChunks: string[] = [];
       const res = {
         writableEnded: false,
         status: () => res,
         setHeader: () => undefined,
         flushHeaders: () => undefined,
-        write: () => true,
+        write: (chunk: string) => {
+          sseChunks.push(chunk);
+          return true;
+        },
       } as unknown as Response;
 
       const outcome = await researchPost(deps as never, req, res, {
@@ -493,14 +602,161 @@ describe('CEO OS Chat-First Intake v2 API layer (0-value preservation, SSRF & PI
       });
       expect(outcome).toBe('ok');
       expect(searchPrompts.length).toBeGreaterThan(0);
+
+      // Outbound prompts mask person names & phones while preserving "Quán Bà Tư", "Bà Rịa Vũng Tàu", and money
       const outboundSearchDump = JSON.stringify(searchPrompts);
-      expect(outboundSearchDump).not.toContain('Nguyễn Văn Hùng');
-      expect(outboundSearchDump).not.toContain('0909111222');
-      expect(outboundSearchDump).not.toContain('anh Tuấn');
+      expect(outboundSearchDump).not.toContain('anh Hùng');
       expect(outboundSearchDump).not.toContain('0912345678');
-      expect(outboundSearchDump).not.toContain('tuan@cokhi.vn');
-      expect(outboundSearchDump).toContain('Bà Rịa - Vũng Tàu');
+      expect(outboundSearchDump).not.toContain('chị Lan');
+      expect(outboundSearchDump).not.toContain('0988777666');
+      expect(outboundSearchDump).toContain('Quán Bà Tư');
+      expect(outboundSearchDump).toContain('Bà Rịa Vũng Tàu');
       expect(outboundSearchDump).toContain('84.000.000.000 đ');
+
+      // MN-8: Error logs never include error.message text
+      const errorLogDump = JSON.stringify(errSpy.mock.calls);
+      expect(errorLogDump).not.toContain('provider echoed secret');
+      expect(errorLogDump).not.toContain('anh Hùng');
+      errSpy.mockRestore();
+
+      // BL-1: Stored job request holds RAW typed text (never tokens) and stored dossier holds restored real text!
+      const savedJobs = [...store.jobs.values()];
+      expect(savedJobs).toHaveLength(1);
+      const savedJob = savedJobs[0]!;
+      expect(savedJob.request.text).toBe(
+        'Quán Bà Tư do anh Hùng điều hành, SĐT 0912345678 ở Bà Rịa Vũng Tàu, doanh thu 84.000.000.000 đ',
+      );
+      expect(savedJob.request.ownerAnswers?.[0]?.answer).toBe('20% là của chị Lan 0988777666');
+      expect(JSON.stringify(savedJob)).not.toMatch(/\[(?:KH|SDT|EMAIL|CCCD|MSTCN|STK|DIACHI|BSX|VIN)_\d+\]/);
+      const c1 = savedJob.dossier?.items.find((i) => i.elementId === 'C1');
+      expect(c1?.summary).toContain('Hùng');
+      expect(c1?.sources?.[0]?.title).toContain('Hùng');
+      // Fail-closed: C2 with unissued [KH_99] fell back to missing without storing [KH_99]
+      const c2 = savedJob.dossier?.items.find((i) => i.elementId === 'C2');
+      expect(c2?.status).toBe('missing');
+      expect(c2?.summary).not.toContain('[KH_99]');
+
+      // Path 4 & MN-4: Free chat reads real-text dossier, masks digest + company short name with its OWN masker,
+      // and restores step, computed, citations.title, answer without cross-masker wrong-name swap!
+      const chatPrompts: string[] = [];
+      const chatChunks: string[] = [];
+      const chatReq = {
+        body: {
+          stream: true,
+          jobId: savedJob.id,
+          question: 'chị Hoa hỏi giới thiệu lịch sử hình thành và người điều hành Quán Bà Tư ở Cần Thơ?',
+        },
+      } as unknown as Request;
+      const chatRes = {
+        writableEnded: false,
+        status: () => chatRes,
+        setHeader: () => undefined,
+        flushHeaders: () => undefined,
+        write: (chunk: string) => {
+          chatChunks.push(chunk);
+          return true;
+        },
+        end: () => {
+          (chatRes as { writableEnded: boolean }).writableEnded = true;
+        },
+      } as unknown as Response;
+
+      await chatPost(
+        {
+          research: deps as never,
+          directory: {
+            names: ['Hùng'],
+            companyNames: ['Công ty TNHH Nguyễn Văn Thành', 'Quán Bà Tư'],
+          },
+          ai: {
+            json: async () => ({ model: 'chat-test', value: {} }),
+            text: async (opts) => {
+              chatPrompts.push(opts.user);
+              return {
+                model: 'chat-test',
+                value:
+                  'TRẢ LỜI:\n- Quán Bà Tư hoạt động từ năm 2020 tại Cần Thơ dưới sự điều hành của [KH_2], theo câu hỏi của chị [KH_1] (C1).\nVới Quán Bà Tư, điều này nghĩa là cơ sở đã vận hành từ năm 2020, nên chị [KH_1] có thể đối chiếu mốc 2020.',
+              };
+            },
+          },
+        },
+        chatReq,
+        chatRes,
+        { userId: 'u1', companyId: 'c1' },
+      );
+
+      expect(chatPrompts.length).toBeGreaterThan(0);
+      const chatOutboundDump = JSON.stringify(chatPrompts);
+      expect(chatOutboundDump).not.toContain('Hoa');
+      expect(chatOutboundDump).not.toContain('Hùng');
+      expect(chatOutboundDump).toContain('Quán Bà Tư');
+      const chatSseDump = chatChunks.join('');
+      expect(chatSseDump).toContain('Hùng');
+      expect(chatSseDump).toContain('chị Hoa');
+      expect(chatSseDump).not.toContain('[KH_1]');
+      expect(chatSseDump).not.toContain('[KH_2]');
+
+      // MN-4 unit check on step, computed, citations.title and error events
+      const m4 = aop.createPiiMasker();
+      const t4 = m4.mask('Nguyễn Văn An');
+      const restoredStep = restoreChatEvent(
+        {
+          type: 'step',
+          label: `Đang tìm ${t4}`,
+          query: `công nợ ${t4}`,
+          source: { host: 'phuan.vn', title: `Hồ sơ ${t4}` },
+        },
+        m4,
+      );
+      expect(restoredStep).toMatchObject({
+        type: 'step',
+        label: 'Đang tìm Nguyễn Văn An',
+        query: 'công nợ Nguyễn Văn An',
+        source: { host: 'phuan.vn', title: 'Hồ sơ Nguyễn Văn An' },
+      });
+      const restoredDone = restoreChatEvent(
+        {
+          type: 'done',
+          answer: `Chào ${t4}`,
+          source: 'ai',
+          route: 'dossier',
+          citations: [{ kind: 'dossier', elementId: 'C1', title: `Nguồn ${t4}` }],
+          asks: [{ question: `Hỏi ${t4}?`, unit: 'tỷ' }],
+          computed: [{ label: ` Khoản ${t4}`, text: `10 tỷ của ${t4}` }],
+          ownerFacts: [`Gặp ${t4}`],
+          checks: [],
+        },
+        m4,
+      );
+      expect(JSON.stringify(restoredDone)).not.toContain(t4);
+      expect(JSON.stringify(restoredDone)).toContain('Nguyễn Văn An');
+
+      // BL-1 fail-closed on mid-job process restart when in-memory masker is gone
+      const createdMid = createJob(
+        deps as never,
+        { userId: 'u1', companyId: 'c1' },
+        { text: 'Công ty anh Bình 0909123123' },
+      );
+      expect(createdMid.ok).toBe(true);
+      if (createdMid.ok) {
+        createdMid.job.sectionsDone = ['macro'];
+        createdMid.job.leaseUntil = 1; // expired lease
+        await store.saveJob(createdMid.job);
+        clearJobMaskersForTest();
+        const midEvents: unknown[] = [];
+        await attachResearch(
+          deps as never,
+          { userId: 'u1', companyId: 'c1' },
+          createdMid.job.id,
+          (ev) => midEvents.push(ev),
+          () => false,
+        );
+        const afterRestart = await store.getJob({ userId: 'u1', companyId: 'c1' }, createdMid.job.id);
+        expect(afterRestart?.status).toBe('error');
+        expect(midEvents.some((e) => (e as { type?: string }).type === 'error')).toBe(true);
+        expect(JSON.stringify(afterRestart)).not.toMatch(/\[(?:KH|SDT)_/);
+      }
+      void startResearch;
     });
 
     it('B2: createLlmAdvisor and createHybridRetriever pseudonymize outbound LLM & WeKnora payloads and restore tokens on the returned turn', async () => {
@@ -568,12 +824,36 @@ describe('CEO OS Chat-First Intake v2 API layer (0-value preservation, SSRF & PI
           {
             id: 'f1',
             companyId: baseInput.company.id,
-            name: 'cong-no-anh-hung.xlsx',
-            kind: 'sheet',
-            mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            name: 'CCCD_Nguyen_Van_An.pdf',
+            kind: 'pdf',
+            mime: 'application/pdf',
             size: 1024,
             readStatus: 'read',
             summary: 'Khách hàng Lê Minh Hoàng nợ 500 triệu, SĐT 0988111222',
+            numbers: [],
+            uploadedAt: '2026-12-10T00:00:00.000Z',
+          },
+          {
+            id: 'f2',
+            companyId: baseInput.company.id,
+            name: 'hop-dong-nguyen-van-an.pdf',
+            kind: 'pdf',
+            mime: 'application/pdf',
+            size: 2048,
+            readStatus: 'read',
+            summary: 'Hợp đồng đại lý năm nay',
+            numbers: [],
+            uploadedAt: '2026-12-10T00:00:00.000Z',
+          },
+          {
+            id: 'f3',
+            companyId: baseInput.company.id,
+            name: 'sao ke 0071000123456.pdf',
+            kind: 'pdf',
+            mime: 'application/pdf',
+            size: 4096,
+            readStatus: 'read',
+            summary: 'Sao kê ngân hàng quý 4',
             numbers: [],
             uploadedAt: '2026-12-10T00:00:00.000Z',
           },
@@ -592,9 +872,15 @@ describe('CEO OS Chat-First Intake v2 API layer (0-value preservation, SSRF & PI
         '0988111222',
         'cô Hương',
         '0977666555',
+        'CCCD_Nguyen_Van_An',
+        'hop-dong-nguyen-van-an',
+        '0071000123456',
       ]) {
         expect(outboundLlm).not.toContain(secret);
       }
+      expect(outboundLlm).toContain('Tệp 1 (.pdf)');
+      expect(outboundLlm).toContain('Tệp 2 (.pdf)');
+      expect(outboundLlm).toContain('Tệp 3 (.pdf)');
       expect(outboundLlm).toContain('84.000.000.000 đ');
       expect(outboundLlm).toContain('Bà Rịa - Vũng Tàu');
       expect(turn.text).not.toContain('[KH_1]');

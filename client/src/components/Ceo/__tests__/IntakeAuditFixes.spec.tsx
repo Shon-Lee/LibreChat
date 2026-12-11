@@ -9,10 +9,11 @@ import { AopGraphProvider } from '../aop';
 import { CeoChatIntakeStudio } from '../intake';
 import LiquidSidebar from '../LiquidSidebar';
 import { CeoProvider } from '../context';
+import mockViTranslations from '~/locales/vi/translation.json';
 import CeoApp from '../index';
 
 jest.mock('~/hooks', () => ({
-  useLocalize: () => (key: string) => key,
+  useLocalize: () => (key: string) => (mockViTranslations as Record<string, string>)[key] ?? key,
   useAuthContext: () => ({ logout: jest.fn() }),
 }));
 
@@ -161,7 +162,7 @@ describe('CEO OS intake audit fixes Round 2 (Start entry, Decision 1 own-data pe
 
     const composer = await screen.findByLabelText(COMPOSER);
     expect(composer).toBeInTheDocument();
-    expect(screen.queryByText('com_cos_onboard_title')).not.toBeInTheDocument();
+    expect(screen.queryByText(mockViTranslations.com_cos_onboard_title)).not.toBeInTheDocument();
 
     // Decision 1: Company name "Phở Nguyễn Văn Bình" is stored intact (never stripped)
     fireEvent.change(composer, {
@@ -172,6 +173,8 @@ describe('CEO OS intake audit fixes Round 2 (Start entry, Decision 1 own-data pe
     await screen.findByLabelText(SIDEBAR);
     expect(createdInputs).toHaveLength(1);
     expect(createdInputs[0]?.idempotencyKey).toMatch(/^cos-idem-/);
+    // MN-5: idempotency key is cleared from localStorage after successful zero-company creation
+    expect(window.localStorage.getItem('cos-zero-create-idem')).toBeNull();
     // m6: no archive key is ever written under the zero-company draft ID
     expect(window.localStorage.getItem(`cos-aop-v1:${aop.ZERO_COMPANY_DRAFT_ID}:prev`)).toBeNull();
     expect(serverCompanies[0]).toMatchObject({
@@ -222,9 +225,9 @@ describe('CEO OS intake audit fixes Round 2 (Start entry, Decision 1 own-data pe
     // M4: Rename in Settings -> header & Studio sidebar show new name immediately; second save keeps new values
     fireEvent.click(screen.getByRole('button', { name: 'Cài đặt doanh nghiệp' }));
     const dialog = await screen.findByRole('dialog');
-    const nameField = within(dialog).getByLabelText(/com_cos_co_name/);
+    const nameField = within(dialog).getByLabelText(mockViTranslations.com_cos_co_name);
     fireEvent.change(nameField, { target: { value: 'Phở Nguyễn Văn Bình Mới' } });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'com_cos_save' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: mockViTranslations.com_cos_save }));
 
     await waitFor(() => {
       expect(serverCompanies[0]?.name).toBe('Phở Nguyễn Văn Bình Mới');
@@ -238,10 +241,11 @@ describe('CEO OS intake audit fixes Round 2 (Start entry, Decision 1 own-data pe
     const patchesBeforeSecondSave = patches.length;
     fireEvent.click(screen.getByRole('button', { name: 'Cài đặt doanh nghiệp' }));
     const dialog2 = await screen.findByRole('dialog');
-    expect((within(dialog2).getByLabelText(/com_cos_co_name/) as HTMLInputElement).value).toBe(
-      'Phở Nguyễn Văn Bình Mới',
-    );
-    fireEvent.click(within(dialog2).getByRole('button', { name: 'com_cos_save' }));
+    expect(
+      (within(dialog2).getByLabelText(mockViTranslations.com_cos_co_name) as HTMLInputElement)
+        .value,
+    ).toBe('Phở Nguyễn Văn Bình Mới');
+    fireEvent.click(within(dialog2).getByRole('button', { name: mockViTranslations.com_cos_save }));
     await waitFor(() => {
       expect(patches.length).toBeGreaterThan(patchesBeforeSecondSave);
     });
@@ -410,6 +414,9 @@ describe('CEO OS intake audit fixes Round 2 (Start entry, Decision 1 own-data pe
 
     const errAlert = await within(dialog).findByRole('alert');
     expect(errAlert).toHaveTextContent('Chưa tạo được hồ sơ doanh nghiệp trên máy chủ');
+    // MN-5: While create failed, idempotency key stays stored for safe retry
+    const pendingIdemKey = window.localStorage.getItem('cos-zero-create-idem');
+    expect(pendingIdemKey).toMatch(/^cos-idem-/);
     expect((within(dialog).getAllByRole('textbox')[0] as HTMLInputElement).value).toBe(
       'Xưởng Gốm Bát Tràng',
     );
