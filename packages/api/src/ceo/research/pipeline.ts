@@ -15,6 +15,7 @@ import { ceilingItem, groundSynthesis, liquidityItem } from './synth';
 import { ADDENDUM_ELEMENTS, SECTION_SLICES } from './elements';
 import { competitorCount, withoutSelf } from './compete';
 import { foundByPress, pressTargets } from './press';
+import { SEASON_MARK, seasonItem } from './season';
 import { KIND_RULES, reviewKinds } from './kinds';
 import { buildOpenQuestions } from './questions';
 import { askedItems, askedPages } from './asked';
@@ -24,6 +25,7 @@ import { CeoAiError } from '../ai/types';
 import { scopeMismatch } from './scope';
 import { listingHint } from './listing';
 import { verifyCited } from './verify';
+import { applyAssets } from './scale';
 import { isQuota } from '../ai/quota';
 import { slicesFor } from './tuning';
 import { daysItems } from './days';
@@ -318,6 +320,10 @@ export async function executeJob(given: ResearchDeps, job: ResearchJob, emit: Re
     // Ngày tồn kho, ngày thu tiền của công ty và của đối thủ: code tính bằng một công thức; đối thủ xếp theo doanh thu, cùng dữ liệu cùng thứ tự.
     const timed = daysItems(job.items);
     if (timed.length) await land(timed);
+    // Mùa vụ của chính công ty (B4): bốn quý liền nhau có doanh thu thuần riêng lẻ ở C6, code tính tỷ trọng từng quý.
+    const season = seasonItem(job.items);
+    const b4 = job.items.find((i) => i.elementId === 'B4');
+    if (season && !b4?.summary.includes(SEASON_MARK)) await land([b4 ? mergeAddendum(b4, season) : season]);
 
     // Phần riêng của công ty trong A15, A16 nhập vào dòng chung sau khi cả hai lượt đã xong.
     const merged: aop.DossierItem[] = [];
@@ -988,7 +994,7 @@ export function assemble(job: ResearchJob, state: Pick<RunState, 'seed' | 'compa
   const unread = unreadIds(job.failures);
   const reasons = unreadReasons(job.failures);
   const listed = isListedCompany(state.company ?? job.companyMeta, job.items);
-  const items = aop.ELEMENT_IDS.flatMap((id): aop.DossierItem[] => {
+  const filled = aop.ELEMENT_IDS.flatMap((id): aop.DossierItem[] => {
     const hit = have.get(id);
     const publicFigure = listed && PUBLIC_FIGURES.includes(id);
     if (hit) {
@@ -998,6 +1004,8 @@ export function assemble(job: ResearchJob, state: Pick<RunState, 'seed' | 'compa
     if (unread.has(id)) return [{ elementId: id, status: 'missing', summary: (reasons.get(id) ?? NOTHING_FOUND).slice(0, 1200) }];
     return [{ elementId: id, status: 'missing', summary: publicFigure ? LISTED_LOOKED : NOTHING_FOUND }];
   });
+  // Số tiền ở G4, C7, E2 lớn hơn ba lần tổng tài sản ở C6 không phải quy mô của công ty.
+  const items = applyAssets(filled);
   const company = state.company ?? job.companyMeta;
   // Công ty chưa niêm yết không có báo cáo công khai: số tiền dùng được, nợ vay, cam kết và điều kiện vay chỉ chủ biết, nên câu hỏi
   // vẫn hỏi dù lượt đọc hỏng, và luôn nằm trong tám câu.

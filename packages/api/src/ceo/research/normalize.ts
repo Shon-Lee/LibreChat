@@ -1,7 +1,9 @@
 import { aop } from 'librechat-data-provider';
+import { OWNER_NOTE, OWNER_ONLY, THRESHOLD_NOTE, ownerFigures } from './owner';
 import { SCOPE_ELEMENTS, unstatedNote, unstatedRevenue } from './scope';
 import { lateNote, lateSeries, pairNote, unpaired } from './cadence';
 import { checkSourcePeriods, expiringUrl } from './sources';
+import { OUTSIDE_NOTE, ownScaleFigures } from './scale';
 import { UNDATED_NOTE, datedFigures } from './dated';
 import { UNIT_NOTE, checkUnits } from './units';
 import { parseJsonReply } from '../ai/client';
@@ -364,6 +366,14 @@ export function normalizeSection(rawText: string, options: NormalizeOptions): No
     const summary = asString(r.summary, 1200);
     let status = (aop.DOSSIER_STATUSES as readonly string[]).includes(String(r.status)) ? (r.status as aop.DossierStatus) : 'missing';
     if (status === 'owner' || !summary) status = 'missing';
+    // Lựa chọn của chủ không bao giờ là dữ kiện có nguồn: có căn cứ thì chỉ là gợi ý (`suggested`), không thì chưa ghi gì.
+    const ownerCall = OWNER_ONLY.includes(id);
+    let ownerNote = '';
+    if (ownerCall && status === 'sourced') {
+      rejected.push({ elementId: id, rule: 'owner_call' });
+      status = Array.isArray(r.basis) && r.basis.length > 0 ? 'inferred' : 'missing';
+      if (status === 'missing') ownerNote = OWNER_NOTE;
+    }
     let entries = cleanEntries(id, r.entries, options.observed);
     const reviews = id === 'F4' ? cleanReviews(r.kindsConsidered) : [];
     if (id === 'G4') {
@@ -396,12 +406,16 @@ export function normalizeSection(rawText: string, options: NormalizeOptions): No
       rejected.push({ elementId: id, rule: 'no_basis' });
       item = { ...base, status: 'missing', summary: NO_SOURCE_NOTE };
     } else if (status === 'missing') {
-      item = { ...base, status: 'missing' };
+      item = { ...base, ...(ownerNote ? { summary: ownerNote } : {}), status: 'missing' };
     } else {
       const units = checkUnits(sources.length ? cleanFigures(r.figures) : [], summary ?? '');
       if (units.converted.length || units.dropped.length) rejected.push({ elementId: id, rule: 'unit' });
       const checked = checkSourcePeriods(units.figures, sources, id);
-      const dated = datedFigures(checked.kept, sources);
+      const owned = ownerFigures(id, checked.kept);
+      if (owned.dropped.length) rejected.push({ elementId: id, rule: 'owner_call' });
+      const scaled = ownScaleFigures(id, owned.figures);
+      if (scaled.dropped.length) rejected.push({ elementId: id, rule: 'own_scale' });
+      const dated = datedFigures(scaled.figures, sources);
       const figures = dated.figures;
       if (dated.undated.length || dated.beaten.length) rejected.push({ elementId: id, rule: 'undated' });
       if (checked.dropped.length) rejected.push({ elementId: id, rule: 'source_period' });
@@ -417,7 +431,7 @@ export function normalizeSection(rawText: string, options: NormalizeOptions): No
       if (late || missingPair) rejected.push({ elementId: id, rule: 'latest' });
       const unstated = SCOPE_ELEMENTS.includes(id) ? unstatedRevenue(figures) : [];
       if (unstated.length) rejected.push({ elementId: id, rule: 'scope' });
-      const notes = [dated.undated.length ? UNDATED_NOTE : '', late ? lateNote(late) : '', missingPair ? pairNote(missingPair) : '', checked.dropped.length ? PERIOD_NOTE(checked.dropped) : '', units.dropped.length ? UNIT_NOTE(units.dropped) : '', unstated.length ? unstatedNote(unstated) : ''].filter(Boolean);
+      const notes = [owned.dropped.length ? THRESHOLD_NOTE(owned.dropped) : '', scaled.dropped.length ? OUTSIDE_NOTE(scaled.dropped) : '', dated.undated.length ? UNDATED_NOTE : '', late ? lateNote(late) : '', missingPair ? pairNote(missingPair) : '', checked.dropped.length ? PERIOD_NOTE(checked.dropped) : '', units.dropped.length ? UNIT_NOTE(units.dropped) : '', unstated.length ? unstatedNote(unstated) : ''].filter(Boolean);
       item = {
         ...base,
         ...aging,
@@ -429,7 +443,7 @@ export function normalizeSection(rawText: string, options: NormalizeOptions): No
         ...(entries.length ? { entries } : {}),
         ...(id === 'F4' && reviews.length ? { kindsConsidered: reviews } : {}),
         ...(asOf && DATE.test(asOf) ? { asOf } : {}),
-        ...(options.suggestOnly?.includes(id) ? { suggested: true } : {}),
+        ...(options.suggestOnly?.includes(id) || (ownerCall && status === 'inferred') ? { suggested: true } : {}),
       };
     }
     if (!aop.DossierItemSchema.safeParse(item).success) {
