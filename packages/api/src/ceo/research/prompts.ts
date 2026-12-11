@@ -319,7 +319,7 @@ const REJECT_HINTS: Readonly<Record<RejectRule, string>> = {
   sourced_or_asked: 'a number in the summary must be a figure in "figures" with a source, or the owner is asked',
   same_doc: 'a statement already opened for another element holds this element too; read it there',
   owner_call: 'a choice that belongs to the owner (a limit, a ceiling, an appetite, who decides) is never "sourced": give it as "inferred" with a basis and "suggested", or "missing"; a threshold figure belongs to the owner',
-  rate_span: 'a growth or change rate must say what it is measured against: "span" "yoy" (against the same period last year), "ytd" (from the start of the year to a date, put the date in the label), "year" (a full year) or "point" (at one date); a rate for one span is never given for another',
+  rate_span: 'a growth or change rate must say what it is measured against: "span" "yoy" (against the same period last year), "ytd" (from the start of the year to a date, put the date in the label), "year" (a full year) or "point" (at one date); a rate for one span is never given for another; look the source over once more for the period, and if it really does not say, return the figure unchanged without a span rather than guess one',
   share_base: 'a percentage that is a share (a region, a channel, a product line) must say what it is a share of in "of" (for example "doanh thu thuần năm 2025") and carry its own period; "Miền Bắc 38%" alone is not enough',
   undated: 'a figure from a page with no date (a job post, a listing) has the period "không rõ ngày" and never sets a period',
   call_failed: 'the whole call failed or timed out, so no element of this slice was read (logged only; the dossier shows the element as missing with a reason)',

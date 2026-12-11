@@ -36,31 +36,62 @@ export interface Checked {
   dropped: Fig[];
 }
 
+export interface RateChecked extends Checked {
+  /** Tỷ lệ trần là số duy nhất của thước đo: được giữ, nhãn ghi "không rõ kỳ", và đã nằm trong `figures`. */
+  bare: Fig[];
+}
+
+/** Dấu ở nhãn của tỷ lệ chưa nói kỳ; các nơi dùng số so với mục tiêu bỏ qua số mang dấu này. */
+export const UNKNOWN_SPAN = 'không rõ kỳ';
+const MARK = new RegExp(String.raw`\(\s*khong ro ky\s*\)`, 'g');
+export const unknownSpan = (f: Fig): boolean => fold(f.label).includes('khong ro ky');
+
+/** Thước đo của một tỷ lệ: nhãn bỏ cách tính, ngày, năm, số tháng và dấu "không rõ kỳ", cộng đơn vị. */
+function measureOf(f: Fig): string {
+  let text = fold(f.label).replace(MARK, ' ');
+  for (const [, test] of SPANS) text = text.replace(new RegExp(test.source, 'g'), ' ');
+  text = text
+    .replace(/\d{1,2}\/\d{1,2}\/\d{4}|\b(?:20[0-4]\d|199\d)\b|\b\d+ thang\b/g, ' ')
+    .replace(/[()\-:,;]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return `${text}|${f.unit.trim()}`;
+}
+
 /**
- * Tỷ lệ giữ cách tính và kỳ. Mức tăng hay giảm mà không nói so với gì (so cùng kỳ, từ đầu năm, cả năm, tại một ngày) thì bỏ,
- * vì một con số của cách tính này không dùng được cho cách tính khác. Nhãn có ngày cụ thể thì kỳ giữ đến ngày đó ("20/11/2026"), không thu về tháng.
+ * Tỷ lệ giữ cách tính và kỳ. Mức tăng hay giảm mà không nói so với gì (so cùng kỳ, từ đầu năm, cả năm, tại một ngày) không dùng được
+ * cho cách tính khác. Cùng thước đo đã có số nói kỳ thì số trần thua và bị bỏ (`dropped`); là số duy nhất của thước đo thì được giữ
+ * (`bare`), nhãn ghi "không rõ kỳ". Nhãn có ngày cụ thể thì kỳ giữ đến ngày đó ("20/11/2026"), không thu về tháng.
  */
-export function checkRates(figures: readonly Fig[]): Checked {
+export function checkRates(figures: readonly Fig[]): RateChecked {
+  const isBare = (f: Fig): boolean => f.unit.trim() === '%' && GROWTH.test(fold(f.label)) && !(f.span ?? spanOf(f.label));
+  const dated = new Set(figures.filter((f) => f.unit.trim() === '%' && !isBare(f)).map(measureOf));
   const kept: Fig[] = [];
   const dropped: Fig[] = [];
+  const bare: Fig[] = [];
   for (const f of figures) {
     if (f.unit.trim() !== '%') {
       kept.push(f);
       continue;
     }
-    const label = fold(f.label);
-    const span = f.span ?? spanOf(f.label);
-    if (GROWTH.test(label) && !span) {
-      dropped.push(f);
+    if (isBare(f)) {
+      if (dated.has(measureOf(f))) {
+        dropped.push(f);
+        continue;
+      }
+      const marked = unknownSpan(f) ? f : { ...f, label: `${f.label.trim()} (${UNKNOWN_SPAN})` };
+      kept.push(marked);
+      bare.push(marked);
       continue;
     }
+    const span = f.span ?? spanOf(f.label);
     const day = DAY.exec(f.label);
-    const dated = day ? `${pad(day[1])}/${pad(day[2])}/${day[3]}` : undefined;
+    const when = day ? `${pad(day[1])}/${pad(day[2])}/${day[3]}` : undefined;
     // Ngày trong nhãn mới hơn hay cùng tháng với kỳ model ghi thì kỳ giữ đến ngày: "11/2026" và "đến 20/11/2026" không phải một số đo.
-    const period = dated && periodRank(dated) >= periodRank(f.period) ? dated : f.period;
+    const period = when && periodRank(when) >= periodRank(f.period) ? when : f.period;
     kept.push({ ...f, ...(span ? { span } : {}), ...(period !== f.period ? { period } : {}) });
   }
-  return { figures: kept, dropped };
+  return { figures: kept, dropped, bare };
 }
 
 /** Nhãn nói về một phần: tỷ trọng, cơ cấu, chiếm, thị phần. */
@@ -131,7 +162,9 @@ export function keepPrecision(figures: readonly Fig[]): Fig[] {
 
 const labels = (dropped: readonly Fig[]): string => dropped.map((f) => f.label).slice(0, 3).join('; ');
 export const RATE_NOTE = (dropped: readonly Fig[]): string =>
-  `Đã bỏ tỷ lệ chưa nói so với gì hay tính từ lúc nào (${labels(dropped)}): một tỷ lệ phải ghi rõ so với cùng kỳ, từ đầu năm đến ngày nào, cả năm hay tại một ngày.`;
+  `Đã bỏ tỷ lệ chưa nói kỳ (${labels(dropped)}) vì cùng thước đo đã có tỷ lệ nói rõ so với cùng kỳ, từ đầu năm đến ngày nào, cả năm hay tại một ngày.`;
+export const RATE_UNKNOWN_NOTE = (bare: readonly Fig[]): string =>
+  `Tỷ lệ chưa nói so với gì hay tính từ lúc nào (${labels(bare)}) được giữ làm số tham khảo, ghi "${UNKNOWN_SPAN}", vì chưa có tỷ lệ nào có kỳ cho cùng thước đo; không dùng để so với mục tiêu hay thị trường.`;
 export const SHARE_NOTE = (dropped: readonly Fig[]): string =>
   `Đã bỏ số phần trăm chưa nói là phần của cái gì (${labels(dropped)}): một tỷ trọng phải ghi là phần của doanh thu, số cửa hàng hay tổng nào, và của kỳ nào.`;
 

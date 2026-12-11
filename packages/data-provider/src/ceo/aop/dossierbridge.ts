@@ -679,6 +679,10 @@ function findDriver(dossier: Dossier, rule: DriverRule): DriverHit | null {
       if (!rule.label.test(l) || rule.deny.test(l) || /ty trong|thang \d|quy \d/.test(l)) {
         continue;
       }
+      // Tỷ lệ chưa nói kỳ ("không rõ kỳ") không đủ để so với mục tiêu: không biết so với gì nên không dùng làm số thị trường.
+      if (l.includes('khong ro ky')) {
+        continue;
+      }
       if (rule.industryOnlyFromA && id.startsWith('A') && !/nganh/.test(l)) {
         continue;
       }

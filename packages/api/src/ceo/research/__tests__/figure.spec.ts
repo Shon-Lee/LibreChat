@@ -17,7 +17,7 @@ describe('a rate keeps its measure and its period', () => {
     expect(spanOf('Lợi nhuận tăng')).toBeUndefined();
   });
 
-  it('a growth rate that does not say compared with what is dropped; one that does is kept with its span', () => {
+  it('a growth rate that does not say compared with what loses to one that does, which is kept with its span', () => {
     const out = checkRates([
       fig('Tăng trưởng doanh thu', 14.4, '%', '2026'),
       fig('Tăng trưởng doanh thu lũy kế so với cùng kỳ', 13.63, '%', '2026'),
@@ -35,11 +35,18 @@ describe('a rate keeps its measure and its period', () => {
     expect(late.span).toBe('ytd');
   });
 
-  it('in a section, a bare growth rate is rejected with rate_span and a note', () => {
+  it('in a section, a bare growth rate that is the only one of its measure is kept as "không rõ kỳ", logged rate_span, with a note', () => {
     const out = read([row('A3', 'Tăng trưởng.', [fig('Tăng trưởng doanh thu', 14.4, '%', '2026'), fig('Lãi suất tiền gửi hiện hành', 4.5, '%', '2026')])], ['A3']);
     expect(out.rejected).toEqual(expect.arrayContaining([{ elementId: 'A3', rule: 'rate_span' }]));
-    expect(out.items[0].figures?.map((f) => f.value)).toEqual([4.5]);
-    expect(out.items[0].figures?.[0].span).toBe('point');
+    expect(out.items[0].figures?.map((f) => [f.value, f.label])).toEqual([[14.4, 'Tăng trưởng doanh thu (không rõ kỳ)'], [4.5, 'Lãi suất tiền gửi hiện hành']]);
+    expect(out.items[0].figures?.[1].span).toBe('point');
+    expect(out.items[0].summary).toContain('không rõ kỳ');
+  });
+
+  it('in a section, a bare growth rate beside one with a period for the same measure is dropped and only logged', () => {
+    const out = read([row('A3', 'Tăng trưởng.', [fig('Tăng trưởng doanh thu', 14.4, '%', '2026'), fig('Tăng trưởng doanh thu so với cùng kỳ', 13.6, '%', '2026')])], ['A3']);
+    expect(out.rejected).toEqual(expect.arrayContaining([{ elementId: 'A3', rule: 'rate_span' }]));
+    expect(out.items[0].figures?.map((f) => f.value)).toEqual([13.6]);
   });
 });
 

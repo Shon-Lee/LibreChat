@@ -1,5 +1,5 @@
 import { aop } from 'librechat-data-provider';
-import { RATE_NOTE, SHARE_NOTE, checkRates, checkShares, completeShares, keepPrecision } from './figure';
+import { RATE_NOTE, RATE_UNKNOWN_NOTE, SHARE_NOTE, checkRates, checkShares, completeShares, keepPrecision } from './figure';
 import { OWNER_NOTE, OWNER_ONLY, THRESHOLD_NOTE, ownerFigures } from './owner';
 import { SCOPE_ELEMENTS, unstatedNote, unstatedRevenue } from './scope';
 import { lateNote, lateSeries, pairNote, unpaired } from './cadence';
@@ -421,7 +421,7 @@ export function normalizeSection(rawText: string, options: NormalizeOptions): No
       const rated = checkRates(units.figures);
       const shared = checkShares(rated.figures);
       const checked = checkSourcePeriods(keepPrecision(shared.figures), sources, id);
-      if (rated.dropped.length) rejected.push({ elementId: id, rule: 'rate_span' });
+      if (rated.dropped.length || rated.bare.length) rejected.push({ elementId: id, rule: 'rate_span' });
       if (shared.dropped.length) rejected.push({ elementId: id, rule: 'share_base' });
       const owned = ownerFigures(id, checked.kept);
       if (owned.dropped.length) rejected.push({ elementId: id, rule: 'owner_call' });
@@ -444,7 +444,7 @@ export function normalizeSection(rawText: string, options: NormalizeOptions): No
       if (late || missingPair) rejected.push({ elementId: id, rule: 'latest' });
       const unstated = SCOPE_ELEMENTS.includes(id) ? unstatedRevenue(figures) : [];
       if (unstated.length) rejected.push({ elementId: id, rule: 'scope' });
-      const notes = [owned.dropped.length ? THRESHOLD_NOTE(owned.dropped) : '', scaled.dropped.length ? OUTSIDE_NOTE(scaled.dropped) : '', dated.undated.length ? UNDATED_NOTE : '', late ? lateNote(late) : '', missingPair ? pairNote(missingPair) : '', checked.dropped.length ? PERIOD_NOTE(checked.dropped) : '', units.dropped.length ? UNIT_NOTE(units.dropped) : '', rated.dropped.length ? RATE_NOTE(rated.dropped) : '', shared.dropped.length ? SHARE_NOTE(shared.dropped) : '', unstated.length ? unstatedNote(unstated) : ''].filter(Boolean);
+      const notes = [owned.dropped.length ? THRESHOLD_NOTE(owned.dropped) : '', scaled.dropped.length ? OUTSIDE_NOTE(scaled.dropped) : '', dated.undated.length ? UNDATED_NOTE : '', late ? lateNote(late) : '', missingPair ? pairNote(missingPair) : '', checked.dropped.length ? PERIOD_NOTE(checked.dropped) : '', units.dropped.length ? UNIT_NOTE(units.dropped) : '', rated.dropped.length ? RATE_NOTE(rated.dropped) : '', rated.bare.length ? RATE_UNKNOWN_NOTE(rated.bare) : '', shared.dropped.length ? SHARE_NOTE(shared.dropped) : '', unstated.length ? unstatedNote(unstated) : ''].filter(Boolean);
       item = {
         ...base,
         ...aging,

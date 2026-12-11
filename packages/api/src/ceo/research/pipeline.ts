@@ -26,6 +26,7 @@ import { Book, pagedItems } from './sources';
 import { CeoAiError } from '../ai/types';
 import { scopeMismatch } from './scope';
 import { listingHint } from './listing';
+import { unknownSpan } from './figure';
 import { verifyCited } from './verify';
 import { applyAssets } from './scale';
 import { isQuota } from '../ai/quota';
@@ -1459,47 +1460,25 @@ async function attempt(
   const listing = listingHint(state.company ?? job.companyMeta, seed, job.request.text);
   // Công ty niêm yết lấy số từ báo cáo thường niên, không từ trang web riêng; còn lại (chưa niêm yết hay chưa rõ) nhận chữ của các trang đã mở.
   const own = listing === true ? '' : ownBlock(state.own);
-  switch (key) {
-    case 'macro':
-      input = macroPrompt(now, ids, lean);
-      break;
-    case 'industry':
-      input = industryPrompt(
-        now,
-        industryLabel || 'ngành của công ty có tên miền ' + job.host,
-        archetype,
-        ids,
-        lean,
-        rival,
-      );
-      break;
-    case 'company':
-      input = companyPrompt(
-        now,
-        job.host,
-        seed,
-        job.request.text,
-        ids,
-        lean,
-        listing,
-        own,
-      );
-      break;
-    case 'regulation':
-      input = regulationPrompt(
-        now,
-        job.host,
-        seed,
-        industryLabel,
-        ids,
-        lean,
-        listing,
-      );
-      break;
-    default:
-      digest = [digestItems(known), scopeMismatch(known), ownerDigest(owner)].filter(Boolean).join('\n\n');
-      input = synthesisPrompt(now, job.host, seed, digest, lean, ids, '', 'all', '', unlisted);
-  }
+  // Câu hỏi của một mục lát nghiên cứu, dựng lại được cho lượt hỏi lại với chỉ những mục cần hỏi.
+  const ask = (want: readonly aop.ElementId[]): string => {
+    switch (key) {
+      case 'macro':
+        return macroPrompt(now, want, lean);
+      case 'industry':
+        return industryPrompt(now, industryLabel || 'ngành của công ty có tên miền ' + job.host, archetype, want, lean, rival);
+      case 'company':
+        return companyPrompt(now, job.host, seed, job.request.text, want, lean, listing, own);
+      case 'regulation':
+        return regulationPrompt(now, job.host, seed, industryLabel, want, lean, listing);
+      default:
+        return '';
+    }
+  };
+  if (key === 'synthesis') {
+    digest = [digestItems(known), scopeMismatch(known), ownerDigest(owner)].filter(Boolean).join('\n\n');
+    input = synthesisPrompt(now, job.host, seed, digest, lean, ids, '', 'all', '', unlisted);
+  } else input = ask(ids);
   const synthesis = key === 'synthesis';
   const callMs = synthesis
     ? (deps.synthesisTimeoutMs ?? DEFAULT_SYNTHESIS_MS)
@@ -1584,16 +1563,14 @@ async function attempt(
       const merged: NormalizedSection = first ? mergeRetry(first, result, askIds) : result;
       const bad = synthesis
         ? retryIdsOf(merged, ids)
-        : key === 'macro'
-          ? lateIdsOf(merged, ids)
-          : [];
+        : ids.filter((id) => (key === 'macro' && lateIdsOf(merged, [id]).length > 0) || spanIdsOf(merged, [id]).length > 0);
       if (!bad.length || tryNo > 0) return out(synthesis ? settleRetry(merged) : merged);
       // Bị loại vì quy tắc, không phải vì lỗi mạng: hỏi lại một lần, nêu rõ quy tắc nào hỏng.
       first = merged;
       askIds = bad;
       const why = merged.rejected.filter((r) => bad.includes(r.elementId));
       if (!synthesis) {
-        input = `${macroPrompt(now, bad, lean)}
+        input = `${ask(bad)}
 
 ${rejectionNote(why)}`;
         continue;
@@ -1652,6 +1629,7 @@ function noteAbsent(result: NormalizedSection, asked: readonly aop.ElementId[]):
 
 /** Chỉ ghi nhật ký, không loại mục: F4 còn một hướng dùng được thì giữ, không tốn thêm một lượt gọi. */
 const SOFT_RULES: readonly RejectRule[] = [
+  'rate_span',
   'too_few_directions',
   'kinds_skipped',
   'ok_on_first_step',
@@ -1661,6 +1639,11 @@ const hard = (r: Rejection): boolean => !SOFT_RULES.includes(r.rule);
 /** Dòng vĩ mô mà kỳ mới nhất cũ hơn nhịp của chuỗi (`latest`): hỏi lại một lần để lấy kỳ mới hơn. */
 function lateIdsOf(result: NormalizedSection, ids: readonly aop.ElementId[]): aop.ElementId[] {
   return ids.filter((id) => result.rejected.some((r) => r.elementId === id && r.rule === 'latest'));
+}
+
+/** Dòng còn tỷ lệ tăng trưởng chưa nói kỳ và là số duy nhất của thước đo: hỏi lại một lần để lấy kỳ; vẫn trần thì giữ, ghi "không rõ kỳ". */
+function spanIdsOf(result: NormalizedSection, ids: readonly aop.ElementId[]): aop.ElementId[] {
+  return ids.filter((id) => result.items.some((i) => i.elementId === id && (i.figures ?? []).some(unknownSpan)));
 }
 
 /** F1 hay F4 của lượt này bị loại vì một quy tắc cứng. */
