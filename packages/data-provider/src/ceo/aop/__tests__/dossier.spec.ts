@@ -89,9 +89,10 @@ describe('DossierSchema', () => {
     expect(aop.DossierSchema.safeParse(base).success).toBe(true);
     expect(aop.DossierSchema.safeParse({ ...base, items: [item({}), item({})] }).success).toBe(false);
   });
-  it('rejects more than 8 open questions and an unknown archetype', () => {
+  it('rejects more than 24 open questions and an unknown archetype', () => {
     const q = { elementId: 'D2', question: 'Mức lỗ tối đa năm nay là bao nhiêu?', acceptsRange: true, unit: 'tỷ đồng', why: 'Để đặt ngưỡng lỗ.', priority: 1 };
-    expect(aop.DossierSchema.safeParse({ ...base, openQuestions: Array(9).fill(q) }).success).toBe(false);
+    expect(aop.DossierSchema.safeParse({ ...base, openQuestions: Array(25).fill(q) }).success).toBe(false);
+    expect(aop.DossierSchema.safeParse({ ...base, openQuestions: Array(24).fill(q) }).success).toBe(true);
     expect(aop.DossierSchema.safeParse({ ...base, openQuestions: [q] }).success).toBe(true);
     expect(aop.DossierSchema.safeParse({ ...base, industry: { label: 'x', archetype: 'mining' } }).success).toBe(false);
   });
