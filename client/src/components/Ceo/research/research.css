@@ -479,6 +479,17 @@
   font-weight: 600;
 }
 
+.cos .rs-question-explain {
+  margin: 0;
+  color: var(--ci-ink2);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.cos .rs-question-computes {
+  font-size: 12px;
+}
+
 .cos .rs-suggestion {
   display: grid;
   gap: 2px;

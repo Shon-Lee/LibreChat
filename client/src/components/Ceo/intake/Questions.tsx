@@ -403,6 +403,7 @@ export default function Questions() {
                     <span className="ci-question-step">
                       Mục đang hỏi: {intakeV2.facts[activeKey].label}
                     </span>
+                    <p className="ci-question-explain">{activeSpec.explain}</p>
                     <h2 className="ci-question-title">{activeSpec.title}</h2>
                     <p className="ci-question-hint">{activeSpec.hint}</p>
                     {questionError && (
@@ -436,6 +437,7 @@ export default function Questions() {
                         </button>
                       ))}
                     </div>
+                    <p className="ci-question-computes">{activeSpec.computes}</p>
                   </div>
                 </div>
               )}

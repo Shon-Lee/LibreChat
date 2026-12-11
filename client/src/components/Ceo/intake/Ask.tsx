@@ -11,6 +11,10 @@ interface AskNumberProps {
   id: string;
   question: string;
   why?: string;
+  /** One plain sentence shown before the question: what this number is in everyday terms. */
+  explain?: string;
+  /** One quiet line under the box: what the app computes from the answer. */
+  computes?: string;
   placeholder: string;
   /** Shown above the question, e.g. "Số 2/4". */
   step?: string;
@@ -39,6 +43,8 @@ export default function AskNumber({
   id,
   question,
   why,
+  explain,
+  computes,
   placeholder,
   step,
   chips,
@@ -59,6 +65,8 @@ export default function AskNumber({
   const inputRef = useRef<HTMLInputElement>(null);
   const inputId = `ci-ask-${id}`;
   const whyId = `${inputId}-why`;
+  const explainId = `${inputId}-explain`;
+  const computesId = `${inputId}-computes`;
   const errorId = `${inputId}-error`;
 
   useEffect(() => {
@@ -88,7 +96,14 @@ export default function AskNumber({
     onSave(value);
   };
 
-  const describedBy = [why ? whyId : '', error ? errorId : ''].filter(Boolean).join(' ');
+  const describedBy = [
+    explain ? explainId : '',
+    why ? whyId : '',
+    computes ? computesId : '',
+    error ? errorId : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
 
   return (
     <form
@@ -99,6 +114,11 @@ export default function AskNumber({
       }}
     >
       {step && <span className="ci-question-step">{step}</span>}
+      {explain && (
+        <p id={explainId} className="ci-ask-explain">
+          {explain}
+        </p>
+      )}
       <label htmlFor={inputId} className="ci-ask-q">
         {question}
       </label>
@@ -154,6 +174,11 @@ export default function AskNumber({
           </button>
         )}
       </div>
+      {computes && (
+        <p id={computesId} className="ci-ask-computes">
+          {computes}
+        </p>
+      )}
       {error && (
         <p id={errorId} className="ci-ask-error" role="alert">
           {error}

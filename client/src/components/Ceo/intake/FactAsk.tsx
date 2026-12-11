@@ -84,6 +84,8 @@ export function FactAsk({
       step={step}
       question={question ?? spec.title}
       why={spec.hint}
+      explain={spec.explain}
+      computes={spec.computes}
       placeholder={spec.placeholder}
       chips={chips}
       parse={(raw) => aop.parseFactAnswer(factKey, raw, profile)}

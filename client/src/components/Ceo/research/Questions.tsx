@@ -5,10 +5,10 @@ import type { OwnerAnswer } from './state';
 import { answerLabel, factOfQuestion, isListed, questionKey, questionQueue } from './state';
 import { OWNER_SOURCE, RANGE_SOURCE_PREFIX, isGuessedFact } from '../aop/evidence';
 import { ELEMENT_NAMES, ELEMENT_PLACES } from './elements';
-import { SuggestTag } from './Status';
-import { POSTURE_UNIT } from './Engine';
 import { DOC_FACTS } from '../intake/FactAsk';
 import { updateResearch } from './store';
+import { POSTURE_UNIT } from './Engine';
+import { SuggestTag } from './Status';
 import { useAopGraph } from '../aop';
 import AnswerBox from './AnswerBox';
 
@@ -159,6 +159,11 @@ export default function OpenQuestions({
             <span className="rs-muted"> · còn {queue.waiting} câu sau câu này</span>
           )}
         </p>
+        {q.explain && (
+          <p className="rs-question-explain" data-question-explain>
+            {q.explain}
+          </p>
+        )}
         <p className="rs-question-text">{q.question}</p>
         <p className="rs-muted">{q.why}</p>
         {suggestion && (
@@ -178,7 +183,7 @@ export default function OpenQuestions({
           label={q.question}
           unit={unit}
           numeric={fact == null && Boolean(unit)}
-          placeholder={fact ? 'Một số hoặc một khoảng' : undefined}
+          placeholder={q.example ?? (fact ? 'Một số hoặc một khoảng' : undefined)}
           initial={suggestion?.draft}
           onSave={({ low, high, text }) => {
             if (fact) {
@@ -214,6 +219,11 @@ export default function OpenQuestions({
             });
           }}
         />
+        {q.computes && (
+          <p className="rs-muted rs-question-computes" data-question-computes>
+            {q.computes}
+          </p>
+        )}
         <div className="rs-question-actions">
           <button
             type="button"

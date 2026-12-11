@@ -686,6 +686,23 @@
   color: var(--ci-muted);
 }
 
+/* Một câu thường đứng trước câu hỏi, và một dòng nhạt "app sẽ tính gì" sau chỗ trả lời. */
+.cos .ci-question-explain,
+.cos .ci-ask-explain {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--ci-ink2);
+}
+
+.cos .ci-question-computes,
+.cos .ci-ask-computes {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ci-muted);
+}
+
 .cos .ci-chip-group {
   display: flex;
   flex-wrap: wrap;
