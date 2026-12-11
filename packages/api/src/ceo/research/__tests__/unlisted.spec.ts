@@ -48,6 +48,22 @@ describe('a page with no date never sets the period of a figure', () => {
     const out = read([{ elementId: 'C3', status: 'sourced', summary: 'Tin tuyển dụng nói công ty có 500 nhân viên.', figures: [fig('Nhân viên', 500, '2026')], sources: [job] }], [JOB]);
     expect(out.items[0].figures?.[0].period).toBe(UNDATED);
     expect(out.items[0].summary).toContain('không ghi ngày');
+    // Số không rõ ngày mà không có số có ngày nào thay thì được giữ: không phải là mục bị loại.
+    expect(out.rejected).not.toContainEqual({ elementId: 'C3', rule: 'undated' });
+  });
+
+  it('the only figure of a measure from a page with no date is kept as "không rõ ngày", on the own page of the company too', () => {
+    const own = 'https://congty.example.vn/gioi-thieu';
+    const out = read([{ elementId: 'C3', status: 'sourced', summary: 'Trang giới thiệu nêu 3.852 người.', figures: [fig('Tổng nhân sự', 3852, UNDATED)], sources: [{ title: 'Giới thiệu', url: own }] }], [own]);
+    expect(out.items[0].status).toBe('sourced');
+    expect(out.items[0].figures?.map((f) => [f.value, f.period])).toEqual([[3852, UNDATED]]);
+    expect(out.rejected.filter((r) => r.rule === 'undated')).toEqual([]);
+  });
+
+  it('a dated figure of the same measure in the same row beats the undated one, and only then is the rule logged', () => {
+    const own = 'https://congty.example.vn/gioi-thieu';
+    const out = read([{ elementId: 'C3', status: 'sourced', summary: 'Trang giới thiệu và một bài báo nêu số người.', figures: [fig('Tổng nhân sự', 3852, UNDATED), fig('Tổng nhân sự', 3400, '2025')], sources: [{ title: 'Giới thiệu', url: own }, { title: 'Báo', url: PAGE, publishedAt: '2026-03' }] }], [own, PAGE]);
+    expect(out.items[0].figures?.map((f) => [f.value, f.period])).toEqual([[3400, '2025']]);
     expect(out.rejected).toContainEqual({ elementId: 'C3', rule: 'undated' });
   });
 

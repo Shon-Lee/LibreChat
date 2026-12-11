@@ -7,7 +7,7 @@ const fold = (text: string): string => foldVietnamese(text).toLowerCase();
 
 /** Kỳ ghi cho số lấy từ trang không ghi ngày. */
 export const UNDATED = 'không rõ ngày';
-export const UNDATED_NOTE = 'Trang nguồn không ghi ngày (tin tuyển dụng hay trang liệt kê), nên số này không rõ ngày; một trang có ngày cho cùng số đo sẽ được ưu tiên.';
+export const UNDATED_NOTE = 'Trang nguồn không ghi ngày (trang của công ty, tin tuyển dụng hay trang liệt kê), nên số này không rõ ngày; chưa có trang nào có ngày cho cùng số đo, và khi có thì số có ngày được ưu tiên.';
 
 /** Trang tuyển dụng, rao vặt, danh bạ: thường không ghi ngày, và con số trên đó không nói về kỳ nào. */
 const UNDATED_PAGE = /tuyen-dung|tuyendung|\/careers?(\/|$)|\/jobs?(\/|$)|viec-lam|vieclam|ung-tuyen|rao-vat|tin-dang|danh-ba|yellowpages|directory|topcv|vietnamworks|careerbuilder|itviec|chotot|batdongsan|linkedin\.com\/jobs/i;

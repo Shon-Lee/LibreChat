@@ -417,7 +417,8 @@ export function normalizeSection(rawText: string, options: NormalizeOptions): No
       if (scaled.dropped.length) rejected.push({ elementId: id, rule: 'own_scale' });
       const dated = datedFigures(scaled.figures, sources);
       const figures = dated.figures;
-      if (dated.undated.length || dated.beaten.length) rejected.push({ elementId: id, rule: 'undated' });
+      // Chỉ số bị bỏ mới là bị loại: một số không rõ ngày mà không có số có ngày nào thay thì được giữ, kèm kỳ "không rõ ngày".
+      if (dated.beaten.length) rejected.push({ elementId: id, rule: 'undated' });
       if (checked.dropped.length) rejected.push({ elementId: id, rule: 'source_period' });
       const affects = Array.isArray(r.affects)
         ? [...new Set(r.affects.filter((a): a is aop.AffectsLine => (aop.AFFECTS_LINES as readonly string[]).includes(String(a))))]
