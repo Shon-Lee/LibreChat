@@ -14,6 +14,8 @@ const HOME_BODY_CAP = 6_000;
 const SUB_BODY_CAP = 2_500;
 export const WEBSITE_AI_TIMEOUT_MS = 75_000;
 const FETCH_BUDGET_MS = 8_000;
+/** Stamped on every cached reading. A reading cached before the size signs were read has no stamp and is read again. */
+export const SITE_READING_VERSION = 2;
 
 type Facts = Record<aop.FactKey, aop.FactEntry>;
 export interface WebsiteReading {
@@ -213,9 +215,16 @@ export interface ReadWebsiteArgs extends CeoAiDeps {
   aiTimeoutMs?: number;
 }
 
-const isReading = (v: unknown): v is WebsiteReading => {
-  const r = v as WebsiteReading | null;
-  return Boolean(r && typeof r.profile?.name === 'string' && r.facts && Array.isArray(r.strippedCategories));
+type CachedReading = WebsiteReading & { readingVersion?: number };
+const isReading = (v: unknown): v is CachedReading => {
+  const r = v as CachedReading | null;
+  return Boolean(
+    r &&
+      r.readingVersion === SITE_READING_VERSION &&
+      typeof r.profile?.name === 'string' &&
+      r.facts &&
+      Array.isArray(r.strippedCategories),
+  );
 };
 
 /** Reads a business website: robust fetch, up to two more pages, model extraction checked against the page text. */
@@ -225,7 +234,8 @@ export async function readWebsite(args: ReadWebsiteArgs): Promise<WebsiteOutcome
   if (ai && siteCache) {
     const hit = await siteCache.get(host).catch(() => null);
     if (isReading(hit) && hit.ai) {
-      return { kind: 'ok', ...hit, profile: { ...hit.profile, sourceInput: input }, ai: { ...hit.ai, cached: true } };
+      const { readingVersion: _version, ...cached } = hit;
+      return { kind: 'ok', ...cached, profile: { ...hit.profile, sourceInput: input }, ai: { ...hit.ai, cached: true } };
     }
   }
   const deps: PageFetchDeps = {
@@ -280,7 +290,7 @@ export async function readWebsite(args: ReadWebsiteArgs): Promise<WebsiteOutcome
       },
       signs,
     );
-    if (siteCache) await siteCache.put(host, reading).catch(() => undefined);
+    if (siteCache) await siteCache.put(host, { ...reading, readingVersion: SITE_READING_VERSION }).catch(() => undefined);
     return { kind: 'ok', ...reading };
   } catch (error) {
     if (!(error instanceof CeoAiError)) throw error;

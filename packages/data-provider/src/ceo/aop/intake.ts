@@ -1,27 +1,27 @@
 import { z } from 'zod';
 import type { ArchetypeId, CompanyT, ScenarioId } from './schema';
+import type { IntakeScaleHints } from './scale';
 import type { TabularAopRow } from './tabular';
 import type { EvalOpts } from './graph';
-import type { IntakeScaleHints } from './scale';
+import { capFirst, describeCashRunway, fmtByUnit, fmtDateVN, fmtMoney, fmtMonths, fmtNumber } from './format';
+import { classifyScale, extendLadder, isLargeKind, ladderNum, showsSize, staffFloorOf } from './scale';
 import {
   applyTabularItemsToCompany,
   parseDelimitedAopText,
   parseTabularAopMatrix,
 } from './tabular';
-import { capFirst, describeCashRunway, fmtByUnit, fmtDateVN, fmtMoney, fmtMonths, fmtNumber } from './format';
+import { DEFAULT_COMPANY_NAME, describeBusinessName, extractCompanyName } from './chatName';
+import { detectSector, getSector, parseStoryGrowth, sectorForProfile } from './sector';
+import { genericStarter, withEstimateTag, withoutEstimateTag } from './generic';
 import { MONTHS, itemKey, monthCum, monthId, quarterId } from './core';
+import { isSiteCount, readSiteCounts, withSites } from './sites';
 import { Archetype, Company, SCENARIO_IDS } from './schema';
 import { goalForward, goalSeek } from './goalseek';
-import { spokenToDigits } from './spoken';
-import { isSiteCount, readSiteCounts, withSites } from './sites';
-import { DEFAULT_COMPANY_NAME, describeBusinessName, extractCompanyName } from './chatName';
 import { withThresholdLimit } from './adapters';
-import { genericStarter, withEstimateTag, withoutEstimateTag } from './generic';
-import { classifyScale, extendLadder, isLargeKind, ladderNum, staffFloorOf } from './scale';
-import { detectSector, getSector, parseStoryGrowth, sectorForProfile } from './sector';
+import { spokenToDigits } from './spoken';
 import { evaluateCompany } from './graph';
-import { worstRiskId } from './risk';
 import { buildPreset } from './preset';
+import { worstRiskId } from './risk';
 
 export type FactKey =
   | 'name'
@@ -1259,6 +1259,35 @@ export function getKnownScaleBillions(
   return floor > 0 ? floor * revenuePerHead(profile.archetype) : null;
 }
 
+/** Facts whose estimate is a share of annual revenue (or of the volume that revenue implies). */
+const REVENUE_SCALED: readonly FactKey[] = ['fixedCost', 'cash', 'wc', 'volume'];
+
+/**
+ * True when the fact must be left empty and asked, not estimated from the industry: the page shows the company is not
+ * small, and the figure the estimate would follow (staff, or the revenue that every other guess scales from) is not known.
+ * Revenue stated by the owner or the page, or estimated from a stated staff figure, lets the other guesses scale from it.
+ */
+export function leavesForAsk(
+  key: FactKey,
+  facts: Record<FactKey, FactEntry>,
+  hints?: IntakeScaleHints | null,
+): boolean {
+  if (!hints || !showsSize(hints)) {
+    return false;
+  }
+  if (key === 'staff') {
+    return true;
+  }
+  if (key === 'revenue') {
+    return typeof facts.staff.value !== 'number';
+  }
+  if (!REVENUE_SCALED.includes(key)) {
+    return false;
+  }
+  const revenue = facts.revenue.value;
+  return !((typeof revenue === 'number' && revenue > 0) || (hints.revenueBillions ?? 0) > 0);
+}
+
 const RATIO_MANUFACTURING = { fixedCost: 1.65 / 186.4, cash: 29 / 186.4, wc: 27.6 / 186.4 };
 const RATIO_OTHER = { fixedCost: 0.012, cash: 0.08, wc: 0.06 };
 
@@ -1898,6 +1927,10 @@ export function getIntakeQuestionSpec(
   const companyName = profile.name || DEFAULT_COMPANY_NAME;
   const isManufacturing = profile.archetype === 'manufacturing_b2b';
   const scale = getKnownScaleBillions(profile, facts, hints);
+  // A company that shows it is not small, with no revenue to follow, gets no industry estimate chip from a default scale.
+  const noDefault = scale === null && showsSize(hints);
+  const withoutGuess = (chips: IntakeQuestionChip[]): IntakeQuestionChip[] =>
+    noDefault ? chips.filter((c) => !c.isEstimate) : chips;
   const ratios = isManufacturing ? RATIO_MANUFACTURING : RATIO_OTHER;
   // Thang số cỡ Phú An chỉ dành cho bản mẫu; công ty thật chưa rõ quy mô nhận thang của doanh nghiệp nhỏ.
   const demoLadder = isManufacturing && profile.isSimulatedWebsite;
@@ -1933,7 +1966,7 @@ export function getIntakeQuestionSpec(
         placeholder: 'Gõ doanh thu năm trước (ví dụ: 15 tỷ, 800 triệu, 186,4)...',
         chips:
           scale === null
-            ? legacy
+            ? withoutGuess(legacy)
             : [
                 ...scaledChips(
                   LADDER_REVENUE,
@@ -1986,7 +2019,7 @@ export function getIntakeQuestionSpec(
         placeholder: 'Gõ chi phí cố định mỗi tháng (ví dụ: 80 triệu, 80tr, 1,2 tỷ)...',
         chips:
           target === null
-            ? legacy
+            ? withoutGuess(legacy)
             : [
                 ...scaledChips(LADDER_MONTHLY, target, fmtVnd, rangeVnd, niceRound, ' / tháng'),
                 estimateChip(target),
@@ -2018,7 +2051,7 @@ export function getIntakeQuestionSpec(
         placeholder: 'Gõ số tiền mặt hiện có (ví dụ: 29 tỷ, 500 triệu hoặc 0)...',
         chips:
           target === null
-            ? legacy
+            ? withoutGuess(legacy)
             : [
                 ...scaledChips(LADDER_MONEY, target, fmtVnd, rangeVnd, niceRound),
                 estimateChip(target),
@@ -2049,7 +2082,7 @@ export function getIntakeQuestionSpec(
         placeholder: 'Gõ giá trị (ví dụ: 27,6 tỷ, 300 triệu hoặc 0)...',
         chips:
           target === null
-            ? legacy
+            ? withoutGuess(legacy)
             : [
                 ...scaledChips(LADDER_MONEY, target, fmtVnd, rangeVnd, niceRound),
                 estimateChip(target),
@@ -2116,7 +2149,7 @@ export function getIntakeQuestionSpec(
         placeholder: `Gõ sản lượng năm trước (${copy.example})...`,
         chips:
           knownVolume === null
-            ? legacyChips
+            ? withoutGuess(legacyChips)
             : [
                 ...scaledChips(
                   LADDER_VOLUME,

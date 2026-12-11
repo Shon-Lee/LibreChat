@@ -1,9 +1,9 @@
 import { aop } from 'librechat-data-provider';
 import type { CeoAiClient } from '../types';
+import { SITE_READING_VERSION, readWebsite } from '../website';
+import { findSubpages } from '../html';
 import { CeoAiError } from '../types';
 import { fetchPage } from '../fetch';
-import { findSubpages } from '../html';
-import { readWebsite } from '../website';
 
 const HOME = `<html><head><title>TVP Food - Bánh mì</title><meta name="description" content="TVP Food chuyên sản xuất bánh mì và bột mì cho tiệm bánh"></head>
 <body><nav><a href="/gioi-thieu">Giới thiệu</a><a href="/san-pham">Sản phẩm</a><a href="/tin-tuc">Tin tức</a></nav>
@@ -179,5 +179,21 @@ describe('readWebsite', () => {
     if (second.kind !== 'ok') throw new Error('expected ok');
     expect(second.ai?.cached).toBe(true);
     expect(second.profile.sourceInput).toBe('www.tvp.vn');
+  });
+
+  it('reads the host again when the cached reading was made before the size signs were read', async () => {
+    const store = new Map<string, unknown>();
+    const siteCache = { get: async (h: string) => store.get(h) ?? null, put: async (h: string, v: unknown) => void store.set(h, v) };
+    await readWebsite({ ...base, ai: aiReturning(answer), siteCache });
+    const { readingVersion: _v, ...old } = store.get('tvp.vn') as Record<string, unknown>;
+    store.set('tvp.vn', old);
+    const again = await readWebsite({ ...base, ai: aiReturning(answer), siteCache });
+    if (again.kind !== 'ok') throw new Error('expected ok');
+    expect(again.ai?.cached).toBeUndefined();
+    expect(store.get('tvp.vn')).toMatchObject({ readingVersion: SITE_READING_VERSION });
+    const third = await readWebsite({ ...base, fetchImpl: pageFetch({}), ai: aiReturning({}), siteCache });
+    if (third.kind !== 'ok') throw new Error('expected ok');
+    expect(third.ai?.cached).toBe(true);
+    expect(third).not.toHaveProperty('readingVersion');
   });
 });

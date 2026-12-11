@@ -289,7 +289,7 @@ const confirmedDocCount = (intake: aop.IntakeV2SessionState): number =>
   aop.countConfirmedArtifacts(intake.artifacts);
 
 /** Fills every missing fact with the industry estimate, labelled as such, and logs the answer. */
-function estimateMissingFacts(
+export function estimateMissingFacts(
   profile: aop.IntakeCompanyProfile,
   facts: Record<aop.FactKey, aop.FactEntry>,
   log: aop.AnswerLogItem[] = [],
@@ -297,12 +297,10 @@ function estimateMissingFacts(
 ): { facts: Record<aop.FactKey, aop.FactEntry>; log: aop.AnswerLogItem[] } {
   const nextFacts: Record<aop.FactKey, aop.FactEntry> = { ...facts };
   let nextLog = [...log];
-  // A page that shows the company is not small (a listing, a group, a count of stores) is never sized by the industry.
-  // Revenue may still be estimated from a staff figure the page stated, because that estimate follows the real size.
-  const sized = aop.showsSize(scale);
-  const staffStated = typeof facts.staff.value === 'number';
+  // A page that shows the company is not small (a listing, a group, a count of stores) is never sized by the industry:
+  // staff, revenue and every guess that scales from revenue stay empty to be asked until a real figure exists.
   for (const key of aop.getMissingFactKeys(facts)) {
-    if (sized && (key === 'staff' || (key === 'revenue' && !staffStated))) {
+    if (aop.leavesForAsk(key, nextFacts, scale)) {
       continue;
     }
     const spec = aop.getIntakeQuestionSpec(key, profile, nextFacts, scale);

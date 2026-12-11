@@ -26,6 +26,8 @@ ai?: {
   sectorId?: SectorId | null;    // một trong 17 ngành, hoặc null
   products?: string[];
   scaleHints?: { kind: 'staff'|'branches'|'factories'|'stores'|'years'; value: number; floor: boolean; quote: string }[];
+  size?: { listed?: boolean; group?: boolean; quote?: string }; // dấu hiệu quy mô lớn đọc bằng luật, xem §1b
+  code?: 'CEO_AI_QUOTA'; notice?: string; // dịch vụ AI tạm dừng, xem §1b
   cached?: boolean;              // lấy từ bộ nhớ đệm 7 ngày theo tên miền
 }
 ```
@@ -34,8 +36,16 @@ ai?: {
   `profile.products` vẫn là một chuỗi (các sản phẩm nối bằng dấu phẩy).
 - `facts.staff` chỉ có khi trang nêu số người. `floor: true` ("130+", "hơn 50") nghĩa là con số là mức sàn:
   giữ 130, `facts.staff.source` ghi rõ "Từ website công khai, trang nêu 130+ (mức tối thiểu)"; **không làm tròn lên**.
-- Không bao giờ có doanh thu, tiền mặt hay chi phí từ website; các ô đó vẫn `null`.
+- Tiền mặt và chi phí không bao giờ có từ website. Doanh thu chỉ có khi trang nêu đúng con số (§1b); các ô khác vẫn `null`.
 - Giao diện: hiện các `evidence.quote` làm "căn cứ trên trang" nếu muốn; thiếu `ai` vẫn chạy như cũ.
+
+## 1b. Quy mô, dịch vụ AI tạm dừng và hạn giờ (ingest website, /understand, /advise)
+
+**Dấu hiệu quy mô (`ai.size`, `ai.scaleHints`).** Đọc bằng luật, không gọi mô hình, không nêu tên công ty nào (`packages/api/src/ceo/ai/size.ts`). Dấu hiệu: sàn giao dịch hoặc mã chứng khoán (HOSE, HNX, UPCoM, "mã CK"), mục quan hệ cổ đông hoặc nhà đầu tư, "tập đoàn" (không tính khi là loại khách hàng), số cửa hàng, chi nhánh, nhà máy hoặc nhân sự trang nêu rõ, và doanh thu năm trang nêu. `size = { listed?, group?, quote? }` chỉ có khi trang niêm yết hoặc là tập đoàn; số đếm đi vào `scaleHints` kèm câu nguyên văn. Có dấu hiệu mà trang không nêu con số thì `facts.staff` và `facts.revenue` vẫn `null` và máy khách **không ước theo ngành**: hai mục đó, và mọi mục ước theo doanh thu (chi cố định, tiền mặt, vốn lưu động, sản lượng), để trống và được hỏi (`aop.leavesForAsk`). Trang nêu số người thì `facts.staff` lấy số đó, trang nêu doanh thu thì `facts.revenue` lấy số đó (tỷ đồng), nguồn ghi "trang nêu …"; các mục còn lại ước theo số vừa có. Trang không có dấu hiệu nào (tiệm nhỏ) vẫn được ước theo ngành như cũ, ghi rõ là ước. Bộ nhớ đệm 7 ngày gắn `readingVersion` (`SITE_READING_VERSION`); bản đệm không có số phiên bản hiện hành (làm trước khi đọc dấu hiệu quy mô) coi như hết hạn và trang được đọc lại.
+
+**Dịch vụ AI tạm dừng (`CEO_AI_QUOTA`) khi có dự phòng.** Chuỗi mô hình thử AIXING rồi Workers AI trong một hạn giờ chung. Nếu một mô hình đứng trước từ chối vì tài khoản (hết số dư), mô hình sau vẫn được thử, và kết quả của nó mang `afterRefusal: true` (`AiResult`). Khi kết quả đó không dùng được (không bám trang, không có cập nhật nào qua được kiểm tra, hết giờ), ingest website, `/understand` và `/advise` trả mã `CEO_AI_QUOTA` với câu `aop.AI_QUOTA_REASON` thay vì rơi về luật không kèm mã, để giao diện nói đúng "dịch vụ AI đang tạm dừng", không nói "mô hình chưa trả lời kịp". Từ chối rồi hết giờ cũng ra mã này. Mô hình sau trả lời dùng được thì kết quả bình thường, không có mã. Không có từ chối nào thì không có mã.
+
+**Hạn giờ đã đo trong mã.** Máy chủ (`packages/api`): ingest website tải trang tối đa 8 giây (`FETCH_BUDGET_MS`) rồi chờ mô hình 75 giây (`WEBSITE_AI_TIMEOUT_MS`); `/understand` 60 giây (`UNDERSTAND_AI_TIMEOUT_MS`); `/advise` 60 giây (`ADVISE_AI_TIMEOUT_MS`). Máy khách: website 90 giây, `/understand` 75 giây, `/advise` 75 giây. Không có hạn ngắn hơn ở rìa. Chat tự do dùng chuỗi nghiên cứu riêng (`DOSSIER_AI_MS` 90 giây, `WEB_AI_MS` 170 giây). Mô hình mất 16 đến 48 giây là vừa hạn; rủi ro là đuôi chậm, vì AIXING và Workers AI chia chung một hạn giờ, AIXING chậm thì dự phòng còn quá ít (chuỗi bỏ qua mô hình khi còn dưới 1,5 giây).
 
 ## 2. Hiểu câu gõ
 
