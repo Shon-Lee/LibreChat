@@ -6,6 +6,11 @@
  *
  * Opt-in live run against the real provider: `LIVE_RESEARCH_URL=https://hoaphat.com.vn npx jest src/ceo/research/__tests__/live.spec.ts`.
  * Reads the provider settings from deploy/cloudflare/.dev.vars (never printed) and writes the dossier to .audit/research/<host>.json.
+ *
+ * Local run on the Claude bridge (`node scripts/ceo/claude-bridge.mjs`, subscription quota) instead of the paid provider:
+ * `LIVE_BASE_URL=http://127.0.0.1:8799 LIVE_MODEL=sonnet LIVE_RESEARCH_URL=... npx jest ...`. When LIVE_BASE_URL is set it wins
+ * over .dev.vars (which is then not read at all) and a dummy key is used. Optional per-run limits, in milliseconds, for slower
+ * calls: LIVE_CALL_MS (search call), LIVE_SYNTH_MS (synthesis call), LIVE_TOTAL_MS (whole run). Unset, the engine defaults apply.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -34,9 +39,25 @@ function readVars(): Record<string, string> {
   return out;
 }
 
+/** The bridge override wins over .dev.vars; the key is a placeholder because the bridge ignores it. */
+function liveEnv(): Record<string, string> {
+  const base = process.env.LIVE_BASE_URL ? {} : readVars();
+  const bridge: Record<string, string> = process.env.LIVE_BASE_URL
+    ? { AIXING_BASE_URL: process.env.LIVE_BASE_URL, AIXING_API_KEY: 'bridge-local', CEO_OS_MODEL: process.env.LIVE_MODEL || 'sonnet' }
+    : {};
+  return { ...base, ...(process.env as Record<string, string>), ...bridge };
+}
+
+const ms = (name: string): number | undefined => {
+  const n = Number(process.env[name]);
+  return Number.isFinite(n) && n > 0 ? n : undefined;
+};
+const limits = { callTimeoutMs: ms('LIVE_CALL_MS'), synthesisTimeoutMs: ms('LIVE_SYNTH_MS'), totalBudgetMs: ms('LIVE_TOTAL_MS') };
+const jestMs = (ms('LIVE_TOTAL_MS') ?? 900_000) + 120_000;
+
 (target && !retryGroup ? describe : describe.skip)('live research', () => {
   it(`researches ${target}`, async () => {
-    const env = { ...readVars(), ...(process.env as Record<string, string>) };
+    const env = liveEnv();
     const real = createResearchClientFromEnv(env);
     if (!real) throw new Error('no provider configured');
     const stats = { calls: 0, input: 0, output: 0, byCall: [] as string[] };
@@ -55,7 +76,7 @@ function readVars(): Record<string, string> {
     const events: ResearchEvent[] = [];
     const t0 = Date.now();
     await startResearch(
-      { client, store: createMemoryResearchStore(), readSite: (url) => readSiteSeed(url, { ai }), verifyUrl: fetchProbe() },
+      { client, store: createMemoryResearchStore(), readSite: (url) => readSiteSeed(url, { ai }), verifyUrl: fetchProbe(), ...limits },
       { userId: 'live', companyId: 'live' },
       { url: target as string, ...(process.env.LIVE_REFRESH ? { refresh: true } : {}) },
       (e) => events.push(e),
@@ -75,12 +96,12 @@ function readVars(): Record<string, string> {
     }
     console.log(JSON.stringify({ host, wall, last: last?.type, stats, perGroup, failures: dossier?.failures, openQuestions: dossier?.openQuestions.length }, null, 1));
     expect(last?.type).toBe('done');
-  }, 960_000);
+  }, jestMs);
 });
 
 (target && retryGroup ? describe : describe.skip)('live retry', () => {
   it(`reruns ${retryGroup} for ${target} from the saved dossier`, async () => {
-    const env = { ...readVars(), ...(process.env as Record<string, string>) };
+    const env = liveEnv();
     const real = createResearchClientFromEnv(env);
     if (!real) throw new Error('no provider configured');
     const host = normalizeHost(target as string);
@@ -131,7 +152,7 @@ function readVars(): Record<string, string> {
     });
     const events: ResearchEvent[] = [];
     const t0 = Date.now();
-    await startResearch({ client, store, verifyUrl: fetchProbe() }, scope, { url: target as string, retry: [retryGroup as aop.ResearchRetryGroup] }, (e) => events.push(e));
+    await startResearch({ client, store, verifyUrl: fetchProbe(), ...limits }, scope, { url: target as string, retry: [retryGroup as aop.ResearchRetryGroup] }, (e) => events.push(e));
     const wall = (Date.now() - t0) / 1000;
     const last = events.at(-1);
     const after = last?.type === 'done' ? last.dossier : null;
@@ -158,5 +179,5 @@ function readVars(): Record<string, string> {
     };
     console.log(JSON.stringify(summary, null, 1));
     expect(last?.type).toBe('done');
-  }, 900_000);
+  }, jestMs);
 });
