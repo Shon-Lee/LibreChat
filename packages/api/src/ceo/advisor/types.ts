@@ -30,6 +30,8 @@ export interface AdvisorTurn {
   insight?: CeoAdvisorInsight;
   /** Live SSE step labels reflecting the active MCP skill & ceo-math engine. */
   stepLabels?: [string, string, string];
+  /** Rules engine found nothing to answer (the "chưa hiểu" reply); never stored or sent. */
+  unmatched?: boolean;
 }
 
 export interface AdvisorInput {

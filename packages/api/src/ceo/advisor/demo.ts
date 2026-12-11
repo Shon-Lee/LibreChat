@@ -17,6 +17,7 @@ import type {
 } from 'librechat-data-provider';
 import type { AdvisorInput, AdvisorTurn, CeoAdvisor, CeoCompanyNumbers } from './types';
 import type { PlanFileFacts } from './templates';
+import type { CeoDomainKey } from './domain';
 import {
   formatMoney,
   formatValue,
@@ -33,10 +34,9 @@ import {
   routeConsultingSkill,
 } from '../skills';
 import { buildPlanDraft, buildWeeklyDraft, buildStrategyBlocksForPlan } from './templates';
+import { assignPlanIds, planChangeNote } from '../content';
 import { mergeStrategyBlockLocks } from './blocks';
 import { resolveDomainProfile } from './domain';
-import type { CeoDomainKey } from './domain';
-import { assignPlanIds, planChangeNote } from '../content';
 
 export const CEO_ESTIMATE_REPLY = 'Em ước giúp';
 export const CEO_REVENUE_REPLIES: string[] = [CEO_ESTIMATE_REPLY];
@@ -942,6 +942,7 @@ export function createDemoAdvisor(): CeoAdvisor {
       return {
         text: say([fallbackVariants[fallbackIdx]]),
         action: 'none',
+        unmatched: true,
         quickReplies: [
           `Lập kế hoạch năm ${year}`,
           'Tìm việc đang cản công ty',

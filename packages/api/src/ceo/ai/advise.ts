@@ -1,7 +1,7 @@
 import { aop } from 'librechat-data-provider';
 import type { CeoAiClient } from './types';
+import { isQuota, withPause } from './quota';
 import { CeoAiError } from './types';
-import { isQuota } from './quota';
 
 export const ADVISE_AI_TIMEOUT_MS = 60_000;
 
@@ -102,7 +102,7 @@ export async function adviseGrounded(
       note = `\n\nLần trước bạn nêu số không có trong bộ số (${bad.slice(0, 4).join(', ')}), dùng chữ viết tắt${missesPremise ? ' hoặc chưa nói tiền đề của câu hỏi là sai' : ''}. Viết lại, chỉ dùng số trong BỘ SỐ${premise ? ` và mở đầu bằng "${premise}"` : ''}.`;
     } catch (error) {
       if (!(error instanceof CeoAiError)) throw error;
-      if (isQuota(error)) return { ...fallback(), answer: `${fallback().answer} ${aop.AI_QUOTA_REASON}`, code: aop.AI_QUOTA_CODE };
+      if (isQuota(error)) return { ...fallback(), answer: withPause(fallback().answer), code: aop.AI_QUOTA_CODE };
       break;
     }
   }

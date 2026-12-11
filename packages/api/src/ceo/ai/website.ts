@@ -1,10 +1,11 @@
 import { aop } from 'librechat-data-provider';
 import type { CeoAiClient, CeoAiDeps } from './types';
-import { fetchHome, fetchPage } from './fetch';
 import type { PageFetchDeps } from './fetch';
-import { findSubpages, readPage } from './html';
 import type { PageText } from './html';
+import { findSubpages, readPage } from './html';
+import { fetchHome, fetchPage } from './fetch';
 import { CeoAiError } from './types';
+import { isQuota } from './quota';
 
 const AI_TEXT_CAP = 12_000;
 const HOME_BODY_CAP = 6_000;
@@ -17,8 +18,10 @@ export interface WebsiteReading {
   profile: aop.IntakeCompanyProfile;
   facts: Facts;
   strippedCategories: string[];
-  ai?: aop.AiWebsiteMeta;
+  ai?: WebsiteMeta;
 }
+/** The reading's AI block; `code` and `notice` appear once when the AI service refused the account and the rules reading was used. */
+export type WebsiteMeta = aop.AiWebsiteMeta & { code?: 'CEO_AI_QUOTA'; notice?: string };
 export type WebsiteOutcome = ({ kind: 'ok' } & WebsiteReading) | { kind: 'blocked' } | { kind: 'unreachable' };
 
 const SECTOR_LIST = aop.SECTOR_IDS.map((id) => `${id}: ${aop.SECTORS[id].industry}`).join('\n');
@@ -230,6 +233,9 @@ export async function readWebsite(args: ReadWebsiteArgs): Promise<WebsiteOutcome
     return { kind: 'ok', ...reading };
   } catch (error) {
     if (!(error instanceof CeoAiError)) throw error;
+    if (isQuota(error) && fallback.kind === 'ok') {
+      return { ...fallback, ai: { model: 'rules', evidence: [], pagesRead, code: aop.AI_QUOTA_CODE, notice: aop.AI_QUOTA_REASON } };
+    }
     return fallback;
   }
 }

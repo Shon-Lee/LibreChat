@@ -2,10 +2,11 @@ import { aop, CEO_INDUSTRIES, foldVietnamese } from 'librechat-data-provider';
 import type { CeoIndustry } from 'librechat-data-provider';
 import type { CeoCompanyNumbers } from './advisor/types';
 import type { CeoDomainKey } from './advisor/domain';
+import type { WebsiteMeta } from './ai/website';
+import type { CeoAiDeps } from './ai/types';
 import { domainToArchetype, resolveDomainProfile } from './advisor/domain';
 import { parseCompanyNumbers } from './advisor/numbers';
 import { resolveHostnameSSRF } from '../auth/domain';
-import type { CeoAiDeps } from './ai/types';
 import { readWebsite } from './ai/website';
 
 export interface OnboardProfile {
@@ -93,7 +94,7 @@ export type PublicWebsiteIntakeResult =
       profile: aop.IntakeCompanyProfile;
       facts: Record<aop.FactKey, aop.FactEntry>;
       strippedCategories: string[];
-      ai?: aop.AiWebsiteMeta;
+      ai?: WebsiteMeta;
     }
   | {
       ok: false;

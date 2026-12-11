@@ -4,6 +4,7 @@ import * as XLSX from 'xlsx';
 import express from 'express';
 import request from 'supertest';
 import mongoose from 'mongoose';
+import { aop } from 'librechat-data-provider';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { createModels, createCeoMethods } from '@librechat/data-schemas';
@@ -14,6 +15,7 @@ import { createCeoHandlers, ceoUploadErrorHandler } from './handlers';
 import { ceoDefaultRoles } from './advisor/templates';
 import { createDemoAdvisor } from './advisor/demo';
 import { CeoAdvisorError } from './advisor/types';
+import { createLlmAdvisor } from './advisor/llm';
 
 let mongo: MongoMemoryServer;
 let db: CeoMethods;
@@ -369,6 +371,60 @@ describe('CEO OS handlers', () => {
     const thread = await db.getCeoThread({ userId: userA, companyId }, threadId);
     expect(thread?.messages).toEqual([]);
     expect(JSON.stringify(logger.error.mock.calls)).not.toContain('secret');
+  });
+
+  describe('AI service paused (403 INSUFFICIENT_BALANCE)', () => {
+    const paused = (): CeoAdvisor =>
+      createLlmAdvisor({
+        baseUrl: 'https://llm.example.test/v1',
+        apiKey: 'k',
+        model: 'm',
+        systemPrompt: 'luật',
+        fetch: (async () =>
+          new Response(JSON.stringify({ code: 'INSUFFICIENT_BALANCE' }), { status: 403 })) as unknown as typeof fetch,
+      });
+    const times = (text: string) => text.split(aop.AI_QUOTA_REASON).length - 1;
+
+    it('thread message: the rules answer stays and the pause sentence is added once', async () => {
+      const { base, threadId } = await setup();
+      const res = await request(app(userA, paused()))
+        .post(`${base}/threads/${threadId}/messages`)
+        .send({ text: 'Lập kế hoạch năm 2027' })
+        .expect(200);
+      const advisor = res.body.thread.messages[1];
+      expect(res.body.doc).toBeTruthy();
+      expect(times(advisor.text)).toBe(1);
+      expect(advisor.text.length).toBeGreaterThan(aop.AI_QUOTA_REASON.length);
+      expect(advisor).not.toHaveProperty('unmatched');
+    });
+
+    it('thread message: when the rules have nothing to say it shows the pause message, never "chưa hiểu"', async () => {
+      const { base, threadId } = await setup();
+      const res = await request(app(userA, paused()))
+        .post(`${base}/threads/${threadId}/messages`)
+        .send({ text: 'asdf qwer zxcv' })
+        .expect(200);
+      const advisor = res.body.thread.messages[1];
+      expect(advisor.text).toBe(aop.AI_QUOTA_REASON);
+      expect(advisor.text).not.toContain('chưa hiểu');
+    });
+
+    it('thread message stream: same answer, one pause sentence, no error event', async () => {
+      const { base, threadId } = await setup();
+      const res = await request(app(userA, paused()))
+        .post(`${base}/threads/${threadId}/messages/stream`)
+        .send({ text: 'asdf qwer zxcv' })
+        .expect(200);
+      const events = res.text
+        .split('\n\n')
+        .map((line) => line.trim())
+        .filter((line) => line.startsWith('data: '))
+        .map((line) => JSON.parse(line.slice(6)));
+      expect(events.map((e) => e.type)).not.toContain('error');
+      const done = events.find((e) => e.type === 'done');
+      expect(done.thread.messages[1].text).toBe(aop.AI_QUOTA_REASON);
+      expect(events.filter((e) => e.type === 'delta').map((e) => e.text).join('')).toContain(aop.AI_QUOTA_REASON);
+    });
   });
 
   it('hides unexpected errors behind CEO_INTERNAL', async () => {

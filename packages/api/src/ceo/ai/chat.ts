@@ -1,5 +1,6 @@
 import { aop } from 'librechat-data-provider';
 import type { CeoAiClient } from './types';
+import { isQuota, withPause } from './quota';
 import { CeoAiError } from './types';
 
 export const UNDERSTAND_AI_TIMEOUT_MS = 60_000;
@@ -127,11 +128,14 @@ function premisesNotLocation(updates: aop.AiUpdate[], profile: aop.IntakeCompany
   });
 }
 
+/** `code` is set when the AI service refused the account: the rules answer stands and `reply` carries the pause sentence once. */
+export type UnderstandOutcome = aop.AiUnderstandResponse & { code?: 'CEO_AI_QUOTA' };
+
 export async function understandMessage(
   ai: CeoAiClient | undefined,
   req: aop.AiUnderstandRequest,
   timeoutMs: number = UNDERSTAND_AI_TIMEOUT_MS,
-): Promise<aop.AiUnderstandResponse> {
+): Promise<UnderstandOutcome> {
   const rules = () => understandByRules(req.text, req.profile, req.facts, req.lastQuestion?.factKey);
   if (!ai) return rules();
   try {
@@ -165,6 +169,10 @@ export async function understandMessage(
     return { intent: g.intent, updates: g.updates, reply: replyFor(g.updates), source: 'ai', model: run.model };
   } catch (error) {
     if (!(error instanceof CeoAiError)) throw error;
+    if (isQuota(error)) {
+      const byRules = rules();
+      return { ...byRules, reply: withPause(byRules.reply ?? ''), code: aop.AI_QUOTA_CODE };
+    }
     return rules();
   }
 }

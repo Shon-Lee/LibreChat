@@ -10,6 +10,7 @@ import type { CeoPlanDraft, CeoPlanContent, CeoAdvisorInsight } from 'librechat-
 import type { AdvisorInput, AdvisorTurn, CeoAdvisor } from './types';
 import type { CeoSkillLoader } from '../skills/loader';
 import { executeConsultingPlaybook, routeConsultingSkill } from '../skills';
+import { accountRefusal } from '../ai/quota';
 import { planChangeNote } from '../content';
 import { CeoAdvisorError } from './types';
 import { formatNumber } from './numbers';
@@ -522,6 +523,9 @@ export function createLlmAdvisor(options: LlmAdvisorOptions): CeoAdvisor {
       throw new CeoAdvisorError('CEO_ADVISOR_UNAVAILABLE', 'advisor request failed');
     }
     if (!response.ok) {
+      // Balance, quota or key refused: not an advisor fault, so the caller shows the pause message, not a wrong answer.
+      const refused = await accountRefusal(response);
+      if (refused) throw refused;
       throw new CeoAdvisorError('CEO_ADVISOR_UNAVAILABLE', `advisor HTTP ${response.status}`);
     }
     try {

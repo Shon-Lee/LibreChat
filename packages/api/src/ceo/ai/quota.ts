@@ -1,3 +1,5 @@
+import { aop } from 'librechat-data-provider';
+
 import { CeoAiError } from './types';
 
 /** Thân phản hồi nói số dư, hạn mức, thanh toán hay khóa: nhà cung cấp từ chối vì tài khoản, không phải vì yêu cầu. */
@@ -14,3 +16,12 @@ export async function accountRefusal(res: Response): Promise<CeoAiError | null> 
 }
 
 export const isQuota = (error: unknown): boolean => error instanceof CeoAiError && error.code === 'CEO_AI_QUOTA';
+
+/**
+ * Câu của đường trả lời bằng luật khi dịch vụ AI tạm dừng: giữ câu luật và thêm đúng một lần câu lý do chung (`AI_QUOTA_REASON`).
+ * `replace` khi câu luật chỉ là "chưa hiểu" (luật không có gì để nói): chỉ còn câu lý do, không để chủ tưởng mình hỏi sai.
+ */
+export function withPause(text: string, replace = false): string {
+  const base = replace ? '' : text.trim();
+  return base.includes(aop.AI_QUOTA_REASON) ? base : [base, aop.AI_QUOTA_REASON].filter(Boolean).join(' ');
+}

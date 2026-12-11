@@ -38,7 +38,7 @@ import type {
 } from 'librechat-data-provider';
 import type { Request, Response, RequestHandler, ErrorRequestHandler } from 'express';
 import type { CeoScope, CeoMethods, CeoAopBundle } from '@librechat/data-schemas';
-import type { AdvisorTurn, CeoAdvisor } from './advisor/types';
+import type { AdvisorInput, AdvisorTurn, CeoAdvisor } from './advisor/types';
 import type { CeoAiClient, CeoSiteCache } from './ai/types';
 import type { PdfTextExtractor } from './files';
 import type { ResearchDeps } from './research';
@@ -65,7 +65,9 @@ import { mergeStrategyBlockLocks } from './advisor/blocks';
 import { ensurePlanEaSystem } from './advisor/eaSystem';
 import { researchGet, researchPost } from './research';
 import { applyStrategyBlocksPatch } from './strategy';
+import { createDemoAdvisor } from './advisor/demo';
 import { CeoAdvisorError } from './advisor/types';
+import { isQuota, withPause } from './ai/quota';
 import { formatMoney } from './advisor/numbers';
 import { readSiteSeed } from './research/seed';
 import { fetchProbe } from './research/verify';
@@ -276,6 +278,19 @@ export function createCeoHandlers(
   deps: CeoHandlerDependencies,
 ): (operation: CeoOperation) => RequestHandler {
   const { db, advisor, logger } = deps;
+  const rulesAdvisor = createDemoAdvisor();
+
+  /** The model refused the account: the rules engine answers and the pause sentence is added once (alone when the rules had nothing to say). */
+  async function adviseTurn(input: AdvisorInput): Promise<AdvisorTurn> {
+    try {
+      return await advisor.reply(input);
+    } catch (error) {
+      if (!isQuota(error)) throw error;
+      const turn = await rulesAdvisor.reply(input);
+      const { unmatched, ...rest } = turn;
+      return { ...rest, text: withPause(turn.text, unmatched) };
+    }
+  }
   const now = deps.now ?? (() => new Date());
 
   async function requireCompany(scope: CeoScope) {
@@ -485,7 +500,7 @@ export function createCeoHandlers(
       throw invalid();
     }
     const ownerAt = now();
-    const turn = await advisor.reply({
+    const turn = await adviseTurn({
       company,
       history: thread.messages.slice(-HISTORY),
       text: body.text,
@@ -634,7 +649,7 @@ export function createCeoHandlers(
 
     try {
       const ownerAt = now();
-      const turn = await advisor.reply({
+      const turn = await adviseTurn({
         company,
         history: recentHistory,
         text: body.text,
