@@ -48,13 +48,14 @@ export function PlanTop() {
           Nạp dữ liệu (5 phút)
         </button>
       </div>
-      {plan.checks.draft && plan.checks.failures.length > 0 && (
+      {host.banner}
+      {host.banner === undefined && plan.checks.draft && plan.checks.failures.length > 0 && (
         <div className="p2-banner" role="note">
           <b>Bản này còn là bản nháp vì:</b>
           <Bullets items={plan.checks.failures.map((f) => f.message)} />
         </div>
       )}
-      {(est.length > 0 || sk.length > 0) && (
+      {host.banner === undefined && (est.length > 0 || sk.length > 0) && (
         <div className="p2-banner" role="note">
           <b>Đang ước:</b> {estimateNames(plan, ui).join(', ')}.{' '}
           {est.includes(fi) && numbers[fi].flag

@@ -35,6 +35,9 @@ import { useCeoDocsQuery, useCeoThreadsQuery } from '~/data-provider';
 import { CEO_PRODUCT_NAME, chatPath, PLAN_PATHS } from './paths';
 import { INDUSTRY_SHORT, formatDate } from './format';
 import { useResetGuard } from './intake/ResetGuard';
+import { finishedUi } from './plan2/state';
+import { usePlan2Of } from './plan2/Real';
+import { docState } from './plan2/model';
 import { useOptionalAopGraph } from './aop';
 import { useSheet } from './intake/Phone';
 import { enter } from './intake/motion';
@@ -143,7 +146,11 @@ function ArtifactProgressSidebar({
     previousVersion,
     isSamplePreview,
     exitSamplePreview,
+    hostCompanyId,
   } = aopCtx;
+  // The version 2 plan heads every document, so its rings and chips are what the list shows.
+  const plan2 = usePlan2Of(intakeV2, hostCompanyId);
+  const plan2Ui = useMemo(() => (plan2 ? finishedUi(plan2) : null), [plan2]);
   const reset = useResetGuard({ companyName: aopCompany.name, intakeV2, previousVersion });
   const [collapsed, setCollapsed] = useAtom(studioNavCollapsedAtom);
   const [sheet, setSheet] = useAtom(studioDocSheetAtom);
@@ -174,23 +181,28 @@ function ArtifactProgressSidebar({
 
   const renderGroup = (groupKey: 'decision' | 'sheets', groupLabel: string) => {
     const items = aop.ARTIFACT_CATALOG.filter((m) => m.group === groupKey);
-    const groupDone = items.filter((m) => intakeV2.artifacts[m.id].status === 'confirmed').length;
-
+    // Every document is open to read in the Studio, the way the samples count them once built.
     return (
       <div className="ci-sb-group" role="group" aria-label={groupLabel}>
         <div className="ci-sb-group-hd">
           <span>{groupLabel}</span>
-          {groupDone > 0 && <span className="ci-num">{groupDone} đã chốt</span>}
+          <span className="ci-num">
+            {items.length}/{items.length}
+          </span>
         </div>
         <div className="ci-sb-list">
           {items.map((m) => {
             const st = intakeV2.artifacts[m.id];
             const isSelected = intakeV2.stage === 'studio' && intakeV2.activeArtifactId === m.id;
             const confirmed = st.status === 'confirmed';
-            const watch = tones[m.id] === 'watch';
-            const estimate =
-              !confirmed &&
-              (st.answeredQuestion == null || st.answeredQuestion === ESTIMATE_CHIP_LABEL);
+            const v2 =
+              plan2 && plan2Ui ? docState(plan2, plan2Ui, aop.ARTIFACT_IDS.indexOf(m.id)) : null;
+            const watch = v2 ? v2.ring === 'warn' : tones[m.id] === 'watch';
+            const estimate = v2
+              ? v2.chip?.text === 'số ước'
+              : !confirmed &&
+                (st.answeredQuestion == null || st.answeredQuestion === ESTIMATE_CHIP_LABEL);
+            const ready = confirmed || v2?.ring === 'ok';
             return (
               <button
                 key={m.id}
@@ -207,7 +219,7 @@ function ArtifactProgressSidebar({
                 }}
               >
                 <span className="ci-sb-item-main">
-                  {confirmed ? (
+                  {ready && !watch ? (
                     <CircleCheck
                       size={15}
                       className="ci-sb-ico ci-sb-ico-done"

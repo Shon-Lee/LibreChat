@@ -148,22 +148,32 @@ export function EstimateNote({
   editing,
   setEditing,
   onOpenAll,
+  reasons = [],
 }: {
   editing: NumberFact | null;
   setEditing: (key: NumberFact | null) => void;
   onOpenAll: () => void;
+  /** Why the plan is still a draft; shown in the same banner, as the samples do. */
+  reasons?: string[];
 }) {
   const { intakeV2 } = useAopGraph();
   const guessed = guessedFacts(intakeV2.facts);
-  if (guessed.length === 0) {
+  if (guessed.length === 0 && reasons.length === 0) {
     return null;
   }
   return (
     <div className="ci-est-banner ci-est-note" role="note" aria-label="Số đang ước">
-      <p className="ci-est-text">
-        Đang ước: {joinFactNames(guessed)}. Số tính từ đó đã làm tròn, chỉ để tham khảo, chưa dùng
-        để kết luận an toàn hay không.
-      </p>
+      {guessed.length > 0 && (
+        <p className="ci-est-text">
+          Đang ước: {joinFactNames(guessed)}. Số tính từ đó đã làm tròn, chỉ để tham khảo, chưa dùng
+          để kết luận an toàn hay không.
+        </p>
+      )}
+      {reasons.length > 0 && (
+        <p className="ci-est-text">
+          <b>Bản này còn là bản nháp vì:</b> {reasons.join(' ')}
+        </p>
+      )}
       <div className="ci-est-actions" role="group" aria-label="Sửa số đang ước">
         {guessed.map((k) => (
           <button

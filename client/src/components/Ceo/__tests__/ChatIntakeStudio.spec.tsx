@@ -163,7 +163,8 @@ describe('CEO OS Chat-First Intake v2 & 11 Standalone Artifacts Studio (Client)'
     // Chốt is optional and only records a date in the sidebar
     expect(screen.queryByText(/Xác nhận và lưu vào danh sách/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Chốt bản này' }));
-    expect(within(sidebar).getByText('1 đã chốt')).toBeInTheDocument();
+    const todayItem = sidebar.querySelector<HTMLElement>('[data-select-artifact="today"]');
+    expect(within(todayItem as HTMLElement).getByText(/^chốt /)).toBeInTheDocument();
     expect(screen.getByText(/^Đã chốt ngày /)).toBeInTheDocument();
 
     // Jump directly to standalone "Trò chuyện và dữ liệu" and verify live 2,5 tháng goal-seek sync
@@ -203,7 +204,7 @@ describe('CEO OS Chat-First Intake v2 & 11 Standalone Artifacts Studio (Client)'
     fireEvent.click(within(dialog).getByRole('button', { name: 'Đọc sổ và mở tài liệu' }));
     expect(screen.queryByRole('dialog', { name: BOOKS_DIALOG })).not.toBeInTheDocument();
 
-    expect(within(sidebar).getByText('1 đã chốt')).toBeInTheDocument();
+    expect(within(todayItem as HTMLElement).getByText(/^chốt /)).toBeInTheDocument();
     const todaySbBtn = sidebar.querySelector('[data-select-artifact="today"]');
     expect(todaySbBtn?.getAttribute('data-status')).toBe('confirmed');
   });
@@ -303,6 +304,11 @@ describe('CEO OS Chat-First Intake v2 & 11 Standalone Artifacts Studio (Client)'
     expect(doc).not.toBeNull();
     expect(doc?.textContent).not.toMatch(/NaN|undefined|Infinity/);
     expect(screen.getByText('Bản này còn là bản nháp vì:')).toBeInTheDocument();
+    // One banner for what is estimated and why it is a draft, inside the plan, as the samples show
+    const banners = document.querySelectorAll('#ci-artifact-stage :is(.ci-est-banner, .p2-banner)');
+    expect(banners).toHaveLength(1);
+    expect(doc?.contains(banners[0])).toBe(true);
+    expect(banners[0]).toHaveTextContent('Bản này còn là bản nháp vì:');
 
     const ask = document.querySelector<HTMLElement>('.p2-embed-ask');
     expect(ask).not.toBeNull();

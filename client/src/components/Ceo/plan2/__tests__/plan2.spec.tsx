@@ -4,6 +4,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { Plan2Host, Plan2Ui } from '../index';
 import { Plan2Screens, SAMPLES, finishedUi, initialUi, sampleOfSite } from '../index';
 import { cashLow, hasCash, thRows } from '../model';
+import { CashChart, niceStep } from '../charts';
 import { DOCS } from '../labels';
 
 type Plan2 = aop.plan2.Plan2;
@@ -189,5 +190,51 @@ describe('the question on an open change card', () => {
     expect(
       askOn(builtWithoutCash({ openCard: 1, cardAnswers: { [id]: 'Chưa biết' } })),
     ).toBeUndefined();
+  });
+});
+
+describe('the cash chart', () => {
+  const H = 240;
+  const T = 16;
+  const B = 30;
+
+  it('keeps months below zero inside the plot, with a few round gridlines', () => {
+    const free = [
+      1325, -801, -1527.9, 255.5, -426.4, 1401.9, 720, 2593.3, 1956.3, 3829.6, 2149.4, 5489.9,
+      4897.8,
+    ];
+    const { container } = render(
+      <CashChart cash={{ free, threshold: 0.33, max: 6314, thLabel: 'Ngưỡng 0,33 tỷ' }} />,
+    );
+    const ys = [...container.querySelectorAll('circle')].map((c) => Number(c.getAttribute('cy')));
+    expect(ys).toHaveLength(free.length);
+    ys.forEach((y) => {
+      expect(y).toBeGreaterThanOrEqual(T - 0.01);
+      expect(y).toBeLessThanOrEqual(H - B + 0.01);
+    });
+    const lines = container.querySelectorAll('.gridln');
+    expect(lines.length).toBeGreaterThan(2);
+    expect(lines.length).toBeLessThan(10);
+  });
+
+  it('steps by 1, 2 or 5 times a power of ten', () => {
+    expect(niceStep(8)).toBe(2);
+    expect(niceStep(7841.8)).toBe(2000);
+    expect(niceStep(0)).toBe(1);
+  });
+});
+
+describe('a host banner', () => {
+  it('takes the place of the draft and estimate banners', () => {
+    const plan = builtWithoutCash();
+    render(
+      <Harness
+        plan={plan}
+        start={{ ...finishedUi(plan), doc: 9 }}
+        host={{ banner: <p>Một banner duy nhất</p> }}
+      />,
+    );
+    expect(screen.getByText('Một banner duy nhất')).toBeInTheDocument();
+    expect(screen.queryByText('Bản này còn là bản nháp vì:')).not.toBeInTheDocument();
   });
 });

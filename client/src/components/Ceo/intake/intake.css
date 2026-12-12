@@ -1516,10 +1516,9 @@
   background: transparent;
   color: var(--ci-ink2);
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 4px 6px;
+  gap: 6px;
   cursor: pointer;
   text-align: left;
   font-size: 13px;
@@ -1537,18 +1536,21 @@
   font-weight: 600;
 }
 
-/* The title keeps at least 8em; when the date and tags do not fit beside it they move to a
- * second line instead of squeezing the title to one letter per line. */
+/* One line per document, as in the samples: a long name ends in an ellipsis and the full name
+ * is in the button's title. */
 .cos .ci-sb-item-main {
-  flex: 1 1 8em;
+  flex: 1 1 auto;
   display: inline-flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 9px;
   min-width: 0;
 }
 
 .cos .ci-sb-item-title {
-  overflow-wrap: break-word;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   line-height: 1.35;
 }
 

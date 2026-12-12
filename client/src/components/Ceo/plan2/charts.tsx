@@ -148,20 +148,35 @@ export function CapRows({ cap }: { cap: aop.plan2.Capacity }) {
   );
 }
 
+/** A round gridline step giving about four lines over `span`: 1, 2 or 5 times a power of ten. */
+export function niceStep(span: number): number {
+  if (!(span > 0)) {
+    return 1;
+  }
+  const raw = span / 4;
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  const unit = [1, 2, 5, 10].find((m) => m * mag >= raw) ?? 10;
+  return unit * mag;
+}
+
 /** Month-end cash with the floor; customers' prepaid money shows as a band above free cash. */
 export function CashChart({ cash }: { cash: aop.plan2.CashSeries }) {
   const W = 720;
   const H = 240;
-  const L = 36;
+  const L = 44;
   const R = 14;
   const T = 16;
   const B = 30;
   const n = cash.free.length;
+  const all = [...cash.free, ...(cash.acct ?? []), cash.threshold];
+  const step = niceStep(Math.max(cash.max, ...all) - Math.min(0, ...all));
+  const lo = Math.floor(Math.min(0, ...all) / step) * step;
+  const hi = Math.max(Math.ceil(Math.max(cash.max, ...all) / step) * step, lo + step);
   const x = (i: number) => L + ((W - L - R) / (n - 1)) * i;
-  const y = (v: number) => T + (H - T - B) * (1 - v / cash.max);
+  const y = (v: number) => T + (H - T - B) * (1 - (v - lo) / (hi - lo));
   const grid: number[] = [];
-  for (let v = 0; v <= cash.max; v += 2) {
-    grid.push(v);
+  for (let v = lo; v <= hi + step / 2; v += step) {
+    grid.push(Math.round(v * 1e6) / 1e6);
   }
   const pts = (arr: number[]) => arr.map((v, i) => `${x(i)},${y(v)}`);
   const mi = lowMonth(cash.free);
@@ -178,7 +193,7 @@ export function CashChart({ cash }: { cash: aop.plan2.CashSeries }) {
           <g key={v}>
             <line className="gridln" x1={L} x2={W - R} y1={y(v)} y2={y(v)} />
             <text className="ax" x={L - 6} y={y(v) + 4} textAnchor="end">
-              {v}
+              {fmt(v, Number.isInteger(v) ? 0 : 1)}
             </text>
           </g>
         ))}

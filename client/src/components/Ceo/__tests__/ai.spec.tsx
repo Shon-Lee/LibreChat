@@ -809,8 +809,12 @@ describe('the client with the model behind it', () => {
     expect(screen.queryByText('Đang tính thị phần')).toBeNull();
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByText('Đang tính thị phần')).toBeInTheDocument();
-    expect(screen.getByText('Tính')).toBeInTheDocument();
+    const steps = within(
+      document.getElementById(toggle.getAttribute('aria-controls') ?? '') as HTMLElement,
+    );
+    expect(steps.getByText('Đang tính thị phần')).toBeInTheDocument();
+    // The plan above the tools tags its figures "Tính" too, so the step's own tag is read in place.
+    expect(steps.getByText('Tính')).toBeInTheDocument();
 
     // The document pane scrolls; the shell around it must not move.
     const sheet = document.createElement('style');

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useAtom } from 'jotai';
 import { aop } from 'librechat-data-provider';
+import type { ReactNode } from 'react';
 import type { AnswerHow } from './Question';
 import type { Plan2Host } from './context';
 import type { Plan2Ui } from './state';
@@ -41,16 +42,40 @@ export interface RealPlan2 {
   answerCard: (id: string, value: string) => string | void;
 }
 
-/** aop.plan2.build() over the intake profile, the eight facts, the research dossier and the owner's answers. */
+/**
+ * aop.plan2.build() over the intake profile, the eight facts, the research dossier and the owner's
+ * saved answers; null when the intake cannot make a plan yet. `card` is the change card open.
+ */
+export function usePlan2Of(
+  intakeV2: aop.IntakeV2SessionState,
+  hostCompanyId: string,
+  card = 0,
+): Plan2 | null {
+  const record = useResearchRecord(hostCompanyId);
+  const { profile, facts, plan2Owner: said } = intakeV2;
+  return useMemo(() => {
+    try {
+      return aop.plan2.build({
+        profile,
+        facts,
+        dossier: record?.dossier ?? undefined,
+        owner: { ...said, ...(card > 0 ? { openCard: card } : {}) },
+      });
+    } catch {
+      return null;
+    }
+  }, [profile, facts, record?.dossier, said, card]);
+}
+
+/** The real company's plan, the questions that keep it a draft, and how its answers are saved. */
 export function useRealPlan2(): RealPlan2 {
   const { intakeV2, hostCompanyId, answerMonthCash, editIntakeFactInline, savePlan2Owner } =
     useAopGraph();
-  const record = useResearchRecord(hostCompanyId);
   const [legacy, setLegacy] = useAtom(legacyAtom);
   const [later, setLater] = useState<string[]>([]);
   const [typed, setTyped] = useState(0);
   const [card, setCard] = useState(0);
-  const { profile, facts, plan2Owner: said } = intakeV2;
+  const said = intakeV2.plan2Owner;
 
   const moving = hostCompanyId ? legacy[hostCompanyId] : undefined;
   useEffect(() => {
@@ -71,18 +96,7 @@ export function useRealPlan2(): RealPlan2 {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hostCompanyId, moving]);
 
-  const plan = useMemo(() => {
-    try {
-      return aop.plan2.build({
-        profile,
-        facts,
-        dossier: record?.dossier ?? undefined,
-        owner: { ...said, ...(card > 0 ? { openCard: card } : {}) },
-      });
-    } catch {
-      return null;
-    }
-  }, [profile, facts, record?.dossier, said, card]);
+  const plan = usePlan2Of(intakeV2, hostCompanyId, card);
 
   const asks = useMemo(() => {
     if (!plan) {
@@ -175,7 +189,16 @@ export function RealPlan2Ask({ real, docId }: { real: RealPlan2; docId: aop.Arti
 /**
  * The version 2 body of one document for a real company. The Studio keeps its own tools below it.
  */
-export default function RealPlan2Doc({ real, docId }: { real: RealPlan2; docId: aop.ArtifactId }) {
+export default function RealPlan2Doc({
+  real,
+  docId,
+  banner,
+}: {
+  real: RealPlan2;
+  docId: aop.ArtifactId;
+  /** The Studio's one banner for estimates and the draft, shown where the plan puts its own. */
+  banner?: ReactNode;
+}) {
   const { selectStudioArtifact, openIntakeEditorFromStudio } = useAopGraph();
   const [ui, setUi] = useState<Plan2Ui | null>(null);
   const { plan } = real;
@@ -199,6 +222,7 @@ export default function RealPlan2Doc({ real, docId }: { real: RealPlan2; docId: 
     onLoadData: openIntakeEditorFromStudio,
     onBooks: openIntakeEditorFromStudio,
     onCardAnswer: real.answerCard,
+    banner: banner ?? null,
   };
   return (
     <div className="p2-root p2-embed" data-plan2-doc={docId}>

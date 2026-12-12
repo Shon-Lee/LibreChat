@@ -140,6 +140,24 @@ export default function Studio() {
   const usesEstimate =
     estimatedFacts > 0 || (!answered && !monthPending) || answer === ESTIMATE_CHIP_LABEL;
 
+  const draftReasons = real.plan?.checks.draft
+    ? real.plan.checks.failures.map((f) => f.message)
+    : [];
+  // One banner for what is estimated and why the plan is a draft; the plan shows it in its place.
+  const estimateBanner =
+    estimatedFacts > 0 || draftReasons.length > 0 ? (
+      <EstimateNote
+        editing={fixingFact}
+        setEditing={setFixingFact}
+        onOpenAll={openIntakeEditorFromStudio}
+        reasons={draftReasons}
+      />
+    ) : usesEstimate ? (
+      <div className="ci-est-banner" role="note">
+        <span>Tài liệu đang dùng mức ước theo ngành cho câu hỏi bên trái, số đã làm tròn.</span>
+      </div>
+    ) : null;
+
   const basis = useMemo(() => planBasis(company, scenarioId), [company, scenarioId]);
   const chatTurns = useMemo(
     () =>
@@ -628,22 +646,12 @@ export default function Studio() {
                 <MonthCashCard />
               </>
             )}
-            {estimatedFacts > 0 ? (
-              <EstimateNote
-                editing={fixingFact}
-                setEditing={setFixingFact}
-                onOpenAll={openIntakeEditorFromStudio}
-              />
-            ) : (
-              usesEstimate && (
-                <div className="ci-est-banner" role="note">
-                  <span>
-                    Tài liệu đang dùng mức ước theo ngành cho câu hỏi bên trái, số đã làm tròn.
-                  </span>
-                </div>
-              )
-            )}
-            <RealPlan2Doc real={real} docId={activeId} />
+            {!real.plan && estimateBanner}
+            <RealPlan2Doc
+              real={real}
+              docId={activeId}
+              banner={real.plan ? estimateBanner : undefined}
+            />
             <h2 className="p2-legacy-head">Tính chi tiết, thử kịch bản và hỏi vặn</h2>
             <div
               className="cos-aop-shell"

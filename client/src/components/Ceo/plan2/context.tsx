@@ -24,6 +24,8 @@ export interface Plan2Host {
   /** Answers a question an opened card asks (ids card1, card2, …); the host rebuilds the plan. */
   /** Returns why the answer could not be read, so the card asks again. */
   onCardAnswer?: (id: string, value: string) => string | void;
+  /** The host's one banner for what is estimated and why the plan is a draft, in place of both. */
+  banner?: ReactNode;
 }
 
 export interface Plan2Actions {
