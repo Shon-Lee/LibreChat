@@ -41,6 +41,8 @@ export interface Plan2Owner {
   threshold?: number;
   /** Card number to the person the owner named as its lead. */
   leads?: Record<number, string>;
+  /** Card question id (`card-waste`, `card-channel`…) to the owner's answer, typed or tapped. */
+  cardAnswers?: Record<string, number | string>;
   openCard?: number;
 }
 

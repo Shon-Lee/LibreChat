@@ -1,9 +1,11 @@
 import type { Milestone, SwitchState } from './types';
+import type { CardAskId } from './answers';
 import type { Gathered } from './figures';
 import type { Estimates } from './sheet';
 import type { Effect } from './money';
 import { cap, low, money, num, sum, whole } from './figures';
 import { channelsOf, ONLINE } from './switches';
+import { cardNumber } from './answers';
 
 export type Dept = 'sales' | 'ops' | 'buy' | 'finance';
 
@@ -24,8 +26,8 @@ export interface Lever {
   dependency: string;
   risk: string;
   weekly: string[];
-  /** The one question only this card needs. */
-  ask: { question: string; example: string; chips: string[] };
+  /** The one question only this card needs. `now` is what the app assumes until it is answered. */
+  ask: { id: CardAskId; question: string; example: string; chips: string[]; now?: string };
 }
 
 interface Ctx {
@@ -76,7 +78,14 @@ const steps = (rows: [string, string, string][], gate = 2): Milestone[] =>
 const quarterly = (label: string, amount: number): string =>
   `${label}: 0 → ${[0.1, 0.3, 0.6, 1].map((s) => money(amount * s)).join(', ')} cộng dồn theo quý`;
 
-const hire = (c: Ctx, label: string) => ({ label, amount: (c.salary * 11) / 12, from: 2 });
+/** Monthly pay of a new person, in millions. */
+const payOf = (c: Ctx): number => (c.salary * 1000) / 12;
+
+const hire = (c: Ctx, label: string, monthly = payOf(c)) => ({
+  label,
+  amount: (monthly * 11) / 1000,
+  from: 2,
+});
 
 const sellingWeeks = (c: Ctx): string[] => [
   `Tuần này có thêm mấy ${c.who} mới, ai đem về?`,
@@ -90,7 +99,7 @@ function outlets(c: Ctx, amount: number): Lever {
     newHire: true,
     name: `Mở thêm ${c.who} ở tỉnh mới`,
     effect: growth(c, amount, [
-      hire(c, `Lương 1 người đi tìm ${c.who}`),
+      hire(c, `Lương 1 người đi tìm ${c.who}`, cardNumber(c.g.owner, 'card-outlets')),
       { label: `Hàng mẫu và đi lại gặp ${c.who}`, amount: amount * 0.06, from: 2 },
     ]),
     goal: `Thêm ${money(amount)} doanh thu`,
@@ -116,19 +125,22 @@ function outlets(c: Ctx, amount: number): Lever {
     risk: `${cap(c.who)} mới đòi trả chậm lâu hơn ${c.who} cũ`,
     weekly: sellingWeeks(c),
     ask: {
-      question: `Anh/chị muốn tìm ${c.who} mới ở vùng nào trước?`,
-      example: '“Các tỉnh giáp ranh”',
-      chips: ['Gần nơi đang bán', 'Thành phố lớn', 'Chưa biết'],
+      id: 'card-outlets',
+      question: `Lương một người đi tìm ${c.who} một tháng khoảng mấy triệu?`,
+      example: '“12 triệu”',
+      chips: ['8 triệu', '12 triệu', '18 triệu', 'Chưa biết'],
+      now: `${num(payOf(c))} triệu một tháng`,
     },
   };
 }
 
 function traffic(c: Ctx, amount: number): Lever {
+  const discount = cardNumber(c.g.owner, 'card-traffic') ?? 8;
   return {
     dept: 'sales',
     name: `Tăng lượt ${c.who} giờ vắng`,
     effect: growth(c, amount, [
-      { label: `Khuyến mãi giờ vắng cho ${c.who}`, amount: amount * 0.08, from: 1 },
+      { label: `Khuyến mãi giờ vắng cho ${c.who}`, amount: (amount * discount) / 100, from: 1 },
     ]),
     goal: `Thêm ${money(amount)} doanh thu`,
     why: `Chỗ và người đã trả tiền cả ngày, thêm ${c.who} giờ vắng gần như không tốn thêm chi cố định.`,
@@ -153,20 +165,23 @@ function traffic(c: Ctx, amount: number): Lever {
     risk: `${cap(c.who)} quen giá giảm và không chịu trả giá cũ`,
     weekly: sellingWeeks(c),
     ask: {
-      question: `Theo anh/chị, ${c.who} thưa nhất vào giờ nào?`,
-      example: '“2 đến 5 giờ chiều”',
-      chips: ['Buổi sáng', 'Đầu giờ chiều', 'Tối muộn'],
+      id: 'card-traffic',
+      question: `Làm ưu đãi giờ vắng, cứ 100 đồng ${c.who} mua thêm thì bớt mấy đồng?`,
+      example: '“10 đồng”',
+      chips: ['5 đồng', '10 đồng', '20 đồng', 'Chưa biết'],
+      now: `${num(discount)} đồng`,
     },
   };
 }
 
 function channel(c: Ctx, amount: number): Lever {
+  const fee = cardNumber(c.g.owner, 'card-channel') ?? 10;
   return {
     dept: 'sales',
     role: `Người phụ trách ${c.other}`,
     name: `Đẩy mạnh ${c.other}`,
     effect: growth(c, amount, [
-      { label: `Quảng cáo và phí cho ${c.other}`, amount: amount * 0.1, from: 1 },
+      { label: `Quảng cáo và phí cho ${c.other}`, amount: (amount * fee) / 100, from: 1 },
     ]),
     goal: `Thêm ${money(amount)} doanh thu`,
     why: `Đường bán ${c.other} còn nhỏ so với ${c.channel}, thêm được ${c.who} mà không phải thêm chỗ.`,
@@ -177,7 +192,7 @@ function channel(c: Ctx, amount: number): Lever {
     ],
     measure: [
       quarterly(`Doanh thu qua ${c.other}`, amount),
-      `Giữ: phí và quảng cáo không quá một phần mười tiền thu từ ${c.who}`,
+      `Giữ: phí và quảng cáo không quá ${num(fee)} đồng trên 100 đồng ${c.who} trả`,
     ],
     milestones: steps([
       ['31/1', `Chọn người lo ${c.other} và ngân sách tháng`, `Có tên và số tiền`],
@@ -185,12 +200,12 @@ function channel(c: Ctx, amount: number): Lever {
       [
         '30/6',
         `So tiền ${c.who} trả với phí bỏ ra`,
-        `Mỗi đồng phí kéo về ít nhất 5 đồng từ ${c.who}`,
+        `Mỗi đồng phí kéo về ít nhất ${num(50 / fee)} đồng từ ${c.who}`,
       ],
       ['31/12', `${cap(c.other)} chạy đều hàng tuần`, `Đạt ${money(amount)} cộng dồn`],
     ]),
     done: `${cap(c.other)} đem thêm ${money(amount)} và vẫn có lãi`,
-    stop: `Đến 30/6 mỗi đồng phí thu về dưới 5 đồng từ ${c.who} thì dừng quảng cáo`,
+    stop: `Đến 30/6 mỗi đồng phí thu về dưới ${num(50 / fee)} đồng từ ${c.who} thì dừng quảng cáo`,
     dependency: `Cần ${c.input} và người giao đủ cho đơn từ ${c.other}`,
     risk: `Bên trung gian tăng phí làm mỏng lãi của ${c.other}`,
     weekly: [
@@ -199,19 +214,22 @@ function channel(c: Ctx, amount: number): Lever {
       `${cap(c.who)} phàn nàn gì nhiều nhất về ${c.other}?`,
     ],
     ask: {
-      question: `Hiện ai đang lo ${c.other} trong công ty?`,
-      example: '“Em Lan làm thêm ngoài giờ”',
-      chips: ['Đã có người', 'Chưa có người', 'Thuê ngoài'],
+      id: 'card-channel',
+      question: `Cứ 100 đồng bán qua ${c.other}, phí và quảng cáo hết mấy đồng?`,
+      example: '“15 đồng”',
+      chips: ['5 đồng', '10 đồng', '20 đồng', 'Chưa biết'],
+      now: `${num(fee)} đồng`,
     },
   };
 }
 
 function upsell(c: Ctx, amount: number): Lever {
+  const bonus = cardNumber(c.g.owner, 'card-upsell') ?? 4;
   return {
     dept: 'ops',
     name: `Bán thêm cho ${c.who} đang mua`,
     effect: growth(c, amount, [
-      { label: `Thưởng người mời thêm ${c.who}`, amount: amount * 0.04, from: 1 },
+      { label: `Thưởng người mời thêm ${c.who}`, amount: (amount * bonus) / 100, from: 1 },
     ]),
     goal: `Thêm ${money(amount)} doanh thu`,
     why: `${cap(c.who)} đang mua đã tin công ty, mời thêm một thứ rẻ hơn tìm người mới.`,
@@ -237,9 +255,11 @@ function upsell(c: Ctx, amount: number): Lever {
       `Mời thêm có làm ${c.who} phải chờ lâu hơn không?`,
     ],
     ask: {
-      question: `Anh/chị thấy ${c.who} hay cần thêm thứ gì mà công ty chưa mời?`,
-      example: '“Dịch vụ đi kèm”',
-      chips: ['Hàng đi kèm', 'Dịch vụ đi kèm', 'Chưa biết'],
+      id: 'card-upsell',
+      question: `${cap(c.who)} mua thêm 100 đồng thì anh/chị thưởng người mời mấy đồng?`,
+      example: '“5 đồng”',
+      chips: ['2 đồng', '4 đồng', '8 đồng', 'Chưa biết'],
+      now: `${num(bonus)} đồng`,
     },
   };
 }
@@ -250,7 +270,7 @@ function pipeline(c: Ctx, amount: number): Lever {
     newHire: true,
     name: `Ký thêm hợp đồng với ${c.who} mới`,
     effect: growth(c, amount, [
-      hire(c, `Lương 1 người đi chào ${c.who}`),
+      hire(c, `Lương 1 người đi chào ${c.who}`, cardNumber(c.g.owner, 'card-pipeline')),
       { label: `Đi lại và làm hồ sơ chào ${c.who}`, amount: amount * 0.03, from: 1 },
     ]),
     goal: `Thêm ${money(amount)} doanh thu`,
@@ -276,9 +296,11 @@ function pipeline(c: Ctx, amount: number): Lever {
     risk: `${cap(c.who)} mới trả chậm, công ty phải ứng tiền làm trước`,
     weekly: sellingWeeks(c),
     ask: {
-      question: `Loại ${c.who} nào anh/chị muốn ký thêm nhất?`,
-      example: '“Công ty vừa trong tỉnh”',
-      chips: ['Giống khách đang có', 'Lớn hơn', 'Chưa biết'],
+      id: 'card-pipeline',
+      question: `Lương một người đi chào ${c.who} một tháng khoảng mấy triệu?`,
+      example: '“15 triệu”',
+      chips: ['10 triệu', '15 triệu', '25 triệu', 'Chưa biết'],
+      now: `${num(payOf(c))} triệu một tháng`,
     },
   };
 }
@@ -320,9 +342,10 @@ function retain(c: Ctx, amount: number): Lever {
       `Lý do bỏ nào của ${c.who} đang được sửa?`,
     ],
     ask: {
-      question: `Theo anh/chị, ${c.who} thường bỏ vì lý do gì?`,
-      example: '“Bên khác giá rẻ hơn”',
-      chips: ['Giá', 'Chất lượng', 'Không ai chăm', 'Chưa biết'],
+      id: 'card-retain',
+      question: `Cứ 100 ${c.who} thì một năm mấy ${c.who} không mua tiếp?`,
+      example: '“10%”',
+      chips: ['5%', '10%', '20%', 'Chưa biết'],
     },
   };
 }
@@ -367,9 +390,10 @@ function waste(c: Ctx): Lever {
       `Có lúc nào thiếu ${c.input} phải mua gấp không?`,
     ],
     ask: {
-      question: `${cap(c.input)} hay hỏng nhất ở khâu nào?`,
-      example: '“Cất trong kho lâu”',
-      chips: ['Lúc nhận hàng', 'Lúc cất', 'Lúc làm', 'Chưa biết'],
+      id: 'card-waste',
+      question: `Mua 100 đồng ${c.input}, hỏng hoặc bỏ đi khoảng mấy đồng?`,
+      example: '“3 đồng”',
+      chips: ['1 đồng', '3 đồng', '6 đồng', 'Chưa biết'],
     },
   };
 }
@@ -413,15 +437,19 @@ function collect(c: Ctx): Lever {
       `Có ${c.who} nào cần ngừng giao thêm không?`,
     ],
     ask: {
-      question: `Có ${c.who} nào đang nợ lâu mà anh/chị ngại đòi không?`,
-      example: '“Hai chỗ mua nhiều nhất”',
-      chips: ['Có', 'Không', 'Chưa biết'],
+      id: 'card-collect',
+      question: `${cap(c.who)} đang trả tiền sau khoảng mấy ngày?`,
+      example: '“45 ngày”',
+      chips: ['15 ngày', '30 ngày', '60 ngày', 'Chưa biết'],
     },
   };
 }
 
+const idleHours = (g: Gathered): number => cardNumber(g.owner, 'card-utilize') ?? 5;
+
 function utilize(c: Ctx): Lever {
-  const saving = c.opex * 0.025;
+  /** Half of the waiting and redone hours can be taken out. */
+  const saving = (c.opex * idleHours(c.g)) / 200;
   return {
     dept: 'ops',
     name: `Xếp lại giờ làm cho ${c.who}`,
@@ -459,15 +487,18 @@ function utilize(c: Ctx): Lever {
       `Việc nào cho ${c.who} phải làm lại?`,
     ],
     ask: {
-      question: `Loại ${c.who} nào làm tốn giờ nhất?`,
-      example: '“Khách đổi yêu cầu nhiều lần”',
-      chips: ['Khách mới', 'Khách nhỏ', 'Chưa biết'],
+      id: 'card-utilize',
+      question: `Trong 100 giờ làm cho ${c.who}, mấy giờ là ngồi chờ hoặc làm lại?`,
+      example: '“8 giờ”',
+      chips: ['3 giờ', '5 giờ', '10 giờ', 'Chưa biết'],
+      now: `${num(idleHours(c.g))} giờ`,
     },
   };
 }
 
 function price(c: Ctx): Lever {
-  const amount = c.revenue * 0.015;
+  const rise = cardNumber(c.g.owner, 'card-price') ?? 1.5;
+  const amount = (c.revenue * rise) / 100;
   return {
     dept: 'finance',
     name: `Chỉnh ${c.price} đúng với giá trị`,
@@ -501,9 +532,11 @@ function price(c: Ctx): Lever {
       `Đã chỉnh được bao nhiêu phần ${c.price}?`,
     ],
     ask: {
-      question: `Lần gần nhất công ty tăng ${c.price} là khi nào?`,
-      example: '“Đầu năm ngoái”',
-      chips: ['Trong 1 năm', 'Trên 1 năm', 'Chưa từng'],
+      id: 'card-price',
+      question: `${cap(c.price)} tăng được mấy phần trăm mà ${c.who} vẫn ở lại?`,
+      example: '“3%”',
+      chips: ['1%', '2%', '5%', 'Chưa biết'],
+      now: `${num(rise)}%`,
     },
   };
 }
@@ -552,7 +585,10 @@ export function pickLevers(g: Gathered, state: SwitchState, e: Estimates, gap: n
   };
   let left = Math.max(gap, 0);
   const picked: Lever[] = [];
-  for (const [, rate, make] of selling[state.revenue]) {
+  for (const [kind, rate, make] of selling[state.revenue]) {
+    if (kind === 'retain' && e.churn.value === 0) {
+      continue;
+    }
     if (picked.length >= 2 && left <= 0) {
       break;
     }
@@ -561,14 +597,15 @@ export function pickLevers(g: Gathered, state: SwitchState, e: Estimates, gap: n
     left -= amount;
   }
 
+  /** A card with nothing left to fix is not offered. */
   const guards: ((c: Ctx) => Lever)[] = [];
-  if (state.stock !== 'none') {
+  if (state.stock !== 'none' && e.waste.value > 0) {
     guards.push(waste);
   }
-  if (state.payment.includes('later')) {
+  if (state.payment.includes('later') && Math.round(e.receivableDays.value * 0.25) > 0) {
     guards.push(collect);
   }
-  if (state.limit === 'people') {
+  if (state.limit === 'people' && idleHours(g) > 0) {
     guards.push(utilize);
   }
   guards.push(price);

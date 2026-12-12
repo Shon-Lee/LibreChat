@@ -5,6 +5,7 @@ import type { Estimates } from './sheet';
 import type { Lever } from './levers';
 import { cap, gather, low, money, signed, sum } from './figures';
 import { estimatesOf, thresholdOf } from './sheet';
+import { cardAsk, withCardRows } from './answers';
 import { switchState } from './switches';
 import { months, walk } from './money';
 import { pickLevers } from './levers';
@@ -60,7 +61,7 @@ function paybackOf(m: Months, taxRate: number): number | null {
 }
 
 export function coreOf(input: Plan2Input): Core {
-  const g = gather(input);
+  const g = gather({ ...input, owner: withCardRows(input.owner ?? {}) });
   const state = switchState(g);
   const e = estimatesOf(g, state);
   const { owner } = g;
@@ -127,15 +128,17 @@ const calcOf = (core: Core, card: Priced): string => {
   return `Tính cho “${name}”: năm nay góp ${signed(card.contribution)} tỷ lãi, ${back}; ${cashText}.`;
 };
 
-const askOf = (n: number, lever: Lever): Plan2Question => ({
-  id: `card${n}`,
-  short: lever.name,
-  question: lever.ask.question,
-  why: `Chỉ cần cho việc “${lever.name}”, không đổi phần còn lại của kế hoạch.`,
-  example: lever.ask.example,
-  chips: lever.ask.chips,
-  answer: null,
-  computes: `Chỉnh mốc đầu và tiền của việc “${lever.name}”.`,
+const askOf = ({ ask, name }: Lever, answer: string | null): Plan2Question => ({
+  id: ask.id,
+  short: name,
+  question: ask.question,
+  why: ask.now
+    ? `App đang ước ${ask.now}, đổi số này thì việc “${name}” đổi theo.`
+    : `Đổi số này thì việc “${name}” và đường tiền cả năm đổi theo.`,
+  example: ask.example,
+  chips: ask.chips,
+  answer,
+  computes: `Tính lại tiền, lãi và đường tiền của việc “${name}”.`,
 });
 
 /** What stopping at the mid-year check keeps unspent. */
@@ -157,6 +160,7 @@ export function changeCards(core: Core): ChangeCard[] {
     const lead = named ?? lever.role ?? g.sector.roles[lever.dept];
     const waiting = !named && lever.newHire;
     const spent = card.recurring + card.capex;
+    const open = g.owner.openCard === n ? cardAsk(g.owner, lever.ask.id) : null;
     const lines = [
       ...lever.effect.costs.map((c) => {
         const when = c.once ? 'trả một lần' : 'trả dần từ';
@@ -190,7 +194,7 @@ export function changeCards(core: Core): ChangeCard[] {
         risk: lever.risk,
         calc: calcOf(core, card),
         weekly: lever.weekly,
-        ...(g.owner.openCard === n ? { ask: [askOf(n, lever)] } : {}),
+        ...(open ? { ask: [askOf(lever, open.answer)] } : {}),
       },
     };
   });

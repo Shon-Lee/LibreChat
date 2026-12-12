@@ -431,3 +431,151 @@ describe('plan2 build: web research', () => {
     expect(plan.company.research.found.map((f) => f.page)).toContain('Trang Tuyển dụng');
   });
 });
+
+describe("plan2 build: the owner's answer to a card's own question", () => {
+  const SAMPLES: [string, Sample][] = [
+    ['spice factory', SPICE],
+    ['accounting service', BOOKS],
+    ['restaurant', EATERY],
+  ];
+
+  const cardsOf = (p: Plan2) => p.company.plan.cards;
+  /** The question each card of one company asks when the owner opens it. */
+  const asksOf = (s: Sample, owner: Plan2Owner = {}) =>
+    cardsOf(plan2.build(inputOf(s, owner))).map((card) => {
+      const opened = plan2.build(inputOf(s, { ...owner, openCard: card.n }));
+      return { n: card.n, name: card.name, ask: cardsOf(opened)[card.n - 1].detail.ask?.[0] };
+    });
+  const findAsk = (id: string) => {
+    for (const [, sample] of SAMPLES) {
+      const hit = asksOf(sample).find((a) => a.ask?.id === id);
+      if (hit) {
+        return { sample, ...hit };
+      }
+    }
+    throw new Error(`no sample company has a card asking ${id}`);
+  };
+  const answered = (id: string, value: number | string) => {
+    const { sample, name } = findAsk(id);
+    const before = plan2.build(inputOf(sample));
+    const after = plan2.build(inputOf(sample, { cardAnswers: { [id]: value } }));
+    const cardIn = (p: Plan2) => cardsOf(p).find((c) => c.name === name);
+    const opened = () => {
+      const n = cardIn(after)?.n;
+      const plan = plan2.build(inputOf(sample, { cardAnswers: { [id]: value }, openCard: n }));
+      return cardIn(plan)?.detail.ask?.[0];
+    };
+    return { sample, name, before, after, card: cardIn(before), moved: cardIn(after), opened };
+  };
+  const rowOf = (p: Plan2, id: string) => p.company.numbers.find((n) => n.id === id);
+
+  it.each(SAMPLES)('gives every card of the %s a question a tap can answer', (_, sample) => {
+    for (const { n, ask } of asksOf(sample)) {
+      expect(ask?.id).toMatch(/^card-[a-z]+$/);
+      const chips = ask?.chips ?? [];
+      expect(chips[chips.length - 1]).toBe('Chưa biết');
+      expect(chips.length).toBeGreaterThan(2);
+      for (const chip of chips) {
+        const owner = { cardAnswers: { [ask?.id as string]: chip }, openCard: n };
+        const plan = plan2.build(inputOf(sample, owner));
+        expect(cardsOf(plan)[n - 1].detail.ask).toBeUndefined();
+      }
+    }
+  });
+
+  it('moves the sheet row, the card and the cash when the answer is a sheet estimate', () => {
+    const { before, after, card, moved, opened } = answered('card-retain', 4);
+    expect(rowOf(before, 'churn')?.source).toBe('Uoc');
+    expect(rowOf(after, 'churn')).toMatchObject({ source: 'Chu', value: '4%' });
+    expect(moved?.detail.why).toContain('4%');
+    expect(moved?.goal).not.toBe(card?.goal);
+    expect(moved?.money).not.toBe(card?.money);
+    expect(after.company.plan.cash).not.toEqual(before.company.plan.cash);
+    expect(opened()).toBeUndefined();
+  });
+
+  it("does not take the answer about who leaves for the new person's salary", () => {
+    const { card, moved } = answered('card-retain', 4);
+    const salary = (c: typeof card) => c?.detail.money.find((line) => line.startsWith('Lương'));
+    expect(salary(moved)).toBe(salary(card));
+  });
+
+  it.each<[string, Sample, Plan2Owner]>([
+    ['card-outlets', SPICE, { switches: { revenue: 'repeat' } }],
+    ['card-pipeline', SPICE, { switches: { revenue: 'contract' } }],
+  ])('pays the new person what the owner said (%s)', (id, sample, owner) => {
+    const before = plan2.build(inputOf(sample, owner));
+    const after = plan2.build(inputOf(sample, { ...owner, cardAnswers: { [id]: '30 triệu' } }));
+    const asking = asksOf(sample, owner).find((a) => a.ask?.id === id);
+    const salary = (p: Plan2) =>
+      cardsOf(p)
+        .find((c) => c.name === asking?.name)
+        ?.detail.money.find((line) => line.startsWith('Lương'));
+    expect(salary(after)).toContain('0,33 tỷ');
+    expect(salary(before)).not.toContain('0,33 tỷ');
+    expect(after.company.plan.cash).not.toEqual(before.company.plan.cash);
+  });
+
+  it('moves a card and the cash for an estimate the sheet of that company does not list', () => {
+    const { before, after, card, moved, opened } = answered('card-waste', 12);
+    expect(moved?.goal).not.toBe(card?.goal);
+    expect(moved?.money).not.toBe(card?.money);
+    expect(after.company.plan.cash).not.toEqual(before.company.plan.cash);
+    expect(opened()).toBeUndefined();
+  });
+
+  it('moves the collection card and the cash by the days the owner gave', () => {
+    const { after, moved } = answered('card-collect', '60 ngày');
+    expect(rowOf(after, 'receivableDays')?.source).toBe('Chu');
+    expect(moved?.detail.why).toContain('60 ngày');
+    expect(moved?.detail.done).toContain('45 ngày');
+  });
+
+  it("moves only that card's money, the budget and the cash for a figure of the card's own", () => {
+    const { before, after, name, card, moved, opened } = answered('card-channel', '25 đồng');
+    expect(moved?.money).not.toBe(card?.money);
+    expect(moved?.detail.calc).not.toBe(card?.detail.calc);
+    expect(after.company.plan.cash).not.toEqual(before.company.plan.cash);
+    const budgetOf = (p: Plan2) => p.company.plan.budget.map((b) => b.recurring).join();
+    expect(budgetOf(after)).not.toBe(budgetOf(before));
+    const others = (p: Plan2) =>
+      cardsOf(p)
+        .filter((c) => c.name !== name)
+        .map((c) => [c.name, c.money, c.goal]);
+    expect(others(after)).toEqual(others(before));
+    expect(opened()).toBeUndefined();
+  });
+
+  it('keeps the estimate and stops asking when the owner does not know', () => {
+    const { before, after, opened } = answered('card-waste', 'Chưa biết');
+    expect(after.company.numbers).toEqual(before.company.numbers);
+    expect(cardsOf(after)).toEqual(cardsOf(before));
+    expect(opened()).toBeUndefined();
+  });
+
+  it.each(['-5', 'khoảng 10 đến 15', 'một ít', '2 tỷ', '1.500'])(
+    'guesses no number from "%s" and keeps asking',
+    (text) => {
+      const { before, after, opened } = answered('card-waste', text);
+      expect(after.company.numbers).toEqual(before.company.numbers);
+      expect(cardsOf(after)).toEqual(cardsOf(before));
+      expect(opened()?.answer).toBe(text);
+    },
+  );
+
+  it('drops the card when the owner says there is nothing to fix', () => {
+    const { after, moved } = answered('card-waste', 0);
+    expect(moved).toBeUndefined();
+    expect(cardsOf(after).length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('lets a number the owner already corrected on the sheet win over the card answer', () => {
+    const { sample, name } = findAsk('card-retain');
+    const owner = { numbers: { churn: 9 }, cardAnswers: { 'card-retain': 20 } };
+    const plan = plan2.build(inputOf(sample, owner));
+    expect(rowOf(plan, 'churn')?.value).toBe('9%');
+    const n = cardsOf(plan).find((c) => c.name === name)?.n;
+    const opened = plan2.build(inputOf(sample, { ...owner, openCard: n }));
+    expect(cardsOf(opened)[(n as number) - 1].detail.ask).toBeUndefined();
+  });
+});
