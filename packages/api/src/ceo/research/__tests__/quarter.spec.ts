@@ -103,7 +103,7 @@ describe('the newest annual report comes first', () => {
   });
 
   it('the company prompt of a listed company names it; a private company does not get the rule', () => {
-    const seed = { companyName: 'Mẫu', industryLabel: '', products: [], summary: '' };
+    const seed = { companyName: 'Mẫu', industryLabel: '', archetype: 'manufacturing_b2b' as const, products: [], pagesRead: [], summary: '' };
     const listed = companyPrompt(NOW, 'mau.vn', seed, undefined, ['C7', 'C9'], false, true);
     expect(listed).toContain('is the one for 2025');
     expect(listed).toContain('names that report');

@@ -199,11 +199,11 @@ describe('research pipeline', () => {
     const events = await run(deps(client), 'https://www.mau.vn');
     const kinds = events.map((e) => e.type);
     expect(kinds[0]).toBe('job');
-    expect(kinds.at(-1)).toBe('done');
+    expect(kinds[kinds.length - 1]).toBe('done');
     expect(kinds.filter((k) => k === 'done' || k === 'error')).toHaveLength(1);
     expect(kinds.indexOf('step')).toBeLessThan(kinds.indexOf('item'));
     expect(kinds.lastIndexOf('item')).toBeLessThan(kinds.length - 1);
-    const done = events.at(-1) as { type: 'done'; dossier: aop.Dossier };
+    const done = events[events.length - 1] as { type: 'done'; dossier: aop.Dossier };
     expect(aop.DossierSchema.safeParse(done.dossier).success).toBe(true);
     expect(done.dossier.host).toBe('mau.vn');
     expect(done.dossier.companyName).toBe('Công ty Mẫu');
@@ -222,7 +222,7 @@ describe('research pipeline', () => {
     await run(deps(client, store), 'https://a.vn', { userId: 'u1', companyId: 'c1' });
     const second = await run(deps(client, store, 'dệt may'), 'https://b.vn', { userId: 'u2', companyId: 'c2' });
     expect(client.calls.filter((c) => c === 'macro')).toHaveLength(slices('macro'));
-    const done = second.at(-1) as { type: 'done'; dossier: aop.Dossier };
+    const done = second[second.length - 1] as { type: 'done'; dossier: aop.Dossier };
     expect(done.dossier.cached?.macro).toBe(true);
     expect(client.calls.filter((c) => c === 'company')).toHaveLength(2 * slices('company'));
   });
@@ -258,7 +258,7 @@ describe('research pipeline', () => {
     });
     const events = await run(deps(client), 'https://mau.vn');
     expect(tries).toBe(2 * slices('industry'));
-    const done = events.at(-1) as { type: 'done'; dossier: aop.Dossier };
+    const done = events[events.length - 1] as { type: 'done'; dossier: aop.Dossier };
     expect(done.type).toBe('done');
     expect(done.dossier.failures.map((f) => f.group)).toContain('industry');
     const items = aop.dossierItemMap(done.dossier);
@@ -277,7 +277,7 @@ describe('research pipeline', () => {
       },
     });
     const events = await run(deps(client), 'https://mau.vn');
-    const done = events.at(-1) as { type: 'done'; dossier: aop.Dossier };
+    const done = events[events.length - 1] as { type: 'done'; dossier: aop.Dossier };
     expect(done.type).toBe('done');
     expect(done.dossier.failures.filter((f) => f.group === 'industry').length).toBeLessThanOrEqual(1);
     expect(done.dossier.cached?.industry).toBeFalsy();
@@ -300,7 +300,7 @@ describe('research pipeline', () => {
     const client = fakeClient({ macro: () => (++n === 1 ? 'xin lỗi, không có json' : reply(SECTION_ELEMENTS.macro)) });
     const events = await run(deps(client), 'https://mau.vn');
     expect(n).toBe(slices('macro') + 1);
-    expect((events.at(-1) as { type: string }).type).toBe('done');
+    expect((events[events.length - 1] as { type: string }).type).toBe('done');
   });
 
   it('with the search service down it returns failures and no items, and says so plainly', async () => {
@@ -308,7 +308,7 @@ describe('research pipeline', () => {
     const client = fakeClient({ macro: down, industry: down, company: down, regulation: down, synthesis: down });
     const store = createMemoryResearchStore();
     const events = await run(deps(client, store), 'https://mau.vn');
-    expect(events.at(-1)).toMatchObject({ type: 'error' });
+    expect(events[events.length - 1]).toMatchObject({ type: 'error' });
     expect(events.some((e) => e.type === 'item')).toBe(false);
     const job = [...store.jobs.values()][0];
     expect(job.status).toBe('error');
@@ -330,7 +330,7 @@ describe('research pipeline', () => {
 
   it('with no search provider configured it fails every section and invents nothing', async () => {
     const events = await run(deps(undefined), 'https://mau.vn');
-    expect(events.at(-1)).toMatchObject({ type: 'error' });
+    expect(events[events.length - 1]).toMatchObject({ type: 'error' });
     expect(events.some((e) => e.type === 'item')).toBe(false);
   });
 
@@ -345,7 +345,7 @@ describe('research pipeline', () => {
         }),
     });
     const events = await run(deps(client), 'https://congtynho.vn');
-    const done = events.at(-1) as { type: 'done'; dossier: aop.Dossier };
+    const done = events[events.length - 1] as { type: 'done'; dossier: aop.Dossier };
     const map = aop.dossierItemMap(done.dossier);
     expect(map.get('C3')).toMatchObject({ status: 'missing' });
     expect(map.get('C6')).toMatchObject({ status: 'missing' });
@@ -365,7 +365,7 @@ describe('research pipeline', () => {
         }),
     });
     const events = await run(deps(client), 'https://mau.vn');
-    const done = events.at(-1) as { type: 'done'; dossier: aop.Dossier };
+    const done = events[events.length - 1] as { type: 'done'; dossier: aop.Dossier };
     expect(aop.dossierItemMap(done.dossier).get('G7')?.status).toBe('missing');
   });
 });
@@ -384,7 +384,7 @@ describe('resume', () => {
       [...new Set(list.flatMap((e) => (e.type === 'item' ? [e.item.elementId] : [])))].sort();
     expect(ids(replay)).toEqual(ids(first));
     expect(replay.filter((e) => e.type === 'item')).toHaveLength(ids(first).length);
-    expect(replay.at(-1)?.type).toBe('done');
+    expect(replay[replay.length - 1]?.type).toBe('done');
   });
 
   it('does not show a job to another owner', async () => {
@@ -417,7 +417,7 @@ describe('resume', () => {
     const events: ResearchEvent[] = [];
     await attachResearch(d, SCOPE, partial.id, (e) => events.push(e), () => false, 10);
     expect(client.calls.sort()).toEqual([...Array<string>(slices('industry')).fill('industry'), ...Array<string>(slices('regulation')).fill('regulation'), ...Array<string>(slices('synthesis')).fill('synthesis')].sort());
-    expect(events.at(-1)?.type).toBe('done');
+    expect(events[events.length - 1]?.type).toBe('done');
     const saved = await store.getJob(SCOPE, partial.id);
     expect(saved?.status).toBe('done');
     expect(saved?.sectionsDone.sort()).toEqual(['company', 'industry', 'macro', 'regulation', 'synthesis']);

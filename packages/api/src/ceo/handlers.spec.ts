@@ -725,7 +725,7 @@ describe('CEO OS handlers: lead names typed in plan2', () => {
   it('never sends a lead name to the model or the knowledge search', async () => {
     const { base, companyId, threadId } = await setup();
     const preset = { ...aop.buildPreset('phu-an'), id: companyId };
-    await db.saveCeoAopModel(
+    await db.saveCeoAopModel?.(
       { userId: userA, companyId },
       {
         company: preset,

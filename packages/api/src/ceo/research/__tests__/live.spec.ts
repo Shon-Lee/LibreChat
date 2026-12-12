@@ -82,7 +82,7 @@ const jestMs = (ms('LIVE_TOTAL_MS') ?? 900_000) + 120_000;
       (e) => events.push(e),
     );
     const wall = (Date.now() - t0) / 1000;
-    const last = events.at(-1);
+    const last = events[events.length - 1];
     const host = normalizeHost(target as string);
     const dir = path.join(root, '.audit/research');
     fs.mkdirSync(dir, { recursive: true });
@@ -135,7 +135,7 @@ const jestMs = (ms('LIVE_TOTAL_MS') ?? 900_000) + 120_000;
     await store.saveJob({
       id: 'saved-run',
       ...scope,
-      host,
+      host: host as string,
       status: 'done',
       request: { url: target as string },
       seed: { companyName: dossier.companyName, industryLabel: dossier.industry.label, archetype: dossier.industry.archetype, products: [], pagesRead: [], summary: '' },
@@ -154,7 +154,7 @@ const jestMs = (ms('LIVE_TOTAL_MS') ?? 900_000) + 120_000;
     const t0 = Date.now();
     await startResearch({ client, store, verifyUrl: fetchProbe(), ...limits }, scope, { url: target as string, retry: [retryGroup as aop.ResearchRetryGroup] }, (e) => events.push(e));
     const wall = (Date.now() - t0) / 1000;
-    const last = events.at(-1);
+    const last = events[events.length - 1];
     const after = last?.type === 'done' ? last.dossier : null;
     // Lượt hỏng (không xong, hay nhóm vừa chạy vẫn ghi lỗi) thì ghi sang `.failed.json`: không đè kết quả tốt đã lưu.
     const failed = !after || after.failures.some((f) => f.group === retryGroup) || stats.calls === 0;

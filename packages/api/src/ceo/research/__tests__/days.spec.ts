@@ -228,7 +228,7 @@ function client(order: 'forward' | 'reverse'): ResearchClient {
 async function run(order: 'forward' | 'reverse'): Promise<aop.DossierItem[]> {
   const events: ResearchEvent[] = [];
   await startResearch({ client: client(order), store: createMemoryResearchStore(), newId: () => 'job', callTimeoutMs: 5_000, totalBudgetMs: 60_000, now: () => new Date('2026-12-11T00:00:00Z') }, { userId: 'u', companyId: 'c' }, { url: 'https://example.vn' }, (e) => events.push(e));
-  const last = events.at(-1);
+  const last = events[events.length - 1];
   if (last?.type !== 'done') throw new Error(`not done: ${last?.type}`);
   return last.dossier.items.filter((i) => i.elementId === 'B10' || i.elementId === 'C8');
 }

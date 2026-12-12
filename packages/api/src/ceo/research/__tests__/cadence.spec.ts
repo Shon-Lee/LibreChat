@@ -106,7 +106,7 @@ describe('a macro row with an old period is asked again once, naming the rule', 
     const inputs: string[] = [];
     const events: ResearchEvent[] = [];
     await startResearch({ client: client(inputs), store: createMemoryResearchStore(), newId: () => 'job1', callTimeoutMs: 5_000, totalBudgetMs: 60_000, now: () => NOW, tuning: { splitKinds: false } }, { userId: 'u', companyId: 'c' }, { url: 'https://example.vn' }, (e) => events.push(e));
-    const last = events.at(-1);
+    const last = events[events.length - 1];
     if (last?.type !== 'done') throw new Error(`not done: ${last?.type}`);
     const a3 = aop.dossierItemMap(last.dossier).get('A3');
     expect(a3?.figures?.[0]?.period).toBe('11/2026');

@@ -276,7 +276,7 @@ describe('B10: a short list after the company is removed gets one company-side p
     expect(names).toEqual(['Nhựa Đạt Hòa', 'Nhựa Hoa Sen', 'Nhựa Stroman', 'Nhựa Tiền Phong']);
     expect(calls.filter((c) => c.rival)).toHaveLength(1);
     expect(stepsOf(events).some((s) => /đối thủ/.test(s.label))).toBe(true);
-    const done = events.at(-1) as { type: 'done'; dossier: aop.Dossier };
+    const done = events[events.length - 1] as { type: 'done'; dossier: aop.Dossier };
     expect(JSON.stringify(aop.dossierItemMap(done.dossier).get('B10')?.entries)).not.toMatch(/Bình Minh/);
   });
 

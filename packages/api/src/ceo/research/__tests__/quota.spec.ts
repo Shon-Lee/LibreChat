@@ -12,7 +12,8 @@ import { CeoAiError } from '../../ai/types';
 const URL_A = 'https://example.gov.vn/bao-cao-2025.pdf';
 const NOW = new Date('2026-12-11T00:00:00Z');
 const call = { input: 'x', timeoutMs: 5_000 };
-const responses = (fetchImpl: typeof fetch) => createResponsesClient({ baseUrl: 'https://api.test/v1', apiKey: 'k', model: 'm', fetchImpl });
+type Stub = () => Promise<Response>;
+const responses = (fetchImpl: Stub) => createResponsesClient({ baseUrl: 'https://api.test/v1', apiKey: 'k', model: 'm', fetchImpl: fetchImpl as unknown as typeof fetch });
 
 describe('an account refusal is its own error code and is never retried', () => {
   it('403 with INSUFFICIENT_BALANCE, 401 and 402 are CEO_AI_QUOTA', async () => {
@@ -31,8 +32,8 @@ describe('an account refusal is its own error code and is never retried', () => 
   });
 
   it('the chat client and a chain that ends on another failure keep the quota code', async () => {
-    const refused = createOpenAiCompatibleClient({ baseUrl: 'https://a.test/v1', apiKey: 'k', model: 'm', fetchImpl: async () => new Response('{"code":"INSUFFICIENT_BALANCE"}', { status: 403 }) });
-    const down = createOpenAiCompatibleClient({ baseUrl: 'https://b.test/v1', apiKey: 'k', model: 'm', fetchImpl: async () => new Response('', { status: 503 }) });
+    const refused = createOpenAiCompatibleClient({ baseUrl: 'https://a.test/v1', apiKey: 'k', model: 'm', fetchImpl: (async () => new Response('{"code":"INSUFFICIENT_BALANCE"}', { status: 403 })) as unknown as typeof fetch });
+    const down = createOpenAiCompatibleClient({ baseUrl: 'https://b.test/v1', apiKey: 'k', model: 'm', fetchImpl: (async () => new Response('', { status: 503 })) as unknown as typeof fetch });
     await expect(refused.text({ system: 's', user: 'u', timeoutMs: 5_000 })).rejects.toMatchObject({ code: 'CEO_AI_QUOTA' });
     await expect(createChainedAiClient([refused, down]).text({ system: 's', user: 'u', timeoutMs: 5_000 })).rejects.toMatchObject({ code: 'CEO_AI_QUOTA' });
   });
@@ -75,7 +76,7 @@ describe('a research job whose provider refuses the account', () => {
     const log: string[] = [];
     const { events, store } = await run(client(() => true, log));
     expect(log).toHaveLength(1);
-    const last = events.at(-1);
+    const last = events[events.length - 1];
     expect(last).toEqual({ type: 'error', message: aop.AI_QUOTA_REASON, code: 'CEO_AI_QUOTA' });
     const job = await store.getJob({ userId: 'u', companyId: 'c' }, 'job1');
     expect(job?.errorCode).toBe('CEO_AI_QUOTA');
@@ -87,7 +88,7 @@ describe('a research job whose provider refuses the account', () => {
   it('keeps every element already done when the account runs out at the synthesis', async () => {
     const log: string[] = [];
     const { events } = await run(client((input) => input.includes('SECTION: synthesis'), log));
-    const done = events.at(-1);
+    const done = events[events.length - 1];
     if (done?.type !== 'done') throw new Error(`not done: ${done?.type}`);
     const map = aop.dossierItemMap(done.dossier);
     expect(map.get('A1')?.status).toBe('sourced');
@@ -102,7 +103,7 @@ describe('a research job whose provider refuses the account', () => {
 
   it('a healthy run has no code on anything', async () => {
     const { events } = await run(client(() => false, []));
-    const done = events.at(-1);
+    const done = events[events.length - 1];
     if (done?.type !== 'done') throw new Error('not done');
     expect(done.dossier.failures.some((f) => f.code)).toBe(false);
   });

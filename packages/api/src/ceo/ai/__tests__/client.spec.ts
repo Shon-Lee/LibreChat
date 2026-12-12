@@ -10,7 +10,7 @@ describe('createOpenAiCompatibleClient usage log', () => {
           usage: { prompt_tokens: 411, completion_tokens: 145 },
         }),
         { status: 200 },
-      )) as typeof fetch;
+      )) as unknown as typeof fetch;
     const log = jest.spyOn(console, 'log').mockImplementation(() => undefined);
     try {
       const client = createOpenAiCompatibleClient({ baseUrl: 'https://aixing.example/v1', apiKey: 'sk-secret', model: 'gpt-6.2-astra', fetchImpl });

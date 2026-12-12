@@ -86,7 +86,7 @@ describe('the statements pass in a run', () => {
   it('fills C6 (latest quarter), E7 (approved dividend) and D6 from the files already opened, and says what stayed unread', async () => {
     const events: ResearchEvent[] = [];
     await startResearch({ client: client(), store: createMemoryResearchStore(), newId: () => 'job1', callTimeoutMs: 5_000, totalBudgetMs: 60_000, now: () => new Date('2026-12-11T00:00:00Z') }, { userId: 'u', companyId: 'c' }, { url: 'https://example.vn' }, (e) => events.push(e));
-    const last = events.at(-1);
+    const last = events[events.length - 1];
     if (last?.type !== 'done') throw new Error(`not done: ${last?.type}`);
     const map = aop.dossierItemMap(last.dossier);
     expect(map.get('C6')?.figures?.map((f) => f.period)).toEqual(expect.arrayContaining(['2025', 'Q3/2026']));
@@ -105,7 +105,7 @@ describe('the page check in a run (rule page)', () => {
     const readPages = async (url: string) => (url === Q3 ? ({ kind: 'text', pages: pages.length, read: async (n: number) => pages[n - 1] ?? '' } as const) : null);
     const events: ResearchEvent[] = [];
     await startResearch({ client: client(), store: createMemoryResearchStore(), newId: () => 'job2', callTimeoutMs: 5_000, totalBudgetMs: 60_000, now: () => new Date('2026-12-11T00:00:00Z'), readPages }, { userId: 'u', companyId: 'c' }, { url: 'https://example.vn' }, (e) => events.push(e));
-    const last = events.at(-1);
+    const last = events[events.length - 1];
     if (last?.type !== 'done') throw new Error(`not done: ${last?.type}`);
     const map = aop.dossierItemMap(last.dossier);
     expect(map.get('C6')?.sources?.some((s) => s.page === 4)).toBe(true);

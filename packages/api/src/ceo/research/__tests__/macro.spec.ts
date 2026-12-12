@@ -140,10 +140,10 @@ describe('the national macro is researched once a week and shared by every compa
     expect(macroCalls(first)).toBe(4);
     expect(macroCalls(second)).toBe(0);
     expect(second.length).toBe(first.length - 4);
-    const doneA = a.at(-1);
-    const doneB = b.at(-1);
+    const doneA = a[a.length - 1];
+    const doneB = b[b.length - 1];
     if (doneA?.type !== 'done' || doneB?.type !== 'done') throw new Error('not done');
-    const macro = (d: aop.CompanyDossier) => d.items.filter((i) => i.elementId.startsWith('A') && !['A15', 'A16'].includes(i.elementId));
+    const macro = (d: aop.Dossier) => d.items.filter((i) => i.elementId.startsWith('A') && !['A15', 'A16'].includes(i.elementId));
     expect(macro(doneB.dossier)).toEqual(macro(doneA.dossier));
   });
 

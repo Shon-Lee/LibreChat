@@ -13,7 +13,7 @@ const completed = {
 const sse = (events: unknown[]): Response =>
   new Response(events.map((e) => `event: x\ndata: ${JSON.stringify(e)}\n\n`).join(''), { headers: { 'content-type': 'text/event-stream' } });
 
-const make = (fetchImpl: typeof fetch) => createResponsesClient({ baseUrl: 'https://api.test/v1/', apiKey: 'k', model: 'astra', fetchImpl });
+const make = (fetchImpl: (url: Parameters<typeof fetch>[0], init?: RequestInit) => Promise<Response>) => createResponsesClient({ baseUrl: 'https://api.test/v1/', apiKey: 'k', model: 'astra', fetchImpl: fetchImpl as typeof fetch });
 const call = { input: 'x', timeoutMs: 5_000 };
 
 describe('responses client', () => {
@@ -43,7 +43,7 @@ describe('responses client', () => {
   });
 
   it('does not leak the key or the provider message in the error', async () => {
-    const err = await make(async () => new Response('secret k body', { status: 500 })).search(call).catch((e: Error) => e);
+    const err = await make(async () => new Response('secret k body', { status: 500 })).search(call).catch((e: Error) => e) as Error;
     expect(String(err.message)).not.toMatch(/secret|\bk\b/);
   });
 });

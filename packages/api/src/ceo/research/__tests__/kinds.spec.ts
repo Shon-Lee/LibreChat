@@ -198,7 +198,7 @@ function deps(client: ResearchClient, over: Partial<ResearchDeps> = {}): Researc
 async function run(d: ResearchDeps): Promise<aop.Dossier> {
   const events: ResearchEvent[] = [];
   await startResearch(d, { userId: 'u1', companyId: 'c1' }, { url: 'https://mau.vn' }, (e) => events.push(e));
-  const done = events.at(-1);
+  const done = events[events.length - 1];
   if (done?.type !== 'done') throw new Error('not done');
   return done.dossier;
 }

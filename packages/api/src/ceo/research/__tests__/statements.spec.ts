@@ -40,7 +40,7 @@ async function run(verifyUrl?: ResearchDeps['verifyUrl']): Promise<aop.Dossier> 
   const events: ResearchEvent[] = [];
   const store = createMemoryResearchStore();
   await startResearch({ client: client(), store, newId: () => 'job1', callTimeoutMs: 5_000, totalBudgetMs: 60_000, ...(verifyUrl ? { verifyUrl } : {}) }, SCOPE, { url: 'https://example.vn' }, (e) => events.push(e));
-  const last = events.at(-1);
+  const last = events[events.length - 1];
   if (last?.type !== 'done') throw new Error(`not done: ${last?.type}`);
   return last.dossier;
 }

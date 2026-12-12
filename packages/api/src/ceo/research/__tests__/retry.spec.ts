@@ -103,7 +103,7 @@ function deps(c: ResearchClient, over: Partial<ResearchDeps> = {}): ResearchDeps
 async function run(d: ResearchDeps): Promise<aop.Dossier> {
   const events: ResearchEvent[] = [];
   await startResearch(d, SCOPE, { url: 'https://mau.vn' }, (e) => events.push(e));
-  const done = events.at(-1);
+  const done = events[events.length - 1];
   if (done?.type !== 'done') throw new Error('not done');
   return done.dossier;
 }
@@ -337,7 +337,7 @@ describe('a failed synthesis never takes F1 and F4 out of the dossier', () => {
     expect(f(first, 'F4')?.status).toBe('inferred');
     const events: ResearchEvent[] = [];
     await startResearch(deps(timedOut, { store, newId: () => 'job-retry' }), SCOPE, { url: 'https://mau.vn', retry: ['synthesis'] }, (e) => events.push(e));
-    const done = events.at(-1);
+    const done = events[events.length - 1];
     if (done?.type !== 'done') throw new Error('not done');
     expect(done.dossier.items).toHaveLength(aop.ELEMENT_IDS.length);
     expect(f(done.dossier, 'F1')).toEqual(f(first, 'F1'));
@@ -384,7 +384,7 @@ describe('E1 comes from C6 when the statements hold the cash', () => {
     const c = client(() => JSON.stringify({ items: [item('F1'), good(unknown)] }));
     const events: ResearchEvent[] = [];
     await startResearch(deps(c, { store, newId: () => 'job-retry' }), SCOPE, { url: 'https://mau.vn', retry: ['synthesis'] }, (e) => events.push(e));
-    const done = events.at(-1);
+    const done = events[events.length - 1];
     if (done?.type !== 'done') throw new Error('not done');
     const e1 = f(done.dossier, 'E1');
     expect(e1?.status).toBe('sourced');
