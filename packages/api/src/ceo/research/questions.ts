@@ -99,7 +99,7 @@ export const JARGON: readonly string[] = ['vốn lưu động', 'biên lãi gộ
  * `reserve`: yếu tố mà câu hỏi luôn nằm trong giới hạn khi yếu tố còn vắng (công ty chưa niêm yết: E1, D4, E6, E7); các câu khác nhường chỗ.
  * `limit`: số câu tối đa (mặc định bằng số hồ sơ chứa được).
  */
-export function buildOpenQuestions(items: readonly aop.DossierItem[], skip: ReadonlySet<ElementId> = new Set(), listed = false, reserve: readonly ElementId[] = [], limit = MAX_OPEN_QUESTIONS): aop.OpenQuestion[] {
+export function buildOpenQuestions(items: readonly aop.DossierItem[], skip: ReadonlySet<ElementId> = new Set(), listed: boolean = false, reserve: readonly ElementId[] = [], limit: number = MAX_OPEN_QUESTIONS): aop.OpenQuestion[] {
   const byId = new Map(items.map((i) => [i.elementId, i]));
   const open = TEMPLATES.filter((t) => {
     if (!OWNER_KNOWS.has(t.elementId)) return false;
