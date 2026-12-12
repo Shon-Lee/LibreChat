@@ -45,6 +45,7 @@ import { AdvisorLabel } from './parts';
 import { AnswerText } from './Answer';
 import Understood from './Understood';
 import { useLocalize } from '~/hooks';
+import RealPlan2Doc, { RealPlan2Ask, useRealPlan2 } from '../plan2/Real';
 
 const SCENARIOS: Array<{ id: aop.ScenarioId; label: string }> = [
   { id: 'conservative', label: 'Thận trọng' },
@@ -94,6 +95,7 @@ export default function Studio() {
     aiSeedNotice,
   } = useAopGraph();
   const research = useResearch();
+  const real = useRealPlan2();
   const [draft, setDraft] = useState('');
   const [changingAnswer, setChangingAnswer] = useState(false);
   const [applied, setApplied] = useState<AppliedAction | null>(null);
@@ -314,6 +316,7 @@ export default function Studio() {
               {activeId === 'today' && <WebsiteNote />}
 
               <NeedFact key={activeId} docId={activeId} />
+              <RealPlan2Ask real={real} docId={activeId} />
 
               {showProgress && research && <ResearchProgress view={research} />}
               {research && <OpenQuestions view={research} docId={activeId} />}
@@ -640,6 +643,8 @@ export default function Studio() {
                 </div>
               )
             )}
+            <RealPlan2Doc real={real} docId={activeId} />
+            <h2 className="p2-legacy-head">Tính chi tiết, thử kịch bản và hỏi vặn</h2>
             <div
               className="cos-aop-shell"
               style={{ padding: 0, overflow: 'visible', height: 'auto' }}

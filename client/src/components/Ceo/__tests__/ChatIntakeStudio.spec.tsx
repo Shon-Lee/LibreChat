@@ -294,6 +294,28 @@ describe('CEO OS Chat-First Intake v2 & 11 Standalone Artifacts Studio (Client)'
     expect(sidebar.querySelector('[data-status="confirmed"]')).toBeNull();
   });
 
+  it("shows the version 2 plan for a real company and asks next year's target in the chat", async () => {
+    renderIntakeApp();
+    typeSite('baobiphuan.vn');
+    await screen.findByLabelText(SIDEBAR);
+
+    const doc = document.querySelector('[data-plan2-doc]');
+    expect(doc).not.toBeNull();
+    expect(doc?.textContent).not.toMatch(/NaN|undefined|Infinity/);
+    expect(screen.getByText('Bản này còn là bản nháp vì:')).toBeInTheDocument();
+
+    const ask = document.querySelector<HTMLElement>('.p2-embed-ask');
+    expect(ask).not.toBeNull();
+    const card = within(ask as HTMLElement);
+    expect(card.getByText(/chỉ anh\/chị biết/)).toBeInTheDocument();
+    const before = ask?.textContent ?? '';
+    fireEvent.change(card.getByRole('textbox'), { target: { value: '20%' } });
+    fireEvent.click(card.getByRole('button', { name: 'Lưu' }));
+    await waitFor(() =>
+      expect(document.querySelector('.p2-embed-ask')?.textContent ?? '').not.toBe(before),
+    );
+  });
+
   it('collapses the document list to icons and keeps it so, with a resizable line between chat and document', async () => {
     const { unmount } = renderIntakeApp();
     typeSite('baobiphuan.vn');
