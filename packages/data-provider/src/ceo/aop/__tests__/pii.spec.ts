@@ -1004,3 +1004,49 @@ describe('lead names an owner typed', () => {
     expect(namesOfLeads(undefined)).toEqual([]);
   });
 });
+
+describe('name matching keeps the accents', () => {
+  const masked = (names: string[], text: string) => {
+    const masker = createPiiMasker({ names });
+    const out = masker.mask(text);
+    return { out, back: masker.restore(out) };
+  };
+
+  it('does not take Lần for the name Lan', () => {
+    const text = 'Lần này giao Lan chốt đại lý.';
+    const { out, back } = masked(['Lan'], text);
+    expect(out).toBe('Lần này giao [KH_1] chốt đại lý.');
+    expect(back).toBe(text);
+  });
+
+  it('tells Hùng from Hung in both directions', () => {
+    const text = 'Bảng giá do Hùng làm, còn Hung giữ kho.';
+    expect(masked(['Hùng'], text).out).toBe('Bảng giá do [KH_1] làm, còn Hung giữ kho.');
+    expect(masked(['Hung'], text).out).toBe('Bảng giá do Hùng làm, còn [KH_1] giữ kho.');
+  });
+
+  it('masks the unaccented form of a name typed without accents', () => {
+    const text = 'Gửi Tran Van Hung bảng giá, Hung tự chốt.';
+    const { out, back } = masked(['Tran Van Hung'], text);
+    expect(out).toBe('Gửi [KH_1] bảng giá, [KH_2] tự chốt.');
+    expect(back).toBe(text);
+  });
+
+  it('gives each spelling its own token so restore returns what was written', () => {
+    const text = 'Gửi Tran Van Hung trước, rồi gửi Trần Văn Hùng.';
+    const { out, back } = masked(['Tran Van Hung', 'Trần Văn Hùng'], text);
+    expect(out).not.toContain('Hung');
+    expect(out).not.toContain('Hùng');
+    expect(back).toBe(text);
+  });
+
+  it('does not sweep "Sau" for a last name Sáu', () => {
+    const { out } = masked(['Trần Văn Sáu'], 'Sau đó giao Sáu chốt.');
+    expect(out).toBe('Sau đó giao [KH_1] chốt.');
+  });
+
+  it('still matches whatever the case, and either tone placement', () => {
+    expect(masked(['Hùng'], 'Bảng của HÙNG đã xong.').out).toBe('Bảng của [KH_1] đã xong.');
+    expect(masked(['Hoà'], 'Bảng của Hòa đã xong.').out).toBe('Bảng của [KH_1] đã xong.');
+  });
+});

@@ -87,6 +87,17 @@ const onlyDigits = (v: string) => v.replace(/\D/g, '');
 const normalizeSpaces = (v: string) => v.trim().replace(/\s+/g, ' ');
 const phoneCanonicalKey = (v: string) => '0' + onlyDigits(v).replace(/^(?:84|0)/, '');
 
+/** "Hoà" and "Hòa" put the same tone on a different vowel of oa, oe or uy. */
+const LATE_TONE_RE = /(o(?=[ae])|u(?=y))([aey])([\u0300\u0301\u0303\u0309\u0323])/g;
+
+/** What two spellings of a name share: the same letters and the same accents, in any case. */
+const piiNameKey = (name: string): string =>
+  normalizeSpaces(name)
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(LATE_TONE_RE, '$1$3$2')
+    .normalize('NFC');
+
 const PLACEHOLDER_RE = /\[(?:KH|SDT|EMAIL|CCCD|MSTCN|STK|DIACHI|BSX|VIN)_\d+\]/g;
 const MAX_PLACEHOLDER_LEN = 16;
 const PLACEHOLDER_PREFIX_RE = /\[[A-Z_0-9]*$/;
@@ -759,6 +770,8 @@ interface NameTrieNode {
 interface WordNameIndex {
   root: Map<string, NameTrieNode>;
   punctRe: RegExp | null;
+  /** The names with punctuation in them, to confirm the accents of what `punctRe` found. */
+  punctKeys: Set<string>;
 }
 
 const PURE_WORD_TOKENS_RE = /^[\p{L}\p{N}_]+(?:\s+[\p{L}\p{N}_]+)*$/u;
@@ -768,10 +781,10 @@ const SCAN_WORD_TOKEN_RE = /[\p{L}\p{N}_]+/gu;
  * mn-6: Biên dịch tập tên đã chuẩn hóa thành cây tiền tố theo từ (Word-Trie) một lần cho mỗi phiên bản tập tên,
  * giúp tra cứu 3.000+ tên trên văn bản 100k ký tự trong thời gian tuyến tính O(|text|) mà không áp trần số lượng tên.
  */
-function buildWordNameIndex(foldedKeys: Iterable<string>): WordNameIndex {
+function buildWordNameIndex(nameKeys: Iterable<string>): WordNameIndex {
   const root = new Map<string, NameTrieNode>();
   const punctKeys: string[] = [];
-  for (const key of foldedKeys) {
+  for (const key of nameKeys) {
     if (!key) continue;
     if (PURE_WORD_TOKENS_RE.test(key)) {
       const parts = key.split(/\s+/);
@@ -798,23 +811,26 @@ function buildWordNameIndex(foldedKeys: Iterable<string>): WordNameIndex {
   let punctRe: RegExp | null = null;
   if (punctKeys.length > 0) {
     punctKeys.sort((a, b) => b.length - a.length);
-    const body = punctKeys.map((k) => escapeRegex(k).replace(/ /g, '\\s+')).join('|');
+    const folded = [...new Set(punctKeys.map(foldPiiText))];
+    const body = folded.map((k) => escapeRegex(k).replace(/ /g, '\\s+')).join('|');
     punctRe = new RegExp(`(?<![\\p{L}\\p{N}_\\[])(?:${body})(?![\\p{L}\\p{N}_\\]])`, 'gu');
   }
-  return { root, punctRe };
+  return { root, punctRe, punctKeys: new Set(punctKeys) };
 }
 
 function buildDirectoryNameIndex(names?: string[]): WordNameIndex | null {
   const keys = [
     ...new Set(
       (names ?? [])
-        .map((n) => normalizeSpaces(foldPiiText(String(n || '').normalize('NFC'))))
-        .filter(
-          (folded) =>
+        .map((n) => piiNameKey(String(n || '')))
+        .filter((key) => {
+          const folded = foldPiiText(key);
+          return (
             folded.length >= 2 &&
             !STATIC_ALLOW_FOLDED.has(folded) &&
-            !DIRECTORY_ROLE_NOISE_RE.test(folded),
-        ),
+            !DIRECTORY_ROLE_NOISE_RE.test(folded)
+          );
+        }),
     ),
   ];
   if (keys.length === 0) {
@@ -845,14 +861,14 @@ export function createPiiMasker(directory: PiiDirectory = {}): PiiMasker {
 
   /** M1 & mn-6: Tập giá trị KH đã phát của riêng masker này, biên dịch Word-Trie theo phiên bản tập tên. */
   const rawIssuedKhNames = new Set<string>();
-  const knownKhFoldedSet = new Set<string>();
+  const knownKhKeys = new Set<string>();
   let knownKhIndex: WordNameIndex | null = null;
   let knownKhVersion = 0;
   let compiledKnownKhVersion = -1;
 
-  function addKnownKhFolded(folded: string): void {
-    if (!knownKhFoldedSet.has(folded)) {
-      knownKhFoldedSet.add(folded);
+  function addKnownKh(key: string): void {
+    if (!knownKhKeys.has(key)) {
+      knownKhKeys.add(key);
       knownKhVersion += 1;
     }
   }
@@ -865,14 +881,14 @@ export function createPiiMasker(directory: PiiDirectory = {}): PiiMasker {
     rawIssuedKhNames.add(clean);
     const fullFolded = normalizeSpaces(foldPiiText(clean));
     if (fullFolded.length >= 2 && !STATIC_ALLOW_FOLDED.has(fullFolded) && !DIRECTORY_ROLE_NOISE_RE.test(fullFolded)) {
-      addKnownKhFolded(fullFolded);
+      addKnownKh(piiNameKey(clean));
     }
     const words = clean.split(/\s+/);
     if (words.length >= 2) {
       const lastWord = words[words.length - 1];
       const lastFolded = normalizeSpaces(foldPiiText(lastWord));
       if (lastWord.length >= 3 && lastFolded.length >= 3 && !STATIC_ALLOW_FOLDED.has(lastFolded)) {
-        addKnownKhFolded(lastFolded);
+        addKnownKh(piiNameKey(lastWord));
       }
     }
   }
@@ -885,17 +901,17 @@ export function createPiiMasker(directory: PiiDirectory = {}): PiiMasker {
       const lastWord = words[words.length - 1];
       const lastFolded = normalizeSpaces(foldPiiText(lastWord));
       if (lastWord.length >= 3 && lastFolded.length >= 3 && !STATIC_ALLOW_FOLDED.has(lastFolded)) {
-        addKnownKhFolded(lastFolded);
+        addKnownKh(piiNameKey(lastWord));
       }
     }
   }
 
   function getKnownKhNameIndex(): WordNameIndex | null {
-    if (knownKhFoldedSet.size === 0) {
+    if (knownKhKeys.size === 0) {
       return null;
     }
     if (!knownKhIndex || compiledKnownKhVersion !== knownKhVersion) {
-      knownKhIndex = buildWordNameIndex(knownKhFoldedSet);
+      knownKhIndex = buildWordNameIndex(knownKhKeys);
       compiledKnownKhVersion = knownKhVersion;
     }
     return knownKhIndex;
@@ -964,7 +980,7 @@ export function createPiiMasker(directory: PiiDirectory = {}): PiiMasker {
     start: number,
     end: number,
     rawSlice: string,
-    foldedKey: string,
+    nameKey: string,
     isSingleWord: boolean,
   ): boolean {
     const before = text.slice(Math.max(0, start - 40), start);
@@ -983,7 +999,7 @@ export function createPiiMasker(directory: PiiDirectory = {}): PiiMasker {
     if (hasCompoundBusinessTail(rawSlice, after)) {
       return true;
     }
-    if (SINGLE_WORD_COUNTRY_FOLDED.has(foldedKey)) {
+    if (SINGLE_WORD_COUNTRY_FOLDED.has(foldPiiText(nameKey))) {
       if (
         /\(\s*$/.test(before) &&
         /^\s*\)/.test(after)
@@ -1037,11 +1053,10 @@ export function createPiiMasker(directory: PiiDirectory = {}): PiiMasker {
     }
     let current = text;
     if (index.root.size > 0) {
-      const f = foldPiiText(current);
       const tokens: Array<{ w: string; start: number; end: number }> = [];
-      for (const m of f.matchAll(SCAN_WORD_TOKEN_RE)) {
+      for (const m of current.matchAll(SCAN_WORD_TOKEN_RE)) {
         const start = m.index ?? 0;
-        tokens.push({ w: m[0], start, end: start + m[0].length });
+        tokens.push({ w: piiNameKey(m[0]), start, end: start + m[0].length });
       }
       if (tokens.length > 0) {
         let out = '';
@@ -1122,7 +1137,10 @@ export function createPiiMasker(directory: PiiDirectory = {}): PiiMasker {
         const start = m.index ?? 0;
         const end = start + m[0].length;
         const rawSlice = current.slice(start, end);
-        const key = normalizeSpaces(m[0]);
+        const key = piiNameKey(rawSlice);
+        if (!index.punctKeys.has(key)) {
+          continue;
+        }
         const isSingleWord = !/\S\s+\S/.test(rawSlice);
         if (shouldSkipSingleOrMultiMatch(current, start, end, rawSlice, key, isSingleWord)) {
           continue;
@@ -1154,7 +1172,7 @@ export function createPiiMasker(directory: PiiDirectory = {}): PiiMasker {
       if (!trimmed || ENTITY_FIRST_WORD_RE.test(trimmed) || isAllowedName(trimmed)) {
         return full;
       }
-      return `${lead}${placeholder('KH', trimmed, normalizeSpaces(foldPiiText(trimmed)))}`;
+      return `${lead}${placeholder('KH', trimmed, piiNameKey(trimmed))}`;
     });
 
     text = text.replace(
@@ -1181,7 +1199,7 @@ export function createPiiMasker(directory: PiiDirectory = {}): PiiMasker {
         ) {
           return full;
         }
-        return `${lead}${placeholder('KH', trimmed, normalizeSpaces(foldPiiText(trimmed)))}`;
+        return `${lead}${placeholder('KH', trimmed, piiNameKey(trimmed))}`;
       },
     );
 
@@ -1235,7 +1253,7 @@ export function createPiiMasker(directory: PiiDirectory = {}): PiiMasker {
           return matched;
         }
       }
-      return placeholder('KH', matched, normalizeSpaces(foldPiiText(matched)));
+      return placeholder('KH', matched, piiNameKey(matched));
     };
 
     text = text.replace(STANDALONE_TITLE_VN_RE, replaceStandalone);
@@ -1313,7 +1331,7 @@ export function createPiiMasker(directory: PiiDirectory = {}): PiiMasker {
             return full;
           }
         }
-        return `${currentLead}${placeholder('KH', trimmed, normalizeSpaces(foldPiiText(trimmed)))}${trailingSuffix}`;
+        return `${currentLead}${placeholder('KH', trimmed, piiNameKey(trimmed))}${trailingSuffix}`;
       },
     );
 
@@ -1342,7 +1360,7 @@ export function createPiiMasker(directory: PiiDirectory = {}): PiiMasker {
             return full;
           }
         }
-        return `${lead}${placeholder('KH', nameTrimmed, normalizeSpaces(foldPiiText(nameTrimmed)))}`;
+        return `${lead}${placeholder('KH', nameTrimmed, piiNameKey(nameTrimmed))}`;
       },
     );
 
@@ -1368,7 +1386,7 @@ export function createPiiMasker(directory: PiiDirectory = {}): PiiMasker {
         if (/^\s*Anh\s+$/u.test(lead) && /\p{Lu}\p{Ll}+\s*$/u.test(before)) {
           return full;
         }
-        return `${lead}${placeholder('KH', nameTrimmed, normalizeSpaces(foldPiiText(nameTrimmed)))}`;
+        return `${lead}${placeholder('KH', nameTrimmed, piiNameKey(nameTrimmed))}`;
       },
     );
 
@@ -1422,7 +1440,7 @@ export function createPiiMasker(directory: PiiDirectory = {}): PiiMasker {
       if (SHOP_OR_FOOD_BEFORE_HONORIFIC_RE.test(before)) {
         return full;
       }
-      return `${lead}${placeholder('KH', nameTrimmed, folded)}`;
+      return `${lead}${placeholder('KH', nameTrimmed, piiNameKey(nameTrimmed))}`;
     };
 
     text = text.replace(HONORIFIC_LOWER_DIACRITIC_RE, replaceLowerHonorific);
