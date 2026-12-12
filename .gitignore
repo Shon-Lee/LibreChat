@@ -203,3 +203,6 @@ uploads/ceo/
 
 # CEO OS local speech-to-text model + runtime (npm run ceo:stt-setup)
 client/public/ceo-stt/
+
+# Local audit logs (Claude bridge call counters)
+.audit/
