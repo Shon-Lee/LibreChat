@@ -8,7 +8,7 @@ import type {
 } from './types';
 import type { EstimateId, Figure, Gathered } from './figures';
 import type { FactKey } from '../intake';
-import { cap, low, money, num, siteOf, sum, ty, whole } from './figures';
+import { cap, low, money, num, rangeText, siteOf, sum, ty, whole } from './figures';
 import { billed, channelsOf, seasonOf } from './switches';
 import { getIntakeQuestionSpec } from '../intake';
 import { dossierItemMap } from '../dossier';
@@ -66,6 +66,10 @@ export function estimatesOf(g: Gathered, state: SwitchState): Estimates {
   };
 }
 
+/** A figure as the owner gave it: the range they chose, or the exact amount. */
+const said = (figure: Figure, exact: (value: number) => string): string =>
+  figure.range ? cap(rangeText(figure.range)) : exact(figure.value as number);
+
 export function numberRows(g: Gathered, state: SwitchState, e: Estimates): NumberRow[] {
   const row = (
     id: string,
@@ -83,7 +87,9 @@ export function numberRows(g: Gathered, state: SwitchState, e: Estimates): Numbe
 
   const rows: (NumberRow | false)[] = [
     row('staff', 'Số người', whole(g.staff.value as number), g.staff),
-    row('revenue', 'Doanh thu năm nay', ty(g.revenue.value as number), g.revenue),
+    row('revenue', 'Doanh thu năm nay', said(g.revenue, ty), g.revenue),
+    g.cash?.range !== undefined &&
+      row('cash', 'Tiền đang có', said(g.cash, money), g.cash as Figure),
     channels.length > 0 &&
       sheet(
         'channels',
@@ -221,9 +227,9 @@ export function questionsOf(g: Gathered): Plan2Question[] {
       spec(
         'revenue',
         'Doanh thu',
-        g.revenue.source === 'Chu' ? ty(g.revenue.value as number) : null,
+        g.revenue.source === 'Chu' || g.revenue.range ? said(g.revenue, ty) : null,
       ),
-    spec('cash', 'Tiền đang có', g.cash.value === null ? null : money(g.cash.value)),
+    spec('cash', 'Tiền đang có', g.cash.value === null ? null : said(g.cash, money)),
     {
       id: 'debt',
       short: 'Nợ vay',

@@ -15,6 +15,7 @@ const FULL: Plan2Saved = {
   cardAnswers: { 'card-waste': '3 đồng', 'card-retain': 10 },
   numbers: { waste: 3, fixedCost: 2.4 },
   threshold: 4,
+  fromRange: { revenue: { low: 100, high: 150 }, cash: null },
 };
 
 describe('plan2 answers saved with the intake session', () => {

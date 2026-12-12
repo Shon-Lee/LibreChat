@@ -5,7 +5,15 @@ import { LIMIT_KINDS, PAYMENT_MODES, REVENUE_KINDS, STOCK_LEVELS } from './types
 /** The part of the owner's plan2 answers that is saved with the intake session. */
 export type Plan2Saved = Pick<
   Plan2Owner,
-  'switches' | 'target' | 'loan' | 'payouts' | 'leads' | 'cardAnswers' | 'numbers' | 'threshold'
+  | 'switches'
+  | 'target'
+  | 'loan'
+  | 'payouts'
+  | 'leads'
+  | 'cardAnswers'
+  | 'numbers'
+  | 'threshold'
+  | 'fromRange'
 >;
 
 const ESTIMATE_IDS = [
@@ -20,6 +28,7 @@ const ESTIMATE_IDS = [
 ] as const satisfies readonly EstimateId[];
 
 const amount = z.number().finite().nonnegative();
+const range = z.object({ low: amount, high: amount.nullable() }).nullable().optional();
 
 export const Plan2SavedSchema: z.ZodType<Plan2Saved> = z.object({
   switches: z
@@ -52,4 +61,5 @@ export const Plan2SavedSchema: z.ZodType<Plan2Saved> = z.object({
     .optional(),
   numbers: z.record(z.enum(ESTIMATE_IDS), amount).optional(),
   threshold: amount.optional(),
+  fromRange: z.object({ revenue: range, cash: range }).optional(),
 });

@@ -10,6 +10,7 @@ import { sectorForProfile } from '../sector';
 import { genericStarter } from '../generic';
 import { evaluateCompany } from '../graph';
 import { fmtNumber } from '../format';
+import { ladderNum } from '../scale';
 
 /** An estimate the owner may correct on the confirmation sheet. */
 export type EstimateId =
@@ -26,10 +27,18 @@ export type EstimateId =
  * What the owner said or tapped. Money is in billions of dong. `null` means asked and skipped,
  * a missing key means not asked yet.
  */
+/** The ends, in tỷ, of a range the owner chose. `high` is null when the range has no top. */
+export interface Plan2Range {
+  low: number;
+  high: number | null;
+}
+
 export interface Plan2Owner {
   switches?: Partial<SwitchState>;
   revenue?: number | null;
   cash?: number | null;
+  /** Set when `revenue` or `cash` stands for a range the owner tapped; null once they type a figure. */
+  fromRange?: { revenue?: Plan2Range | null; cash?: Plan2Range | null };
   /** `{ balance: 0, yearly: 0 }` is the "không vay" tap. */
   loan?: { balance: number; yearly: number } | null;
   target?: number | null;
@@ -61,6 +70,8 @@ export interface Figure {
   value: number | null;
   source: SourceTag;
   note: string;
+  /** The range `value` stands for, when the owner chose one. */
+  range?: Plan2Range;
 }
 
 /** One scenario of the plan year before any change card: quarters and month ends, in billions. */
@@ -123,6 +134,29 @@ function factFigure(entry: FactEntry): Figure | null {
 }
 
 const told = (value: number): Figure => ({ value, source: 'Chu', note: 'anh/chị đã sửa' });
+
+/** An amount written the way the range chips write it: no trailing zeros, small sums in triệu. */
+export const spoken = (x: number): string =>
+  x > 0 && x < 0.5 ? `${ladderNum(x * 1000)} triệu` : `${ladderNum(x)} tỷ`;
+
+export const rangeText = ({ low, high }: Plan2Range): string => {
+  if (high === null) {
+    return `trên ${spoken(low)}`;
+  }
+  return low === 0 ? `dưới ${spoken(high)}` : `${spoken(low)} đến ${spoken(high)}`;
+};
+
+/** An owner's figure that stands for a chosen range. A figure since moved outside it is exact again. */
+function chosen(figure: Figure | null, range: Plan2Range | null | undefined): Figure | null {
+  const value = figure?.value;
+  const inside =
+    range && value != null && value >= range.low && (range.high === null || value <= range.high);
+  if (figure?.source !== 'Chu' || !inside) {
+    return figure;
+  }
+  const note = `anh/chị đã chọn khoảng này, app tính bằng ${spoken(value as number)}`;
+  return { value: figure.value, source: 'Chon', note, range };
+}
 
 function webRevenue(dossier: Dossier | undefined): Figure | null {
   if (!dossier) {
@@ -199,7 +233,10 @@ export function gather(input: Plan2Input): Gathered {
   const { facts, profile, dossier } = input;
 
   const saidRevenue = owner.revenue != null ? told(owner.revenue) : null;
-  const revenue = saidRevenue ?? webRevenue(dossier) ?? factFigure(facts.revenue);
+  const revenue = chosen(
+    saidRevenue ?? webRevenue(dossier) ?? factFigure(facts.revenue),
+    owner.fromRange?.revenue,
+  );
   const staff =
     edits.staff != null ? told(edits.staff) : (webStaff(dossier) ?? factFigure(facts.staff));
   const margin =
@@ -211,6 +248,7 @@ export function gather(input: Plan2Input): Gathered {
   if (owner.cash !== undefined) {
     cash = owner.cash === null ? null : told(owner.cash);
   }
+  cash = chosen(cash, owner.fromRange?.cash);
 
   const merged = { ...facts };
   const merge = (key: FactKey, figure: Figure | null) => {

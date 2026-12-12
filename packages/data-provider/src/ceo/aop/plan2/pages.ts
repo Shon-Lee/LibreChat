@@ -10,7 +10,7 @@ import type {
 } from './types';
 import type { ArtifactId } from '../intake';
 import type { Core } from './cards';
-import { low, money, num, signed, sum, ty, whole } from './figures';
+import { low, money, rangeText, num, signed, sum, ty, whole } from './figures';
 import { dossierItemMap, ELEMENT_GROUP_SIZES } from '../dossier';
 import { quarterShares } from './switches';
 
@@ -130,13 +130,16 @@ function profitNow(f: Frame) {
 
 function basisOf(f: Frame) {
   const { g } = f.core;
-  const cash = g.cash.value;
+  const held = g.cash.value === null ? MISSING : money(g.cash.value);
   return {
     basis: [
-      { text: `Doanh thu năm nay ${ty(f.now)}`, source: g.revenue.source },
+      {
+        text: `Doanh thu năm nay ${g.revenue.range ? rangeText(g.revenue.range) : ty(f.now)}`,
+        source: g.revenue.source,
+      },
       { text: `Chi cố định mỗi tháng ${money(f.month)}`, source: g.fixedCost.source },
       {
-        text: `Tiền đang có ${cash === null ? MISSING : money(cash)}`,
+        text: `Tiền đang có ${g.cash.range ? rangeText(g.cash.range) : held}`,
         source: g.cash.source,
       },
       {

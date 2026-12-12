@@ -1,10 +1,10 @@
+import type { EstimateId, Plan2Input, Plan2Owner } from './figures';
 import type { NumberRow, Plan2, Plan2Company } from './types';
-import type { EstimateId, Plan2Input } from './figures';
 import type { Core } from './cards';
 import { numberRows, questionsOf, rangeOf, researchOf } from './sheet';
 import { notApplicable, switchCards } from './switches';
+import { low, num, siteOf, spoken } from './figures';
 import { changeCards, coreOf } from './cards';
-import { low, num, siteOf } from './figures';
 import { extraOf, planOf } from './pages';
 import { checkPlan } from './checks';
 
@@ -51,24 +51,46 @@ function changes(base: Core, other: Core): string | null {
   return null;
 }
 
-/** An estimate goes back to the owner only when its likely range changes a decision. */
+interface Trial {
+  said: string;
+  owner: Plan2Owner;
+}
+
+/** What else one row could be: the ends of a range the owner chose, or of an industry estimate. */
+function trialsOf(input: Plan2Input, core: Core, row: NumberRow): Trial[] {
+  const owner = input.owner ?? {};
+  const figure = row.id === 'revenue' || row.id === 'cash' ? row.id : null;
+  const range = figure ? core.g[figure]?.range : undefined;
+  if (figure && range) {
+    return [range.low, range.high]
+      .filter((end): end is number => end !== null && (end > 0 || figure === 'cash'))
+      .map((end) => ({
+        said: spoken(end),
+        owner: { ...owner, [figure]: end, fromRange: { ...owner.fromRange, [figure]: null } },
+      }));
+  }
+  const id = ESTIMATES.find((e) => e === row.id);
+  if (!id || row.source !== 'Uoc') {
+    return [];
+  }
+  return rangeOf(id, valueOf(core, id)).map((end) => {
+    const value = Math.round(end * 100) / 100;
+    return {
+      said: num(value),
+      owner: { ...owner, numbers: { ...owner.numbers, [id]: value } },
+    };
+  });
+}
+
+/** A figure that is not exact goes back to the owner only when its likely range changes a decision. */
 function flagged(input: Plan2Input, core: Core, rows: NumberRow[]): NumberRow[] {
   return rows.map((row) => {
-    const id = ESTIMATES.find((e) => e === row.id);
-    if (!id || row.source !== 'Uoc') {
-      return row;
-    }
-    for (const end of rangeOf(id, valueOf(core, id))) {
-      const value = Math.round(end * 100) / 100;
-      const owner = {
-        ...input.owner,
-        numbers: { ...input.owner?.numbers, [id]: value },
-      };
+    for (const { said, owner } of trialsOf(input, core, row)) {
       const why = changes(core, coreOf({ ...input, owner }));
       if (why) {
         return {
           ...row,
-          flag: `Nếu ${low(row.name)} thật ra là ${num(value)} thì ${why}. Anh/chị xem kỹ số này.`,
+          flag: `Nếu ${low(row.name)} thật ra là ${said} thì ${why}. Anh/chị xem kỹ số này.`,
         };
       }
     }

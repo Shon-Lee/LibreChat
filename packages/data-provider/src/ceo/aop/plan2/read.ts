@@ -1,4 +1,4 @@
-import type { Plan2Owner } from './figures';
+import type { Plan2Owner, Plan2Range } from './figures';
 import type { Plan2 } from './types';
 import { readCardAnswer, ruleOf, UNKNOWN } from './answers';
 import { parseVietnameseNumber } from '../intake';
@@ -16,6 +16,11 @@ const PERIOD = '(?:(?:mỗi|một|hằng|hàng)\\s+|/\\s*)(năm|tháng)';
 
 const PARTS = new RegExp(
   `^(${NUMBER})\\s*(\\p{L}*)(?:\\s*(rưỡi)|\\s+(${NUMBER})\\s*${MILLIONS})?$`,
+  'iu',
+);
+const CHIP_END = new RegExp(`^(dưới|trên)\\s+(${NUMBER})\\s*(tỷ|${MILLIONS})$`, 'iu');
+const CHIP_SPAN = new RegExp(
+  `^(${NUMBER})(?:\\s*(tỷ|${MILLIONS}))?\\s+đến\\s+(${NUMBER})\\s*(tỷ|${MILLIONS})$`,
   'iu',
 );
 const MONEY = new RegExp(`^${ABOUT}(${AMOUNT}|${NUMBER})[.!]?$`, 'iu');
@@ -78,6 +83,25 @@ function moneyOf(text: string): number | null {
   return found ? billionsOf(found[1]) : null;
 }
 
+/** The two ends a revenue or cash chip spells out. */
+function chipRange(label: string): Plan2Range | null {
+  const end = CHIP_END.exec(label);
+  if (end) {
+    const value = billionsOf(`${end[2]} ${end[3]}`);
+    if (value === null) {
+      return null;
+    }
+    return end[1].toLowerCase() === 'dưới' ? { low: 0, high: value } : { low: value, high: null };
+  }
+  const span = CHIP_SPAN.exec(label);
+  if (!span) {
+    return null;
+  }
+  const low = billionsOf(`${span[1]} ${span[2] ?? span[4]}`);
+  const high = billionsOf(`${span[3]} ${span[4]}`);
+  return low === null || high === null ? null : { low, high };
+}
+
 function figure(id: 'revenue' | 'cash', text: string, plan2: Plan2): Plan2Read {
   const question = plan2.company.questions.find((q) => q.id === id);
   const said = text.toLowerCase();
@@ -87,7 +111,13 @@ function figure(id: 'revenue' | 'cash', text: string, plan2: Plan2): Plan2Read {
   if (chip === undefined && value === null && !UNKNOWN.test(text)) {
     return refuse(SAY_MONEY);
   }
-  return { patch: id === 'cash' ? { cash: value } : { revenue: value } };
+  const range = question && chip != null ? chipRange(question.chips[tapped]) : null;
+  return {
+    patch:
+      id === 'cash'
+        ? { cash: value, fromRange: { cash: range } }
+        : { revenue: value, fromRange: { revenue: range } },
+  };
 }
 
 function target(text: string, plan2: Plan2): Plan2Read {
@@ -172,7 +202,7 @@ function card(id: string, text: string): Plan2Read {
 /**
  * Turns a typed or tapped answer to a plan question into the owner's answers. It never guesses:
  * a figure without its unit, a half answer or a vague word comes back with a reason.
- * `cardAnswers` in the patch holds only the card answered, so merge it by key.
+ * `cardAnswers` and `fromRange` in the patch hold only what was answered, so merge them by key.
  */
 export function readAnswer(questionId: string, text: string, plan2: Plan2): Plan2Read {
   const said = text.trim().normalize('NFC').replace(/\s+/g, ' ');

@@ -53,8 +53,8 @@ describe('plan2 readAnswer: money the owner types', () => {
     ['1 tỷ rưỡi', 1.5],
     ['900.000.000 đồng', 0.9],
   ])('reads "%s"', (text, value) => {
-    expect(patchOf('cash', text)).toEqual({ cash: value });
-    expect(patchOf('revenue', text)).toEqual({ revenue: value });
+    expect(patchOf('cash', text)).toEqual({ cash: value, fromRange: { cash: null } });
+    expect(patchOf('revenue', text)).toEqual({ revenue: value, fromRange: { revenue: null } });
   });
 
   it.each(['500', 'nhiều lắm', '10 đến 15 tỷ', 'gần 1 tỷ hoặc 2 tỷ', '3 tỷ tháng 6'])(
@@ -69,10 +69,79 @@ describe('plan2 readAnswer: money the owner types', () => {
     const { chips, values } = question(id);
     expect(values).toHaveLength(chips.length);
     chips.forEach((chip, i) => {
-      expect(patchOf(id, chip)).toEqual({ [id]: values?.[i] });
+      const value = values?.[i] ?? null;
+      const patch = patchOf(id, chip) as Plan2Owner;
+      expect(patch).toMatchObject({ [id]: value });
+      const range = patch.fromRange?.[id as 'revenue' | 'cash'];
+      if (value === null) {
+        expect(range).toBeNull();
+        return;
+      }
+      expect(range?.low).toBeLessThanOrEqual(value);
+      expect(range?.high ?? Infinity).toBeGreaterThanOrEqual(value);
     });
     expect(values?.some((v) => v === null)).toBe(true);
     expect(values?.some((v) => typeof v === 'number')).toBe(true);
+  });
+});
+
+describe('plan2 readAnswer: a range the owner taps', () => {
+  const chips = ['Dưới 500 triệu', '200 đến 350 triệu', '200 triệu đến 0,5 tỷ', 'Trên 1.000 tỷ'];
+  const offered = {
+    ...PLAN,
+    company: {
+      ...PLAN.company,
+      questions: [{ ...question('cash'), chips, values: [0.3, 0.27, 0.35, 1200] }],
+    },
+  };
+
+  it.each<[string, number, number | null]>([
+    ['Dưới 500 triệu', 0, 0.5],
+    ['200 đến 350 triệu', 0.2, 0.35],
+    ['200 triệu đến 0,5 tỷ', 0.2, 0.5],
+    ['Trên 1.000 tỷ', 1000, null],
+  ])('reads the two ends of "%s"', (chip, low, high) => {
+    expect(patchOf('cash', chip, offered)).toMatchObject({ fromRange: { cash: { low, high } } });
+  });
+});
+
+describe('plan2 build: a figure chosen as a range', () => {
+  const chosen = {
+    revenue: 120,
+    cash: 8,
+    target: 140,
+    fromRange: { revenue: { low: 100, high: 150 }, cash: { low: 5, high: 10 } },
+  };
+  const ranged = plan2.build(inputOf(chosen));
+  const rowOf = (plan: plan2.Plan2, id: string) => plan.company.numbers.find((n) => n.id === id);
+  const answerOf = (plan: plan2.Plan2, id: string) =>
+    plan.company.questions.find((q) => q.id === id)?.answer;
+
+  it('shows the range the owner chose, never the figure the app computes with as exact', () => {
+    expect(rowOf(ranged, 'revenue')).toMatchObject({
+      value: '100 tỷ đến 150 tỷ',
+      source: 'Chon',
+      note: 'Anh/chị đã chọn khoảng này, app tính bằng 120 tỷ',
+    });
+    expect(rowOf(ranged, 'cash')).toMatchObject({ value: '5 tỷ đến 10 tỷ', source: 'Chon' });
+    expect(answerOf(ranged, 'revenue')).toBe('100 tỷ đến 150 tỷ');
+    expect(answerOf(ranged, 'cash')).toBe('5 tỷ đến 10 tỷ');
+  });
+
+  it('asks the owner to look again when an end of the range changes a decision', () => {
+    expect(rowOf(ranged, 'revenue')?.flag).toMatch(/^Nếu doanh thu năm nay thật ra là /);
+    expect(
+      rowOf(plan2.build(inputOf({ ...chosen, fromRange: undefined })), 'revenue')?.flag,
+    ).toBeUndefined();
+  });
+
+  it.each<[string, Plan2Owner]>([
+    ['typed afterwards', { ...chosen, fromRange: { revenue: null, cash: null } }],
+    ['changed to a figure outside it', { ...chosen, revenue: 90, cash: 12 }],
+  ])('treats a figure %s as exact', (_, owner) => {
+    const plan = plan2.build(inputOf(owner));
+    expect(rowOf(plan, 'revenue')?.source).toBe('Chu');
+    expect(rowOf(plan, 'cash')).toBeUndefined();
   });
 });
 
