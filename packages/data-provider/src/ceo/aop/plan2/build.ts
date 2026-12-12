@@ -109,7 +109,8 @@ export function build(input: Plan2Input): Plan2 {
   const { g, state } = core;
   const numbers = flagged(input, core, numberRows(g, state, core.e));
   const cards = changeCards(core);
-  const estimates = numbers.filter((n) => n.source === 'Uoc').length;
+  /** A chosen range is still for the owner to firm up, like an industry estimate. */
+  const estimates = numbers.filter((n) => n.source === 'Uoc' || n.source === 'Chon').length;
   const company: Plan2Company = {
     name: g.input.profile.name,
     sub: subtitle(core),

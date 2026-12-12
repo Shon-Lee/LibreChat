@@ -233,9 +233,11 @@ export function gather(input: Plan2Input): Gathered {
   const { facts, profile, dossier } = input;
 
   const saidRevenue = owner.revenue != null ? told(owner.revenue) : null;
+  /** The range the intake stored on a fact counts until a figure is given on the plan itself. */
+  const stated = saidRevenue ? undefined : facts.revenue.range;
   const revenue = chosen(
     saidRevenue ?? webRevenue(dossier) ?? factFigure(facts.revenue),
-    owner.fromRange?.revenue,
+    owner.fromRange?.revenue ?? stated,
   );
   const staff =
     edits.staff != null ? told(edits.staff) : (webStaff(dossier) ?? factFigure(facts.staff));
@@ -248,7 +250,8 @@ export function gather(input: Plan2Input): Gathered {
   if (owner.cash !== undefined) {
     cash = owner.cash === null ? null : told(owner.cash);
   }
-  cash = chosen(cash, owner.fromRange?.cash);
+  const statedCash = owner.cash === undefined ? facts.cash.range : undefined;
+  cash = chosen(cash, owner.fromRange?.cash ?? statedCash);
 
   const merged = { ...facts };
   const merge = (key: FactKey, figure: Figure | null) => {

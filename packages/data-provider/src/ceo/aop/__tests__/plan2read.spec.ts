@@ -135,6 +135,31 @@ describe('plan2 build: a figure chosen as a range', () => {
     ).toBeUndefined();
   });
 
+  it('counts each chosen range among the figures still to firm up', () => {
+    const typed = plan2.build(inputOf({ ...chosen, fromRange: undefined }));
+    expect(ranged.company.plan.estimateCount).toBe(typed.company.plan.estimateCount + 2);
+  });
+
+  const statedAsRange = (owner: Plan2Owner): plan2.Plan2 => {
+    const input = inputOf(owner);
+    input.facts.revenue = { ...input.facts.revenue, value: 125, range: { low: 100, high: 150 } };
+    return plan2.build(input);
+  };
+
+  it('keeps a range the intake stored on the fact', () => {
+    const plan = statedAsRange({ target: 140 });
+    expect(rowOf(plan, 'revenue')).toMatchObject({
+      value: '100 tỷ đến 150 tỷ',
+      source: 'Chon',
+      note: 'Anh/chị đã chọn khoảng này, app tính bằng 125 tỷ',
+    });
+    expect(rowOf(plan, 'revenue')?.flag).toMatch(/^Nếu doanh thu năm nay thật ra là /);
+  });
+
+  it('takes a figure typed on the plan over the range stored on the fact', () => {
+    expect(rowOf(statedAsRange({ revenue: 120, target: 140 }), 'revenue')?.source).toBe('Chu');
+  });
+
   it.each<[string, Plan2Owner]>([
     ['typed afterwards', { ...chosen, fromRange: { revenue: null, cash: null } }],
     ['changed to a figure outside it', { ...chosen, revenue: 90, cash: 12 }],
