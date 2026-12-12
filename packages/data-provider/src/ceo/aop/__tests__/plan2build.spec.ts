@@ -579,3 +579,83 @@ describe("plan2 build: the owner's answer to a card's own question", () => {
     expect(cardsOf(opened)[(n as number) - 1].detail.ask).toBeUndefined();
   });
 });
+
+/** The facts PNJ's session held on 12/12/2026: research figures beside industry guesses sized for a 25 tỷ company. */
+function pnjInput(): Plan2Input {
+  const facts = makeEmptyFacts('Công nợ khách chưa thu', 'sản phẩm');
+  const put = (key: keyof typeof facts, value: string | number, source: string) => {
+    facts[key] = { ...facts[key], value, source };
+  };
+  const research = (cite: string) => `Hồ sơ nghiên cứu, mục ${cite}`;
+  const guess = 'Ước theo ngành';
+  put('name', 'Công ty Cổ phần Vàng Bạc Đá Quý Phú Nhuận (PNJ)', 'Từ website công khai');
+  put('revenue', 35410.6, research('C6'));
+  put('grossMargin', 21.7, research('C6'));
+  put('fixedCost', 0.221, guess);
+  put('cash', 1325, research('E1'));
+  put('wc', 3.7, guess);
+  put('staff', 8164, research('C3'));
+  put('volume', 18.4, guess);
+  return {
+    profile: {
+      archetype: 'manufacturing_b2b',
+      sourceInput: 'pnj.com.vn',
+      isSimulatedWebsite: false,
+      unreachableUrl: false,
+      name: 'Công ty Cổ phần Vàng Bạc Đá Quý Phú Nhuận (PNJ)',
+      industry: 'Chế tác và bán lẻ trang sức vàng bạc đá quý',
+      products: 'Trang sức vàng, bạc và đá quý; vàng miếng',
+      channels: 'Chuỗi cửa hàng bán lẻ, bán sỉ và bán trực tuyến',
+      customers: 'Người mua trang sức và vàng tích trữ',
+      location: 'TP. Hồ Chí Minh',
+      unitName: 'sản phẩm',
+      wcLabel: 'Công nợ khách chưa thu',
+    },
+    facts,
+  };
+}
+
+describe('plan2 build: industry guesses that do not fit the company', () => {
+  const walkOf = (input: Plan2Input) => plan2.build(input).company.plan.cash.free;
+  const without = (input: Plan2Input, key: 'wc' | 'volume'): Plan2Input => ({
+    ...input,
+    facts: { ...input.facts, [key]: { ...input.facts[key], value: null, source: '' } },
+  });
+  const guessed = (s: Sample, key: 'wc' | 'volume' | 'fixedCost', value: number): Plan2Input => {
+    const input = inputOf(s);
+    input.facts[key] = { ...input.facts[key], value, source: 'Ước theo ngành' };
+    return input;
+  };
+
+  it("keeps PNJ's cash walk free of the month swings and the negative floor", () => {
+    const walk = walkOf(pnjInput());
+    const steps = walk.slice(1).map((v, i) => Math.abs(v - walk[i]));
+    expect(Math.min(...walk)).toBeGreaterThanOrEqual(0);
+    expect(Math.max(...steps)).toBeLessThan(1325);
+  });
+
+  it('does not use a fixed-cost guess that cannot pay the salaries of 8.164 people', () => {
+    const plan = plan2.build(pnjInput());
+    const row = plan.company.numbers.find((n) => n.id === 'fixedCost');
+    expect(row?.source).toBe('Uoc');
+    const shown = parseFloat((row?.value ?? '0').replace(/\./g, '').replace(',', '.'));
+    expect(shown).toBeGreaterThan(8164 * 0.006);
+  });
+
+  it('keeps a fixed-cost guess that does cover the salaries', () => {
+    const plan = plan2.build(guessed(SPICE, 'fixedCost', 2.3));
+    const row = plan.company.numbers.find((n) => n.id === 'fixedCost');
+    expect(row).toMatchObject({ source: 'Uoc', value: expect.stringContaining('2,3') });
+  });
+
+  it.each(['wc', 'volume'] as const)('walks the same cash with or without a guessed %s', (key) => {
+    const input = guessed(SPICE, key, 0.5);
+    expect(walkOf(input)).toEqual(walkOf(without(input, key)));
+  });
+
+  it('still opens the walk with the receivables the owner told', () => {
+    const input = inputOf(SPICE);
+    input.facts.wc = { ...input.facts.wc, value: 0.5, source: 'Anh/chị đã cho' };
+    expect(walkOf(input)).not.toEqual(walkOf(without(input, 'wc')));
+  });
+});

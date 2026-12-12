@@ -133,6 +133,23 @@ function factFigure(entry: FactEntry): Figure | null {
   };
 }
 
+/**
+ * A stored industry guess was sized for the revenue assumed when it was tapped, which research may
+ * have replaced since. The opening receivables and the unit count follow from revenue and the walk's
+ * own days, so a guess of either is never read; a fixed-cost guess is read only while it can still
+ * pay the salaries.
+ */
+const isGuess = (entry: FactEntry): boolean => entry.source === INDUSTRY_ESTIMATE_SOURCE;
+const unread = (entry: FactEntry): FactEntry => ({ ...entry, value: null });
+
+/** Salaries outside the unit cost, in billions a month. */
+const payrollOf = (company: CompanyT): number =>
+  sum(
+    company.staff
+      .filter((dept) => dept.costBucket === 'opex')
+      .map((dept) => dept.headcountBase * dept.monthlyCostPerHead),
+  ) / BILLION;
+
 const told = (value: number): Figure => ({ value, source: 'Chu', note: 'anh/chị đã sửa' });
 
 /** An amount written the way the range chips write it: no trailing zeros, small sums in triệu. */
@@ -243,7 +260,7 @@ export function gather(input: Plan2Input): Gathered {
     edits.staff != null ? told(edits.staff) : (webStaff(dossier) ?? factFigure(facts.staff));
   const margin =
     edits.directCost != null ? told(100 - edits.directCost) : factFigure(facts.grossMargin);
-  const fixed = edits.fixedCost != null ? told(edits.fixedCost) : factFigure(facts.fixedCost);
+  let fixed = edits.fixedCost != null ? told(edits.fixedCost) : factFigure(facts.fixedCost);
   const fromFacts = factFigure(facts.cash);
   const ownCash = fromFacts && fromFacts.source !== 'Uoc' ? fromFacts : null;
   let cash: Figure | null = ownCash;
@@ -254,6 +271,11 @@ export function gather(input: Plan2Input): Gathered {
   cash = chosen(cash, owner.fromRange?.cash ?? statedCash);
 
   const merged = { ...facts };
+  for (const key of ['wc', 'volume'] as const) {
+    if (isGuess(facts[key])) {
+      merged[key] = unread(facts[key]);
+    }
+  }
   const merge = (key: FactKey, figure: Figure | null) => {
     if (figure) {
       merged[key] = { ...facts[key], value: figure.value, source: figure.note };
@@ -271,15 +293,22 @@ export function gather(input: Plan2Input): Gathered {
     (saidRevenue !== null &&
       Math.abs((base ?? 0) / BILLION - (saidRevenue.value as number)) >
         (saidRevenue.value as number) * 0.01);
-  const company = rebuild
-    ? buildCompanyFromIntakeFacts(
-        profile,
-        merged,
-        null,
-        (archetype, name) => genericStarter(archetype, { name }),
-        input.company,
-      )
-    : (input.company as CompanyT);
+  const companyFrom = (read: Record<FactKey, FactEntry>): CompanyT =>
+    rebuild
+      ? buildCompanyFromIntakeFacts(
+          profile,
+          read,
+          null,
+          (archetype, name) => genericStarter(archetype, { name }),
+          input.company,
+        )
+      : (input.company as CompanyT);
+  let company = companyFrom(merged);
+  const guessedFixed = edits.fixedCost == null && isGuess(facts.fixedCost) ? fixed?.value : null;
+  if (guessedFixed != null && guessedFixed < payrollOf(company)) {
+    fixed = null;
+    company = companyFrom({ ...merged, fixedCost: unread(facts.fixedCost) });
+  }
 
   const overrides: Record<string, number> = {};
   const override = (id: string, value: number) => {
