@@ -1,3 +1,5 @@
+import { useAtomValue } from 'jotai';
+import { SampleStudio, sampleFlowAtom } from '../plan2';
 import { useLocalize } from '~/hooks';
 import { useAopGraph } from '../aop';
 import Questions from './Questions';
@@ -11,6 +13,10 @@ import '../research/research.css';
 export default function CeoChatIntakeStudio() {
   const localize = useLocalize();
   const { intakeV2, aiSeedNotice } = useAopGraph();
+  const sampleFlow = useAtomValue(sampleFlowAtom);
+  if (sampleFlow) {
+    return <SampleStudio />;
+  }
   const nonStudioNotice =
     intakeV2.stage !== 'studio' && aiSeedNotice ? (
       <p className="ci-seed-notice" role="status" aria-live="polite">

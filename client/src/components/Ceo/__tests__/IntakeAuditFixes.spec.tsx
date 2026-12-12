@@ -1,11 +1,13 @@
 import * as XLSX from 'xlsx';
 import { useState } from 'react';
+import { getDefaultStore } from 'jotai';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { aop, request } from 'librechat-data-provider';
 import type { CeoCompany, CeoCompanyInput, CeoCompanyPatch } from 'librechat-data-provider';
 import { AopGraphProvider } from '../aop';
+import { sampleFlowAtom } from '../plan2';
 import { CeoChatIntakeStudio } from '../intake';
 import LiquidSidebar from '../LiquidSidebar';
 import ChatScreen from '../chat/ChatScreen';
@@ -17,6 +19,11 @@ jest.mock('~/hooks', () => ({
   useLocalize: () => (key: string) => (mockViTranslations as Record<string, string>)[key] ?? key,
   useAuthContext: () => ({ logout: jest.fn() }),
 }));
+
+/** The sample company lives in Jotai's default store, which outlives one render. */
+afterEach(() => {
+  getDefaultStore().set(sampleFlowAtom, null);
+});
 
 const COMPOSER = 'Dán website, gửi file, hoặc kể về công ty anh/chị';
 const STUDIO_INPUT = 'Nhắn quân sư chỉnh số liệu hoặc hỏi dò mục tiêu';
@@ -427,47 +434,17 @@ describe('CEO OS intake audit fixes Round 2 (Start entry, Decision 1 own-data pe
     fireEvent.click(within(dialog).getByRole('button', { name: 'Đóng' }));
     fireEvent.click(await within(dialog).findByRole('button', { name: 'Bỏ bản nháp và đóng' }));
 
-    // m5: Enter 11/11 sample preview, open books dialog, upload .xlsx -> calls /sample-preview/aop/ingest (200) and stays isolated in preview!
+    // m5: "Xem mẫu đã hoàn tất" opens the finished sample company; its books stay closed to uploads,
+    // so nothing reaches the real company or the ingest endpoint
     fireEvent.click(screen.getByRole('button', { name: /^Xem mẫu đã hoàn tất/ }));
-    expect(screen.getByText('Phiên mẫu minh họa')).toBeInTheDocument();
-    fireEvent.click(screen.getAllByRole('button', { name: /^Mở cạnh chat: / })[0]);
-    fireEvent.click(
-      within(screen.getByLabelText(SIDEBAR)).getByRole('button', { name: 'Sổ sách' }),
-    );
-
-    const previewDialog = await screen.findByRole('dialog');
-    const wb = XLSX.utils.book_new();
-    const ws = XLSX.utils.aoa_to_sheet([
-      ['Chỉ tiêu', 'Giá trị'],
-      ['Tên doanh nghiệp', 'Bao Bì Phú An'],
-      ['Doanh thu năm trước (tỷ)', 210],
-      ['Tỷ lệ lãi gộp (%)', 24],
-    ]);
-    XLSX.utils.book_append_sheet(wb, ws, 'TongHop');
-    const xlsxBuf = XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
-    const xlsxFile = new File([xlsxBuf], 'phu-an-update.xlsx', {
-      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    });
-    if (typeof xlsxFile.arrayBuffer !== 'function') {
-      Object.defineProperty(xlsxFile, 'arrayBuffer', {
-        value: async () => xlsxBuf,
-      });
-    }
-
-    const fileInput = previewDialog.querySelector('input[type="file"]') as HTMLInputElement;
-    await act(async () => {
-      fireEvent.change(fileInput, { target: { files: [xlsxFile] } });
-    });
-    expect(
-      await within(previewDialog).findByText(/Đã chọn phu-an-update\.xlsx/),
-    ).toBeInTheDocument();
-    expect(ingestCalls).toContain('/api/ceo/companies/sample-preview/aop/ingest');
-
-    fireEvent.click(within(previewDialog).getByRole('button', { name: 'Đọc sổ và mở tài liệu' }));
-    await waitFor(() => {
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    });
-    expect(screen.getByText(/Đang xem bộ mẫu minh họa/)).toBeInTheDocument();
+    expect((await screen.findAllByText(aop.plan2.SAMPLE_A.company.name)).length).toBeGreaterThan(0);
+    const sampleDocs = document.querySelectorAll('.p2-side [data-artifact-id]:not([disabled])');
+    expect(sampleDocs).toHaveLength(aop.TOTAL_ARTIFACTS);
+    const sampleSide = document.querySelector('.p2-side') as HTMLElement;
+    fireEvent.click(within(sampleSide).getByRole('button', { name: 'Sổ sách' }));
+    expect(screen.getByText(/^Đây là công ty mẫu/)).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(ingestCalls).toHaveLength(0);
     expect(aopSaves).toHaveLength(0);
   });
 

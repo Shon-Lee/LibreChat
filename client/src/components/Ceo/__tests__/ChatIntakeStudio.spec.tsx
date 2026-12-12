@@ -1,3 +1,4 @@
+import { getDefaultStore } from 'jotai';
 import { aop } from 'librechat-data-provider';
 import { MemoryRouter } from 'react-router-dom';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -6,6 +7,7 @@ import type { ReactNode } from 'react';
 import { AopGraphProvider, DataIntakeModal, useAopGraph } from '../aop';
 import { CeoChatIntakeStudio } from '../intake';
 import LiquidSidebar from '../LiquidSidebar';
+import { sampleFlowAtom } from '../plan2';
 import { CeoProvider } from '../context';
 
 jest.mock('~/hooks', () => ({
@@ -18,7 +20,19 @@ jest.mock('~/data-provider', () => ({
   useCeoDocsQuery: () => ({ data: { items: [] } }),
 }));
 
+/** The sample company lives in Jotai's default store, which outlives one render. */
+afterEach(() => {
+  getDefaultStore().set(sampleFlowAtom, null);
+});
+
 const BOOKS_DIALOG = 'Nhập nhanh từ sổ sách có sẵn';
+
+/** The old demo sites left the front-door links but still open when typed. */
+function typeSite(site: string) {
+  const composer = screen.getByLabelText('Dán website, gửi file, hoặc kể về công ty anh/chị');
+  fireEvent.change(composer, { target: { value: site } });
+  fireEvent.keyDown(composer, { key: 'Enter' });
+}
 const SIDEBAR = /^Danh sách 11 tài liệu/;
 
 /** jsdom's File has no text(), which the in-browser CSV reader relies on. */
@@ -108,7 +122,7 @@ describe('CEO OS Chat-First Intake v2 & 11 Standalone Artifacts Studio (Client)'
     expect(screen.queryByLabelText(SIDEBAR)).not.toBeInTheDocument();
 
     // Enter the sample website
-    fireEvent.click(screen.getByRole('button', { name: /^baobiphuan\.vn$/i }));
+    typeSite('baobiphuan.vn');
 
     // No summary to confirm and no eight questions: Studio opens on Hôm nay
     const sidebar = await screen.findByLabelText(SIDEBAR);
@@ -233,10 +247,14 @@ describe('CEO OS Chat-First Intake v2 & 11 Standalone Artifacts Studio (Client)'
     ['baobiphuan.vn', 'manufacturing_b2b'],
     ['anhngusaomai.edu.vn', 'service_education'],
     ['lời kể mẫu', 'trade_retail'],
-  ])('opens the %s sample on the matching industry plan', async (link, archetype) => {
+  ])('opens the %s demo on the matching industry plan', async (link, archetype) => {
     renderIntakeApp(<ArchetypeProbe />);
 
-    fireEvent.click(screen.getByRole('button', { name: link }));
+    if (link === 'lời kể mẫu') {
+      fireEvent.click(screen.getByRole('button', { name: link }));
+    } else {
+      typeSite(link);
+    }
 
     await screen.findByLabelText(SIDEBAR);
     expect(screen.getByRole('region', { name: 'Tiền tháng này' })).toBeInTheDocument();
@@ -245,7 +263,7 @@ describe('CEO OS Chat-First Intake v2 & 11 Standalone Artifacts Studio (Client)'
 
   it('opens any document out of order with its purpose and one question, then advises from the company numbers with 2-3 options', async () => {
     renderIntakeApp();
-    fireEvent.click(screen.getByRole('button', { name: /^baobiphuan\.vn$/i }));
+    typeSite('baobiphuan.vn');
     const sidebar = await screen.findByLabelText(SIDEBAR);
 
     // Jump straight to Sheet 6 without touching the earlier documents
@@ -278,7 +296,7 @@ describe('CEO OS Chat-First Intake v2 & 11 Standalone Artifacts Studio (Client)'
 
   it('collapses the document list to icons and keeps it so, with a resizable line between chat and document', async () => {
     const { unmount } = renderIntakeApp();
-    fireEvent.click(screen.getByRole('button', { name: /^baobiphuan\.vn$/i }));
+    typeSite('baobiphuan.vn');
     const sidebar = await screen.findByLabelText(SIDEBAR);
     expect(sidebar).not.toHaveAttribute('data-collapsed');
 

@@ -1,7 +1,10 @@
 import { useRef, useState } from 'react';
+import { useSetAtom } from 'jotai';
 import { aop } from 'librechat-data-provider';
 import { Paperclip, ArrowRight, FileSpreadsheet, X } from 'lucide-react';
 import type { AttachedIntakeFilePayload } from '../aop';
+import type { SampleKey } from '../plan2';
+import { SAMPLES, finishedUi, initialUi, sampleFlowAtom, sampleOfSite } from '../plan2';
 import { clearResearch, startResearch, useResearchRecord } from '../research/store';
 import ResearchProgress from '../research/Progress';
 import { BrandButton, isComposing } from './parts';
@@ -34,6 +37,7 @@ export default function Start() {
     hostCompanyId,
   } = useAopGraph();
   const researchRec = useResearchRecord(hostCompanyId);
+  const setSampleFlow = useSetAtom(sampleFlowAtom);
   const reset = useResetGuard({ companyName: company.name, intakeV2, previousVersion });
 
   const [draft, setDraft] = useState('');
@@ -65,6 +69,13 @@ export default function Start() {
       tabularRows: parsed.tabularRows,
       summaryNote: parsed.summaryNote,
     });
+  };
+
+  /** The two sample companies open the version 2 plan screens from a fixture, with no server call. */
+  const openSample = (key: SampleKey) => {
+    setDraft('');
+    setError(null);
+    setSampleFlow({ key, ui: initialUi(2) });
   };
 
   const submit = async (overrideText?: string) => {
@@ -101,6 +112,11 @@ export default function Start() {
   /** A new input replaces the current company, so ask first when there is work on screen. */
   const send = (overrideText?: string) => {
     const text = overrideText ?? draft;
+    const sample = overrideText === undefined && attached != null ? null : sampleOfSite(text);
+    if (sample) {
+      openSample(sample);
+      return;
+    }
     const hasInput = text.trim() !== '' || (overrideText === undefined && attached != null);
     if (!hasInput) {
       void submit(overrideText);
@@ -117,7 +133,11 @@ export default function Start() {
           <button
             type="button"
             className="ci-ghost-link"
-            onClick={() => openReturningHome(!hasSaved)}
+            onClick={() =>
+              hasSaved
+                ? openReturningHome(false)
+                : setSampleFlow({ key: 'a', ui: finishedUi(SAMPLES.a) })
+            }
           >
             {savedLabel}
           </button>
@@ -240,8 +260,13 @@ export default function Start() {
 
           <div className="ci-example-row">
             <span>Thử ví dụ mẫu:</span>
-            <button type="button" className="ci-text-link" onClick={() => send('baobiphuan.vn')}>
-              baobiphuan.vn
+            <button
+              type="button"
+              className="ci-text-link"
+              data-sample="a"
+              onClick={() => openSample('a')}
+            >
+              {SAMPLES.a.company.site}
             </button>
             <span className="ci-example-sep" aria-hidden="true">
               ·
@@ -249,9 +274,10 @@ export default function Start() {
             <button
               type="button"
               className="ci-text-link"
-              onClick={() => send('anhngusaomai.edu.vn')}
+              data-sample="b"
+              onClick={() => openSample('b')}
             >
-              anhngusaomai.edu.vn
+              {SAMPLES.b.company.site}
             </button>
             <span className="ci-example-sep" aria-hidden="true">
               ·
