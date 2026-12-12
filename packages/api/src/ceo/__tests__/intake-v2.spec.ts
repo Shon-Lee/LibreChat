@@ -411,6 +411,30 @@ describe('CEO OS Chat-First Intake v2 API layer (0-value preservation, SSRF & PI
       expect(unknownNonDraft.status).toBe(404);
     });
 
+    it("saves the owner's plan2 answers through aopSave and reads them back with aopGet", async () => {
+      const { company, call } = makeMockHarness();
+      const preset = { ...aop.buildPreset('phu-an'), id: company.id };
+      const plan2Owner: aop.IntakeV2SessionState['plan2Owner'] = {
+        target: 145,
+        loan: { balance: 5, yearly: 1 },
+        payouts: [{ month: 6, amount: 2 }],
+        cardAnswers: { 'card-channel': '10 đồng' },
+      };
+      const intakeV2 = { ...aop.createInitialIntakeV2State(preset), plan2Owner };
+
+      const saved = await call(
+        'aopSave',
+        { companyId: company.id },
+        { company: preset, batches: [], intakeV2 },
+      );
+      expect(saved.status).toBe(200);
+      const loaded = await call('aopGet', { companyId: company.id }, {});
+      expect(loaded.status).toBe(200);
+      expect((loaded.body as { intakeV2?: aop.IntakeV2SessionState }).intakeV2?.plan2Owner).toEqual(
+        plan2Owner,
+      );
+    });
+
     it('Decision 1 + B3 + Path 5: stores user own data raw in aopSave while pseudonymizing outbound aopAdvise and aopUnderstand (including profile, facts & lastQuestion) and restoring tokens on reply', async () => {
       const { company, call, getStored, seenAdvisePrompts, seenUnderstandPrompts } =
         makeMockHarness();

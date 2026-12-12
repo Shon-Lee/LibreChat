@@ -373,6 +373,24 @@ describe('CEO OS methods', () => {
       expect(loaded?.updatedAt).toBe(saved?.updatedAt);
     });
 
+    it("reads back the owner's plan2 answers, the skipped and empty ones included", async () => {
+      const a = await company(userA);
+      const model = aop.buildPreset('phu-an');
+      const plan2Owner = {
+        switches: { stock: 'much' as const, payment: ['later' as const], season: false },
+        target: null,
+        loan: { balance: 0, yearly: 0 },
+        payouts: [],
+        leads: { 2: 'Chị Lan' },
+        cardAnswers: { 'card-waste': '3 đồng', 'card-retain': 10 },
+        numbers: { waste: 3 },
+        threshold: 4,
+      };
+      const intakeV2 = { ...aop.createInitialIntakeV2State(model), plan2Owner };
+      await db.saveCeoAopModel?.(a, { company: model, batches: [], intakeV2 });
+      expect((await db.getCeoAopModel?.(a))?.intakeV2?.plan2Owner).toEqual(plan2Owner);
+    });
+
     it('keeps the stored intake session when a later save leaves it out', async () => {
       const a = await company(userA);
       const model = aop.buildPreset('phu-an');

@@ -1,8 +1,18 @@
 import { z } from 'zod';
 import type { ArchetypeId, CompanyT, ScenarioId } from './schema';
 import type { IntakeScaleHints } from './scale';
+import type { Plan2Saved } from './plan2/saved';
 import type { TabularAopRow } from './tabular';
 import type { EvalOpts } from './graph';
+import {
+  FILE_WITHHELD,
+  ZERO_COMPANY_DRAFT_ID,
+  isZeroCompanyDraftId,
+  sanitizeAiAdviseRequest,
+  sanitizeCompanyPii,
+  sanitizeIntakeV2Session,
+  stripPersonalInfo,
+} from './pii';
 import { capFirst, describeCashRunway, fmtByUnit, fmtDateVN, fmtMoney, fmtMonths, fmtNumber } from './format';
 import { classifyScale, extendLadder, isLargeKind, ladderNum, showsSize, staffFloorOf } from './scale';
 import {
@@ -17,15 +27,7 @@ import { MONTHS, itemKey, monthCum, monthId, quarterId } from './core';
 import { isSiteCount, readSiteCounts, withSites } from './sites';
 import { Archetype, Company, SCENARIO_IDS } from './schema';
 import { goalForward, goalSeek } from './goalseek';
-import {
-  FILE_WITHHELD,
-  ZERO_COMPANY_DRAFT_ID,
-  isZeroCompanyDraftId,
-  sanitizeAiAdviseRequest,
-  sanitizeCompanyPii,
-  sanitizeIntakeV2Session,
-  stripPersonalInfo,
-} from './pii';
+import { Plan2SavedSchema } from './plan2/saved';
 import { withThresholdLimit } from './adapters';
 import { spokenToDigits } from './spoken';
 import { evaluateCompany } from './graph';
@@ -242,6 +244,8 @@ export interface IntakeV2SessionState {
   ownerThresholdIds?: string[];
   /** Các mục hồ sơ (ví dụ ngành) do chính anh/chị sửa, không còn là điều app đoán. */
   ownerProfileFields?: OwnerProfileField[];
+  /** Câu trả lời của chủ cho bản kế hoạch mới. Số tiền đang có nằm ở `monthCash` và `facts`. */
+  plan2Owner?: Plan2Saved;
 }
 
 /** Bốn con số của câu trả lời "Tiền tháng này". */
@@ -338,6 +342,7 @@ export const IntakeV2SessionSchema: z.ZodType<IntakeV2SessionState> = z.object({
   monthCash: z.record(z.enum(MONTH_CASH_KEYS), z.number().nonnegative().nullable()).optional(),
   ownerThresholdIds: z.array(z.string()).optional(),
   ownerProfileFields: z.array(z.enum(OWNER_PROFILE_FIELDS)).optional(),
+  plan2Owner: Plan2SavedSchema.optional(),
 });
 
 export function makeDefaultArtifactsMap(): Record<ArtifactId, ArtifactState> {
