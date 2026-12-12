@@ -580,7 +580,7 @@ function CardAsk({ questions }: { questions: aop.plan2.Plan2Question[] }) {
   return (
     <Card title="Thẻ này cần anh/chị trả lời" sub="trả lời xong, em tính lại cả 11 tài liệu">
       {questions.map((q) => {
-        const value = typed[q.id] ?? (q.tapOnly ? '' : (q.answer ?? ''));
+        const value = typed[q.id] ?? '';
         const save = (e: FormEvent) => {
           e.preventDefault();
           if (send && value.trim()) {
@@ -593,6 +593,11 @@ function CardAsk({ questions }: { questions: aop.plan2.Plan2Question[] }) {
               {q.question}
             </div>
             {q.why && <div className="p2-q-why">{q.why}</div>}
+            {q.answer && (
+              <div className="p2-q-note" role="status">
+                Em chưa đọc được “{q.answer}”. Anh/chị gõ lại một con số, hoặc bấm “Chưa biết”.
+              </div>
+            )}
             {send && q.chips.length > 0 && (
               <div className="p2-chips">
                 {q.chips.map((ch) => (

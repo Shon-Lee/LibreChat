@@ -22,8 +22,9 @@ type Owner = aop.plan2.Plan2Owner;
 type Question = aop.plan2.Plan2Question;
 
 /**
- * Next year's target until the intake has a slot for it: browser storage only, by company.
- * Cash is not kept here; it goes to the intake through answerMonthCash.
+ * Next year's target and the answers on change cards, until the intake has a slot for them:
+ * browser storage only, by company. Cash is not kept here; it goes to the intake through
+ * answerMonthCash.
  */
 const ownerAtom = createStorageAtom<Record<string, Owner>>('cos-plan2-owner', {});
 
@@ -36,6 +37,10 @@ export interface RealPlan2 {
   asks: Question[];
   typed: number;
   answer: (q: Question, value: string | null, how: AnswerHow) => string | void;
+  /** The change card open in the document, whose own question the plan then asks. */
+  openCard: (card: number) => void;
+  /** An answer on a card's question, kept exactly as the owner gave it, by question id. */
+  answerCard: (id: string, value: string) => void;
 }
 
 const percentOf = (text: string): number | null => {
@@ -50,6 +55,7 @@ export function useRealPlan2(): RealPlan2 {
   const [owners, setOwners] = useAtom(ownerAtom);
   const [later, setLater] = useState<string[]>([]);
   const [typed, setTyped] = useState(0);
+  const [card, setCard] = useState(0);
   const key = hostCompanyId || 'draft';
   const said = owners[key];
   const { profile, facts } = intakeV2;
@@ -60,12 +66,12 @@ export function useRealPlan2(): RealPlan2 {
         profile,
         facts,
         dossier: record?.dossier ?? undefined,
-        owner: { ...said },
+        owner: { ...said, ...(card > 0 ? { openCard: card } : {}) },
       });
     } catch {
       return null;
     }
-  }, [profile, facts, record?.dossier, said]);
+  }, [profile, facts, record?.dossier, said, card]);
 
   const asks = useMemo(() => {
     if (!plan) {
@@ -127,7 +133,13 @@ export function useRealPlan2(): RealPlan2 {
     }
   };
 
-  return { plan, asks, typed, answer };
+  const answerCard = (id: string, value: string) =>
+    setOwners((all) => ({
+      ...all,
+      [key]: { ...all[key], cardAnswers: { ...all[key]?.cardAnswers, [id]: value } },
+    }));
+
+  return { plan, asks, typed, answer, openCard: setCard, answerCard };
 }
 
 /** The draft's missing answers, asked in the Quân sư column with the samples' question card. */
@@ -173,6 +185,9 @@ export default function RealPlan2Doc({ real, docId }: { real: RealPlan2; docId: 
   const onUi = (update: (prev: Plan2Ui) => Plan2Ui) => {
     const next = update(shown);
     setUi(next);
+    if (next.card !== shown.card) {
+      real.openCard(next.card);
+    }
     const id = aop.ARTIFACT_IDS[next.doc];
     if (next.doc !== doc && id) {
       selectStudioArtifact(id);
@@ -181,6 +196,7 @@ export default function RealPlan2Doc({ real, docId }: { real: RealPlan2; docId: 
   const host: Plan2Host = {
     onLoadData: openIntakeEditorFromStudio,
     onBooks: openIntakeEditorFromStudio,
+    onCardAnswer: real.answerCard,
   };
   return (
     <div className="p2-root p2-embed" data-plan2-doc={docId}>

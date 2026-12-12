@@ -17,7 +17,7 @@ function Harness({ plan, start, host = {} }: { plan: Plan2; start: Plan2Ui; host
 }
 
 /** A company the owner described but whose bank balance and target are not given yet. */
-function builtWithoutCash(): Plan2 {
+function builtWithoutCash(more: aop.plan2.Plan2Owner = {}): Plan2 {
   const facts = aop.makeEmptyFacts();
   const told = (key: aop.FactKey, value: string | number) => {
     facts[key] = { ...facts[key], value, source: 'Anh/chị đã cho' };
@@ -45,7 +45,7 @@ function builtWithoutCash(): Plan2 {
       wcLabel: 'Công nợ khách chưa thu',
     },
     facts,
-    owner: { cash: null, target: null, loan: { balance: 0, yearly: 0 }, payouts: [] },
+    owner: { cash: null, target: null, loan: { balance: 0, yearly: 0 }, payouts: [], ...more },
   });
 }
 
@@ -142,5 +142,52 @@ describe('a plan built without the bank balance', () => {
       fireEvent.click(container.querySelector(`[data-artifact-id="${d.id}"]`) as Element);
       expect(visibleWords(container)).not.toMatch(/NaN|undefined|Infinity/);
     }
+  });
+});
+
+describe('the question on an open change card', () => {
+  const askOn = (plan: Plan2) => plan.company.plan.cards[0].detail.ask?.[0];
+  const id = askOn(builtWithoutCash({ openCard: 1 }))?.id ?? '';
+
+  it('asks only on the card the owner opened', () => {
+    expect(id).toMatch(/^card-/);
+    expect(askOn(builtWithoutCash())).toBeUndefined();
+  });
+
+  it('sends a tap or a typed answer by the question id', () => {
+    const plan = builtWithoutCash({ openCard: 1 });
+    const onCardAnswer = jest.fn();
+    render(
+      <Harness
+        plan={plan}
+        start={{ ...finishedUi(plan), doc: 7, card: 1 }}
+        host={{ onCardAnswer }}
+      />,
+    );
+    expect(screen.getByText('Thẻ này cần anh/chị trả lời')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Chưa biết' }));
+    expect(onCardAnswer).toHaveBeenLastCalledWith(id, 'Chưa biết');
+    fireEvent.change(screen.getByLabelText(askOn(plan)?.question ?? ''), {
+      target: { value: '15 triệu' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
+    expect(onCardAnswer).toHaveBeenLastCalledWith(id, '15 triệu');
+  });
+
+  it('asks again when it could not read the answer, and closes on "Chưa biết"', () => {
+    const unread = builtWithoutCash({ openCard: 1, cardAnswers: { [id]: 'để hỏi kế toán' } });
+    expect(askOn(unread)?.answer).toBe('để hỏi kế toán');
+    render(
+      <Harness
+        plan={unread}
+        start={{ ...finishedUi(unread), doc: 7, card: 1 }}
+        host={{ onCardAnswer: jest.fn() }}
+      />,
+    );
+    expect(screen.getByRole('status')).toHaveTextContent('Em chưa đọc được “để hỏi kế toán”');
+
+    expect(
+      askOn(builtWithoutCash({ openCard: 1, cardAnswers: { [id]: 'Chưa biết' } })),
+    ).toBeUndefined();
   });
 });
