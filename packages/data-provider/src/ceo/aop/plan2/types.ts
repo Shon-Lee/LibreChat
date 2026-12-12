@@ -136,6 +136,8 @@ export interface Plan2Question {
   why: string;
   example: string;
   chips: string[];
+  /** The figure in tỷ behind each chip, in order; null for the chip that asks the app to estimate. */
+  values?: (number | null)[];
   answer: string | null;
   computes: string;
   tapOnly?: boolean;
@@ -410,6 +412,8 @@ export interface Plan2Extra {
   warn: Partial<Record<ArtifactId, string>>;
   market: MarketRow[];
   sliders: Slider[];
+  /** What a typed target is measured against: this year's revenue and next year's at today's pace. */
+  targetBase?: { revenue: number; market: number };
 }
 
 export interface Plan2Check {

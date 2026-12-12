@@ -782,6 +782,7 @@ export function extraOf(core: Core, cards: ChangeCard[], numberCount: number): P
   const aim = target === null ? MISSING : ty(target);
   const flagDocs: ArtifactId[] = ['today', 'data-chat', 'sheet-6', 'sheet-7'];
   return {
+    targetBase: { revenue: f.now, market: f.plain },
     threshold: threshold.value,
     leakCard: guard + 1,
     bars: letters.map(

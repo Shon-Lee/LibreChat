@@ -202,6 +202,7 @@ export function questionsOf(g: Gathered): Plan2Question[] {
       why: s.explain,
       example: `“${s.example}”`,
       chips: s.chips.map((c) => c.label),
+      values: s.chips.map((c) => (c.isEstimate || typeof c.value !== 'number' ? null : c.value)),
       answer,
       computes: s.computes,
     };
