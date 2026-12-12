@@ -279,7 +279,8 @@ export const SAMPLE_A: Plan2 = {
     ],
     threshold: {
       value: '4,0 tỷ',
-      why: 'bằng khoảng 1,5 tháng chi',
+      source: 'Chu',
+      why: 'app đề xuất 3,5 tỷ (1,5 tháng chi cố định 2,3 tỷ); chủ chọn 4,0 để dư phòng',
     },
     plan: {
       kpis: [

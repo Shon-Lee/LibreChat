@@ -285,7 +285,8 @@ export const SAMPLE_B: Plan2 = {
     ],
     threshold: {
       value: '2,0 tỷ tiền rảnh',
-      why: 'khoảng 1 tháng chi; so với tiền rảnh, không so với tiền trong tài khoản',
+      source: 'Chu',
+      why: 'app đề xuất 1,4 tỷ (1,5 tháng chi cố định 0,92 tỷ); chủ chọn 2,0 tỷ tiền rảnh, so với tiền rảnh chứ không so với tiền trong tài khoản',
     },
     plan: {
       kpis: [

@@ -1,11 +1,50 @@
 import type { Plan2 } from '../plan2';
-import { ARTIFACT_IDS } from '../intake';
+import { ARTIFACT_IDS, makeEmptyFacts } from '../intake';
 import { plan2 } from '../../../ceo/aop';
+import { fmtNumber } from '../format';
 
 const slider = (sample: Plan2, index: number, value: number) =>
   plan2.sliderOut(sample.extra.sliders[index], value, sample.company.plan, 1);
 
+const billions = (text: string) => Number(text.replace(' tỷ', '').replace(',', '.'));
+
+/** What build() proposes for the fixed cost on this sample's sheet, at one decimal. */
+const proposalFor = (sample: Plan2) => {
+  const month = sample.company.numbers.find((n) => n.id === 'fixedCost')?.value ?? '';
+  const built = plan2.build({
+    profile: {
+      archetype: 'trade_retail',
+      sourceInput: '',
+      isSimulatedWebsite: false,
+      unreachableUrl: false,
+      name: 'Công ty thử',
+      industry: 'bán lẻ',
+      products: '',
+      channels: '',
+      customers: '',
+      location: '',
+      unitName: 'đơn',
+      wcLabel: 'Công nợ khách chưa thu',
+    },
+    facts: makeEmptyFacts(),
+    owner: { numbers: { fixedCost: billions(month) } },
+  });
+  const [, sum] = built.company.threshold.why.split('= ');
+  return { month, proposal: `${fmtNumber(billions(sum), 1)} tỷ` };
+};
+
 describe('plan2 samples', () => {
+  it.each([plan2.SAMPLE_A, plan2.SAMPLE_B])(
+    'says the sample threshold is the owner’s choice over what the app proposes',
+    (sample) => {
+      const { month, proposal } = proposalFor(sample);
+      expect(sample.company.threshold.source).toBe('Chu');
+      expect(sample.company.threshold.why).toContain(
+        `app đề xuất ${proposal} (1,5 tháng chi cố định ${month}); chủ chọn`,
+      );
+    },
+  );
+
   it('ports the factory sample from the prototype', () => {
     const { company, extra } = plan2.SAMPLE_A;
     expect(company.name).toBe('Công ty Mẫu');
@@ -17,7 +56,11 @@ describe('plan2 samples', () => {
     ]);
     expect(company.numbers).toHaveLength(10);
     expect(company.questions).toHaveLength(5);
-    expect(company.threshold).toEqual({ value: '4,0 tỷ', why: 'bằng khoảng 1,5 tháng chi' });
+    expect(company.threshold).toEqual({
+      value: '4,0 tỷ',
+      source: 'Chu',
+      why: 'app đề xuất 3,5 tỷ (1,5 tháng chi cố định 2,3 tỷ); chủ chọn 4,0 để dư phòng',
+    });
     expect(company.plan.cards.map((c) => c.money)).toEqual([
       '1,06 tỷ',
       '1,50 tỷ',
@@ -38,6 +81,11 @@ describe('plan2 samples', () => {
     ]);
     expect(company.plan.cards).toHaveLength(3);
     expect(company.plan.cash.acct).toHaveLength(13);
+    expect(company.threshold).toEqual({
+      value: '2,0 tỷ tiền rảnh',
+      source: 'Chu',
+      why: 'app đề xuất 1,4 tỷ (1,5 tháng chi cố định 0,92 tỷ); chủ chọn 2,0 tỷ tiền rảnh, so với tiền rảnh chứ không so với tiền trong tài khoản',
+    });
     expect(extra.threshold).toBe(2);
   });
 

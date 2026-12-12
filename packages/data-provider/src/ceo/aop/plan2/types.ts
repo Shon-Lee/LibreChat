@@ -144,6 +144,8 @@ export interface Plan2Question {
 export interface Plan2Threshold {
   value: string;
   why: string;
+  /** Set when the value is not the app's own proposal. */
+  source?: SourceTag;
 }
 
 export interface Kpi {
