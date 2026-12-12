@@ -944,4 +944,25 @@ describe('CEO OS An Thái 9-class outbound PII pseudonymizer (pii.ts)', () => {
       'Nam Bộ xuất khẩu',
     );
   });
+
+  it('Round 7 minor 1: no longer keeps quang:học, so an issued Quang masks, while the other kept business pairs stay clear', () => {
+    const quang = createPiiMasker({ names: ['Nguyễn Văn Quang'] });
+    const sentence = 'Quang học lái xe';
+    const masked = quang.mask(sentence);
+    expect(masked.startsWith('[KH_')).toBe(true);
+    expect(quang.restore(masked)).toBe(sentence);
+    expect(quang.mask('Quang Trung')).toBe('Quang Trung');
+
+    for (const [given, phrase] of [
+      ['Thu', 'Thu mua hàng đợt này'],
+      ['Thu', 'Thu chi tiền mặt'],
+      ['Thu', 'Thu nhập tháng này'],
+      ['Thu', 'Thu hồi công nợ'],
+      ['Thành', 'Thành lập báo cáo tuần'],
+      ['Khoa', 'Khoa học tiếng Anh'],
+    ] as const) {
+      const m = createPiiMasker({ names: [`Nguyễn Văn ${given}`] });
+      expect(m.mask(phrase)).toBe(phrase);
+    }
+  });
 });

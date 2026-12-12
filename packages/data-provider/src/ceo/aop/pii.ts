@@ -470,7 +470,7 @@ const HONORIFIC_COMPOUND_TAILS = new Map<string, ReadonlySet<string>>([
   ['lâm', new Set(['sản', 'nghiệp', 'Đồng'])],
   ['nam', new Set(['giới', 'Bộ', 'Định', 'Á'])],
   ['long', new Set(['An', 'Thành'])],
-  ['quang', new Set(['học', 'Trung'])],
+  ['quang', new Set(['Trung'])],
   ['quân', new Set(['đội', 'sự', 'nhân'])],
   ['văn', new Set(['phòng', 'hóa', 'bản', 'kiện', 'phẩm'])],
   ['xuân', new Set(['Thủy'])],
