@@ -3,7 +3,7 @@ import type { CardAskId } from './answers';
 import type { Gathered } from './figures';
 import type { Estimates } from './sheet';
 import type { Effect } from './money';
-import { cap, low, money, num, sum, whole } from './figures';
+import { buys, cap, low, money, num, sum, whole } from './figures';
 import { channelsOf, ONLINE } from './switches';
 import { cardNumber } from './answers';
 
@@ -166,7 +166,7 @@ function traffic(c: Ctx, amount: number): Lever {
     weekly: sellingWeeks(c),
     ask: {
       id: 'card-traffic',
-      question: `Làm ưu đãi giờ vắng, cứ 100 đồng ${c.who} mua thêm thì bớt mấy đồng?`,
+      question: `Làm ưu đãi giờ vắng, cứ 100 đồng ${buys(c.who)} thêm thì bớt mấy đồng?`,
       example: '“10 đồng”',
       chips: ['5 đồng', '10 đồng', '20 đồng', 'Chưa biết'],
       now: `${num(discount)} đồng`,
@@ -245,7 +245,7 @@ function upsell(c: Ctx, amount: number): Lever {
       ['30/6', `Xem bao nhiêu ${c.who} nhận lời`, `Cứ 10 ${c.who} được mời có 2 người mua`],
       ['31/12', `Mời thêm ${c.who} thành nếp hàng ngày`, `Đạt ${money(amount)} cộng dồn`],
     ]),
-    done: `Mỗi ${c.who} mua nhiều hơn, thêm ${money(amount)} cả năm`,
+    done: `Mỗi ${buys(c.who)} nhiều hơn, thêm ${money(amount)} cả năm`,
     stop: `Đến 30/6 cứ 10 ${c.who} được mời mà chưa tới 1 người mua thì dừng`,
     dependency: `Cần người tiếp ${c.who} nhớ mời đúng lúc`,
     risk: `${cap(c.who)} thấy bị mời mua quá nhiều và khó chịu`,
@@ -256,7 +256,7 @@ function upsell(c: Ctx, amount: number): Lever {
     ],
     ask: {
       id: 'card-upsell',
-      question: `${cap(c.who)} mua thêm 100 đồng thì anh/chị thưởng người mời mấy đồng?`,
+      question: `${cap(buys(c.who))} thêm 100 đồng thì anh/chị thưởng người mời mấy đồng?`,
       example: '“5 đồng”',
       chips: ['2 đồng', '4 đồng', '8 đồng', 'Chưa biết'],
       now: `${num(bonus)} đồng`,

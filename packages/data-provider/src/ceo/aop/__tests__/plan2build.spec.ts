@@ -731,3 +731,21 @@ describe('plan2 build: industry guesses that do not fit the company', () => {
     expect(walkOf(input)).not.toEqual(walkOf(without(input, 'wc')));
   });
 });
+
+describe('plan2 build: the customer word in sentences', () => {
+  it('does not write "mua mua" when the sector calls customers "khách mua"', () => {
+    const shop = plan2.build(
+      inputOf({
+        ...EATERY,
+        name: 'Cửa Hàng Thử',
+        story: 'Hai cửa hàng bán lẻ đồ gia dụng ở Biên Hòa, khách trả ngay',
+        industry: 'bán lẻ đồ gia dụng',
+        channels: 'tại cửa hàng, bán online',
+        customers: 'khách mua lẻ',
+      }),
+    );
+    const text = strings(shop);
+    expect(text.some((t) => /khách mua/.test(t))).toBe(true);
+    expect(text.filter((t) => /mua mua/i.test(t))).toEqual([]);
+  });
+});

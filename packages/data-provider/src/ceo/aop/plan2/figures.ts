@@ -109,6 +109,8 @@ export const money = (x: number): string => ty(x, Math.abs(x) < 2 ? 2 : 1);
 export const signed = (x: number): string => `${x < 0 ? '−' : '+'}${num(Math.abs(x))}`;
 export const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 export const low = (s: string): string => s.charAt(0).toLowerCase() + s.slice(1);
+/** "khách" + " mua", but a customer word that already ends in "mua" ("khách mua") is not doubled. */
+export const buys = (who: string): string => (/(^|\s)mua$/.test(who) ? who : `${who} mua`);
 export const sum = (values: number[]): number => values.reduce((a, b) => a + b, 0);
 export const whole = (x: number): string => fmtNumber(Math.round(x), 0);
 

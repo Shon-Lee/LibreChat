@@ -10,7 +10,7 @@ import type {
 } from './types';
 import type { ArtifactId } from '../intake';
 import type { Core } from './cards';
-import { low, money, rangeText, num, signed, sum, ty, whole } from './figures';
+import { buys, low, money, rangeText, num, signed, sum, ty, whole } from './figures';
 import { dossierItemMap, ELEMENT_GROUP_SIZES } from '../dossier';
 import { quarterShares } from './switches';
 
@@ -553,7 +553,7 @@ function scenariosOf(f: Frame) {
   });
   const first = core.cards[0].lever.name;
   let plays = [
-    `Nếu ${who} mua chậm hơn mốc 2 tháng liền thì dừng chi mới của các thẻ`,
+    `Nếu ${buys(who)} chậm hơn mốc 2 tháng liền thì dừng chi mới của các thẻ`,
     `Việc “${first}” đến mốc 30/6 không đạt thì chuyển tiền còn lại về dự phòng`,
   ];
   if (below >= 0) {
