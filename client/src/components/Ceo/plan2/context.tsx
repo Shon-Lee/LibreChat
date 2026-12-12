@@ -56,6 +56,12 @@ const Plan2Context = createContext<Plan2ContextValue | null>(null);
 
 const NOTED = 'Đã ghi. Em đổi theo và cập nhật cả 11 tài liệu khi anh/chị nạp số thật.';
 
+/** The threshold the owner typed, or null when they kept the proposed one. */
+function typedThreshold(plan: aop.plan2.Plan2, typed: string | null | undefined): string | null {
+  const v = typed?.trim();
+  return v && v !== plan.company.threshold.value ? v : null;
+}
+
 function withExtra(ui: Plan2Ui, doc: number, lines: ChatExtra[]): Plan2Ui['extra'] {
   return { ...ui.extra, [doc]: [...(ui.extra[doc] ?? []), ...lines] };
 }
@@ -130,10 +136,8 @@ export function Plan2Provider({
       finish: (threshold) =>
         update((u) => ({
           ...u,
-          thVal:
-            threshold && threshold.trim() && threshold.trim() !== plan.company.threshold.value
-              ? threshold.trim()
-              : null,
+          thVal: typedThreshold(plan, threshold),
+          thHow: typedThreshold(plan, threshold) ? 'type' : 'tap',
           thEdit: false,
           step: 5,
           doc: 0,

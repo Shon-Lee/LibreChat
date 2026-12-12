@@ -34,7 +34,7 @@ export const skipped = (plan: Plan2, ui: Plan2Ui): number[] =>
 
 /** Answers the owner typed, counting a typed threshold. */
 export const typedN = (ui: Plan2Ui): number =>
-  ui.how.filter((h) => h === 'type').length + (ui.thVal ? 1 : 0);
+  ui.how.filter((h) => h === 'type').length + (ui.thHow === 'type' ? 1 : 0);
 
 export const usesEstimates = (plan: Plan2, ui: Plan2Ui): boolean =>
   estIdx(plan, ui).length > 0 || skipped(plan, ui).length > 0;
@@ -84,7 +84,7 @@ export function warnReason(plan: Plan2, ui: Plan2Ui, i: number): string {
   if (ui.step < 5) {
     return '';
   }
-  if (DOCS[i].id === 'sheet-2' && ui.gap !== 1) {
+  if (DOCS[i].id === 'sheet-2' && ui.gap !== 1 && plan.company.plan.fall.target !== null) {
     return 'Đích anh/chị đặt còn phần chưa có thẻ';
   }
   return plan.extra.warn[DOCS[i].id] ?? '';

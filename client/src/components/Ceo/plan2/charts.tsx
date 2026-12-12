@@ -3,18 +3,43 @@ import { MONTHS, cx, fmt } from './labels';
 import { lowMonth } from './model';
 import { Table } from './parts';
 
-const comma = (v: number) => String(v).replace('.', ',');
+/** A chart figure: one decimal at most, none for a whole number, two when one would show zero. */
+const figure = (v: number): string => {
+  const r = Math.round(v * 10) / 10;
+  if (r === 0 && v !== 0) {
+    return fmt(v, 2);
+  }
+  return fmt(r, Number.isInteger(r) ? 0 : 1);
+};
+
+/** Splits a category name at the space nearest its middle when it is wider than its slot. */
+const lines = (label: string, width: number): string[] => {
+  if (label.length * 6 <= width || !label.includes(' ')) {
+    return [label];
+  }
+  const mid = label.length / 2;
+  let at = -1;
+  for (let i = 0; i < label.length; i++) {
+    if (label[i] === ' ' && (at < 0 || Math.abs(i - mid) < Math.abs(at - mid))) {
+      at = i;
+    }
+  }
+  return [label.slice(0, at), label.slice(at + 1)];
+};
 
 /** From this year's revenue to the target: totals in grey, gains in green, losses in red. */
 export function Waterfall({ fall }: { fall: aop.plan2.Fall }) {
   const W = 720;
-  const H = 250;
   const L = 44;
   const R = 12;
   const T = 18;
-  const B = 40;
   const n = fall.steps.length;
   const slot = (W - L - R) / n;
+  const names = fall.steps.map((s) => lines(s.label, slot - 4));
+  /** A second line under any category pushes the axis note down instead of onto it. */
+  const extra = names.some((name) => name.length > 1) ? 14 : 0;
+  const H = 250 + extra;
+  const B = 40 + extra;
   const bw = slot * 0.62;
   const y = (v: number) => T + (H - T - B) * (1 - (v - fall.min) / (fall.max - fall.min));
   const span = fall.max - fall.min;
@@ -24,6 +49,7 @@ export function Waterfall({ fall }: { fall: aop.plan2.Fall }) {
     ticks.push(v);
   }
   let run = 0;
+  const tops: Array<{ x: number; y: number }> = [];
   const bars = fall.steps.map((s, i) => {
     let a: number;
     let b: number;
@@ -43,8 +69,10 @@ export function Waterfall({ fall }: { fall: aop.plan2.Fall }) {
     const h = Math.max(1.5, Math.abs(y(a) - y(b)));
     const x = L + slot * i + (slot - bw) / 2;
     const label = s.total
-      ? comma(s.value)
-      : `${s.value > 0 ? '+' : '−'}${comma(Math.abs(s.value))}`;
+      ? figure(s.value)
+      : `${s.value > 0 ? '+' : '−'}${figure(Math.abs(s.value))}`;
+    const name = names[i];
+    tops.push({ x: x + bw / 2, y: top - 5 });
     return (
       <g key={i}>
         <rect x={x} y={top} width={bw} height={h} rx={2} className={fill} />
@@ -52,12 +80,23 @@ export function Waterfall({ fall }: { fall: aop.plan2.Fall }) {
           {label}
         </text>
         <text className="ax" x={x + bw / 2} y={H - B + 16} textAnchor="middle">
-          {s.label}
+          {name.length === 1
+            ? s.label
+            : name.map((part, k) => (
+                <tspan key={k} x={x + bw / 2} dy={k === 0 ? 0 : 13}>
+                  {k === 0 ? `${part} ` : part}
+                </tspan>
+              ))}
         </text>
       </g>
     );
   });
-  const ty = y(fall.target);
+  const ty = fall.target === null ? null : y(fall.target);
+  const targetText = fall.target === null ? '' : `Đích anh/chị đặt: ${figure(fall.target)}`;
+  /** The target's name goes under its line when a bar's figure already sits where it would go. */
+  const below =
+    ty !== null &&
+    tops.some((t) => t.x - 30 < L + 6 + targetText.length * 6 && Math.abs(t.y - (ty - 6)) < 13);
   return (
     <div className="p2-chart">
       <svg
@@ -71,17 +110,21 @@ export function Waterfall({ fall }: { fall: aop.plan2.Fall }) {
           <g key={v}>
             <line className="gridln" x1={L} x2={W - R} y1={y(v)} y2={y(v)} />
             <text className="ax" x={L - 6} y={y(v) + 4} textAnchor="end">
-              {comma(v)}
+              {figure(v)}
             </text>
           </g>
         ))}
         {bars}
-        <line x1={L} x2={W - R} y1={ty} y2={ty} className="ln-target" strokeDasharray="5 4" />
-        <text x={L + 6} y={ty - 6} textAnchor="start" className="ax ax-warn">
-          Đích anh/chị đặt: {comma(fall.target)}
-        </text>
+        {ty !== null && (
+          <>
+            <line x1={L} x2={W - R} y1={ty} y2={ty} className="ln-target" strokeDasharray="5 4" />
+            <text x={L + 6} y={below ? ty + 14 : ty - 6} textAnchor="start" className="ax ax-warn">
+              {targetText}
+            </text>
+          </>
+        )}
         <text className="ax" x={L} y={H - 6}>
-          Trục bắt đầu từ {comma(fall.min)} {fall.unit} để thấy rõ phần đổi
+          Trục bắt đầu từ {figure(fall.min)} {fall.unit} để thấy rõ phần đổi
         </text>
       </svg>
     </div>

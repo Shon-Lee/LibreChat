@@ -643,7 +643,7 @@ export default function Studio() {
             {activeId === 'today' && (
               <>
                 <Understood />
-                <MonthCashCard />
+                <MonthCashCard cashInChat={real.asks.some((q) => q.id === 'cash')} />
               </>
             )}
             {!real.plan && estimateBanner}

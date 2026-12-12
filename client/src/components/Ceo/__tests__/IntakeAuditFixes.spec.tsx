@@ -194,10 +194,13 @@ describe('CEO OS intake audit fixes Round 2 (Start entry, Decision 1 own-data pe
     // m3: simulate one failed PATCH on cash, then save spend -> cash + spend both retry & land!
     failNextPatch = true;
     const month = screen.getByRole('region', { name: 'Tiền tháng này' });
-    fireEvent.change(within(month).getByLabelText(/trong tài khoản và két/), {
-      target: { value: '800 triệu' },
-    });
-    fireEvent.click(within(month).getByRole('button', { name: 'Lưu' }));
+    // Cash is asked once, in the Quân sư column; the card shows it waiting there.
+    expect(within(month).getByText('Chờ anh/chị trả lời ở cột Quân sư')).toBeInTheDocument();
+    const cashAsk = screen.getByLabelText(/két và tài khoản ngân hàng/);
+    fireEvent.change(cashAsk, { target: { value: '800 triệu' } });
+    fireEvent.click(
+      within(cashAsk.closest('form') as HTMLElement).getByRole('button', { name: 'Lưu' }),
+    );
     fireEvent.change(within(month).getByLabelText(/lương, tiền thuê/), {
       target: { value: '120 triệu' },
     });

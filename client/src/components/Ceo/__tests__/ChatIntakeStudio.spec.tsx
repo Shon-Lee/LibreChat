@@ -134,10 +134,13 @@ describe('CEO OS Chat-First Intake v2 & 11 Standalone Artifacts Studio (Client)'
     // Tiền tháng này asks one number at a time, each with why and a way out
     const month = screen.getByRole('region', { name: 'Tiền tháng này' });
     expect(within(month).getByRole('status')).toHaveTextContent('Chưa đủ số để kết luận');
-    fireEvent.change(within(month).getByLabelText(/trong tài khoản và két/), {
-      target: { value: '3 tỷ' },
-    });
-    fireEvent.click(within(month).getByRole('button', { name: 'Lưu' }));
+    // Cash is asked once, in the Quân sư column; the card shows it waiting there.
+    expect(within(month).getByText('Chờ anh/chị trả lời ở cột Quân sư')).toBeInTheDocument();
+    const cashAsk = screen.getByLabelText(/két và tài khoản ngân hàng/);
+    fireEvent.change(cashAsk, { target: { value: '3 tỷ' } });
+    fireEvent.click(
+      within(cashAsk.closest('form') as HTMLElement).getByRole('button', { name: 'Lưu' }),
+    );
     fireEvent.change(within(month).getByLabelText(/lương, tiền thuê/), {
       target: { value: '1,5 tỷ' },
     });
@@ -432,10 +435,13 @@ describe('CEO OS Chat-First Intake v2 & 11 Standalone Artifacts Studio (Client)'
       renderIntakeApp();
       sendFrontDoor(STORY);
       const month = await screen.findByRole('region', { name: 'Tiền tháng này' });
-      fireEvent.change(within(month).getByLabelText(/trong tài khoản và két/), {
-        target: { value: '800 triệu' },
-      });
-      fireEvent.click(within(month).getByRole('button', { name: 'Lưu' }));
+      // Cash is asked once, in the Quân sư column; the card shows it waiting there.
+      expect(within(month).getByText('Chờ anh/chị trả lời ở cột Quân sư')).toBeInTheDocument();
+      const cashAsk = screen.getByLabelText(/két và tài khoản ngân hàng/);
+      fireEvent.change(cashAsk, { target: { value: '800 triệu' } });
+      fireEvent.click(
+        within(cashAsk.closest('form') as HTMLElement).getByRole('button', { name: 'Lưu' }),
+      );
       fireEvent.change(within(month).getByLabelText(/lương, tiền thuê/), {
         target: { value: '80' },
       });

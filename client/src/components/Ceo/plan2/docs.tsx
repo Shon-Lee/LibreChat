@@ -312,13 +312,15 @@ function DataDoc() {
                   <tr key={q.id}>
                     <td>{q.question}</td>
                     <td>
-                      {ui.ans[i] == null ? (
+                      {ui.ans[i] != null && <b>{ui.ans[i]}</b>}
+                      {ui.ans[i] == null && how === 'skip' && (
                         <PillState state="wait">Để sau</PillState>
-                      ) : (
-                        <b>{ui.ans[i]}</b>
+                      )}
+                      {ui.ans[i] == null && how !== 'skip' && (
+                        <span className="p2-mut">Chưa trả lời</span>
                       )}
                     </td>
-                    <td className="nw">{HOW_SAID[how] ?? 'chưa'}</td>
+                    <td className="nw">{HOW_SAID[how ?? ''] ?? 'chưa'}</td>
                     <td className="p2-mut">{q.computes}</td>
                   </tr>
                 );
@@ -327,8 +329,9 @@ function DataDoc() {
                 <td>Tiền không nên xuống dưới bao nhiêu?</td>
                 <td>
                   <b>{ui.thVal ?? threshold.value}</b>
+                  {!ui.thVal && !ui.thHow && <span className="note">app đề xuất</span>}
                 </td>
-                <td>{ui.thVal ? 'gõ' : 'bấm'}</td>
+                <td className="nw">{HOW_SAID[ui.thHow ?? ''] ?? 'chưa'}</td>
                 <td className="p2-mut">Ngưỡng đỏ của bảng tiền 12 tháng.</td>
               </tr>
             </tbody>

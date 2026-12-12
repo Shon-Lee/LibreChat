@@ -45,9 +45,12 @@ export interface Plan2Ui {
   sheet: 'all' | 'later';
   q: number;
   ans: Array<string | null>;
-  how: AnswerHow[];
+  /** How each question was answered; null while it is not. */
+  how: Array<AnswerHow | null>;
   thEdit: boolean;
   thVal: string | null;
+  /** How the cash threshold was given; null while it is still the app's proposal. */
+  thHow: AnswerHow | null;
   edit: number | null;
   hl: number | null;
   /** The target the owner chose: 0 not yet, 1 the proposed target, 2 kept their own. */
@@ -75,6 +78,7 @@ export const initialUi = (step: Plan2Step = 2): Plan2Ui => ({
   how: [],
   thEdit: false,
   thVal: null,
+  thHow: null,
   edit: null,
   hl: null,
   gap: 0,
@@ -86,16 +90,17 @@ export const initialUi = (step: Plan2Step = 2): Plan2Ui => ({
 
 /**
  * The state a finished plan opens in: every row confirmed but the one that can change the plan,
- * every question answered the way the plan was built.
+ * every question answered the way the plan was built, tapped or typed as the plan records it.
  */
 export function finishedUi(plan: aop.plan2.Plan2): Plan2Ui {
-  const { numbers, questions } = plan.company;
+  const { numbers, questions, threshold } = plan.company;
   const flag = numbers.findIndex((n) => n.flag);
   return {
     ...initialUi(5),
     ok: numbers.map((_, i) => i).filter((i) => i !== flag),
     ans: questions.map((q) => q.answer),
-    how: questions.map((q) => (q.tapOnly ? 'tap' : 'type')),
+    how: questions.map((q) => (q.answer === null ? null : (q.how ?? null))),
+    thHow: threshold.how ?? null,
     built: true,
   };
 }

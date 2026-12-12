@@ -4,7 +4,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { Plan2Host, Plan2Ui } from '../index';
 import { Plan2Screens, SAMPLES, finishedUi, initialUi, sampleOfSite } from '../index';
 import { cashLow, hasCash, thRows } from '../model';
-import { CashChart, niceStep } from '../charts';
+import { CashChart, Waterfall, niceStep } from '../charts';
 import { DOCS } from '../labels';
 
 type Plan2 = aop.plan2.Plan2;
@@ -236,5 +236,98 @@ describe('a host banner', () => {
     );
     expect(screen.getByText('Một banner duy nhất')).toBeInTheDocument();
     expect(screen.queryByText('Bản này còn là bản nháp vì:')).not.toBeInTheDocument();
+  });
+});
+
+describe('the waterfall from this year to next', () => {
+  /** A real company's bridge: the engine's sums, with every float tail they carry. */
+  const fall = {
+    min: 11,
+    max: 18,
+    unit: 'tỷ',
+    target: null,
+    steps: [
+      { label: 'Năm nay', value: 14, total: true },
+      { label: 'Theo đà thị trường', value: 0.5972963920000005 },
+      { label: 'Thẻ 1', value: 1.16778371136 },
+      { label: 'Khách mới theo nhịp cũ', value: 0.29194592784 },
+      { label: 'Thẻ 4', value: 0.21895944588 },
+      { label: 'Năm 2027', value: 17.151823260599997, total: true },
+    ],
+  };
+  const texts = (root: HTMLElement) =>
+    [...root.querySelectorAll('svg text')].map((t) => t.textContent ?? '');
+
+  it('rounds every label the way the other charts do', () => {
+    const { container } = render(<Waterfall fall={fall} />);
+    const all = texts(container);
+    all.forEach((t) => expect(t).not.toMatch(/\d,\d{2,}/));
+    expect(all).toEqual(expect.arrayContaining(['14', '+0,6', '+1,2', '+0,3', '+0,2', '17,2']));
+  });
+
+  it('puts a category name too wide for its slot on two lines', () => {
+    const { container } = render(<Waterfall fall={fall} />);
+    const long = [...container.querySelectorAll('svg text')].find(
+      (t) => t.textContent?.replace(/\s+/g, ' ').trim() === 'Khách mới theo nhịp cũ',
+    );
+    expect(long?.querySelectorAll('tspan')).toHaveLength(2);
+  });
+
+  it('draws the target line only for a target the owner set', () => {
+    const { container, rerender } = render(<Waterfall fall={fall} />);
+    expect(container.querySelector('.ln-target')).toBeNull();
+    expect(container.textContent).not.toMatch(/Đích anh\/chị đặt/);
+    rerender(<Waterfall fall={{ ...fall, target: 16.27598547708 }} />);
+    expect(container.querySelector('.ln-target')).not.toBeNull();
+    expect(screen.getByText('Đích anh/chị đặt: 16,3')).toBeInTheDocument();
+  });
+});
+
+describe('a plan whose owner set no target', () => {
+  it('never says "Đích anh/chị đặt" on the sheet that explains the revenue', () => {
+    const plan = builtWithoutCash();
+    const { container } = render(
+      <Harness
+        plan={plan}
+        start={{ ...finishedUi(plan), doc: DOCS.findIndex((d) => d.id === 'sheet-2') }}
+      />,
+    );
+    expect(container.querySelector('.p2-ch')).not.toBeNull();
+    expect(visibleWords(container)).not.toMatch(/Đích anh\/chị đặt/);
+  });
+});
+
+describe('the answers table', () => {
+  const rowOf = (container: HTMLElement, question: string) =>
+    [...container.querySelectorAll('tr')].find((tr) => tr.textContent?.startsWith(question));
+  const howOf = (row: Element | undefined) => row?.querySelectorAll('td')[2]?.textContent;
+
+  it('says "gõ" only for a typed answer, "bấm" only for a tap, and makes nothing up', () => {
+    const plan = builtWithoutCash();
+    const data = DOCS.findIndex((d) => d.id === 'data-chat');
+    const { container } = render(
+      <Harness plan={plan} start={{ ...finishedUi(plan), doc: data }} />,
+    );
+    const q = (id: string) => plan.company.questions.find((x) => x.id === id)?.question ?? '';
+    expect(howOf(rowOf(container, q('revenue')))).toBe('gõ');
+    expect(howOf(rowOf(container, q('cash')))).toBe('chưa');
+    expect(howOf(rowOf(container, q('debt')))).toBe('bấm');
+    expect(howOf(rowOf(container, q('target')))).toBe('chưa');
+    expect(howOf(rowOf(container, q('payout')))).toBe('bấm');
+    expect(howOf(rowOf(container, 'Tiền không nên xuống dưới bao nhiêu?'))).toBe('chưa');
+  });
+
+  it('tells a tapped target from a typed one', () => {
+    const base = builtWithoutCash().extra.targetBase;
+    const tapped = Math.round((base?.revenue ?? 0) * 115 * 10) / 1000;
+    for (const [target, how] of [
+      [tapped, 'bấm'],
+      [tapped + 1, 'gõ'],
+    ] as const) {
+      const plan = builtWithoutCash({ target });
+      expect(plan.company.questions.find((x) => x.id === 'target')?.how).toBe(
+        how === 'bấm' ? 'tap' : 'type',
+      );
+    }
   });
 });
