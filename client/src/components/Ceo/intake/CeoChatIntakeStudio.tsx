@@ -1,3 +1,4 @@
+import { useLocalize } from '~/hooks';
 import { useAopGraph } from '../aop';
 import Questions from './Questions';
 import Returning from './Returning';
@@ -8,11 +9,12 @@ import '../research/research.css';
 
 /** Picks the chat-intake screen for the current stage; every screen reads the same evaluated company. */
 export default function CeoChatIntakeStudio() {
+  const localize = useLocalize();
   const { intakeV2, aiSeedNotice } = useAopGraph();
   const nonStudioNotice =
     intakeV2.stage !== 'studio' && aiSeedNotice ? (
       <p className="ci-seed-notice" role="status" aria-live="polite">
-        {aiSeedNotice}
+        {localize(aiSeedNotice)}
       </p>
     ) : null;
   switch (intakeV2.stage) {

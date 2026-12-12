@@ -44,6 +44,7 @@ import { WebsiteNote } from './Website';
 import { AdvisorLabel } from './parts';
 import { AnswerText } from './Answer';
 import Understood from './Understood';
+import { useLocalize } from '~/hooks';
 
 const SCENARIOS: Array<{ id: aop.ScenarioId; label: string }> = [
   { id: 'conservative', label: 'Thận trọng' },
@@ -69,6 +70,7 @@ interface AppliedAction {
  * company's own numbers. Any document opens in any order; "Chốt bản này" only records a date.
  */
 export default function Studio() {
+  const localize = useLocalize();
   const {
     company,
     result,
@@ -476,7 +478,7 @@ export default function Studio() {
 
               {aiSeedNotice && (
                 <p className="ci-seed-notice" role="status" aria-live="polite">
-                  {aiSeedNotice}
+                  {localize(aiSeedNotice)}
                 </p>
               )}
 

@@ -19,6 +19,7 @@ import type {
   ScenarioId,
 } from './companyBridge';
 import type { AiMerge, AiState, WebsiteRead } from './ai';
+import type { TranslationKeys } from '~/hooks/useLocalize';
 import { useLocalize } from '~/hooks';
 import {
   CHAT_OFFLINE_TEXT,
@@ -41,7 +42,7 @@ import {
 } from './chat';
 import {
   SEED_UNAVAILABLE_CODE,
-  SEED_UNAVAILABLE_INTAKE_NOTICE,
+  SEED_UNAVAILABLE_INTAKE_KEY,
   UNDERSTAND_TIMEOUT_MS,
   WEBSITE_READ_TIMEOUT_MS,
   aiUrl,
@@ -230,7 +231,7 @@ export interface AopGraphContextValue {
   /** The owner's answer to ask `ask` of the chat answer at turn `idx`; the question goes again. */
   answerChatAsk: (idx: number, ask: number, value: string) => void;
   /** Short plain notice shown when the server returns 503 ceo_seed_unavailable on an intake AI call. */
-  aiSeedNotice: string | null;
+  aiSeedNotice: TranslationKeys | null;
 }
 
 const AopGraphContext = createContext<AopGraphContextValue | null>(null);
@@ -595,7 +596,7 @@ export function AopGraphProvider({
   );
   const localize = useLocalize();
   const [aiUndo, setAiUndo] = useState<{ turnIdx: number; merge: AiMerge } | null>(null);
-  const [aiSeedNotice, setAiSeedNotice] = useState<string | null>(null);
+  const [aiSeedNotice, setAiSeedNotice] = useState<TranslationKeys | null>(null);
   /** Bumped whenever the company in progress is replaced, so a late model answer is dropped. */
   const aiEpochRef = useRef(0);
   const aiAskSeqRef = useRef(0);
@@ -1091,7 +1092,7 @@ export function AopGraphProvider({
       void postAi<unknown>(aiUrl(targetHostId, 'understand'), body, UNDERSTAND_TIMEOUT_MS, {
         onSeedUnavailable: () => {
           if (epoch === aiEpochRef.current) {
-            setAiSeedNotice(SEED_UNAVAILABLE_INTAKE_NOTICE);
+            setAiSeedNotice(SEED_UNAVAILABLE_INTAKE_KEY);
           }
         },
       }).then((raw) => {
@@ -1332,7 +1333,7 @@ export function AopGraphProvider({
             refused = true;
             refusedCode = SEED_UNAVAILABLE_CODE;
             if (current()) {
-              setAiSeedNotice(SEED_UNAVAILABLE_INTAKE_NOTICE);
+              setAiSeedNotice(SEED_UNAVAILABLE_INTAKE_KEY);
             }
           }
         })
@@ -2362,7 +2363,7 @@ export function AopGraphProvider({
               };
             }
             if (!res.ok && res.status === 503 && data.code === SEED_UNAVAILABLE_CODE) {
-              setAiSeedNotice(SEED_UNAVAILABLE_INTAKE_NOTICE);
+              setAiSeedNotice(SEED_UNAVAILABLE_INTAKE_KEY);
             }
             if (res.ok && data.profile && data.facts) {
               nextProfile = data.profile;

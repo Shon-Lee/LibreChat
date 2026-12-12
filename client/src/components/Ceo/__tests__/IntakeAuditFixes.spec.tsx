@@ -10,7 +10,6 @@ import { CeoChatIntakeStudio } from '../intake';
 import LiquidSidebar from '../LiquidSidebar';
 import ChatScreen from '../chat/ChatScreen';
 import { CeoProvider } from '../context';
-import { SEED_UNAVAILABLE_INTAKE_NOTICE } from '../aop/ai';
 import mockViTranslations from '~/locales/vi/translation.json';
 import CeoApp from '../index';
 
@@ -585,7 +584,7 @@ describe('CEO OS intake audit fixes Round 2 (Start entry, Decision 1 own-data pe
     await waitFor(() => expect(streamCalls).toBe(2));
     unmountChat();
 
-    // 2. Intake / Studio path: 500 stays silent; 503 ceo_seed_unavailable shows SEED_UNAVAILABLE_INTAKE_NOTICE
+    // 2. Intake / Studio path: 500 stays silent; 503 ceo_seed_unavailable shows the localized intake notice
     let intakeStatus = 500;
     let intakeCode = 'CEO_INTERNAL';
     jest.spyOn(request, 'authenticatedFetch').mockImplementation(async (url) => {
@@ -631,7 +630,9 @@ describe('CEO OS intake audit fixes Round 2 (Start entry, Decision 1 own-data pe
       fireEvent.change(studioInput, { target: { value: 'Có nên mua thêm máy in mới không?' } });
       fireEvent.submit(studioInput.closest('form') as HTMLFormElement);
     });
-    expect(screen.queryByText(SEED_UNAVAILABLE_INTAKE_NOTICE)).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(mockViTranslations.com_cos_intake_seed_unavailable),
+    ).not.toBeInTheDocument();
 
     // 503 ceo_seed_unavailable -> shows plain fallback notice
     intakeStatus = 503;
@@ -640,6 +641,8 @@ describe('CEO OS intake audit fixes Round 2 (Start entry, Decision 1 own-data pe
       fireEvent.change(studioInput, { target: { value: 'Có nên mở thêm kho mới không?' } });
       fireEvent.submit(studioInput.closest('form') as HTMLFormElement);
     });
-    expect(await screen.findByText(SEED_UNAVAILABLE_INTAKE_NOTICE)).toBeInTheDocument();
+    expect(
+      await screen.findByText(mockViTranslations.com_cos_intake_seed_unavailable),
+    ).toBeInTheDocument();
   });
 });

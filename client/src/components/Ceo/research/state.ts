@@ -1,6 +1,7 @@
 import { aop } from 'librechat-data-provider';
 import type { ResearchEvent, ResearchSnapshot, RetryGroup } from './stream';
 import type { StepDetail } from './checklist';
+import type { TranslationKeys } from '~/hooks/useLocalize';
 import { ELEMENT_NAMES } from './elements';
 import { readStep } from './checklist';
 
@@ -55,6 +56,8 @@ export interface ResearchRecord {
   dossier: aop.Dossier | null;
   /** Plain line for a whole-run error or a lost connection. */
   message: string | null;
+  /** Translation key shown instead of `message` when the client has its own words for the error. */
+  messageKey?: TranslationKeys;
   /** The whole run stopped because the AI service is paused (`CEO_AI_QUOTA`); absent on older records. */
   paused?: boolean;
   /** Groups being read again after a "Thử lại". */
@@ -181,6 +184,7 @@ export function startRetry(rec: ResearchRecord, groups: RetryGroup[]): ResearchR
     status: 'running',
     finishedAt: null,
     message: null,
+    messageKey: undefined,
     paused: false,
     retrying: groups,
     failures: rec.failures.filter((f) => !groups.includes(f.group as RetryGroup)),

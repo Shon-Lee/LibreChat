@@ -108,14 +108,11 @@ export async function readStream<E extends StreamEvent = ResearchEvent>(
 }
 
 export const RESEARCH_SEED_UNAVAILABLE_CODE = 'ceo_seed_unavailable';
-export const RESEARCH_SEED_UNAVAILABLE_MESSAGE =
-  'Máy chủ chưa sẵn sàng để hỏi dịch vụ AI an toàn nên chưa tìm hiểu được. Anh/chị bấm Thử lại sau ít phút.';
 
 export class ResearchHttpError extends Error {
   constructor(
     readonly status: number,
     readonly code?: string,
-    readonly serverMessage?: string,
   ) {
     super(code ? `research ${status} (${code})` : `research ${status}`);
   }
@@ -123,19 +120,15 @@ export class ResearchHttpError extends Error {
 
 async function readResearchHttpError(res: Response): Promise<ResearchHttpError> {
   let code: string | undefined;
-  let serverMessage: string | undefined;
   try {
-    const body = (await res.json()) as { code?: unknown; message?: unknown };
+    const body = (await res.json()) as { code?: unknown };
     if (typeof body?.code === 'string') {
       code = body.code;
-    }
-    if (typeof body?.message === 'string') {
-      serverMessage = body.message;
     }
   } catch {
     /* non-json error body */
   }
-  return new ResearchHttpError(res.status, code, serverMessage);
+  return new ResearchHttpError(res.status, code);
 }
 
 /** POST: starts a job (or joins the running one for this host) and streams it. */

@@ -4,6 +4,7 @@ import { Circle, CircleAlert, CircleCheck, CircleDot, CircleSlash, RotateCcw } f
 import type { ChecklistRow } from './checklist';
 import type { ResearchView } from './hooks';
 import { isPauseFailure, isPaused } from './state';
+import { useLocalize } from '~/hooks';
 import { checklist } from './checklist';
 import { Lines } from './Line';
 
@@ -193,7 +194,9 @@ function GroupLines({ view }: { view: ResearchView }) {
  * failed step with its own retry. No countdown and no promised time; never a bare spinner.
  */
 export default function ResearchProgress({ view }: { view: ResearchView }) {
+  const localize = useLocalize();
   const { rec } = view;
+  const errorLine = rec.messageKey ? localize(rec.messageKey) : rec.message;
   const running = rec.status === 'running';
   const seconds = useSeconds(rec.startedAt, running, rec.finishedAt);
   const found = rec.items.filter((i) => i.status !== 'missing').length;
@@ -232,7 +235,7 @@ export default function ResearchProgress({ view }: { view: ResearchView }) {
       <GroupLines view={view} />
       {rec.status === 'error' && !paused && (
         <>
-          {rec.message && <p className="rs-error">{rec.message}</p>}
+          {errorLine && <p className="rs-error">{errorLine}</p>}
           <button type="button" className="ci-btn ci-btn-sm" onClick={view.retryAll}>
             <RotateCcw size={12} aria-hidden="true" />
             <span>Thử lại</span>

@@ -3,7 +3,6 @@ import type { ResearchEvent, ResearchBody, RetryGroup } from './stream';
 import type { ResearchRecord } from './state';
 import {
   RESEARCH_SEED_UNAVAILABLE_CODE,
-  RESEARCH_SEED_UNAVAILABLE_MESSAGE,
   ResearchHttpError,
   followResearch,
   postResearch,
@@ -92,23 +91,16 @@ async function drive(
     if (ctrl.signal.aborted) {
       return;
     }
-    let errorMessage = LOST_LINE;
+    let failure: Pick<ResearchRecord, 'message' | 'messageKey'> = { message: LOST_LINE };
     if (error instanceof ResearchHttpError) {
       if (error.code === RESEARCH_SEED_UNAVAILABLE_CODE) {
-        errorMessage = RESEARCH_SEED_UNAVAILABLE_MESSAGE;
+        failure = { message: null, messageKey: 'com_cos_research_seed_unavailable' };
       } else if (error.status === 404) {
-        errorMessage = 'Việc tìm trước đã hết hạn. Bấm Thử lại để tìm lại.';
+        failure = { message: 'Việc tìm trước đã hết hạn. Bấm Thử lại để tìm lại.' };
       }
     }
     update(companyId, (rec) =>
-      rec.status === 'running'
-        ? {
-            ...rec,
-            status: 'error',
-            message: errorMessage,
-            retrying: [],
-          }
-        : rec,
+      rec.status === 'running' ? { ...rec, ...failure, status: 'error', retrying: [] } : rec,
     );
   } finally {
     if (runs.get(companyId) === ctrl) {

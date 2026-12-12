@@ -45,8 +45,7 @@ export async function fetchWithDeadline(
 }
 
 export const SEED_UNAVAILABLE_CODE = 'ceo_seed_unavailable';
-export const SEED_UNAVAILABLE_INTAKE_NOTICE =
-  'Máy chủ chưa sẵn sàng để hỏi dịch vụ AI an toàn, nên tạm dùng gợi ý có sẵn. Anh/chị thử lại sau ít phút.';
+export const SEED_UNAVAILABLE_INTAKE_KEY = 'com_cos_intake_seed_unavailable';
 
 export interface PostAiOptions {
   onSeedUnavailable?: () => void;
