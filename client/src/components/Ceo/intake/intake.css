@@ -5,7 +5,8 @@
    `.cos :where(button) { font: inherit; color: inherit }`, which loads later. */
 .cos .ci-root,
 .cos .ci-art-sidebar,
-.cos .ci-dialog {
+.cos .ci-dialog,
+.cos .p2-root {
   --ci-page: var(--cos-chrome, #f8f8f8);
   --ci-card: var(--cos-surface, #ffffff);
   --ci-well: var(--cos-well, #f3f3f3);

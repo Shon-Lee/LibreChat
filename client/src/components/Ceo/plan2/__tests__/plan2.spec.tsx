@@ -1,0 +1,146 @@
+import { useState } from 'react';
+import { aop } from 'librechat-data-provider';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import type { Plan2Host, Plan2Ui } from '../index';
+import { Plan2Screens, SAMPLES, finishedUi, initialUi, sampleOfSite } from '../index';
+import { cashLow, hasCash, thRows } from '../model';
+import { DOCS } from '../labels';
+
+type Plan2 = aop.plan2.Plan2;
+
+const BANNED =
+  /\b(TOGAF|ADM|ABB|SBB|ARB|ADR|CAPEX|OPEX|TCO|ROI|SLA|POC|SBSC|APQC|COSO|SOX|ERM|KRI|KCI|RAROC|RCSA|TOWS|SWOT|TAM|SAM|SOM|OKR|KPI)\b/;
+
+function Harness({ plan, start, host = {} }: { plan: Plan2; start: Plan2Ui; host?: Plan2Host }) {
+  const [ui, setUi] = useState(start);
+  return <Plan2Screens plan={plan} ui={ui} onUi={(update) => setUi(update)} host={host} />;
+}
+
+/** A company the owner described but whose bank balance and target are not given yet. */
+function builtWithoutCash(): Plan2 {
+  const facts = aop.makeEmptyFacts();
+  const told = (key: aop.FactKey, value: string | number) => {
+    facts[key] = { ...facts[key], value, source: 'Anh/chị đã cho' };
+  };
+  told('name', 'Quán Ăn Thử');
+  told('revenue', 18);
+  told('grossMargin', 62);
+  told('fixedCost', 0.7);
+  told('staff', 45);
+  const story = 'Chuỗi 3 quán ăn gia đình ở Đà Nẵng, khách trả ngay';
+  return aop.plan2.build({
+    profile: {
+      archetype: 'trade_retail',
+      sourceInput: story,
+      story,
+      isSimulatedWebsite: false,
+      unreachableUrl: false,
+      name: 'Quán Ăn Thử',
+      industry: 'nhà hàng, quán ăn',
+      products: '',
+      channels: 'tại quán, giao hàng qua ứng dụng',
+      customers: 'khách gia đình, dân văn phòng',
+      location: '',
+      unitName: 'đơn',
+      wcLabel: 'Công nợ khách chưa thu',
+    },
+    facts,
+    owner: { cash: null, target: null, loan: { balance: 0, yearly: 0 }, payouts: [] },
+  });
+}
+
+/** Text, aria-labels and titles: every place the banned words must not reach. */
+function visibleWords(root: HTMLElement): string {
+  const attrs = Array.from(root.querySelectorAll('[aria-label],[title],[placeholder]')).map((el) =>
+    [el.getAttribute('aria-label'), el.getAttribute('title'), el.getAttribute('placeholder')]
+      .filter(Boolean)
+      .join(' '),
+  );
+  return `${root.textContent ?? ''} ${attrs.join(' ')}`;
+}
+
+describe('sampleOfSite', () => {
+  it('opens the two sample companies by their site, with or without scheme and slash', () => {
+    expect(sampleOfSite(SAMPLES.a.company.site)).toBe('a');
+    expect(sampleOfSite(`https://www.${SAMPLES.b.company.site}/`)).toBe('b');
+    expect(sampleOfSite(` ${SAMPLES.a.company.site.toUpperCase()} `)).toBe('a');
+  });
+
+  it('leaves every other site to the normal intake', () => {
+    expect(sampleOfSite('baobiphuan.vn')).toBeNull();
+    expect(sampleOfSite('')).toBeNull();
+    expect(sampleOfSite(`${SAMPLES.a.company.site}.example.com`)).toBeNull();
+  });
+});
+
+describe('plan2 sample flow', () => {
+  it('goes from the filled sheet through the questions to the 11 documents', () => {
+    const plan = SAMPLES.a;
+    const { container } = render(<Harness plan={plan} start={initialUi(3)} />);
+
+    const nav = container.querySelectorAll('.p2-side [data-artifact-id]');
+    expect(nav).toHaveLength(DOCS.length);
+    expect(Array.from(nav).filter((b) => !(b as HTMLButtonElement).disabled)).toHaveLength(1);
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Xác nhận cả bảng' })[0]);
+    for (let i = 0; i < plan.company.questions.length; i++) {
+      fireEvent.click(screen.getByRole('button', { name: 'Để sau, tạm dùng số ước' }));
+    }
+    fireEvent.click(screen.getByRole('button', { name: `Đúng, ${plan.company.threshold.value}` }));
+
+    const open = container.querySelectorAll('.p2-side [data-artifact-id]:not([disabled])');
+    expect(open).toHaveLength(DOCS.length);
+    fireEvent.click(container.querySelector(`[data-artifact-id="${DOCS[9].id}"]`) as Element);
+    expect(screen.getByRole('heading', { level: 1, name: DOCS[9].full })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['a', SAMPLES.a],
+    ['b', SAMPLES.b],
+  ])('keeps the banned shorthand out of every document of sample %s', (_key, plan) => {
+    const { container } = render(<Harness plan={plan} start={finishedUi(plan)} />);
+    for (const d of DOCS) {
+      fireEvent.click(container.querySelector(`[data-artifact-id="${d.id}"]`) as Element);
+      expect(visibleWords(container)).not.toMatch(BANNED);
+    }
+  });
+});
+
+describe('a plan built without the bank balance', () => {
+  const plan = builtWithoutCash();
+
+  it('is a draft with no month-by-month cash', () => {
+    expect(plan.checks.draft).toBe(true);
+    expect(hasCash(plan)).toBe(false);
+    expect(cashLow(plan.company.plan.cash)).toBe('');
+    const ui = finishedUi(plan);
+    expect(thRows(plan, ui)[0]).toEqual(plan.company.plan.thresholds[0]);
+  });
+
+  it('says it is a draft and why, in plain words', () => {
+    const { container } = render(<Harness plan={plan} start={finishedUi(plan)} />);
+    fireEvent.click(container.querySelector(`[data-artifact-id="${DOCS[0].id}"]`) as Element);
+    expect(screen.getByText(/^Bản nháp · /)).toBeInTheDocument();
+    const banner = screen.getByText('Bản này còn là bản nháp vì:').closest('.p2-banner');
+    for (const f of plan.checks.failures) {
+      expect(within(banner as HTMLElement).getByText(f.message)).toBeInTheDocument();
+    }
+  });
+
+  it('explains the missing cash instead of drawing an empty chart', () => {
+    const { container } = render(<Harness plan={plan} start={finishedUi(plan)} />);
+    fireEvent.click(container.querySelector(`[data-artifact-id="${DOCS[9].id}"]`) as Element);
+    expect(screen.getByText(plan.company.plan.cashBridge[0])).toBeInTheDocument();
+    expect(container.querySelector('.p2-ch')).toBeNull();
+    expect(visibleWords(container)).not.toMatch(BANNED);
+    expect(visibleWords(container)).not.toMatch(/NaN|undefined/);
+  });
+
+  it('renders every document without inventing a figure', () => {
+    const { container } = render(<Harness plan={plan} start={finishedUi(plan)} />);
+    for (const d of DOCS) {
+      fireEvent.click(container.querySelector(`[data-artifact-id="${d.id}"]`) as Element);
+      expect(visibleWords(container)).not.toMatch(/NaN|undefined|Infinity/);
+    }
+  });
+});
