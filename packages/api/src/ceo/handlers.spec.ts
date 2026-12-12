@@ -12,6 +12,7 @@ import type { CeoMethods } from '@librechat/data-schemas';
 import type { RequestHandler } from 'express';
 import type { CeoAdvisor } from './advisor/types';
 import { createCeoHandlers, ceoUploadErrorHandler } from './handlers';
+import { createCompanyKnowledge } from './knowledge/retriever';
 import { ceoDefaultRoles } from './advisor/templates';
 import { createDemoAdvisor } from './advisor/demo';
 import { CeoAdvisorError } from './advisor/types';
@@ -717,5 +718,70 @@ describe('CEO OS handlers', () => {
       .send({ addIncident: { flowSlug: 'nope', stepOrder: 1, note: 'x' } })
       .expect(404, { code: 'CEO_FLOW_NOT_FOUND' });
     await request(app(userB)).patch(url).send({ approvePatchId: 'p1w' }).expect(404);
+  });
+});
+
+describe('CEO OS handlers: lead names typed in plan2', () => {
+  it('never sends a lead name to the model or the knowledge search', async () => {
+    const { base, companyId, threadId } = await setup();
+    const preset = { ...aop.buildPreset('phu-an'), id: companyId };
+    await db.saveCeoAopModel(
+      { userId: userA, companyId },
+      {
+        company: preset,
+        batches: [],
+        intakeV2: {
+          ...aop.createInitialIntakeV2State(preset),
+          plan2Owner: { leads: { 1: 'Trần Văn Hùng', 2: 'Chị Lan' } },
+        },
+      },
+    );
+    const sent: string[] = [];
+    const searched: string[] = [];
+    const knowledge = createCompanyKnowledge({
+      weknora: {
+        search: async (query: string) => {
+          searched.push(query);
+          return [];
+        },
+      } as never,
+    });
+    const advisor = createLlmAdvisor({
+      baseUrl: 'https://llm.example.test/v1',
+      apiKey: 'k',
+      model: 'm',
+      systemPrompt: 'luật',
+      knowledge: (input) =>
+        knowledge.contextFor({ ...input, plan: input.pendingPlan ?? input.plan }),
+      fetch: (async (_url: string | URL | Request, init?: RequestInit) => {
+        sent.push(String(init?.body ?? ''));
+        return new Response(
+          JSON.stringify({
+            choices: [
+              { message: { content: JSON.stringify({ text: 'Đã ghi.', action: 'none' }) } },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }) as typeof fetch,
+    });
+
+    for (const text of [
+      'Tuần này giao Hùng làm bảng giá, giao Lan chốt đại lý.',
+      'Trần Văn Hùng ký tên.',
+    ]) {
+      await request(app(userA, advisor))
+        .post(`${base}/threads/${threadId}/messages`)
+        .send({ text })
+        .expect(200);
+    }
+
+    expect(sent.length).toBeGreaterThan(0);
+    expect(searched.length).toBeGreaterThan(0);
+    const outbound = [...sent, ...searched].join('\n');
+    expect(outbound).not.toContain('Trần Văn Hùng');
+    expect(outbound).not.toContain('giao Hùng');
+    expect(outbound).not.toContain('giao Lan');
+    expect(outbound).toContain('Tuần này');
   });
 });

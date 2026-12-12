@@ -14,6 +14,7 @@ import {
   isZeroCompanyDraftId,
   logScrub,
   maskValue,
+  namesOfLeads,
   pseudonymizeResearchRequest,
   restoreCleanString,
   restoreValue,
@@ -964,5 +965,42 @@ describe('CEO OS An Thái 9-class outbound PII pseudonymizer (pii.ts)', () => {
       const m = createPiiMasker({ names: [`Nguyễn Văn ${given}`] });
       expect(m.mask(phrase)).toBe(phrase);
     }
+  });
+});
+
+describe('lead names an owner typed', () => {
+  it('knows the full name and the given name', () => {
+    expect(namesOfLeads({ 1: 'Trần Văn Hùng' })).toEqual(['Trần Văn Hùng', 'Hùng']);
+  });
+
+  it('knows the given name behind "anh", "chị" and a role written around it', () => {
+    expect(namesOfLeads({ 1: 'Chị Lan' })).toContain('Lan');
+    expect(namesOfLeads({ 1: 'chị lan' })).toContain('lan');
+    expect(namesOfLeads({ 1: 'Kế toán chị Lan' })).toContain('Lan');
+    expect(namesOfLeads({ 1: 'anh Hùng kế toán' })).toContain('Hùng');
+  });
+
+  it('splits two leads written in one box', () => {
+    const names = namesOfLeads({ 1: 'Lê Minh Hoàng và chị Mai', 2: 'Tuấn / Bình (ca tối)' });
+    for (const name of ['Hoàng', 'Mai', 'Tuấn', 'Bình']) {
+      expect(names).toContain(name);
+    }
+  });
+
+  it('leaves business words alone when a role is written with capitals', () => {
+    const masker = createPiiMasker({
+      names: namesOfLeads({ 1: 'Trưởng Phòng Kinh Doanh', 2: 'Kế Toán' }),
+    });
+    const text = 'Phải tăng doanh thu, thanh toán đúng hạn.';
+    expect(masker.mask(text)).toBe(text);
+  });
+
+  it('does not take a role word as a given name', () => {
+    const names = namesOfLeads({ 1: 'Kế toán trưởng', 2: 'Quản đốc xưởng', 3: '' });
+    expect(names).not.toContain('toán');
+    expect(names).not.toContain('trưởng');
+    expect(names).not.toContain('đốc');
+    expect(names).not.toContain('xưởng');
+    expect(namesOfLeads(undefined)).toEqual([]);
   });
 });

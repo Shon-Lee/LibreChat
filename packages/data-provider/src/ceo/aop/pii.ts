@@ -1775,6 +1775,41 @@ export function logScrub(call: string, masker: PiiMasker): void {
   }
 }
 
+const LEAD_SPLIT_RE = /[,;/&+()]|\s+(?:và|-|\u2013|\u2014)\s+/u;
+const LEAD_HONORIFICS = new Set(['anh', 'chị', 'ông', 'bà', 'cô', 'chú', 'bác', 'em']);
+const CAPITALIZED_RE = /^\p{Lu}/u;
+
+function capitalizedRun(words: string[]): string[] {
+  const end = words.findIndex((word) => !CAPITALIZED_RE.test(word));
+  return end === -1 ? words : words.slice(0, end);
+}
+
+/** A lead as written, plus the name behind "anh"/"chị" and the given name people use alone. */
+function namesOfLead(lead: string): string[] {
+  const words = lead.split(/\s+/);
+  const honorific = words.findIndex((word) => LEAD_HONORIFICS.has(word.toLowerCase()));
+  if (honorific === -1) {
+    const run = capitalizedRun(words);
+    return run.length > 1 ? [lead, run[run.length - 1]] : [lead];
+  }
+  const rest = words.slice(honorific + 1);
+  const run = words.length === 2 ? rest : capitalizedRun(rest);
+  return run.length ? [lead, run.join(' '), run[run.length - 1]] : [lead];
+}
+
+/** Names from the leads an owner typed, for PiiDirectory. One box may name two people. */
+export function namesOfLeads(leads: Record<string, string> = {}): string[] {
+  const names = Object.values(leads).flatMap((lead) =>
+    lead
+      .normalize('NFC')
+      .split(LEAD_SPLIT_RE)
+      .map((part) => part.trim())
+      .filter(Boolean)
+      .flatMap(namesOfLead),
+  );
+  return [...new Set(names)];
+}
+
 /** Trích danh sách tên người đã biết từ bản ghi công ty (người ký, người nhận việc) để nạp cho PiiDirectory khi gọi AI. */
 export function extractKnownDirectoryFromCompany(company?: CompanyT | null): PiiDirectory {
   if (!company) {

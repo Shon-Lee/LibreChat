@@ -519,6 +519,7 @@ export function createCeoHandlers(
     ]);
     const baseWithCompany: aop.PiiDirectory = {
       ...baseDir,
+      names: [...(baseDir.names ?? []), ...aop.namesOfLeads(current.intakeV2?.plan2Owner?.leads)],
       companyNames: [
         ...(baseDir.companyNames ?? []),
         hostCompany.name,
