@@ -324,6 +324,78 @@ describe('plan2 build: estimates that go back to the owner', () => {
   });
 });
 
+describe('plan2 confirmRows: what the owner should confirm', () => {
+  const idsOf = (p: Plan2) => plan2.confirmRows(p).map((r) => r.id);
+  const revenueOf = (p: Plan2) => p.company.numbers.find((n) => n.id === 'revenue');
+  const ranged = (low: number, high: number) =>
+    plan2.build(
+      inputOf(EATERY, { revenue: EATERY.revenue, fromRange: { revenue: { low, high } } }),
+    );
+
+  it('lists every estimate row with its id, label and current text', () => {
+    const plan = plan2.build(inputOf(SPICE));
+    const guessed = plan.company.numbers.filter((n) => n.source === 'Uoc');
+
+    expect(guessed.length).toBeGreaterThan(0);
+    expect(plan2.confirmRows(plan).map(({ id, label, text }) => ({ id, label, text }))).toEqual(
+      guessed.map((n) => ({ id: n.id, label: n.name, text: n.value })),
+    );
+  });
+
+  it('adds a chosen range whose ends could change a decision', () => {
+    const plan = ranged(10, 30);
+
+    expect(revenueOf(plan)?.source).toBe('Chon');
+    expect(plan2.confirmRows(plan).find((r) => r.id === 'revenue')).toEqual({
+      id: 'revenue',
+      label: 'Doanh thu năm nay',
+      text: revenueOf(plan)?.value,
+      questionId: 'revenue',
+    });
+  });
+
+  it('leaves out a chosen range too narrow to change anything', () => {
+    const plan = ranged(17.999, 18.001);
+
+    expect(revenueOf(plan)?.source).toBe('Chon');
+    expect(idsOf(plan)).not.toContain('revenue');
+  });
+
+  it('drops the range row once its question is answered with an exact figure', () => {
+    const plan = ranged(10, 30);
+    const read = plan2.readAnswer('revenue', '18 tỷ', plan);
+    const owner = inputOf(EATERY, {
+      revenue: EATERY.revenue,
+      fromRange: { revenue: { low: 10, high: 30 } },
+    }).owner;
+
+    expect(idsOf(plan2.build(inputOf(EATERY, { ...owner, ...read.patch })))).not.toContain(
+      'revenue',
+    );
+  });
+
+  it.each([
+    ['churn', BOOKS, '20%'],
+    ['waste', EATERY, '3 đồng'],
+    ['receivableDays', SPICE, '45 ngày'],
+  ])('gives the estimate row %s an id that readAnswer takes', (id, sample, answer) => {
+    const plan = plan2.build(inputOf(sample));
+    const row = plan2.confirmRows(plan).find((r) => r.id === id);
+    const read = plan2.readAnswer(row?.questionId ?? '', answer, plan);
+
+    expect(read.patch).not.toBeNull();
+    expect(idsOf(plan2.build(inputOf(sample, { ...read.patch })))).not.toContain(id);
+  });
+
+  it('gives no question id to a row the owner can only edit on the sheet', () => {
+    const input = inputOf(EATERY);
+    input.facts.fixedCost.value = null;
+    const row = plan2.confirmRows(plan2.build(input)).find((r) => r.id === 'fixedCost');
+
+    expect(row?.questionId).toBeNull();
+  });
+});
+
 describe.each(Object.values(SECTORS))('plan2 build with nothing told: $id', (sector) => {
   const facts = makeEmptyFacts();
   const plan = plan2.build({

@@ -123,6 +123,25 @@ export interface NumberRow {
   flag?: string;
 }
 
+/**
+ * One row of `confirmRows(plan)`, the confirm list: the `Uoc` rows plus the flagged `Chon` ranges.
+ * A range that could not move the gap by more than a tenth, flip a card's payback or put the cash on
+ * the other side of the threshold is left out.
+ */
+export interface ConfirmRow {
+  /** The `NumberRow.id` it stands for. */
+  id: string;
+  label: string;
+  /** The row's current text, as the sheet shows it. */
+  text: string;
+  /**
+   * What `readAnswer` takes to ask the row again: `revenue` or `cash` (worded in
+   * `Plan2Company.questions`), or a card question such as `card-waste`. Null when nothing re-asks
+   * the row and it is only corrected on the sheet.
+   */
+  questionId: string | null;
+}
+
 export interface NotApplicableRow {
   name: string;
   reason: string;
