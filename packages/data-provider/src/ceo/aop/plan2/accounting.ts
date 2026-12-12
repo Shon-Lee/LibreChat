@@ -240,6 +240,7 @@ export const SAMPLE_B: Plan2 = {
         chips: ['Dưới 3 tỷ', '3 đến 8 tỷ', 'Trên 8 tỷ'],
         answer: '6,2 tỷ; gói tháng 21,8 là đúng',
         computes: 'Doanh thu 28,0 tỷ; doanh thu mỗi người làm trực tiếp 0,78 tỷ.',
+        how: 'type',
       },
       {
         id: 'cash',
@@ -250,6 +251,7 @@ export const SAMPLE_B: Plan2 = {
         chips: ['Dưới 3 tỷ', '3 đến 8 tỷ', 'Trên 8 tỷ'],
         answer: '6,0 tỷ',
         computes: 'Tiền rảnh 3,3 tỷ = 6,0 trừ 2,7 tiền khách trả trước.',
+        how: 'type',
       },
       {
         id: 'debt',
@@ -261,6 +263,7 @@ export const SAMPLE_B: Plan2 = {
         answer: 'Không vay',
         computes: 'Không có dòng lãi vay và trả gốc.',
         tapOnly: true,
+        how: 'tap',
       },
       {
         id: 'target',
@@ -271,6 +274,7 @@ export const SAMPLE_B: Plan2 = {
         chips: ['Theo nhịp cũ: 29,4 tỷ', 'Tăng 15%: 32,2 tỷ', 'Tăng 20%: 33,6 tỷ'],
         answer: '34 tỷ',
         computes: 'Khoảng hở so với nền, và các thẻ cần lấp bao nhiêu.',
+        how: 'type',
       },
       {
         id: 'payout',
@@ -281,12 +285,14 @@ export const SAMPLE_B: Plan2 = {
         chips: ['Không rút', 'Có rút'],
         answer: '2 tỷ tháng 4, 3 tỷ tháng 12',
         computes: 'Tiền rảnh thấp nhất có còn trên ngưỡng không.',
+        how: 'type',
       },
     ],
     threshold: {
       value: '2,0 tỷ tiền rảnh',
       source: 'Chu',
       why: 'app đề xuất 1,4 tỷ (1,5 tháng chi cố định 0,92 tỷ); chủ chọn 2,0 tỷ tiền rảnh, so với tiền rảnh chứ không so với tiền trong tài khoản',
+      how: 'tap',
     },
     plan: {
       kpis: [

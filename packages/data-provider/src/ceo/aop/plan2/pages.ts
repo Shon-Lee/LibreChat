@@ -226,9 +226,9 @@ function bridge(f: Frame) {
     bridgeTot: [`Năm ${year}`, ty(reach)],
     fall: {
       min: Math.floor(Math.min(...heights, reach) * 0.8),
-      max: Math.ceil(Math.max(...heights, core.target ?? reach) * 1.05),
+      max: Math.ceil(Math.max(...heights, reach, core.target ?? reach) * 1.05),
       unit: 'tỷ',
-      target: core.target ?? reach,
+      target: core.target,
       steps: [start, ...moves, end],
     },
     bridgeSrc: [

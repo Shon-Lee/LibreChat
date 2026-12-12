@@ -66,6 +66,7 @@ describe('plan2 samples', () => {
     expect(company.threshold).toEqual({
       value: '4,0 tỷ',
       source: 'Chu',
+      how: 'tap',
       why: 'app đề xuất 3,5 tỷ (1,5 tháng chi cố định 2,3 tỷ); chủ chọn 4,0 để dư phòng',
     });
     expect(company.plan.cards.map((c) => c.money)).toEqual([
@@ -91,6 +92,7 @@ describe('plan2 samples', () => {
     expect(company.threshold).toEqual({
       value: '2,0 tỷ tiền rảnh',
       source: 'Chu',
+      how: 'tap',
       why: 'app đề xuất 1,4 tỷ (1,5 tháng chi cố định 0,92 tỷ); chủ chọn 2,0 tỷ tiền rảnh, so với tiền rảnh chứ không so với tiền trong tài khoản',
     });
     expect(extra.threshold).toBe(2);

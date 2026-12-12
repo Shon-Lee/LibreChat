@@ -464,6 +464,37 @@ describe('plan2 build: what the owner has not said', () => {
   });
 });
 
+describe('plan2 build: the target and how each answer came', () => {
+  const howOf = (plan: Plan2, id: string) => plan.company.questions.find((q) => q.id === id)?.how;
+
+  it('leaves the bridge without a target while the owner has set none', () => {
+    const plan = plan2.build(inputOf(EATERY, { target: null }));
+    expect(plan.company.plan.fall.target).toBeNull();
+    expect(eatery.company.plan.fall.target).toBe(22);
+  });
+
+  it('marks typed figures "type", tapped choices "tap" and unanswered ones nothing', () => {
+    const plan = plan2.build(inputOf(EATERY, { cash: null, target: null }));
+    expect(howOf(plan, 'revenue')).toBe('type');
+    expect(howOf(plan, 'cash')).toBeUndefined();
+    expect(howOf(plan, 'debt')).toBe('tap');
+    expect(howOf(plan, 'target')).toBeUndefined();
+    expect(howOf(plan, 'payout')).toBe('tap');
+    expect(plan.company.threshold.how).toBeUndefined();
+    expect(howOf(eatery, 'cash')).toBe('type');
+    expect(howOf(eatery, 'target')).toBe('type');
+  });
+
+  it('calls a target that equals a chip a tap', () => {
+    const base = eatery.extra.targetBase;
+    if (!base) {
+      throw new Error('the sample has a target base');
+    }
+    const [atMarket] = plan2.targetChipValues(base);
+    expect(howOf(plan2.build(inputOf(EATERY, { target: atMarket })), 'target')).toBe('tap');
+  });
+});
+
 describe('plan2 build: web research', () => {
   const dossier: Dossier = {
     id: 'd1',

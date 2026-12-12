@@ -1,4 +1,5 @@
 import type {
+  AnswerHow,
   NumberRow,
   Plan2Question,
   Plan2Threshold,
@@ -199,7 +200,14 @@ export function researchOf(g: Gathered): Research {
 export function questionsOf(g: Gathered): Plan2Question[] {
   const { owner, year } = g;
   const { profile, facts } = g.input;
-  const spec = (id: FactKey, short: string, answer: string | null): Plan2Question => {
+  /** A range stands for a chip the owner tapped; an exact figure is one they typed. */
+  const howOf = (figure: Figure): AnswerHow => (figure.range ? 'tap' : 'type');
+  const spec = (
+    id: FactKey,
+    short: string,
+    answer: string | null,
+    how?: AnswerHow,
+  ): Plan2Question => {
     const s = getIntakeQuestionSpec(id, profile, facts);
     return {
       id,
@@ -211,6 +219,7 @@ export function questionsOf(g: Gathered): Plan2Question[] {
       values: s.chips.map((c) => (c.isEstimate || typeof c.value !== 'number' ? null : c.value)),
       answer,
       computes: s.computes,
+      ...(answer !== null && how ? { how } : {}),
     };
   };
   const { loan, payouts, target } = owner;
@@ -228,8 +237,9 @@ export function questionsOf(g: Gathered): Plan2Question[] {
         'revenue',
         'Doanh thu',
         g.revenue.source === 'Chu' || g.revenue.range ? said(g.revenue, ty) : null,
+        howOf(g.revenue),
       ),
-    spec('cash', 'Tiền đang có', g.cash.value === null ? null : said(g.cash, money)),
+    spec('cash', 'Tiền đang có', g.cash.value === null ? null : said(g.cash, money), howOf(g.cash)),
     {
       id: 'debt',
       short: 'Nợ vay',
@@ -241,6 +251,7 @@ export function questionsOf(g: Gathered): Plan2Question[] {
       answer: debt,
       computes: 'Trừ tiền trả gốc từng tháng khỏi tiền trong tài khoản.',
       tapOnly: loan?.balance === 0,
+      ...(loan ? { how: loan.balance === 0 ? ('tap' as const) : ('type' as const) } : {}),
     },
     {
       id: 'target',
@@ -261,6 +272,7 @@ export function questionsOf(g: Gathered): Plan2Question[] {
       chips: ['Không rút', 'Có rút'],
       answer: payouts ? paid || 'Không rút' : null,
       computes: 'Trừ đúng tháng rút rồi so tiền còn lại với ngưỡng.',
+      ...(payouts ? { how: payouts.length === 0 ? ('tap' as const) : ('type' as const) } : {}),
     },
   ];
   return questions.filter((q): q is Plan2Question => Boolean(q));
@@ -276,6 +288,7 @@ export function thresholdOf(g: Gathered): { value: number; row: Plan2Threshold }
     row: {
       value: `Ít nhất ${money(value)}`,
       why: g.owner.threshold === undefined ? sumShown : `Anh/chị đặt. App đề nghị ${sumShown}.`,
+      ...(g.owner.threshold === undefined ? {} : { how: 'type' as const }),
     },
   };
 }

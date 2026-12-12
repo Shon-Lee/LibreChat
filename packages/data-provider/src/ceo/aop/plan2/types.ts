@@ -160,13 +160,19 @@ export interface Plan2Question {
   answer: string | null;
   computes: string;
   tapOnly?: boolean;
+  /** How the owner gave `answer`: a chip tapped or text typed; absent while it is not answered. */
+  how?: AnswerHow;
 }
+
+export type AnswerHow = 'tap' | 'type';
 
 export interface Plan2Threshold {
   value: string;
   why: string;
   /** Set when the value is not the app's own proposal. */
   source?: SourceTag;
+  /** How the owner gave the value; absent while it is still the app's proposal nobody accepted. */
+  how?: AnswerHow;
 }
 
 export interface Kpi {
@@ -186,7 +192,8 @@ export interface Fall {
   min: number;
   max: number;
   unit: string;
-  target: number;
+  /** The revenue target the owner set; null while they have not set one. */
+  target: number | null;
   steps: { label: string; value: number; total?: boolean }[];
 }
 

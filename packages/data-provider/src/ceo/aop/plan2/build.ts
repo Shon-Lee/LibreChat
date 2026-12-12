@@ -1,11 +1,12 @@
 import type { EstimateId, Plan2Input, Plan2Owner } from './figures';
-import type { NumberRow, Plan2, Plan2Company } from './types';
+import type { NumberRow, Plan2, Plan2Company, Plan2Question } from './types';
 import type { Core } from './cards';
 import { numberRows, questionsOf, rangeOf, researchOf } from './sheet';
 import { notApplicable, switchCards } from './switches';
 import { low, num, siteOf, spoken } from './figures';
 import { changeCards, coreOf } from './cards';
 import { extraOf, planOf } from './pages';
+import { targetChipValues } from './read';
 import { checkPlan } from './checks';
 
 const ESTIMATES: EstimateId[] = [
@@ -98,6 +99,19 @@ function flagged(input: Plan2Input, core: Core, rows: NumberRow[]): NumberRow[] 
   });
 }
 
+/** Marks the target answer tapped when it is the figure one of its chips sets, typed otherwise. */
+function withTargetHow(
+  questions: Plan2Question[],
+  target: number | null,
+  base: Plan2['extra']['targetBase'],
+): Plan2Question[] {
+  if (target === null) {
+    return questions;
+  }
+  const tapped = base ? targetChipValues(base).includes(target) : false;
+  return questions.map((q) => (q.id === 'target' ? { ...q, how: tapped ? 'tap' : 'type' } : q));
+}
+
 const subtitle = (core: Core): string =>
   [core.g.sector.industry, core.g.input.profile.location, `Kế hoạch năm ${core.g.year}`]
     .filter(Boolean)
@@ -111,6 +125,7 @@ export function build(input: Plan2Input): Plan2 {
   const cards = changeCards(core);
   /** A chosen range is still for the owner to firm up, like an industry estimate. */
   const estimates = numbers.filter((n) => n.source === 'Uoc' || n.source === 'Chon').length;
+  const extra = extraOf(core, cards, numbers.length);
   const company: Plan2Company = {
     name: g.input.profile.name,
     sub: subtitle(core),
@@ -120,13 +135,13 @@ export function build(input: Plan2Input): Plan2 {
     ...switchCards(g, state),
     numbers,
     notApplicable: notApplicable(state),
-    questions: questionsOf(g),
+    questions: withTargetHow(questionsOf(g), core.target, extra.targetBase),
     threshold: core.threshold.row,
     plan: planOf(core, cards, estimates),
   };
   return {
     company,
-    extra: extraOf(core, cards, numbers.length),
+    extra,
     checks: checkPlan(core, company),
   };
 }

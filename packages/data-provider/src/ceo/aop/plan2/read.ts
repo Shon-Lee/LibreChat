@@ -120,6 +120,22 @@ function figure(id: 'revenue' | 'cash', text: string, plan2: Plan2): Plan2Read {
   };
 }
 
+type TargetBase = NonNullable<Plan2['extra']['targetBase']>;
+
+/** Next year's revenue at the market's pace, as the "Theo thị trường" chip sets it. */
+const atMarket = (base: TargetBase): number => Math.floor(base.market * 1000) / 1000;
+
+/** This year's revenue raised by `percent`, as a "Tăng 15%" chip sets it. */
+const raised = (base: TargetBase, percent: number): number =>
+  Math.round(base.revenue * (100 + percent) * 10) / 1000;
+
+/** The targets the chips of the target question set, so a saved target tells a tap from typing. */
+export const targetChipValues = (base: TargetBase): number[] => [
+  atMarket(base),
+  raised(base, 15),
+  raised(base, 20),
+];
+
 function target(text: string, plan2: Plan2): Plan2Read {
   if (UNKNOWN.test(text)) {
     return { patch: { target: null } };
@@ -129,11 +145,10 @@ function target(text: string, plan2: Plan2): Plan2Read {
   const percent = PERCENT.exec(text);
   let value = written ? billionsOf(written[1]) : moneyOf(text);
   if (value === null && base && MARKET.test(text)) {
-    value = Math.floor(base.market * 1000) / 1000;
+    value = atMarket(base);
   }
   if (value === null && base && percent) {
-    const rise = parseVietnameseNumber(percent[1]) ?? 0;
-    value = Math.round(base.revenue * (100 + rise) * 10) / 1000;
+    value = raised(base, parseVietnameseNumber(percent[1]) ?? 0);
   }
   return value ? { patch: { target: value } } : refuse(SAY_TARGET);
 }

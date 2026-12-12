@@ -235,6 +235,7 @@ export const SAMPLE_A: Plan2 = {
         chips: ['Dưới 80 tỷ', '80 đến 150 tỷ', 'Trên 150 tỷ'],
         answer: '120 tỷ: đại lý 72, siêu thị 30, bếp ăn 12, online 6',
         computes: 'Doanh thu mỗi người 1,41 tỷ; nền 2027 theo từng kênh.',
+        how: 'type',
       },
       {
         id: 'cash',
@@ -245,6 +246,7 @@ export const SAMPLE_A: Plan2 = {
         chips: ['Dưới 5 tỷ', '5 đến 10 tỷ', 'Trên 10 tỷ'],
         answer: '9,0 tỷ',
         computes: 'Tiền từng tháng của năm 2027 và tháng thấp nhất.',
+        how: 'type',
       },
       {
         id: 'debt',
@@ -255,6 +257,7 @@ export const SAMPLE_A: Plan2 = {
         chips: ['Không vay', 'Có vay'],
         answer: 'Vay 8 tỷ, trả gốc 2 tỷ mỗi năm',
         computes: 'Lãi vay trong lãi lỗ; nợ vay so với sức trả.',
+        how: 'type',
       },
       {
         id: 'target',
@@ -265,6 +268,7 @@ export const SAMPLE_A: Plan2 = {
         chips: ['Theo thị trường: 128 tỷ', 'Tăng 15%: 138 tỷ', 'Tăng 20%: 144 tỷ'],
         answer: '145 tỷ',
         computes: 'Khoảng hở so với nền, và các thẻ cần lấp bao nhiêu.',
+        how: 'type',
       },
       {
         id: 'payout',
@@ -275,12 +279,14 @@ export const SAMPLE_A: Plan2 = {
         chips: ['Không rút', 'Có rút'],
         answer: '3 tỷ, tháng 6',
         computes: 'Tiền thấp nhất trong năm có còn trên ngưỡng không.',
+        how: 'type',
       },
     ],
     threshold: {
       value: '4,0 tỷ',
       source: 'Chu',
       why: 'app đề xuất 3,5 tỷ (1,5 tháng chi cố định 2,3 tỷ); chủ chọn 4,0 để dư phòng',
+      how: 'tap',
     },
     plan: {
       kpis: [
