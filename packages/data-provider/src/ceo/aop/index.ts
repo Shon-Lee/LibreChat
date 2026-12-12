@@ -32,3 +32,4 @@ export * from './trigger';
 export * from './dossierbridge';
 export * from './elements';
 export * from './terms';
+export * as plan2 from './plan2';
