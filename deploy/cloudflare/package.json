@@ -6,7 +6,7 @@
     "sync": "node sync-assets.mjs",
     "types": "wrangler types",
     "typecheck": "tsc --noEmit",
-    "test": "node --test --test-timeout=600000 test/edge.test.mjs",
+    "test": "node --test --test-timeout=600000 test/edge.test.mjs test/plan2owner.test.mjs",
     "migrate": "wrangler d1 migrations apply DB --remote",
     "deploy": "node sync-assets.mjs && npm run migrate && wrangler deploy"
   },
