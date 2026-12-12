@@ -45,6 +45,13 @@ describe('plan2 samples', () => {
     },
   );
 
+  it.each([
+    [plan2.SAMPLE_A, '≥ 4,0 tỷ (chủ chọn; app đề xuất 3,5)'],
+    [plan2.SAMPLE_B, '≥ 2,0 tỷ tiền rảnh (chủ chọn; app đề xuất 1,4)'],
+  ])('writes the same choice on the cash line of the threshold table', (sample, limit) => {
+    expect(sample.company.plan.thresholds[0].limit).toBe(limit);
+  });
+
   it('ports the factory sample from the prototype', () => {
     const { company, extra } = plan2.SAMPLE_A;
     expect(company.name).toBe('Công ty Mẫu');

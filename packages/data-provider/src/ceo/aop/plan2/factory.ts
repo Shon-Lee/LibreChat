@@ -884,7 +884,7 @@ export const SAMPLE_A: Plan2 = {
       thresholds: [
         {
           name: 'Tiền thấp nhất',
-          limit: '≥ 4,0 tỷ (khoảng 1,5 tháng chi)',
+          limit: '≥ 4,0 tỷ (chủ chọn; app đề xuất 3,5)',
           current: '4,4',
           state: 'ok',
           why: 'Bắt buộc',
