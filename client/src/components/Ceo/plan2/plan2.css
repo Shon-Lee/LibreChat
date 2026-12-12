@@ -111,7 +111,8 @@
 }
 .cos .p2-mtop,
 .cos .p2-mtabs,
-.cos .p2-only-m {
+.cos .p2-only-m,
+.cos .p2-root .p2-only-m {
   display: none;
 }
 
@@ -1728,6 +1729,12 @@
   }
   .cos .p2-only-m {
     display: inline-flex;
+  }
+  .cos .p2-root .p2-only-m {
+    display: inline-flex;
+  }
+  .cos .p2-root .p2-ico.p2-only-m {
+    display: grid;
   }
   .cos .p2-side.open {
     display: flex;
