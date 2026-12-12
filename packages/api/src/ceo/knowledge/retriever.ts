@@ -13,7 +13,8 @@ export const KNOWLEDGE_HEADING = '#KHO_TRI_THUC_CHUNG';
 
 export interface HybridRetriever {
   index: KnowledgeIndex;
-  retrieve(query: string, topK?: number): Promise<KnowledgeHit[]>;
+  /** `directory` names the company's people and partners, masked before the query leaves. */
+  retrieve(query: string, topK?: number, directory?: aop.PiiDirectory): Promise<KnowledgeHit[]>;
 }
 
 /** Local chunk index always; WeKnora hybrid search is fused in when a client is configured. */
@@ -24,11 +25,11 @@ export function createHybridRetriever(options: {
   const index = options.index ?? createKnowledgeIndex();
   return {
     index,
-    async retrieve(query, topK = 5) {
+    async retrieve(query, topK = 5, directory) {
       const local = index.search(query, topK * 2);
       let remote: KnowledgeHit[] = [];
       if (options.weknora) {
-        const masker = aop.createPiiMasker();
+        const masker = aop.createPiiMasker(directory);
         const safeQuery = masker.mask(query);
         aop.logScrub('ceo_weknora_search', masker);
         remote = await options.weknora.search(safeQuery, topK * 2);
@@ -193,6 +194,7 @@ export function createCompanyKnowledge(options: { weknora?: WeknoraClient | null
       plan: { content: CeoPlanContent } | null;
       history: CeoMessage[];
       text: string;
+      directory?: aop.PiiDirectory;
     }): Promise<string> {
       let store = stores.get(input.company.id);
       if (!store) {
@@ -207,7 +209,8 @@ export function createCompanyKnowledge(options: { weknora?: WeknoraClient | null
       })) {
         store.index.upsert(d);
       }
-      return formatKnowledgeBlock(await store.retrieve(input.text, options.topK ?? 5));
+      const hits = await store.retrieve(input.text, options.topK ?? 5, input.directory);
+      return formatKnowledgeBlock(hits);
     },
   };
 }

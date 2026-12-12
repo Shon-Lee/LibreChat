@@ -177,6 +177,27 @@ describe('hybrid retriever and company store', () => {
     expect(hits.map((hit) => hit.via).sort()).toEqual(['local', 'weknora']);
   });
 
+  it('masks the WeKNORA query with the company directory of the turn', async () => {
+    const queries: string[] = [];
+    const knowledge = createCompanyKnowledge({
+      weknora: {
+        search: async (query) => {
+          queries.push(query);
+          return [];
+        },
+      },
+    });
+    const company = ceoTestCompany();
+    const base = ceoTestInput('Dũng nợ 300 triệu', { company });
+    await knowledge.contextFor({
+      ...base,
+      directory: { names: ['Nguyễn Văn Dũng'] },
+      files: [],
+      plan: null,
+    });
+    expect(queries).toEqual(['[KH_1] nợ 300 triệu']);
+  });
+
   it('formats cited chunks under the shared heading', () => {
     expect(formatKnowledgeBlock([])).toBe('');
     const block = formatKnowledgeBlock([remoteHit]);

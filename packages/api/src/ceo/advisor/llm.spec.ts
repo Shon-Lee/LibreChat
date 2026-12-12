@@ -1,3 +1,4 @@
+import type { aop } from 'librechat-data-provider';
 import { ceoTestCompany, ceoTestInput } from '../fixtures.helper';
 import { buildPlanDraft } from './templates';
 import { assignPlanIds } from '../content';
@@ -72,6 +73,23 @@ describe('LLM advisor', () => {
       role: 'user',
       content: 'Lập kế hoạch năm 2027',
     });
+  });
+
+  it('hands the knowledge lookup the same directory its own masker is built from', async () => {
+    const lookups: Array<aop.PiiDirectory | undefined> = [];
+    const advisor = createLlmAdvisor({
+      baseUrl: 'https://llm.example.test/v1/',
+      apiKey: 'test-key',
+      model: 'test-model',
+      systemPrompt: 'Luật quân sư',
+      fetch: (async () => reply({ text: 'Dạ.', action: 'none' })) as unknown as typeof fetch,
+      knowledge: (input) => {
+        lookups.push(input.directory);
+        return '';
+      },
+    });
+    await advisor.reply(ceoTestInput('Chào em', { directory: { names: ['Nguyễn Văn Dũng'] } }));
+    expect(lookups).toEqual([{ names: ['Nguyễn Văn Dũng'], companyNames: ['Bao Bì Phú An'] }]);
   });
 
   it('retries once on an invalid reply and then fails with CEO_ADVISOR_INVALID', async () => {

@@ -575,15 +575,17 @@ export function createLlmAdvisor(options: LlmAdvisorOptions): CeoAdvisor {
           text: advisorInput.text,
           mode: executed?.skill ?? route.matchedSkill,
         }) ?? '';
-      const masker = aop.createPiiMasker({
+      const directory: aop.PiiDirectory = {
         ...advisorInput.directory,
         companyNames: [
           ...(advisorInput.directory?.companyNames ?? []),
           ...(advisorInput.company.name ? [advisorInput.company.name] : []),
         ].filter(Boolean),
-      });
+      };
+      const masker = aop.createPiiMasker(directory);
       const maskedForKnowledge: AdvisorInput = {
         ...advisorInput,
+        directory,
         company: aop.maskValue(masker, advisorInput.company),
         history: advisorInput.history.map((m) => ({ ...m, text: masker.mask(m.text) })),
         files: neutralFiles.map((f) => aop.maskValue(masker, f)),
