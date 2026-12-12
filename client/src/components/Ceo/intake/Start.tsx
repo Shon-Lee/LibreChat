@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { useSetAtom } from 'jotai';
 import { aop } from 'librechat-data-provider';
-import { Paperclip, ArrowRight, FileSpreadsheet, X } from 'lucide-react';
+import { Paperclip, ArrowRight, FileSpreadsheet, Info, X } from 'lucide-react';
 import type { AttachedIntakeFilePayload } from '../aop';
 import type { SampleKey } from '../plan2';
 import { SAMPLES, finishedUi, initialUi, sampleFlowAtom, sampleOfSite } from '../plan2';
@@ -258,6 +258,14 @@ export default function Start() {
             </div>
           </form>
 
+          <p className="ci-start-note">
+            <Info size={15} aria-hidden="true" />
+            <span>
+              Quân sư đọc website và khảo sát ngành trước, rồi chỉ hỏi những gì chỉ anh/chị biết,
+              thường khoảng 5 câu.
+            </span>
+          </p>
+
           <div className="ci-example-row">
             <span>Thử ví dụ mẫu:</span>
             <button
@@ -291,7 +299,7 @@ export default function Start() {
             className="ci-text-link ci-books-link"
             onClick={() => setIntakeOpen(true)}
           >
-            Đã có sẵn sổ sách? Điền 8 thông tin hoặc tải sổ MISA
+            Đã có sẵn sổ sách? Điền thông tin gốc hoặc tải sổ MISA
           </button>
         </div>
       </main>

@@ -60,14 +60,14 @@ export default function DataChatArtifactView() {
               Trao đổi với quân sư và nạp số liệu ({company.name})
             </span>
             <div style={{ fontSize: 12, color: 'var(--aop-muted)', marginTop: 2 }}>
-              Hỏi trực tiếp bằng tiếng Việt, sửa 8 thông tin gốc hoặc tải thêm tệp Excel, CSV, sổ
-              MISA để cập nhật kế hoạch năm
+              Hỏi trực tiếp bằng tiếng Việt, sửa thông tin gốc hoặc tải thêm tệp Excel, CSV, sổ MISA
+              để cập nhật kế hoạch năm
             </div>
           </div>
           <div className="aop-bar-group">
             <button type="button" className="aop-btn" onClick={openIntakeEditorFromStudio}>
               <SlidersHorizontal size={13} aria-hidden="true" />
-              <span>Sửa 8 thông tin gốc</span>
+              <span>Sửa thông tin gốc</span>
             </button>
             <button
               type="button"

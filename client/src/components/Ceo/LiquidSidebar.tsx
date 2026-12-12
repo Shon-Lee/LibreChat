@@ -339,12 +339,7 @@ function ArtifactProgressSidebar({
             )}
           </div>
           {estimatedFacts > 0 && (
-            <div className="ci-sb-company-sub">
-              <strong className="ci-num">
-                {estimatedFacts}/{aop.QUESTION_ORDER.length}
-              </strong>{' '}
-              thông tin gốc đang ước theo ngành
-            </div>
+            <div className="ci-sb-company-sub">Còn thông tin gốc đang ước theo ngành</div>
           )}
         </div>
       </div>
@@ -356,7 +351,7 @@ function ArtifactProgressSidebar({
 
       <div className="ci-sb-foot">
         <button type="button" className="ci-sb-foot-btn" onClick={openIntakeEditorFromStudio}>
-          8 thông tin gốc
+          Thông tin gốc
         </button>
         <button type="button" className="ci-sb-foot-btn" onClick={() => setIntakeOpen(true)}>
           Sổ sách

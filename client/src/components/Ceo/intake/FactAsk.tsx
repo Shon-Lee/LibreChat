@@ -187,7 +187,7 @@ export function EstimateNote({
           </button>
         ))}
         <button type="button" className="ci-link-btn" onClick={onOpenAll}>
-          Xem cả {aop.QUESTION_ORDER.length} thông tin gốc
+          Xem cả thông tin gốc
         </button>
       </div>
       {editing && (

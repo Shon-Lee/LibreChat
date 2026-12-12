@@ -230,6 +230,20 @@ export function Sliders() {
   );
 }
 
+/** A limit keeps its figure on one line; the reason in brackets goes under it as a note. */
+function Limit({ text }: { text: string }) {
+  const at = text.indexOf(' (');
+  if (at < 0) {
+    return <>{text}</>;
+  }
+  return (
+    <>
+      <span className="nw">{text.slice(0, at)}</span>
+      <span className="note">{text.slice(at + 1)}</span>
+    </>
+  );
+}
+
 export function ThTable({ full = false }: { full?: boolean }) {
   const { plan, ui } = usePlan2();
   return (
@@ -254,7 +268,9 @@ export function ThTable({ full = false }: { full?: boolean }) {
               <td>
                 <b>{r.name}</b>
               </td>
-              <td className="n">{r.limit}</td>
+              <td className="n wrap">
+                <Limit text={r.limit} />
+              </td>
               <td className="n">{r.current}</td>
               <td>
                 <PillState state={r.state} tick={r.state === 'ok'}>

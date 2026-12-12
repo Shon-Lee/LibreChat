@@ -1121,6 +1121,13 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+.cos .p2-t td.n.wrap {
+  white-space: normal;
+  min-width: 88px;
+}
+.cos .p2-t td.n.wrap .nw {
+  white-space: nowrap;
+}
 .cos .p2-t tr.tot td {
   font-weight: 600;
   background: var(--ci-hover);

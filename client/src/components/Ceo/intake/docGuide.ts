@@ -531,14 +531,13 @@ function adviseLeaks(ctx: DocContext): DocAdvice {
 function adviseDataChat(ctx: DocContext): DocAdvice {
   const { company, result, facts } = ctx;
   const estimated = countEstimatedFacts(facts);
-  const total = aop.QUESTION_ORDER.length;
   const notes: string[] = [];
   if (estimated > 0) {
     notes.push(
-      `${estimated}/${total} thông tin gốc đang là số ước theo ngành. Thay bằng số thật thì mọi tài liệu sát hơn.`,
+      'Còn thông tin gốc đang là số ước theo ngành. Thay bằng số thật thì mọi tài liệu sát hơn.',
     );
   } else {
-    notes.push(`Cả ${total}/${total} thông tin gốc là số anh/chị cung cấp.`);
+    notes.push('Mọi thông tin gốc là số anh/chị cung cấp.');
   }
   notes.push(cashNote(cashView(company, result), ctx));
   const actions: DocAction[] = [];

@@ -103,7 +103,9 @@
 .cos .ci-brand-btn {
   display: inline-flex;
   align-items: center;
+  flex: none;
   gap: 9px;
+  white-space: nowrap;
   font-weight: 700;
   font-size: 15px;
   color: var(--ci-ink);
@@ -463,6 +465,22 @@
 .cos .ci-books-link {
   align-self: flex-start;
   margin: -10px 0 0 6px;
+}
+
+.cos .ci-start-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 0 4px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ci-muted);
+}
+
+.cos .ci-start-note svg {
+  flex: none;
+  margin-top: 2px;
 }
 
 /* ---------- Screens 02..04: intake chat + 8-fact rail ---------- */
@@ -1954,6 +1972,26 @@
 @media (max-width: 768px) {
   .cos .ci-root[data-intake-stage='studio'] {
     padding-bottom: var(--cos-kb, 0px);
+  }
+  /* The front page has no documents to switch between yet, so it carries no tab bar. */
+  .cos:has(.ci-root[data-intake-stage='start']) .cos-bottombar {
+    display: none;
+  }
+  .cos .ci-root[data-intake-stage='start'] .ci-topbar {
+    padding: 0 16px;
+  }
+  .cos .ci-root[data-intake-stage='start'] .ci-topbar-right {
+    min-width: 0;
+    flex-wrap: nowrap;
+  }
+  .cos .ci-root[data-intake-stage='start'] .ci-ghost-link {
+    display: block;
+    min-width: 0;
+    padding: 6px 4px;
+    font-size: 13px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .cos[data-kb='open'] .cos-bottombar {
     display: none;
