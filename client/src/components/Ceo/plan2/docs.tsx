@@ -576,7 +576,14 @@ const HOW_SAID: Partial<Record<string, string>> = { tap: 'bấm', type: 'gõ' };
 function CardAsk({ questions }: { questions: aop.plan2.Plan2Question[] }) {
   const { host } = usePlan2();
   const [typed, setTyped] = useState<Record<string, string>>({});
-  const send = host.onCardAnswer;
+  const [why, setWhy] = useState<Record<string, string>>({});
+  const answer = host.onCardAnswer;
+  const send = answer
+    ? (id: string, value: string) => {
+        const reason = answer(id, value);
+        setWhy((all) => ({ ...all, [id]: reason ?? '' }));
+      }
+    : undefined;
   return (
     <Card title="Thẻ này cần anh/chị trả lời" sub="trả lời xong, em tính lại cả 11 tài liệu">
       {questions.map((q) => {
@@ -593,9 +600,10 @@ function CardAsk({ questions }: { questions: aop.plan2.Plan2Question[] }) {
               {q.question}
             </div>
             {q.why && <div className="p2-q-why">{q.why}</div>}
-            {q.answer && (
+            {(why[q.id] || q.answer) && (
               <div className="p2-q-note" role="status">
-                Em chưa đọc được “{q.answer}”. Anh/chị gõ lại một con số, hoặc bấm “Chưa biết”.
+                {why[q.id] ||
+                  `Em chưa đọc được “${q.answer}”. Anh/chị gõ lại một con số, hoặc bấm “Chưa biết”.`}
               </div>
             )}
             {send && q.chips.length > 0 && (

@@ -180,12 +180,16 @@ export interface AopGraphContextValue {
   ) => void;
   rewindIntakeQuestion: (key: aop.FactKey) => void;
   estimateMissingIntakeFacts: () => void;
-  /** A range keeps both ends on the fact and shows as a range; `val` is then its midpoint. */
+  /**
+   * A range keeps both ends on the fact and shows as a range; `val` is then its midpoint. `plan2`
+   * is saved in the same write, such as the range chip the owner picked for that figure.
+   */
   editIntakeFactInline: (
     key: aop.FactKey,
     val: number | string,
     source?: string,
     range?: { low: number; high: number },
+    plan2?: aop.plan2.Plan2Saved,
   ) => void;
   /** The server company id the research job and its stored record belong to. */
   hostCompanyId: string;
@@ -194,8 +198,17 @@ export interface AopGraphContextValue {
    * sourced dossier figures replace estimates.
    */
   applyResearchDossier: (dossier: aop.Dossier, owner?: aop.OwnerPosture) => void;
-  /** Records one "Tiền tháng này" answer in đồng; null is "chưa biết". */
-  answerMonthCash: (key: aop.MonthCashKey, dong: number | null) => void;
+  /**
+   * Records one "Tiền tháng này" answer in đồng; null is "chưa biết". `plan2` is saved in the same
+   * write, such as the range chip the owner picked for that cash.
+   */
+  answerMonthCash: (
+    key: aop.MonthCashKey,
+    dong: number | null,
+    plan2?: aop.plan2.Plan2Saved,
+  ) => void;
+  /** Merges the owner's plan2 answers into the saved session: card answers by key, the rest replaced. */
+  savePlan2Owner: (patch: aop.plan2.Plan2Saved) => void;
   /** The owner corrects what the app understood (trade, name...); the field stops reading as a guess. */
   editIntakeProfile: (field: aop.OwnerProfileField, value: string) => void;
   openIntakeEditorFromStudio: () => void;
@@ -289,6 +302,21 @@ function saveWebsiteRead(companyId: string, read: WebsiteRead | null): void {
 
 /** A sheet longer than this keeps no lines: a cut-short catalog would give wrong totals. */
 const TABULAR_ROWS_CAP = 5000;
+
+/** The owner's plan2 answers after one more: card answers and range picks merge by key, the rest replace. */
+function mergePlan2Owner(
+  prev: aop.plan2.Plan2Saved | undefined,
+  patch: aop.plan2.Plan2Saved,
+): aop.plan2.Plan2Saved {
+  const next: aop.plan2.Plan2Saved = { ...prev, ...patch };
+  if (patch.cardAnswers) {
+    next.cardAnswers = { ...prev?.cardAnswers, ...patch.cardAnswers };
+  }
+  if (patch.fromRange) {
+    next.fromRange = { ...prev?.fromRange, ...patch.fromRange };
+  }
+  return next;
+}
 
 /** The most recent sheet lines kept in the import records, or null when none were kept. */
 function extractTabularRows(batches: StoredBatch[]): aop.TabularAopRow[] | null {
@@ -2775,6 +2803,7 @@ export function AopGraphProvider({
       val: number | string,
       source = 'Anh/chị sửa',
       range?: { low: number; high: number },
+      plan2?: aop.plan2.Plan2Saved,
     ) => {
       const entry = { ...intakeV2.facts[key], value: val, source, range: undefined };
       const nextFacts: Record<aop.FactKey, aop.FactEntry> = {
@@ -2802,6 +2831,7 @@ export function AopGraphProvider({
         ...intakeV2,
         profile: nextProfile,
         facts: nextFacts,
+        ...(plan2 ? { plan2Owner: mergePlan2Owner(intakeV2.plan2Owner, plan2) } : {}),
       };
       if (
         intakeV2.stage === 'intake' &&
@@ -2837,13 +2867,14 @@ export function AopGraphProvider({
   );
 
   const answerMonthCash = useCallback(
-    (key: aop.MonthCashKey, dong: number | null) => {
+    (key: aop.MonthCashKey, dong: number | null, plan2?: aop.plan2.Plan2Saved) => {
       const monthCash = { ...(intakeV2.monthCash ?? {}), [key]: dong };
+      const plan2Owner = plan2 ? mergePlan2Owner(intakeV2.plan2Owner, plan2) : intakeV2.plan2Owner;
       // Cash and monthly spend are also the model's opening cash and fixed cost, so every document agrees.
       const factKey: aop.FactKey | null =
         key === 'cash' ? 'cash' : key === 'spend' ? 'fixedCost' : null;
       if (factKey == null || dong == null) {
-        persistAll(company, batches, { ...intakeV2, monthCash }, scenarioId, true);
+        persistAll(company, batches, { ...intakeV2, monthCash, plan2Owner }, scenarioId, true);
         return;
       }
       const nextFacts: Record<aop.FactKey, aop.FactEntry> = {
@@ -2861,7 +2892,20 @@ export function AopGraphProvider({
         (arch, nm) => ({ ...buildStarterForArchetype(arch, nm), id: company.id }),
         company,
       );
-      persistAll(nextCompany, batches, { ...intakeV2, facts: nextFacts, monthCash }, scenarioId);
+      persistAll(
+        nextCompany,
+        batches,
+        { ...intakeV2, facts: nextFacts, monthCash, plan2Owner },
+        scenarioId,
+      );
+    },
+    [intakeV2, company, batches, scenarioId, persistAll],
+  );
+
+  const savePlan2Owner = useCallback(
+    (patch: aop.plan2.Plan2Saved) => {
+      const plan2Owner = mergePlan2Owner(intakeV2.plan2Owner, patch);
+      persistAll(company, batches, { ...intakeV2, plan2Owner }, scenarioId, true);
     },
     [intakeV2, company, batches, scenarioId, persistAll],
   );
@@ -3372,6 +3416,7 @@ export function AopGraphProvider({
       isSamplePreview: samplePreview !== null,
       exitSamplePreview,
       answerMonthCash,
+      savePlan2Owner,
       editIntakeProfile,
       confirmIntakeSummary,
       updateIntakeSummaryProfile,
@@ -3441,6 +3486,7 @@ export function AopGraphProvider({
       samplePreview,
       exitSamplePreview,
       answerMonthCash,
+      savePlan2Owner,
       editIntakeProfile,
       confirmIntakeSummary,
       updateIntakeSummaryProfile,

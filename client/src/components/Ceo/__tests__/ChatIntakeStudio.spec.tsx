@@ -316,6 +316,23 @@ describe('CEO OS Chat-First Intake v2 & 11 Standalone Artifacts Studio (Client)'
     );
   });
 
+  it('keeps a cash range the owner tapped with the saved session, as a range', async () => {
+    const CASH = /có sẵn khoảng bao nhiêu tiền mặt/;
+    const { unmount } = renderIntakeApp();
+    typeSite('baobiphuan.vn');
+    await screen.findByLabelText(SIDEBAR);
+    const card = within(document.querySelector<HTMLElement>('.p2-embed-ask') as HTMLElement);
+    expect(card.getByText(CASH)).toBeInTheDocument();
+    fireEvent.click(card.getByRole('button', { name: '10 đến 20 tỷ' }));
+    await waitFor(() => expect(screen.queryByText(CASH)).not.toBeInTheDocument());
+
+    unmount();
+    renderIntakeApp();
+    await screen.findByLabelText(SIDEBAR);
+    expect(document.querySelector('[data-plan2-doc]')).not.toBeNull();
+    expect(screen.queryByText(CASH)).not.toBeInTheDocument();
+  });
+
   it('collapses the document list to icons and keeps it so, with a resizable line between chat and document', async () => {
     const { unmount } = renderIntakeApp();
     typeSite('baobiphuan.vn');

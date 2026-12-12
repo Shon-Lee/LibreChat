@@ -22,7 +22,8 @@ export interface Plan2Host {
   draftDate?: string;
   onVersion?: (id: string) => void;
   /** Answers a question an opened card asks (ids card1, card2, …); the host rebuilds the plan. */
-  onCardAnswer?: (id: string, value: string) => void;
+  /** Returns why the answer could not be read, so the card asks again. */
+  onCardAnswer?: (id: string, value: string) => string | void;
 }
 
 export interface Plan2Actions {
