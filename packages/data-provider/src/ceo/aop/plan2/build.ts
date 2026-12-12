@@ -1,0 +1,109 @@
+import type { NumberRow, Plan2, Plan2Company } from './types';
+import type { EstimateId, Plan2Input } from './figures';
+import type { Core } from './cards';
+import { numberRows, questionsOf, rangeOf, researchOf } from './sheet';
+import { notApplicable, switchCards } from './switches';
+import { changeCards, coreOf } from './cards';
+import { low, num, siteOf } from './figures';
+import { extraOf, planOf } from './pages';
+import { checkPlan } from './checks';
+
+const ESTIMATES: EstimateId[] = [
+  'staff',
+  'directCost',
+  'fixedCost',
+  'receivableDays',
+  'inventoryDays',
+  'waste',
+  'churn',
+];
+
+function valueOf(core: Core, id: EstimateId): number {
+  const { g, e } = core;
+  const values: Record<EstimateId, number> = {
+    staff: g.staff.value as number,
+    directCost: g.directCost.value as number,
+    fixedCost: g.fixedCost.value as number,
+    topCustomer: e.topCustomer,
+    receivableDays: e.receivableDays.value,
+    inventoryDays: e.inventoryDays.value,
+    waste: e.waste.value,
+    churn: e.churn.value,
+  };
+  return values[id];
+}
+
+/** What the plan would decide differently: the gap, whether a card pays back, or the threshold. */
+function changes(base: Core, other: Core): string | null {
+  if (Math.abs(other.gap - base.gap) > Math.max(base.gap, base.plain.revenue * 0.01) * 0.1) {
+    return 'phần còn thiếu so với đích đổi hơn một phần mười';
+  }
+  const flipped = base.cards.findIndex(
+    (card, i) => other.cards[i] && (card.payback === null) !== (other.cards[i].payback === null),
+  );
+  if (flipped >= 0) {
+    return `việc ở thẻ ${flipped + 1} đổi giữa lấy lại được tiền và chưa lấy lại được`;
+  }
+  const under = (core: Core) => core.walks[1].min < core.threshold.value;
+  if (base.g.cash.value !== null && under(base) !== under(other)) {
+    return 'tiền thấp nhất đổi phía so với ngưỡng';
+  }
+  return null;
+}
+
+/** An estimate goes back to the owner only when its likely range changes a decision. */
+function flagged(input: Plan2Input, core: Core, rows: NumberRow[]): NumberRow[] {
+  return rows.map((row) => {
+    const id = ESTIMATES.find((e) => e === row.id);
+    if (!id || row.source !== 'Uoc') {
+      return row;
+    }
+    for (const end of rangeOf(id, valueOf(core, id))) {
+      const value = Math.round(end * 100) / 100;
+      const owner = {
+        ...input.owner,
+        numbers: { ...input.owner?.numbers, [id]: value },
+      };
+      const why = changes(core, coreOf({ ...input, owner }));
+      if (why) {
+        return {
+          ...row,
+          flag: `Nếu ${low(row.name)} thật ra là ${num(value)} thì ${why}. Anh/chị xem kỹ số này.`,
+        };
+      }
+    }
+    return row;
+  });
+}
+
+const subtitle = (core: Core): string =>
+  [core.g.sector.industry, core.g.input.profile.location, `Kế hoạch năm ${core.g.year}`]
+    .filter(Boolean)
+    .join(' · ');
+
+/** Turns what the engine and the research know about one company into what the screens show. */
+export function build(input: Plan2Input): Plan2 {
+  const core = coreOf(input);
+  const { g, state } = core;
+  const numbers = flagged(input, core, numberRows(g, state, core.e));
+  const cards = changeCards(core);
+  const estimates = numbers.filter((n) => n.source === 'Uoc').length;
+  const company: Plan2Company = {
+    name: g.input.profile.name,
+    sub: subtitle(core),
+    site: siteOf(g.input.profile.sourceInput),
+    research: researchOf(g),
+    switchState: state,
+    ...switchCards(g, state),
+    numbers,
+    notApplicable: notApplicable(state),
+    questions: questionsOf(g),
+    threshold: core.threshold.row,
+    plan: planOf(core, cards, estimates),
+  };
+  return {
+    company,
+    extra: extraOf(core, cards, numbers.length),
+    checks: checkPlan(core, company),
+  };
+}
