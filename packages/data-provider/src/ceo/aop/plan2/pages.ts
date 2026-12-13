@@ -423,7 +423,7 @@ function cashOf(f: Frame) {
     return {
       cashTitle: title,
       cash: series,
-      cashBridge: ['Chưa tính được vì chưa có số tiền trong tài khoản'],
+      cashBridge: ['Cần số tiền đang có để vẽ dòng tiền. Anh/chị trả lời ở cột Quân sư.'],
     };
   }
   const walk = walks[1];

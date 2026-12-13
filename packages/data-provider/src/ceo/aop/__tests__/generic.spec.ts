@@ -11,11 +11,11 @@ import {
   inferIntakeFromFreeText,
   makeEmptyFacts,
 } from '../intake';
-import { SECTORS, SECTOR_IDS, detectSector } from '../sector';
+import { SECTORS, SECTOR_IDS, detectSector, sectorForProfile } from '../sector';
+import { BRIDGE_COMPONENTS, bridgeLabel } from '../bridge';
 import { NOT_COUNTED, genericStarter } from '../generic';
 import { buildAllPresets, buildPreset } from '../preset';
 import { evaluateCompany } from '../graph';
-import { BRIDGE_COMPONENTS, bridgeLabel } from '../bridge';
 import { getAdapter } from '../adapters';
 import { explain } from '../explain';
 
@@ -189,7 +189,13 @@ function buildFromStory(story: string, prev: CompanyT | null = buildPreset('phu-
     }
   }
   // Nhà máy bản mẫu vẫn được đưa vào làm khuôn và làm công ty đang mở: công ty thật không được mang theo.
-  const company = buildCompanyFromIntakeFacts(profile, filled, null, () => buildPreset('phu-an'), prev);
+  const company = buildCompanyFromIntakeFacts(
+    profile,
+    filled,
+    null,
+    () => buildPreset('phu-an'),
+    prev,
+  );
   return { profile, facts: filled, company };
 }
 
@@ -216,7 +222,9 @@ describe('dò nhóm ngành từ lời kể', () => {
   });
 
   it('từ khóa đứng trước là việc chính, từ khóa phụ đứng sau không kéo sang ngành khác', () => {
-    expect(detectSector('Phân phối mì gói, bánh kẹo cho tạp hóa và quán ăn')?.id).toBe('distribution');
+    expect(detectSector('Phân phối mì gói, bánh kẹo cho tạp hóa và quán ăn')?.id).toBe(
+      'distribution',
+    );
     expect(detectSector('Vận tải hàng cho nhà phân phối ở Bình Dương')?.id).toBe('transport');
     expect(detectSector('Chuỗi cửa hàng cà phê ở Đà Lạt')?.id).toBe('restaurant');
     expect(detectSector('Sản xuất phần mềm quản lý bán hàng')?.id).toBe('saas');
@@ -228,34 +236,42 @@ describe('dò nhóm ngành từ lời kể', () => {
 });
 
 describe('công ty thật dựng qua chat không mang đồ của bản mẫu', () => {
-  it.each([...SECTOR_IDS])('%s: không có từ riêng, mặt hàng mới, vay hay tài sản lớn tự đặt', (id) => {
-    const { profile, company } = buildFromStory(STORIES[id]);
-    expect(profile.isSimulatedWebsite).toBe(false);
-    expect(company.isDemo).toBe(false);
-    expect(company.archetype).toBe(SECTORS[id].archetype);
-    expect(company.sector).toBe(id);
+  it.each([...SECTOR_IDS])(
+    '%s: không có từ riêng, mặt hàng mới, vay hay tài sản lớn tự đặt',
+    (id) => {
+      const { profile, company } = buildFromStory(STORIES[id]);
+      expect(profile.isSimulatedWebsite).toBe(false);
+      expect(company.isDemo).toBe(false);
+      expect(company.archetype).toBe(SECTORS[id].archetype);
+      expect(company.sector).toBe(id);
 
-    const text = writtenText(company);
-    expect(text.match(BANNED)?.[0] ?? null).toBeNull();
-    if (company.archetype !== 'manufacturing_b2b') {
-      expect(text.match(FACTORY_WORDS)?.[0] ?? null).toBeNull();
-    }
+      const text = writtenText(company);
+      expect(text.match(BANNED)?.[0] ?? null).toBeNull();
+      if (company.archetype !== 'manufacturing_b2b') {
+        expect(text.match(FACTORY_WORDS)?.[0] ?? null).toBeNull();
+      }
 
-    expect(company.items.filter((it) => it.isNew)).toEqual([]);
-    expect(company.budget.filter((b) => b.isCapex)).toEqual([]);
-    expect(assumption(company, 'expand.more').value).toBe(0);
-    for (const key of ['debt_balance', 'depreciation_annual']) {
-      expect(assumption(company, key)).toMatchObject({ value: 0, note: NOT_COUNTED });
-    }
-    expect(company.staff.every((d) => !/^(?:Anh|Chị)\s/u.test(d.name))).toBe(true);
-    expect(company.riskOpps.every((x) => !/^(?:Anh|Chị)\s/u.test(x.owner ?? ''))).toBe(true);
-  });
+      expect(company.items.filter((it) => it.isNew)).toEqual([]);
+      expect(company.budget.filter((b) => b.isCapex)).toEqual([]);
+      expect(assumption(company, 'expand.more').value).toBe(0);
+      for (const key of ['debt_balance', 'depreciation_annual']) {
+        expect(assumption(company, key)).toMatchObject({ value: 0, note: NOT_COUNTED });
+      }
+      expect(company.staff.every((d) => !/^(?:Anh|Chị)\s/u.test(d.name))).toBe(true);
+      expect(company.riskOpps.every((x) => !/^(?:Anh|Chị)\s/u.test(x.owner ?? ''))).toBe(true);
+    },
+  );
 
   it.each([...SECTOR_IDS])('%s: cỡ mặc định của ngành qua được mọi ngưỡng', (id) => {
-    const company = genericStarter(SECTORS[id].archetype, { sector: id, name: 'Công ty Gai Thành' });
+    const company = genericStarter(SECTORS[id].archetype, {
+      sector: id,
+      name: 'Công ty Gai Thành',
+    });
     const r = evaluateCompany(company, { scenarioId: 'base' });
     expect(company.thresholds).toHaveLength(5);
-    expect(company.thresholds.filter((t) => r.get(`thr.${t.id}.ok`) !== 1).map((t) => t.label)).toEqual([]);
+    expect(
+      company.thresholds.filter((t) => r.get(`thr.${t.id}.ok`) !== 1).map((t) => t.label),
+    ).toEqual([]);
     expect(r.get('pl.revenue')).toBeGreaterThan(0);
   });
 
@@ -265,16 +281,25 @@ describe('công ty thật dựng qua chat không mang đồ của bản mẫu', 
     expect(assumption(told, 'existing_growth_delta').label).not.toMatch(/ước/);
 
     const guessed = buildFromStory(STORIES.restaurant).company;
-    expect(assumption(guessed, 'existing_growth_delta').value).toBeCloseTo(SECTORS.restaurant.growth, 6);
+    expect(assumption(guessed, 'existing_growth_delta').value).toBeCloseTo(
+      SECTORS.restaurant.growth,
+      6,
+    );
     expect(assumption(guessed, 'existing_growth_delta').label).toMatch(/ước theo ngành/);
   });
 
   it('ca tiêu: thương mại nông sản tính bằng tấn, ngành ghi gọn, tên không phải cả câu kể', () => {
     const { profile, company } = buildFromStory(STORIES.agri_trade);
-    expect(profile).toMatchObject({ archetype: 'trade_retail', unitName: 'tấn', industry: 'Thương mại nông sản' });
+    expect(profile).toMatchObject({
+      archetype: 'trade_retail',
+      unitName: 'tấn',
+      industry: 'Thương mại nông sản',
+    });
     expect(company.name).not.toMatch(/bán tiêu/);
     expect(company.items.every((it) => !/giấy|thùng|carton/iu.test(it.name))).toBe(true);
-    expect(explain(evaluateCompany(company, { scenarioId: 'base' })).join(' ')).not.toMatch(/giờ máy|xưởng/u);
+    expect(explain(evaluateCompany(company, { scenarioId: 'base' })).join(' ')).not.toMatch(
+      /giờ máy|xưởng/u,
+    );
   });
 });
 
@@ -287,13 +312,38 @@ describe('câu hỏi và đơn vị theo ngành', () => {
   ] as const)('%s hỏi sản lượng bằng %s, không bằng thùng', (id, unit) => {
     const { profile } = inferIntakeFromFreeText(STORIES[id]);
     expect(profile.unitName).toBe(unit);
-    const spec = getIntakeQuestionSpec('volume', profile, makeEmptyFacts(profile.wcLabel, profile.unitName));
+    const spec = getIntakeQuestionSpec(
+      'volume',
+      profile,
+      makeEmptyFacts(profile.wcLabel, profile.unitName),
+    );
     expect(spec.title).toContain(unit);
     expect(spec.title).not.toMatch(/thùng/);
   });
 
+  it.each(SECTOR_IDS)('%s: số trên chip sản lượng và đơn vị nói cùng một cỡ', (id) => {
+    const { profile, facts } = inferIntakeFromFreeText(`${STORIES[id]}, doanh thu khoảng 32 tỷ`);
+    const sector = sectorForProfile(profile);
+    expect(sector.unitName).toBe(profile.unitName);
+    const spec = getIntakeQuestionSpec('volume', profile, facts);
+    const guess = spec.chips.find((c) => c.isEstimate);
+    expect(typeof guess?.value).toBe('number');
+    const scale: Record<string, number> = { nghìn: 1e3, ngàn: 1e3, triệu: 1e6, tỷ: 1e9 };
+    const prefix = /^(nghìn|ngàn|triệu|tỷ)\s/i.exec(profile.unitName)?.[1].toLowerCase();
+    const mult = prefix ? scale[prefix] : 1;
+    // The guessed volume, counted in the unit the chip names, sells for about the revenue told.
+    const revenueBillions = ((guess?.value as number) * mult * sector.unitPrice) / 1e9;
+    expect(revenueBillions).toBeGreaterThan(16);
+    expect(revenueBillions).toBeLessThan(64);
+    for (const chip of spec.chips) {
+      expect(chip.label).not.toMatch(/\d\.\d{3}\s+(nghìn|ngàn|triệu|tỷ)\s/);
+    }
+  });
+
   it('lời sửa ở bước tóm tắt dò lại ngành, đổi loại hình và đơn vị (ca p09)', () => {
-    const cut = inferIntakeFromFreeText('ết ngay cơ sở nào còn thiếu học phí và tổng thiếu bao nhiêu.');
+    const cut = inferIntakeFromFreeText(
+      'ết ngay cơ sở nào còn thiếu học phí và tổng thiếu bao nhiêu.',
+    );
     const fixed = applySummaryTextCorrectionToProfile(
       cut.profile,
       cut.facts,
@@ -323,9 +373,17 @@ describe('bản mẫu giữ nguyên chữ của mình', () => {
     for (const [key, entry] of Object.entries(demo.initialFacts)) {
       facts[key as FactKey] = { ...facts[key as FactKey], ...entry };
     }
-    const company = buildCompanyFromIntakeFacts(demo.profile, facts, null, () => buildPreset('phu-an'), null);
+    const company = buildCompanyFromIntakeFacts(
+      demo.profile,
+      facts,
+      null,
+      () => buildPreset('phu-an'),
+      null,
+    );
     expect(company.sector).toBeUndefined();
     expect(company.riskOpps.map((x) => x.owner)).toContain('Anh Minh');
-    expect(company.items.map((it) => it.name)).toEqual(buildPreset('phu-an').items.map((it) => it.name));
+    expect(company.items.map((it) => it.name)).toEqual(
+      buildPreset('phu-an').items.map((it) => it.name),
+    );
   });
 });

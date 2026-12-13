@@ -125,7 +125,7 @@ export const SECTORS: Record<SectorId, SectorProfile> = {
     id: 'garment',
     archetype: 'manufacturing_b2b',
     industry: 'May mặc',
-    unitName: 'nghìn sản phẩm',
+    unitName: 'sản phẩm',
     itemUnit: 'sản phẩm',
     unitPrice: 120000,
     wcLabel: 'Công nợ khách chưa thu',
@@ -233,7 +233,12 @@ export const SECTORS: Record<SectorId, SectorProfile> = {
     grossMargin: 12,
     growth: 0.05,
     staff: ['Thu mua và kho', 'Bán hàng', ADMIN],
-    roles: { buy: 'Trưởng thu mua', sales: 'Trưởng bán hàng', ops: 'Thủ kho', finance: 'Kế toán trưởng' },
+    roles: {
+      buy: 'Trưởng thu mua',
+      sales: 'Trưởng bán hàng',
+      ops: 'Thủ kho',
+      finance: 'Kế toán trưởng',
+    },
     budget: ['Thuê kho bãi và điện nước', 'Bán hàng và vận chuyển'],
   },
   trade: {
@@ -261,7 +266,12 @@ export const SECTORS: Record<SectorId, SectorProfile> = {
     grossMargin: 15,
     growth: 0.05,
     staff: ['Mua hàng và kho', 'Bán hàng', ADMIN],
-    roles: { buy: 'Trưởng mua hàng', sales: 'Trưởng bán hàng', ops: 'Thủ kho', finance: 'Kế toán trưởng' },
+    roles: {
+      buy: 'Trưởng mua hàng',
+      sales: 'Trưởng bán hàng',
+      ops: 'Thủ kho',
+      finance: 'Kế toán trưởng',
+    },
     budget: SHOP_BUDGET,
   },
   distribution: {
@@ -289,7 +299,12 @@ export const SECTORS: Record<SectorId, SectorProfile> = {
     grossMargin: 12,
     growth: 0.05,
     staff: ['Kho và giao hàng', 'Bán hàng', ADMIN],
-    roles: { buy: 'Trưởng mua hàng', sales: 'Trưởng bán hàng', ops: 'Trưởng kho', finance: 'Kế toán trưởng' },
+    roles: {
+      buy: 'Trưởng mua hàng',
+      sales: 'Trưởng bán hàng',
+      ops: 'Trưởng kho',
+      finance: 'Kế toán trưởng',
+    },
     budget: ['Thuê kho, xe giao hàng và điện nước', 'Bán hàng và chiết khấu đại lý'],
   },
   retail: {
@@ -317,7 +332,12 @@ export const SECTORS: Record<SectorId, SectorProfile> = {
     grossMargin: 30,
     growth: 0.05,
     staff: ['Bán hàng tại cửa hàng', 'Mua hàng và kho', ADMIN],
-    roles: { buy: 'Trưởng mua hàng', sales: 'Quản lý cửa hàng', ops: 'Thủ kho', finance: 'Kế toán trưởng' },
+    roles: {
+      buy: 'Trưởng mua hàng',
+      sales: 'Quản lý cửa hàng',
+      ops: 'Thủ kho',
+      finance: 'Kế toán trưởng',
+    },
     budget: SHOP_BUDGET,
     kpi: { t4: 'Phụ thuộc kênh bán trực tuyến' },
   },
@@ -375,7 +395,12 @@ export const SECTORS: Record<SectorId, SectorProfile> = {
     grossMargin: 40,
     growth: 0.06,
     staff: ['Giảng dạy', 'Tư vấn ghi danh', 'Vận hành và kế toán'],
-    roles: { buy: 'Quản lý cơ sở', sales: 'Trưởng tư vấn ghi danh', ops: 'Trưởng chuyên môn', finance: 'Kế toán' },
+    roles: {
+      buy: 'Quản lý cơ sở',
+      sales: 'Trưởng tư vấn ghi danh',
+      ops: 'Trưởng chuyên môn',
+      finance: 'Kế toán',
+    },
     budget: ['Thuê mặt bằng và điện nước', 'Quảng cáo tuyển sinh'],
     kpi: { t2: 'Lấp đầy chỗ học', t3: 'Học viên học tiếp', t4: 'Học phí thu trước' },
   },
@@ -404,7 +429,12 @@ export const SECTORS: Record<SectorId, SectorProfile> = {
     grossMargin: 45,
     growth: 0.06,
     staff: ['Bác sĩ và điều dưỡng', 'Lễ tân và chăm sóc khách', 'Quản lý và kế toán'],
-    roles: { buy: 'Quản lý phòng khám', sales: 'Trưởng lễ tân', ops: 'Bác sĩ phụ trách chuyên môn', finance: 'Kế toán' },
+    roles: {
+      buy: 'Quản lý phòng khám',
+      sales: 'Trưởng lễ tân',
+      ops: 'Bác sĩ phụ trách chuyên môn',
+      finance: 'Kế toán',
+    },
     budget: ['Thuê mặt bằng và điện nước', 'Quảng cáo và chăm sóc khách'],
     kpi: { t2: 'Lấp đầy lịch khám', t3: 'Bệnh nhân quay lại' },
   },
@@ -433,7 +463,12 @@ export const SECTORS: Record<SectorId, SectorProfile> = {
     grossMargin: 50,
     growth: 0.06,
     staff: ['Kỹ thuật viên', 'Lễ tân và tư vấn', 'Quản lý và kế toán'],
-    roles: { buy: 'Quản lý cơ sở', sales: 'Trưởng lễ tân', ops: 'Trưởng kỹ thuật viên', finance: 'Kế toán' },
+    roles: {
+      buy: 'Quản lý cơ sở',
+      sales: 'Trưởng lễ tân',
+      ops: 'Trưởng kỹ thuật viên',
+      finance: 'Kế toán',
+    },
     budget: ['Thuê mặt bằng và điện nước', 'Quảng cáo và chăm sóc khách'],
     kpi: { t2: 'Lấp đầy lịch hẹn', t3: 'Khách quay lại' },
   },
@@ -462,7 +497,12 @@ export const SECTORS: Record<SectorId, SectorProfile> = {
     grossMargin: 40,
     growth: 0.05,
     staff: ['Nhân viên phục vụ', 'Chăm sóc khách hàng', 'Quản lý và kế toán'],
-    roles: { buy: 'Quản lý cơ sở', sales: 'Trưởng chăm sóc khách', ops: 'Trưởng ca', finance: 'Kế toán' },
+    roles: {
+      buy: 'Quản lý cơ sở',
+      sales: 'Trưởng chăm sóc khách',
+      ops: 'Trưởng ca',
+      finance: 'Kế toán',
+    },
     budget: ['Thuê mặt bằng và điện nước', 'Quảng cáo và chăm sóc khách'],
     kpi: { t2: 'Lấp đầy giờ phục vụ', t3: 'Khách quay lại' },
   },
@@ -491,7 +531,12 @@ export const SECTORS: Record<SectorId, SectorProfile> = {
     grossMargin: 15,
     growth: 0.05,
     staff: ['Đội thi công', 'Kinh doanh và dự toán', ADMIN],
-    roles: { buy: 'Chỉ huy trưởng công trình', sales: 'Trưởng kinh doanh', ops: 'Chỉ huy trưởng công trình', finance: 'Kế toán trưởng' },
+    roles: {
+      buy: 'Chỉ huy trưởng công trình',
+      sales: 'Trưởng kinh doanh',
+      ops: 'Chỉ huy trưởng công trình',
+      finance: 'Kế toán trưởng',
+    },
     budget: ['Văn phòng, kho vật tư và điện nước', 'Tìm công trình và dự thầu'],
     kpi: { t2: 'Tỷ lệ ngày công có việc', t3: 'Phát sinh ngoài hợp đồng chưa tính tiền' },
   },
@@ -520,7 +565,12 @@ export const SECTORS: Record<SectorId, SectorProfile> = {
     grossMargin: 18,
     growth: 0.05,
     staff: ['Tài xế và phụ xe', 'Điều phối và kinh doanh', ADMIN],
-    roles: { buy: 'Trưởng điều phối', sales: 'Trưởng kinh doanh', ops: 'Trưởng đội xe', finance: 'Kế toán trưởng' },
+    roles: {
+      buy: 'Trưởng điều phối',
+      sales: 'Trưởng kinh doanh',
+      ops: 'Trưởng đội xe',
+      finance: 'Kế toán trưởng',
+    },
     budget: ['Bãi xe, bảo dưỡng và văn phòng', 'Tìm chủ hàng'],
     kpi: { t2: 'Tỷ lệ giờ xe có hàng', t3: 'Chi phí phát sinh chưa thu của chủ hàng' },
   },
@@ -549,7 +599,12 @@ export const SECTORS: Record<SectorId, SectorProfile> = {
     grossMargin: 35,
     growth: 0.05,
     staff: ['Thực hiện dự án', 'Kinh doanh', ADMIN],
-    roles: { buy: 'Trưởng dự án', sales: 'Trưởng kinh doanh', ops: 'Trưởng dự án', finance: 'Kế toán trưởng' },
+    roles: {
+      buy: 'Trưởng dự án',
+      sales: 'Trưởng kinh doanh',
+      ops: 'Trưởng dự án',
+      finance: 'Kế toán trưởng',
+    },
     budget: ['Văn phòng và điện nước', 'Tìm khách và làm đề xuất'],
     kpi: { t2: 'Tỷ lệ giờ tính phí được', t3: 'Việc phát sinh không tính thêm phí' },
   },
@@ -578,7 +633,12 @@ export const SECTORS: Record<SectorId, SectorProfile> = {
     grossMargin: 70,
     growth: 0.1,
     staff: ['Kỹ thuật và sản phẩm', 'Bán hàng và chăm sóc khách', ADMIN],
-    roles: { buy: 'Trưởng kỹ thuật', sales: 'Trưởng bán hàng', ops: 'Trưởng kỹ thuật', finance: 'Kế toán trưởng' },
+    roles: {
+      buy: 'Trưởng kỹ thuật',
+      sales: 'Trưởng bán hàng',
+      ops: 'Trưởng kỹ thuật',
+      finance: 'Kế toán trưởng',
+    },
     budget: ['Máy chủ và bản quyền phần mềm', 'Quảng cáo tìm khách'],
   },
 };
@@ -635,7 +695,16 @@ const AGRI = words([
   'trái cây',
   'hoa quả',
 ]);
-const PROCESSING = words(['chế biến', 'nhà máy', 'xưởng', 'sản xuất', 'rang xay', 'rang', 'sấy', 'xay xát']);
+const PROCESSING = words([
+  'chế biến',
+  'nhà máy',
+  'xưởng',
+  'sản xuất',
+  'rang xay',
+  'rang',
+  'sấy',
+  'xay xát',
+]);
 
 /**
  * Nhóm hẹp được so theo chỗ xuất hiện: từ khóa đứng trước là việc chính ("phân phối ..., có đội xe"
@@ -643,8 +712,39 @@ const PROCESSING = words(['chế biến', 'nhà máy', 'xưởng', 'sản xuất
  * dùng khi không có nhóm hẹp nào, và xét theo thứ tự danh sách.
  */
 const PATTERNS: ReadonlyArray<[SectorId, RegExp]> = [
-  ['clinic', words(['nha khoa', 'phòng khám', 'răng hàm mặt', 'bệnh viện', 'đa khoa', 'y khoa', 'y tế', 'tiêm chủng', 'xét nghiệm', 'vật lý trị liệu', 'thú y', 'phòng mạch'])],
-  ['spa', words(['spa', 'thẩm mỹ viện', 'chăm sóc da', 'chăm sóc sắc đẹp', 'massage', 'nail', 'làm móng', 'salon', 'cắt tóc', 'làm tóc', 'gội đầu'])],
+  [
+    'clinic',
+    words([
+      'nha khoa',
+      'phòng khám',
+      'răng hàm mặt',
+      'bệnh viện',
+      'đa khoa',
+      'y khoa',
+      'y tế',
+      'tiêm chủng',
+      'xét nghiệm',
+      'vật lý trị liệu',
+      'thú y',
+      'phòng mạch',
+    ]),
+  ],
+  [
+    'spa',
+    words([
+      'spa',
+      'thẩm mỹ viện',
+      'chăm sóc da',
+      'chăm sóc sắc đẹp',
+      'massage',
+      'nail',
+      'làm móng',
+      'salon',
+      'cắt tóc',
+      'làm tóc',
+      'gội đầu',
+    ]),
+  ],
   [
     'education',
     words([
@@ -670,8 +770,35 @@ const PATTERNS: ReadonlyArray<[SectorId, RegExp]> = [
     ]),
   ],
   ['saas', words(['phần mềm', 'thuê bao', 'nền tảng số', 'saas', 'ứng dụng di động'])],
-  ['construction', words(['(?<!vật liệu\\s)xây dựng', 'thi công', 'xây lắp', 'nhà thầu', 'công trình', 'cơ điện', 'sửa nhà', 'xây nhà'])],
-  ['transport', words(['vận tải', 'xe tải', 'logistics', 'giao nhận', 'chành xe', 'container', 'chở hàng', 'nhà xe', 'xe khách', 'đội xe', 'xe đầu kéo'])],
+  [
+    'construction',
+    words([
+      '(?<!vật liệu\\s)xây dựng',
+      'thi công',
+      'xây lắp',
+      'nhà thầu',
+      'công trình',
+      'cơ điện',
+      'sửa nhà',
+      'xây nhà',
+    ]),
+  ],
+  [
+    'transport',
+    words([
+      'vận tải',
+      'xe tải',
+      'logistics',
+      'giao nhận',
+      'chành xe',
+      'container',
+      'chở hàng',
+      'nhà xe',
+      'xe khách',
+      'đội xe',
+      'xe đầu kéo',
+    ]),
+  ],
   [
     'restaurant',
     words([
@@ -693,12 +820,89 @@ const PATTERNS: ReadonlyArray<[SectorId, RegExp]> = [
     ]),
   ],
   ['agri_trade', AGRI],
-  ['garment', words(['may mặc', 'xưởng may', 'may gia công', 'gia công may', 'dệt may', 'may đồng phục', 'may xuất khẩu', 'công ty may', 'nhà máy may', 'cơ sở may', 'may áo', 'may quần áo', 'dệt', 'hàng may'])],
-  ['mechanical', words(['cơ khí', 'gia công kim loại', 'kết cấu thép', 'khung thép', 'tiện phay', 'gia công cnc', 'cnc', 'đúc', 'dập kim loại', 'gia công inox'])],
-  ['distribution', words(['phân phối', 'nhà phân phối', 'bán sỉ', 'bán buôn', 'đại lý cấp', 'tổng đại lý', 'tổng kho', 'nhập khẩu', 'vật liệu xây dựng'])],
-  ['retail', words(['cửa hàng', 'bán lẻ', 'shop', 'siêu thị', 'tạp hóa', 'thời trang', 'mỹ phẩm', 'bán online', 'bán hàng online', 'bán hàng trực tuyến', 'minimart', 'tiệm'])],
-  ['agency', words(['dự án', 'tư vấn', 'thiết kế', 'hợp đồng dịch vụ', 'quảng cáo', 'truyền thông', 'tổ chức sự kiện', 'kiến trúc', 'agency'])],
-  ['manufacturing', words(['sản xuất', 'xưởng', 'nhà máy', 'gia công', 'chế tạo', 'in ấn', 'bao bì'])],
+  [
+    'garment',
+    words([
+      'may mặc',
+      'xưởng may',
+      'may gia công',
+      'gia công may',
+      'dệt may',
+      'may đồng phục',
+      'may xuất khẩu',
+      'công ty may',
+      'nhà máy may',
+      'cơ sở may',
+      'may áo',
+      'may quần áo',
+      'dệt',
+      'hàng may',
+    ]),
+  ],
+  [
+    'mechanical',
+    words([
+      'cơ khí',
+      'gia công kim loại',
+      'kết cấu thép',
+      'khung thép',
+      'tiện phay',
+      'gia công cnc',
+      'cnc',
+      'đúc',
+      'dập kim loại',
+      'gia công inox',
+    ]),
+  ],
+  [
+    'distribution',
+    words([
+      'phân phối',
+      'nhà phân phối',
+      'bán sỉ',
+      'bán buôn',
+      'đại lý cấp',
+      'tổng đại lý',
+      'tổng kho',
+      'nhập khẩu',
+      'vật liệu xây dựng',
+    ]),
+  ],
+  [
+    'retail',
+    words([
+      'cửa hàng',
+      'bán lẻ',
+      'shop',
+      'siêu thị',
+      'tạp hóa',
+      'thời trang',
+      'mỹ phẩm',
+      'bán online',
+      'bán hàng online',
+      'bán hàng trực tuyến',
+      'minimart',
+      'tiệm',
+    ]),
+  ],
+  [
+    'agency',
+    words([
+      'dự án',
+      'tư vấn',
+      'thiết kế',
+      'hợp đồng dịch vụ',
+      'quảng cáo',
+      'truyền thông',
+      'tổ chức sự kiện',
+      'kiến trúc',
+      'agency',
+    ]),
+  ],
+  [
+    'manufacturing',
+    words(['sản xuất', 'xưởng', 'nhà máy', 'gia công', 'chế tạo', 'in ấn', 'bao bì']),
+  ],
   ['trade', words(['thương mại', 'buôn bán', 'mua bán', 'kinh doanh hàng'])],
   ['service', words(['dịch vụ'])],
 ];
@@ -796,7 +1000,9 @@ export function sectorBridgeLabel(
     case 'newItem':
       return servicePlace ? 'Do dịch vụ mới' : undefined;
     case 'deferral':
-      return servicePlace ? 'Do tiền khách trả trước chỉ ghi nhận dần theo tháng phục vụ' : undefined;
+      return servicePlace
+        ? 'Do tiền khách trả trước chỉ ghi nhận dần theo tháng phục vụ'
+        : undefined;
     case 'billable':
       if (s.id === 'construction') {
         return 'Khối lượng phát sinh được tính tiền';
