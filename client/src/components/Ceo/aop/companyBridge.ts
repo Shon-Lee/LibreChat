@@ -1419,7 +1419,18 @@ export function buildSheetDelimited(
   sep: '\t' | ',',
   intake: ThresholdIntake = aop.createInitialIntakeV2State(company),
 ): string {
-  const quote = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
+  const safeCell = (v: string | number): string => {
+    if (typeof v === 'number') {
+      return String(v);
+    }
+    const raw = String(v);
+    // Neutralize CSV/Excel formula injection while preserving plain signed numbers like "-1200".
+    if (/^[=+\-@\t\r]/.test(raw) && !/^[+-]?\d+(?:[.,]\d+)?$/.test(raw.trim())) {
+      return `'${raw}`;
+    }
+    return raw;
+  };
+  const quote = (v: string | number) => `"${safeCell(v).replace(/"/g, '""')}"`;
   const row = (cells: Array<string | number>) => cells.map(quote).join(sep);
   const pctNum = (ratio: number) => Math.round(ratio * 1000) / 10;
   const humanUnit = (u: string) =>

@@ -557,7 +557,7 @@ const seedReading = (rows) => {
   const file = join(dir, 'seed.sql');
   writeFileSync(file, rows.map(([host, payload]) => `INSERT OR REPLACE INTO site_cache (host, payload, fetched_at) VALUES ('${host}', '${JSON.stringify(payload).replace(/'/g, "''")}', ${Date.now()});`).join(' '));
   try {
-    execFileSync('wrangler', ['d1', 'execute', 'ceo-os-db', '--local', '--config', process.env.EDGE_LOCAL_D1, '--file', file], { shell: true, stdio: 'ignore' });
+    execFileSync('wrangler', ['d1', 'execute', 'DB', '--local', '--config', process.env.EDGE_LOCAL_D1, '--file', file], { shell: true, stdio: 'ignore' });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -585,4 +585,27 @@ test('a cached website reading without readingVersion is read again; a current o
   const old = await read('cache-old.invalid');
   assert.notEqual(old.data.ai?.cached, true, 'an unversioned reading must not be served');
   assert.notEqual(old.data.profile?.name, 'Cache Probe');
+});
+
+test('security headers are set on both API JSON and HTML asset responses', async () => {
+  for (const path of ['/health', '/']) {
+    const res = await fetch(`${BASE}${path}`);
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(res.headers.get('x-frame-options'), 'SAMEORIGIN');
+    assert.equal(res.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
+    assert.match(res.headers.get('permissions-policy') ?? '', /microphone=\(self\)/);
+  }
+});
+
+test('oversized JSON body is rejected cleanly with 400 CEO_INVALID', async () => {
+  const huge = JSON.stringify({ text: 'a'.repeat(2 * 1024 * 1024 + 512) });
+  const res = await fetch(`${BASE}/api/ceo/companies/${companyId}/aop/understand`, {
+    method: 'POST',
+    headers: auth(),
+    body: huge,
+  });
+  assert.equal(res.status, 400);
+  const data = await res.json();
+  assert.equal(data.code, 'CEO_INVALID');
 });

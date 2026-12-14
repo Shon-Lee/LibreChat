@@ -10,7 +10,7 @@ import {
 import { publicUser, startupConfig } from './boot';
 import { buildHandlers } from './handlers';
 import { ensureDemoWorkspace } from './seed';
-import { createAnonUser } from './anon';
+import { createAnonUser, takeAiSlot, takeResearchSlot } from './anon';
 import { ingestPlanDossier } from './edge-knowledge';
 import { runHandler } from './shim';
 import { ingestUploadedFile } from './upload';
@@ -70,6 +70,25 @@ const ROUTES: Route[] = [
 ];
 
 const DOSSIER_OPS = new Set<CeoOperation>(['message', 'docLock', 'fastOnboard']);
+const AI_RATE_LIMITED_OPS = new Set<CeoOperation>([
+  'message',
+  'messageStream',
+  'aopIngest',
+  'aopUnderstand',
+  'aopAdvise',
+  'fileUpload',
+  'fastOnboard',
+]);
+
+/** Clones headers (required for immutable ASSETS responses) and applies baseline security headers. */
+function withSecurityHeaders(res: Response): Response {
+  const headers = new Headers(res.headers);
+  headers.set('X-Content-Type-Options', 'nosniff');
+  headers.set('X-Frame-Options', 'SAMEORIGIN');
+  headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  headers.set('Permissions-Policy', 'camera=(), geolocation=(), payment=(), microphone=(self)');
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+}
 
 function matchRoute(method: string, path: string) {
   const segments = path.split('/').filter(Boolean);
@@ -162,6 +181,37 @@ async function authenticate(request: Request, env: Env): Promise<string | null> 
   return verifyToken(await sessionKey(env), token, 'access');
 }
 
+async function readBodyCapped(request: Request, maxBytes: number): Promise<string | null> {
+  if (!request.body || typeof request.body.getReader !== 'function') {
+    const text = await request.text();
+    return new TextEncoder().encode(text).byteLength > maxBytes ? null : text;
+  }
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done || !value) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const c of chunks) {
+    out.set(c, offset);
+    offset += c.byteLength;
+  }
+  return new TextDecoder('utf-8').decode(out);
+}
+
 async function readJson(
   request: Request,
   maxBytes = MAX_JSON_BYTES,
@@ -169,8 +219,8 @@ async function readJson(
   if (request.method === 'GET' || request.method === 'HEAD') return { ok: true, value: {} };
   const length = Number(request.headers.get('Content-Length') ?? 0);
   if (length > maxBytes) return { ok: false };
-  const text = await request.text();
-  if (text.length > maxBytes) return { ok: false };
+  const text = await readBodyCapped(request, maxBytes);
+  if (text === null) return { ok: false };
   if (!text.trim()) return { ok: true, value: {} };
   try {
     return { ok: true, value: JSON.parse(text) };
@@ -220,6 +270,20 @@ async function handleCeo(
   if (!userId) return json({ message: 'Unauthorized' }, 401, noStore);
   const route = matchRoute(request.method, path);
   if (!route) return json({ code: 'CEO_NOT_FOUND' }, 404);
+  if (route.operation === 'aopResearch' && !(await takeResearchSlot(env, userId))) {
+    return json(
+      { code: 'CEO_RATE_LIMITED', message: 'Quá nhiều lượt nghiên cứu trong một giờ' },
+      429,
+      { ...noStore, 'Retry-After': '3600' },
+    );
+  }
+  if (AI_RATE_LIMITED_OPS.has(route.operation) && !(await takeAiSlot(env, userId))) {
+    return json(
+      { code: 'CEO_RATE_LIMITED', message: 'Quá nhiều yêu cầu AI trong một giờ' },
+      429,
+      { ...noStore, 'Retry-After': '3600' },
+    );
+  }
 
   const { handlers } = buildHandlers(env);
   const query: Record<string, unknown> = Object.fromEntries(url.searchParams);
@@ -339,10 +403,12 @@ export default {
     const url = new URL(request.url);
     try {
       if (url.pathname === '/health') {
-        return json({ status: 'ok', service: 'ceo-os-edge' }, 200, noStore);
+        return withSecurityHeaders(json({ status: 'ok', service: 'ceo-os-edge' }, 200, noStore));
       }
-      if (url.pathname.startsWith('/api/')) return await handleApi(request, env, ctx, url);
-      return await env.ASSETS.fetch(request);
+      if (url.pathname.startsWith('/api/')) {
+        return withSecurityHeaders(await handleApi(request, env, ctx, url));
+      }
+      return withSecurityHeaders(await env.ASSETS.fetch(request));
     } catch (error) {
       console.error(
         JSON.stringify({
@@ -352,7 +418,7 @@ export default {
           name: (error as Error)?.name,
         }),
       );
-      return json({ code: 'CEO_INTERNAL' }, 500, noStore);
+      return withSecurityHeaders(json({ code: 'CEO_INTERNAL' }, 500, noStore));
     }
   },
 } satisfies ExportedHandler<Env>;

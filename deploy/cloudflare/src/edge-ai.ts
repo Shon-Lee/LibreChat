@@ -86,11 +86,16 @@ export function createD1SiteCache(db: D1Database, now = Date.now): CeoSiteCache 
       }
     },
     async put(host, value) {
+      const ts = now();
       await db
         .prepare(
           'INSERT INTO site_cache (host, payload, fetched_at) VALUES (?, ?, ?) ON CONFLICT(host) DO UPDATE SET payload = excluded.payload, fetched_at = excluded.fetched_at',
         )
-        .bind(host, JSON.stringify(value), now())
+        .bind(host, JSON.stringify(value), ts)
+        .run();
+      await db
+        .prepare('DELETE FROM site_cache WHERE fetched_at < ?')
+        .bind(ts - SITE_CACHE_TTL_MS)
         .run();
     },
   };

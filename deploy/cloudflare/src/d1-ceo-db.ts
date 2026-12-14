@@ -288,6 +288,9 @@ export function createD1CeoDb(db: D1Database, now: () => Date = () => new Date()
         db
           .prepare('DELETE FROM aop_models WHERE user_id = ? AND company_id = ?')
           .bind(scope.userId, scope.companyId),
+        db
+          .prepare('DELETE FROM research_jobs WHERE user_id = ? AND company_id = ?')
+          .bind(scope.userId, scope.companyId),
       ]);
       return {
         threads: threads.meta.changes,

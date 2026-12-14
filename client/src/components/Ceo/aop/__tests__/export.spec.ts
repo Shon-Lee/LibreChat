@@ -98,3 +98,18 @@ describe('Sheet 3 export', () => {
     expect(tsv).not.toContain('Nhu cầu đặt hàng');
   });
 });
+
+describe('Spreadsheet export formula-injection protection', () => {
+  it('neutralizes formula prefixes on string cells while keeping signed numeric cells intact', () => {
+    const preset = aop.buildPreset('phu-an');
+    const company = {
+      ...preset,
+      items: preset.items.map((it, idx) =>
+        idx === 0 ? { ...it, name: '=HYPERLINK("https://evil.example","Click")' } : it,
+      ),
+    };
+    const tsv = buildSheetDelimited(1, company, aop.evaluateCompany(company), '\t');
+    expect(tsv).toContain(`"'=HYPERLINK(""https://evil.example"",""Click"")"`);
+    expect(tsv).not.toContain(`"=HYPERLINK(`);
+  });
+});

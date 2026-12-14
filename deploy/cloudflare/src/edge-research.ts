@@ -79,11 +79,17 @@ export function createD1ResearchStore(db: D1Database, now: () => number = Date.n
       }
     },
     async putCache(key, items) {
+      const ts = now();
       await db
         .prepare(
           'INSERT INTO research_cache (key, payload, fetched_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET payload = excluded.payload, fetched_at = excluded.fetched_at',
         )
-        .bind(key, JSON.stringify(items), now())
+        .bind(key, JSON.stringify(items), ts)
+        .run();
+      // Keep D1 bounded by sweeping entries older than 30 days on write.
+      await db
+        .prepare('DELETE FROM research_cache WHERE fetched_at < ?')
+        .bind(ts - 30 * 24 * 3_600_000)
         .run();
     },
   };

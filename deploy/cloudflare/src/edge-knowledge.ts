@@ -17,6 +17,7 @@ import type { KnowledgeHit } from '../vendor/ceo/knowledge/chunks';
 import type { KnowledgeDoc } from '../vendor/ceo/knowledge/parse';
 import type { CeoScope } from '../vendor/db-types';
 import { extractPdfPages } from './pdf';
+import { assertSafeZipSize } from './zip';
 import { newId } from './ids';
 
 const EMBED_BATCH = 16;
@@ -81,6 +82,10 @@ export async function extractKnowledgeText(
   if (ext === '.csv') return csvToText(decode(), name);
   if (ext === '.txt' || ext === '.md') return decode().trim();
   if (ext === '.xlsx' || ext === '.xls') {
+    // Guard against zip bombs on OOXML (.xlsx) and any ZIP archive renamed to .xls.
+    if (buffer.byteLength >= 2 && buffer[0] === 0x50 && buffer[1] === 0x4b) {
+      await assertSafeZipSize(buffer, { name });
+    }
     const workbook = XLSX.read(buffer, { type: 'array' });
     return sheetToText(
       workbook.SheetNames.slice(0, 10).map((sheet) => ({

@@ -17,7 +17,43 @@ export interface PageFetchDeps {
 
 /** http(s) only, default ports only, no credentials in the address. */
 function plainPublicUrl(u: URL): boolean {
-  return /^https?:$/.test(u.protocol) && !u.username && !u.password && (u.port === '' || u.port === '80' || u.port === '443');
+  return (
+    /^https?:$/.test(u.protocol) &&
+    !u.username &&
+    !u.password &&
+    (u.port === '' || u.port === '80' || u.port === '443')
+  );
+}
+
+/**
+ * Reads at most `maxBytes` UTF-8 bytes from a response stream and cancels the rest so an
+ * oversized or endless target page cannot OOM a 128 MB Cloudflare Worker.
+ */
+async function readLimitedText(res: Response, maxBytes: number): Promise<string> {
+  if (!res.body || typeof res.body.getReader !== 'function') {
+    return (await res.text()).slice(0, maxBytes);
+  }
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (total < maxBytes) {
+      const { done, value } = await reader.read();
+      if (done || !value) break;
+      const take = Math.min(value.byteLength, maxBytes - total);
+      chunks.push(take === value.byteLength ? value : value.subarray(0, take));
+      total += take;
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const c of chunks) {
+    out.set(c, offset);
+    offset += c.byteLength;
+  }
+  return new TextDecoder('utf-8', { fatal: false }).decode(out).slice(0, maxBytes);
 }
 
 /**
@@ -64,7 +100,7 @@ export async function fetchPage(start: string, deps: PageFetchDeps): Promise<Pag
         await res.body?.cancel().catch(() => undefined);
         return { ok: false, reason: 'unreachable' };
       }
-      return { ok: true, url: target.href, html: (await res.text()).slice(0, MAX_HTML) };
+      return { ok: true, url: target.href, html: await readLimitedText(res, MAX_HTML) };
     } catch {
       return { ok: false, reason: 'unreachable' };
     } finally {

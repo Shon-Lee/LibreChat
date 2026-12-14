@@ -56,10 +56,18 @@ describe('fetchPage', () => {
 
   it('refuses credentials, odd ports and a redirect loop', async () => {
     const base = { fetchImpl: pageFetch({}), blockedHost: never, deadline: deadline() };
-    expect(await fetchPage('https://user:pw@a.vn/', base)).toEqual({ ok: false, reason: 'blocked' });
+    expect(await fetchPage('https://user:pw@a.vn/', base)).toEqual({
+      ok: false,
+      reason: 'blocked',
+    });
     expect(await fetchPage('https://a.vn:8080/', base)).toEqual({ ok: false, reason: 'blocked' });
-    const loop = pageFetch({ 'https://a.vn/': new Response(null, { status: 302, headers: { location: '/' } }) });
-    expect(await fetchPage('https://a.vn/', { ...base, fetchImpl: loop })).toEqual({ ok: false, reason: 'unreachable' });
+    const loop = pageFetch({
+      'https://a.vn/': new Response(null, { status: 302, headers: { location: '/' } }),
+    });
+    expect(await fetchPage('https://a.vn/', { ...base, fetchImpl: loop })).toEqual({
+      ok: false,
+      reason: 'unreachable',
+    });
   });
 });
 
@@ -79,7 +87,14 @@ const fetchImpl = pageFetch({
   'https://tvp.vn/gioi-thieu': html('<p>Khách hàng chính là các tiệm bánh mì.</p>'),
   'https://tvp.vn/san-pham': html('<p>Bánh mì que, bột mì đa dụng.</p>'),
 });
-const base = { url: 'https://tvp.vn/', host: 'www.tvp.vn', input: 'tvp.vn', fetchImpl, blockedHost: never, rules };
+const base = {
+  url: 'https://tvp.vn/',
+  host: 'www.tvp.vn',
+  input: 'tvp.vn',
+  fetchImpl,
+  blockedHost: never,
+  rules,
+};
 
 const answer = {
   name: 'TVP Food',
@@ -108,7 +123,12 @@ const aiReturning = (value: unknown): CeoAiClient => ({
 
 describe('readWebsite', () => {
   it('reads three pages and keeps only grounded fields', async () => {
-    const bad = { ...answer, name: 'Vinamilk', evidence: [...answer.evidence, { field: 'channels', quote: 'bán qua đại lý khắp cả nước' }], channels: 'đại lý' };
+    const bad = {
+      ...answer,
+      name: 'Vinamilk',
+      evidence: [...answer.evidence, { field: 'channels', quote: 'bán qua đại lý khắp cả nước' }],
+      channels: 'đại lý',
+    };
     const out = await readWebsite({ ...base, ai: aiReturning(bad) });
     if (out.kind !== 'ok') throw new Error('expected ok');
     expect(out.ai?.pagesRead).toHaveLength(3);
@@ -147,7 +167,14 @@ describe('readWebsite', () => {
         { field: 'location', quote: '2 cơ sở' },
       ],
     };
-    const out = await readWebsite({ ...base, url: 'https://saomai.vn/', host: 'saomai.vn', input: 'saomai.vn', fetchImpl: pages, ai: aiReturning(read) });
+    const out = await readWebsite({
+      ...base,
+      url: 'https://saomai.vn/',
+      host: 'saomai.vn',
+      input: 'saomai.vn',
+      fetchImpl: pages,
+      ai: aiReturning(read),
+    });
     if (out.kind !== 'ok') throw new Error('expected ok');
     expect(out.profile.location).not.toContain('cơ sở');
     expect(out.profile.channels).toContain('2 cơ sở');
@@ -155,7 +182,15 @@ describe('readWebsite', () => {
   });
 
   it.each([
-    ['throws', { json: async () => { throw new CeoAiError('CEO_AI_TIMEOUT'); }, text: async () => ({ value: '', model: 'x' }) } as CeoAiClient],
+    [
+      'throws',
+      {
+        json: async () => {
+          throw new CeoAiError('CEO_AI_TIMEOUT');
+        },
+        text: async () => ({ value: '', model: 'x' }),
+      } as CeoAiClient,
+    ],
     ['returns junk', aiReturning('not an object')],
     ['returns nothing grounded', aiReturning({ ...answer, evidence: [], scaleHints: [] })],
   ])('falls back to the rule-based reading when the model %s', async (_n, ai) => {
@@ -166,16 +201,29 @@ describe('readWebsite', () => {
   });
 
   it('reports blocked and unreachable hosts', async () => {
-    expect(await readWebsite({ ...base, blockedHost: async () => 'x' })).toEqual({ kind: 'blocked' });
-    expect(await readWebsite({ ...base, fetchImpl: pageFetch({}) })).toEqual({ kind: 'unreachable' });
+    expect(await readWebsite({ ...base, blockedHost: async () => 'x' })).toEqual({
+      kind: 'blocked',
+    });
+    expect(await readWebsite({ ...base, fetchImpl: pageFetch({}) })).toEqual({
+      kind: 'unreachable',
+    });
   });
 
   it('serves the second visit from the cache without fetching', async () => {
     const store = new Map<string, unknown>();
-    const siteCache = { get: async (h: string) => store.get(h) ?? null, put: async (h: string, v: unknown) => void store.set(h, v) };
+    const siteCache = {
+      get: async (h: string) => store.get(h) ?? null,
+      put: async (h: string, v: unknown) => void store.set(h, v),
+    };
     await readWebsite({ ...base, ai: aiReturning(answer), siteCache });
     expect([...store.keys()]).toEqual(['tvp.vn']);
-    const second = await readWebsite({ ...base, input: 'www.tvp.vn', fetchImpl: pageFetch({}), ai: aiReturning({}), siteCache });
+    const second = await readWebsite({
+      ...base,
+      input: 'www.tvp.vn',
+      fetchImpl: pageFetch({}),
+      ai: aiReturning({}),
+      siteCache,
+    });
     if (second.kind !== 'ok') throw new Error('expected ok');
     expect(second.ai?.cached).toBe(true);
     expect(second.profile.sourceInput).toBe('www.tvp.vn');
@@ -183,7 +231,10 @@ describe('readWebsite', () => {
 
   it('reads the host again when the cached reading was made before the size signs were read', async () => {
     const store = new Map<string, unknown>();
-    const siteCache = { get: async (h: string) => store.get(h) ?? null, put: async (h: string, v: unknown) => void store.set(h, v) };
+    const siteCache = {
+      get: async (h: string) => store.get(h) ?? null,
+      put: async (h: string, v: unknown) => void store.set(h, v),
+    };
     await readWebsite({ ...base, ai: aiReturning(answer), siteCache });
     const { readingVersion: _v, ...old } = store.get('tvp.vn') as Record<string, unknown>;
     store.set('tvp.vn', old);
@@ -191,9 +242,49 @@ describe('readWebsite', () => {
     if (again.kind !== 'ok') throw new Error('expected ok');
     expect(again.ai?.cached).toBeUndefined();
     expect(store.get('tvp.vn')).toMatchObject({ readingVersion: SITE_READING_VERSION });
-    const third = await readWebsite({ ...base, fetchImpl: pageFetch({}), ai: aiReturning({}), siteCache });
+    const third = await readWebsite({
+      ...base,
+      fetchImpl: pageFetch({}),
+      ai: aiReturning({}),
+      siteCache,
+    });
     if (third.kind !== 'ok') throw new Error('expected ok');
     expect(third.ai?.cached).toBe(true);
     expect(third).not.toHaveProperty('readingVersion');
+  });
+
+  it('caps and cancels oversized streaming HTML responses before OOM', async () => {
+    const chunk = new Uint8Array(64 * 1024).fill(97); // 64 KB of 'a'
+    let pulls = 0;
+    let cancelled = false;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulls += 1;
+        if (pulls > 80) {
+          controller.close();
+          return;
+        }
+        controller.enqueue(chunk);
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const fetchImpl = (async () =>
+      new Response(stream, {
+        status: 200,
+        headers: { 'content-type': 'text/html; charset=utf-8' },
+      })) as unknown as typeof fetch;
+
+    const got = await fetchPage('https://huge.example.com', {
+      fetchImpl,
+      blockedHost: async () => null,
+      deadline: Date.now() + 5000,
+    });
+    expect(got.ok).toBe(true);
+    if (!got.ok) return;
+    expect(got.html.length).toBeLessThanOrEqual(300_000);
+    expect(cancelled).toBe(true);
+    expect(pulls).toBeLessThan(10);
   });
 });
