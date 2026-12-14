@@ -12,6 +12,7 @@ import {
 import type { FormEvent, ReactNode } from 'react';
 import { BAR_L, DOCS, SRC_SHORT } from './labels';
 import { flagIdx, srcCounts, typedN } from './model';
+import { isComposing } from '../intake/parts';
 import { AdvisorLabel } from './parts';
 import { usePlan2 } from './context';
 import { QuestionView } from './Question';
@@ -196,6 +197,11 @@ function ThresholdCard() {
             ref={thInput}
             value={value}
             onChange={(e) => setValue(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && isComposing(e)) {
+                e.preventDefault();
+              }
+            }}
             aria-labelledby="p2-th-q"
             autoComplete="off"
           />
@@ -449,6 +455,11 @@ export default function Chat() {
           id="p2-composer-input"
           value={text}
           onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && isComposing(e)) {
+              e.preventDefault();
+            }
+          }}
           placeholder="Nhắn đổi giả định (vd: thu tiền 40 ngày)"
           aria-label="Nhắn cho quân sư"
           autoComplete="off"

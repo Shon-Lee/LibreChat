@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { FormEvent, ReactNode } from 'react';
 import type { DiffTone } from './state';
+import { isComposing } from '../intake/parts';
 import {
   cashMinNow,
   hasCash,
@@ -527,7 +528,11 @@ function RowEditor({ i, name, value }: { i: number; name: string; value: string 
         defaultValue={value}
         aria-label={`Sửa ${name}`}
         onKeyDown={(e) => {
-          if (e.key === 'Escape') {
+          if (e.key === 'Enter' && isComposing(e)) {
+            e.preventDefault();
+            return;
+          }
+          if (e.key === 'Escape' && !isComposing(e)) {
             act.editRow(null);
           }
         }}

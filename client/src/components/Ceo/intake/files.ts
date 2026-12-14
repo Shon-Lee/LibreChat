@@ -46,8 +46,34 @@ export async function readIntakeFile(
           }),
         },
       );
-      const data = (await res.json()) as aop.ParsedIntakeSpreadsheetResult & { message?: string };
+      const data = (await res.json().catch(() => ({}))) as aop.ParsedIntakeSpreadsheetResult & {
+        code?: string;
+        message?: string;
+      };
       if (!res.ok || !data.ok) {
+        if (
+          res.status === 429 ||
+          data.code === 'CEO_RATE_LIMITED' ||
+          data.code === 'ANON_RATE_LIMITED'
+        ) {
+          return {
+            ok: false,
+            error:
+              'Anh/chị đang tải quá nhiều lượt trong giờ này. Đợi vài phút rồi thử lại, hoặc lưu sang CSV để đọc ngay trên máy.',
+          };
+        }
+        if (
+          res.status === 413 ||
+          data.code === 'CEO_ZIP_TOO_LARGE' ||
+          data.code === 'CEO_ZIP_TOO_MANY_ENTRIES' ||
+          data.code === 'CEO_FILE_TOO_LARGE'
+        ) {
+          return {
+            ok: false,
+            error:
+              'Tệp Excel quá lớn hoặc chứa quá nhiều dữ liệu nén. Anh/chị tách bớt bảng hoặc xuất lại thành CSV rồi tải lên nhé.',
+          };
+        }
         const fallback = 'error' in data ? data.error : 'Không đọc được tệp Excel đã chọn.';
         return { ok: false, error: data.message ?? fallback };
       }

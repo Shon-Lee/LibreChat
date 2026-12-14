@@ -15,6 +15,8 @@ import {
   readChatMemory,
   chatFailureText,
   CHAT_FAILED_TEXT,
+  CHAT_RATE_LIMITED_TEXT,
+  RATE_LIMITED_CODE,
 } from '../aop/chat';
 import { readUnderstanding, readWebsiteMeta } from '../aop/ai';
 import { parseBlock, splitBlocks } from '../research/stream';
@@ -168,6 +170,8 @@ describe('the paused AI service', () => {
   it('names the pause in place of the general sentence, for that code only', () => {
     expect(chatFailureText(aop.AI_QUOTA_CODE, true)).toBe(aop.AI_QUOTA_NOTICE);
     expect(chatFailureText(aop.AI_QUOTA_CODE)).toBe(aop.AI_QUOTA_ASK);
+    expect(chatFailureText(RATE_LIMITED_CODE)).toBe(CHAT_RATE_LIMITED_TEXT);
+    expect(chatFailureText('ANON_RATE_LIMITED')).toBe(CHAT_RATE_LIMITED_TEXT);
     expect(chatFailureText('CEO_CHAT_FAILED', true)).toBe(CHAT_FAILED_TEXT);
     expect(chatFailureText('CEO_CHAT_FAILED')).toBe(CHAT_FAILED_TEXT);
     expect(chatFailureText()).toBe(CHAT_FAILED_TEXT);

@@ -825,3 +825,196 @@ describe('plan2 build: the customer word in sentences', () => {
     expect(plan2.SAMPLE_B.company.plan.cap.unit).toBe('%');
   });
 });
+
+describe('plan2 build: all 17 sectors and extreme numeric inputs', () => {
+  const SECTOR_STORIES: Array<[string, Archetype, string]> = [
+    [
+      'manufacturing',
+      'manufacturing_b2b',
+      'Nhà máy sản xuất bao bì carton ở Bình Dương, bán cho đại lý và nhà máy, khách trả sau 45 ngày',
+    ],
+    [
+      'garment',
+      'manufacturing_b2b',
+      'Xưởng may mặc gia công 45 người ở Bình Dương, khách đại lý trả sau 45 ngày',
+    ],
+    [
+      'mechanical',
+      'manufacturing_b2b',
+      'Xưởng cơ khí chính xác gia công khuôn mẫu ở Đồng Nai, làm theo đơn đặt hàng',
+    ],
+    [
+      'food_processing',
+      'manufacturing_b2b',
+      'Xưởng chế biến thực phẩm đóng gói ở Cần Thơ, bán đại lý và siêu thị, khách trả chậm 30 ngày',
+    ],
+    [
+      'agri_trade',
+      'trade_retail',
+      'Công ty thu mua và xuất khẩu nông sản cà phê ở Đắk Lắk, giao sỉ cho đối tác',
+    ],
+    [
+      'trade',
+      'trade_retail',
+      'Công ty thương mại phân phối vật tư xây dựng ở Hà Nội, bán cho đại lý và công trình',
+    ],
+    [
+      'distribution',
+      'trade_retail',
+      'Nhà phân phối hàng tiêu dùng FMCG ở TP.HCM, bán qua 80 đại lý và tạp hóa',
+    ],
+    [
+      'retail',
+      'trade_retail',
+      'Chuỗi cửa hàng bán lẻ đồ gia dụng và bán trực tuyến ở TP.HCM, khách mua lẻ trả ngay',
+    ],
+    [
+      'restaurant',
+      'trade_retail',
+      'Chuỗi 3 nhà hàng ăn uống gia đình ở Đà Nẵng, khách ăn tại chỗ trả ngay và đặt qua ứng dụng',
+    ],
+    [
+      'education',
+      'service_education',
+      'Trung tâm tiếng Anh 2 cơ sở ở Hà Nội, học viên đóng học phí theo khóa trước 3 tháng',
+    ],
+    [
+      'clinic',
+      'service_education',
+      'Phòng khám nha khoa tư nhân ở TP.HCM, khách đặt lịch và trả ngay từng lần khám',
+    ],
+    [
+      'spa',
+      'service_education',
+      'Chuỗi 2 spa chăm sóc da ở TP.HCM, khách mua gói liệu trình trả trước và trả lẻ',
+    ],
+    [
+      'service',
+      'project_agency',
+      'Công ty dịch vụ kế toán thuế doanh nghiệp ở TP.HCM, thu phí đều hàng tháng và dịch vụ quyết toán',
+    ],
+    [
+      'construction',
+      'project_agency',
+      'Công ty xây dựng nội thất công trình ở Hà Nội, thu tiền theo đợt nghiệm thu',
+    ],
+    [
+      'transport',
+      'manufacturing_b2b',
+      'Công ty vận tải hàng hóa đường bộ 20 xe tải ở Hải Phòng, khách doanh nghiệp trả sau 30 ngày',
+    ],
+    [
+      'agency',
+      'project_agency',
+      'Công ty dịch vụ quảng cáo truyền thông digital ở TP.HCM, thu theo hợp đồng chiến dịch và tháng',
+    ],
+    [
+      'saas',
+      'saas',
+      'Công ty phần mềm quản lý bán hàng SaaS ở Hà Nội, khách hàng doanh nghiệp trả phí thuê bao hàng tháng',
+    ],
+  ];
+
+  const FAULT =
+    /\b(TOGAF|ADM|ABB|SBB|ARB|ADR|CAPEX|OPEX|TCO|ROI|SLA|POC|SBSC|APQC|COSO|SOX|ERM|KRI|KCI|RAROC|RCSA|TOWS|SWOT|TAM|SAM|SOM|OKR|KPI)\b|NaN|Infinity|undefined|\bnull\b|!|\.,|mua mua|Đường bán bán/i;
+
+  it('builds cleanly across all 17 sectors without NaN, copy faults, or tonne unit leaks', () => {
+    for (const [sector, archetype, story] of SECTOR_STORIES) {
+      const built = plan2.build(
+        inputOf(
+          {
+            ...SPICE,
+            name: `Công ty ${sector}`,
+            archetype,
+            story,
+            industry: sector,
+            revenue: 25,
+            staff: 30,
+            grossMargin: 32,
+            fixedCost: 0.45,
+            cash: 3,
+            target: 30,
+          },
+          { target: 30 },
+        ),
+      );
+      expect(built.company.plan.cap.unit).toBe('%');
+      const all = strings(built);
+      const bad = all.filter((t) => FAULT.test(t));
+      expect({ sector, bad }).toEqual({ sector, bad: [] });
+    }
+  });
+
+  it('survives extreme numeric boundary inputs without NaN, Infinity, or crashes', () => {
+    const extremes: Array<{
+      name: string;
+      revenue?: number;
+      staff?: number;
+      grossMargin?: number;
+      fixedCost?: number;
+      cash?: number;
+      owner?: Plan2Owner;
+    }> = [
+      { name: 'rev-0', revenue: 0, staff: 5, grossMargin: 30, fixedCost: 0.1, cash: 0.5 },
+      { name: 'rev-tiny', revenue: 0.01, staff: 1, grossMargin: 40, fixedCost: 0.001, cash: 0.01 },
+      { name: 'gm-0', revenue: 10, staff: 10, grossMargin: 0, fixedCost: 0.1, cash: 1 },
+      { name: 'gm-99', revenue: 10, staff: 10, grossMargin: 99, fixedCost: 0.1, cash: 1 },
+      { name: 'fixed-0', revenue: 10, staff: 0, grossMargin: 30, fixedCost: 0, cash: 0 },
+      {
+        name: 'payout-over-cash',
+        revenue: 15,
+        staff: 10,
+        grossMargin: 25,
+        fixedCost: 0.2,
+        cash: 0.5,
+        owner: { payout: 5, target: 30 },
+      },
+      {
+        name: 'loan-over-rev',
+        revenue: 5,
+        staff: 8,
+        grossMargin: 25,
+        fixedCost: 0.1,
+        cash: 0.5,
+        owner: { loan: 20 },
+      },
+      { name: 'all-empty' },
+    ];
+
+    for (const ex of extremes) {
+      const facts = makeEmptyFacts();
+      const set = (key: keyof typeof facts, value: string | number | undefined) => {
+        if (value !== undefined) {
+          facts[key] = { ...facts[key], value, source: 'Anh/chị đã cho' };
+        }
+      };
+      set('name', `Biên ${ex.name}`);
+      set('revenue', ex.revenue);
+      set('staff', ex.staff);
+      set('grossMargin', ex.grossMargin);
+      set('fixedCost', ex.fixedCost);
+      set('cash', ex.cash);
+
+      const built = plan2.build({
+        profile: {
+          archetype: 'manufacturing_b2b',
+          sourceInput: 'Xưởng gia công cơ khí nhỏ',
+          story: 'Xưởng gia công cơ khí nhỏ',
+          isSimulatedWebsite: false,
+          unreachableUrl: false,
+          name: `Biên ${ex.name}`,
+          industry: 'cơ khí',
+          products: '',
+          channels: '',
+          customers: '',
+          wcLabel: 'Công nợ khách chưa thu',
+          unitName: 'đơn hàng',
+        },
+        facts,
+        owner: ex.owner ?? {},
+      });
+      const bad = strings(built).filter((t) => FAULT.test(t));
+      expect({ case: ex.name, bad }).toEqual({ case: ex.name, bad: [] });
+    }
+  });
+});

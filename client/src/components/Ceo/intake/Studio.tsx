@@ -41,7 +41,7 @@ import { useStickToBottom } from './scroll';
 import { useKeyboardInset } from './Phone';
 import { THINKING_TEXT } from '../aop/ai';
 import { WebsiteNote } from './Website';
-import { AdvisorLabel } from './parts';
+import { AdvisorLabel, isComposing } from './parts';
 import { AnswerText } from './Answer';
 import Understood from './Understood';
 import { useLocalize } from '~/hooks';
@@ -95,6 +95,7 @@ export default function Studio() {
     undoAiUnderstanding,
     hostCompanyId,
     aiSeedNotice,
+    syncFailed,
   } = useAopGraph();
   const research = useResearch();
   const real = useRealPlan2();
@@ -505,6 +506,13 @@ export default function Studio() {
                 </p>
               )}
 
+              {syncFailed && (
+                <p className="ci-seed-notice" role="status" aria-live="polite">
+                  Chưa đồng bộ được lên máy chủ. Bản sửa vẫn đang giữ trên máy này và sẽ tự lưu lại
+                  khi có mạng.
+                </p>
+              )}
+
               {showAdvice && advice.next && (
                 <div className="ci-next">
                   <p className="ci-next-reason">{advice.next.reason}</p>
@@ -574,6 +582,11 @@ export default function Studio() {
                 placeholder="Nhắn đổi giả định (vd: thu tiền 45 ngày) hoặc hỏi..."
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && isComposing(e)) {
+                    e.preventDefault();
+                  }
+                }}
               />
               <button type="submit" className="ci-btn ci-btn-primary ci-btn-sm">
                 Gửi

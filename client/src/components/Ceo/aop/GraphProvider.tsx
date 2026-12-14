@@ -40,6 +40,7 @@ import {
   CHAT_OFFLINE_TEXT,
   CHAT_TIMEOUT_MS,
   ChatHttpError,
+  RATE_LIMITED_CODE,
   chatFailureText,
   chatTarget,
   streamChat,
@@ -247,6 +248,8 @@ export interface AopGraphContextValue {
   answerChatAsk: (idx: number, ask: number, value: string) => void;
   /** Short plain notice shown when the server returns 503 ceo_seed_unavailable on an intake AI call. */
   aiSeedNotice: TranslationKeys | null;
+  /** True when the last background save to `/api/ceo/companies/:id/aop` did not reach the server. */
+  syncFailed: boolean;
 }
 
 const AopGraphContext = createContext<AopGraphContextValue | null>(null);
@@ -568,20 +571,45 @@ const hasWorkToKeep = (bundle: PersistedAopBundle): boolean =>
   confirmedDocCount(bundle.intakeV2) > 0 ||
   bundle.intakeV2.answersLog.length > 0;
 
-async function syncServerModel(hostId: string, payload: PersistedAopBundle): Promise<void> {
+function formatWorkbookHttpError(
+  status: number,
+  code: string | undefined,
+  message: string | undefined,
+  fallback: string,
+): string {
+  if (status === 429 || code === RATE_LIMITED_CODE || code === 'ANON_RATE_LIMITED') {
+    return 'Anh/chị đang tải quá nhiều lượt trong giờ này. Đợi vài phút rồi thử lại, hoặc lưu sang CSV để đọc ngay trên máy.';
+  }
+  if (
+    status === 413 ||
+    code === 'CEO_ZIP_TOO_LARGE' ||
+    code === 'CEO_ZIP_TOO_MANY_ENTRIES' ||
+    code === 'CEO_FILE_TOO_LARGE'
+  ) {
+    return 'Tệp Excel quá lớn hoặc chứa quá nhiều dữ liệu nén. Anh/chị tách bớt bảng hoặc xuất lại thành CSV rồi tải lên nhé.';
+  }
+  return message ?? fallback;
+}
+
+async function syncServerModel(hostId: string, payload: PersistedAopBundle): Promise<boolean> {
   if (typeof fetch !== 'function') {
-    return;
+    return true;
   }
   try {
     const { updatedAtMs: _local, ...body } = payload;
-    await request.authenticatedFetch(`/api/ceo/companies/${encodeURIComponent(hostId)}/aop`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
-      body: JSON.stringify(body),
-    });
+    const res = await request.authenticatedFetch(
+      `/api/ceo/companies/${encodeURIComponent(hostId)}/aop`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify(body),
+      },
+    );
+    return res.ok;
   } catch {
     /* offline or test mode keeps local state authoritative */
+    return false;
   }
 }
 
@@ -639,9 +667,50 @@ export function AopGraphProvider({
   const localize = useLocalize();
   const [aiUndo, setAiUndo] = useState<{ turnIdx: number; merge: AiMerge } | null>(null);
   const [aiSeedNotice, setAiSeedNotice] = useState<TranslationKeys | null>(null);
+  const [syncFailed, setSyncFailed] = useState(false);
+  const syncFailedRef = useRef(false);
+  const mountedRef = useRef(true);
   /** Bumped whenever the company in progress is replaced, so a late model answer is dropped. */
   const aiEpochRef = useRef(0);
   const aiAskSeqRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const syncAndTrack = useCallback((hostId: string, payload: PersistedAopBundle) => {
+    void syncServerModel(hostId, payload).then((ok) => {
+      const nextFailed = !ok;
+      if (
+        mountedRef.current &&
+        hostIdRef.current === hostId &&
+        syncFailedRef.current !== nextFailed
+      ) {
+        syncFailedRef.current = nextFailed;
+        setSyncFailed(nextFailed);
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!syncFailed || typeof window === 'undefined') {
+      return undefined;
+    }
+    const retry = () => {
+      const id = hostIdRef.current;
+      if (aop.isZeroCompanyDraftId(id) || samplePreviewRef.current !== null) {
+        return;
+      }
+      syncAndTrack(id, bundleRef.current);
+    };
+    window.addEventListener('online', retry);
+    return () => {
+      window.removeEventListener('online', retry);
+    };
+  }, [syncFailed, syncAndTrack]);
 
   useEffect(() => {
     if (hostIdRef.current !== hostCompany.id) {
@@ -665,6 +734,8 @@ export function AopGraphProvider({
       setAiThinking(null);
       setAiUndo(null);
       setAiSeedNotice(null);
+      syncFailedRef.current = false;
+      setSyncFailed(false);
       return;
     }
     const prevHost = hostRef.current;
@@ -762,10 +833,10 @@ export function AopGraphProvider({
         bundleRef.current = nextBundle;
         setBundle(nextBundle);
         saveStoredBundle(hostCompany.id, nextBundle);
-        void syncServerModel(hostCompany.id, nextBundle);
+        syncAndTrack(hostCompany.id, nextBundle);
       }
     }
-  }, [hostCompany]);
+  }, [hostCompany, syncAndTrack]);
 
   useEffect(() => {
     let active = true;
@@ -809,7 +880,7 @@ export function AopGraphProvider({
           const serverIntake = aop.IntakeV2SessionSchema.safeParse(data.intakeV2);
           // Local work the server has not seen yet (or has never stored) wins and is sent up.
           if (localMs > 0 && (localMs > serverMs || !serverIntake.success)) {
-            void syncServerModel(hostCompany.id, local);
+            syncAndTrack(hostCompany.id, local);
             return;
           }
           const nextIntake = serverIntake.success
@@ -835,7 +906,7 @@ export function AopGraphProvider({
     return () => {
       active = false;
     };
-  }, [hostCompany.id]);
+  }, [hostCompany.id, syncAndTrack]);
 
   const activeBundle = samplePreview ?? bundle;
   const company = activeBundle.company;
@@ -1043,11 +1114,11 @@ export function AopGraphProvider({
       }
       if (!aop.isZeroCompanyDraftId(targetHostId)) {
         saveStoredBundle(targetHostId, nextBundle);
-        void syncServerModel(targetHostId, nextBundle);
+        syncAndTrack(targetHostId, nextBundle);
         syncHostCompanyFields(targetHostId, preparedIntake);
       }
     },
-    [company, scenarioId, syncHostCompanyFields],
+    [company, scenarioId, syncAndTrack, syncHostCompanyFields],
   );
 
   /** The latest persist and scenario, for model answers that land after later renders. */
@@ -1377,6 +1448,9 @@ export function AopGraphProvider({
             if (current()) {
               setAiSeedNotice(SEED_UNAVAILABLE_INTAKE_KEY);
             }
+          } else if (err instanceof ChatHttpError && err.status === 429) {
+            refused = true;
+            refusedCode = err.code ?? RATE_LIMITED_CODE;
           }
         })
         .finally(finish);
@@ -2036,17 +2110,18 @@ export function AopGraphProvider({
               }),
             },
           );
-          const data = (await res.json()) as aop.ParsedIntakeSpreadsheetResult & {
+          const data = (await res.json().catch(() => ({}))) as aop.ParsedIntakeSpreadsheetResult & {
+            code?: string;
             message?: string;
           };
           if (!res.ok || !data.ok || !data.tabularRows) {
+            const fallback =
+              'error' in data && typeof data.error === 'string'
+                ? data.error
+                : localize('com_cos_err_xlsx_parse');
             return {
               ok: false,
-              error:
-                data.message ??
-                ('error' in data && typeof data.error === 'string'
-                  ? data.error
-                  : localize('com_cos_err_xlsx_parse')),
+              error: formatWorkbookHttpError(res.status, data.code, data.message, fallback),
             };
           }
           const batchId = `bat_${Date.now().toString(36)}`;
@@ -2100,15 +2175,21 @@ export function AopGraphProvider({
             body: JSON.stringify({ kind: 'xlsx', sourceName, base64 }),
           },
         );
-        const data = (await res.json()) as {
+        const data = (await res.json().catch(() => ({}))) as {
           company?: unknown;
           batches?: DataBatchRecord[];
+          code?: string;
           message?: string;
         };
         if (!res.ok || !data.company) {
           return {
             ok: false,
-            error: data.message ?? localize('com_cos_err_xlsx_parse'),
+            error: formatWorkbookHttpError(
+              res.status,
+              data.code,
+              data.message,
+              localize('com_cos_err_xlsx_parse'),
+            ),
           };
         }
         const checked = aop.Company.safeParse(data.company);
@@ -2388,7 +2469,7 @@ export function AopGraphProvider({
               },
               WEBSITE_READ_TIMEOUT_MS,
             );
-            const data = (await res.json()) as {
+            const data = (await res.json().catch(() => ({}))) as {
               ok?: boolean;
               code?: string;
               message?: string;
@@ -2403,6 +2484,18 @@ export function AopGraphProvider({
                 error:
                   data.message ??
                   'Địa chỉ mạng nội bộ hoặc máy chủ riêng tư không được phép truy cập.',
+              };
+            }
+            if (
+              !res.ok &&
+              (res.status === 429 ||
+                data.code === RATE_LIMITED_CODE ||
+                data.code === 'ANON_RATE_LIMITED')
+            ) {
+              return {
+                ok: false,
+                error:
+                  'Anh/chị đang gửi quá nhiều lượt đọc website trong giờ này. Đợi vài phút rồi thử lại, hoặc gõ vài dòng mô tả doanh nghiệp nhé.',
               };
             }
             if (!res.ok && res.status === 503 && data.code === SEED_UNAVAILABLE_CODE) {
@@ -3474,6 +3567,7 @@ export function AopGraphProvider({
       undoAiUnderstanding,
       answerChatAsk,
       aiSeedNotice,
+      syncFailed,
     }),
     [
       company,
@@ -3544,6 +3638,7 @@ export function AopGraphProvider({
       undoAiUnderstanding,
       answerChatAsk,
       aiSeedNotice,
+      syncFailed,
     ],
   );
 

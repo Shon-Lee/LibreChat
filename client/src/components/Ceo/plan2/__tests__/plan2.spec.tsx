@@ -5,6 +5,7 @@ import type { Plan2Host, Plan2Ui } from '../index';
 import { Plan2Screens, SAMPLES, finishedUi, initialUi, realUi, sampleOfSite } from '../index';
 import { cashLow, hasCash, thRows } from '../model';
 import { CapRows, CashChart, Waterfall, niceStep } from '../charts';
+import { QuestionView } from '../Question';
 import { DOCS } from '../labels';
 
 type Plan2 = aop.plan2.Plan2;
@@ -381,5 +382,28 @@ describe('real company UI and charts', () => {
     expect(container.querySelector('.p2-chart-hint')).toHaveTextContent(
       'Vuốt ngang để xem hết biểu đồ',
     );
+  });
+
+  it('ignores Enter while Vietnamese Telex IME is composing in QuestionView', () => {
+    const onAnswer = jest.fn();
+    const q = builtWithoutCash().company.questions[0];
+    render(
+      <QuestionView
+        q={q}
+        index={0}
+        total={5}
+        prefill="25 tỷ"
+        typed={0}
+        left="4 câu nữa"
+        onAnswer={onAnswer}
+      />,
+    );
+    const input = screen.getByRole('textbox');
+    const prevented = !fireEvent.keyDown(input, { key: 'Enter', keyCode: 229 });
+    expect(prevented).toBe(true);
+    expect(onAnswer).not.toHaveBeenCalled();
+
+    const normalPrevented = !fireEvent.keyDown(input, { key: 'Enter', keyCode: 13 });
+    expect(normalPrevented).toBe(false);
   });
 });

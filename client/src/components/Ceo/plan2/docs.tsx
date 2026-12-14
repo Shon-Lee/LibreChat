@@ -3,6 +3,7 @@ import { ArrowLeft } from 'lucide-react';
 import { aop } from 'librechat-data-provider';
 import type { FormEvent } from 'react';
 import type { ScenarioColumn } from './model';
+import { isComposing } from '../intake/parts';
 import {
   CardsTable,
   FoundTable,
@@ -628,6 +629,11 @@ function CardAsk({ questions }: { questions: aop.plan2.Plan2Question[] }) {
                 <input
                   value={value}
                   onChange={(e) => setTyped({ ...typed, [q.id]: e.target.value })}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && isComposing(e)) {
+                      e.preventDefault();
+                    }
+                  }}
                   placeholder={q.example ? `Ví dụ ${q.example}` : undefined}
                   aria-labelledby={`p2-card-q-${q.id}`}
                   autoComplete="off"

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import type { aop } from 'librechat-data-provider';
+import { isComposing } from '../intake/parts';
 import { cx } from './labels';
 
 export type AnswerHow = 'tap' | 'type' | 'skip';
@@ -70,6 +71,11 @@ export function QuestionView({
         <input
           value={value}
           onChange={(e) => setValue(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && isComposing(e)) {
+              e.preventDefault();
+            }
+          }}
           placeholder={`Gõ câu trả lời, ví dụ ${example}`}
           aria-labelledby={`p2-q-${q.id}`}
           autoComplete="off"

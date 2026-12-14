@@ -18,6 +18,11 @@ export const CHAT_FAILED_TEXT = 'Quân sư chưa trả lời được lần này
 export const CHAT_SEED_UNAVAILABLE_TEXT =
   'Câu này cần dịch vụ AI, máy chủ chưa sẵn sàng để hỏi an toàn. Anh/chị hỏi lại sau ít phút.';
 
+export const RATE_LIMITED_CODE = 'CEO_RATE_LIMITED';
+
+export const CHAT_RATE_LIMITED_TEXT =
+  'Anh/chị gửi hơi nhanh trong giờ này. Hệ thống vẫn giữ bản tính theo luật; chờ ít phút rồi hỏi tiếp nhé.';
+
 /**
  * What a failed question says. The paused AI service names itself: the one notice when the pause is
  * first seen (`first`), else the short answer, so the same fact never shows twice in a row. Anything
@@ -26,6 +31,9 @@ export const CHAT_SEED_UNAVAILABLE_TEXT =
 export const chatFailureText = (code?: string, first = false): string => {
   if (code === SEED_UNAVAILABLE_CODE) {
     return CHAT_SEED_UNAVAILABLE_TEXT;
+  }
+  if (code === RATE_LIMITED_CODE || code === 'ANON_RATE_LIMITED') {
+    return CHAT_RATE_LIMITED_TEXT;
   }
   if (code !== aop.AI_QUOTA_CODE) {
     return CHAT_FAILED_TEXT;
@@ -353,10 +361,12 @@ export async function streamChat(
   });
   if (!res.ok) {
     let code: string | undefined;
-    if (res.status === 503) {
+    if (res.status === 503 || res.status === 429) {
       const errBody = (await res.json().catch(() => null)) as { code?: unknown } | null;
       if (typeof errBody?.code === 'string') {
         code = errBody.code;
+      } else if (res.status === 429) {
+        code = RATE_LIMITED_CODE;
       }
     }
     throw new ChatHttpError(res.status, code);
