@@ -31,3 +31,13 @@ try {
   );
   console.log('[sync-assets] client/dist missing; wrote placeholder index.html');
 }
+
+// Workers Static Assets serves `/` and static files before the Worker runs (`run_worker_first` only
+// covers `/api/*` and `/health`), so static responses get their baseline security headers via `_headers`.
+const STATIC_HEADERS = `/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: SAMEORIGIN
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), geolocation=(), payment=(), microphone=(self)
+`;
+await writeFile(path.join(pub, '_headers'), STATIC_HEADERS);
