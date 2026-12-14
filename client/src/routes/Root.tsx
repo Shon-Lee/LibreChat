@@ -104,6 +104,7 @@ function RootLayout() {
    *  framed advisor panel draws none, so the app sidebar and its mobile drawer stay out. */
   const ownChrome =
     isEmbeddedPanel ||
+    pathname === '/' ||
     isUnderPath(pathname, '/strategy') ||
     isUnderPath(pathname, '/chat') ||
     isUnderPath(pathname, '/plan');

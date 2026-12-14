@@ -609,3 +609,25 @@ test('oversized JSON body is rejected cleanly with 400 CEO_INVALID', async () =>
   const data = await res.json();
   assert.equal(data.code, 'CEO_INVALID');
 });
+
+test('zip-bomb XLSX upload is rejected with 400 CEO_ZIP_TOO_LARGE before storing', async () => {
+  const cdSize = 46;
+  const buf = new Uint8Array(cdSize + 22);
+  const dv = new DataView(buf.buffer);
+  buf[0] = 0x50; buf[1] = 0x4b; buf[2] = 0x01; buf[3] = 0x02;
+  dv.setUint32(24, 400 * 1024 * 1024, true);
+  buf[cdSize] = 0x50; buf[cdSize + 1] = 0x4b; buf[cdSize + 2] = 0x05; buf[cdSize + 3] = 0x06;
+  dv.setUint16(cdSize + 10, 1, true);
+  dv.setUint32(cdSize + 12, cdSize, true);
+  dv.setUint32(cdSize + 16, 0, true);
+  const fd = new FormData();
+  fd.append('file', new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), 'bomb.xlsx');
+  const res = await fetch(`${BASE}/api/ceo/companies/${companyId}/files`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}` },
+    body: fd,
+  });
+  assert.equal(res.status, 400);
+  const data = await res.json();
+  assert.equal(data.code, 'CEO_ZIP_TOO_LARGE');
+});

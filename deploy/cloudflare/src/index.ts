@@ -14,6 +14,7 @@ import { createAnonUser, takeAiSlot, takeResearchSlot } from './anon';
 import { ingestPlanDossier } from './edge-knowledge';
 import { runHandler } from './shim';
 import { ingestUploadedFile } from './upload';
+import { assertSafeZipSize } from './zip';
 import { newId } from './ids';
 import type { CeoOperation } from './handlers';
 import type { CeoFile } from 'librechat-data-provider';
@@ -300,6 +301,16 @@ async function handleCeo(
     if (!(part instanceof File)) return json({ code: 'CEO_INVALID' }, 400);
     if (part.size > MAX_UPLOAD_BYTES) return json({ code: 'CEO_FILE_TOO_LARGE' }, 400);
     const bytes = new Uint8Array(await part.arrayBuffer());
+    // Reject zip bombs (OOXML .xlsx or renamed ZIP) at the edge before storing a file row or parsing.
+    if (bytes.byteLength >= 2 && bytes[0] === 0x50 && bytes[1] === 0x4b) {
+      try {
+        await assertSafeZipSize(bytes, { name: part.name });
+      } catch (err) {
+        const msg = (err as Error)?.message;
+        const code = msg === 'CEO_ZIP_TOO_MANY_ENTRIES' ? msg : 'CEO_ZIP_TOO_LARGE';
+        return json({ code }, 400);
+      }
+    }
     const res = await runHandler(
       handlers('fileUpload'),
       {
