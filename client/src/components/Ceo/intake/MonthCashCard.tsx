@@ -8,6 +8,7 @@ import {
   parseMonthCashAmount,
   readMonthCash,
 } from './monthCash';
+import { SRC_LONG } from '../plan2/labels';
 import { useAopGraph } from '../aop';
 import AskNumber from './Ask';
 
@@ -23,7 +24,7 @@ const WAITS_FOR_CHAT = 'Chờ anh/chị trả lời ở cột Quân sư';
 
 function lineValue(line: MonthCashLine, waits: boolean): string {
   if (line.status === 'known' && line.value !== null) {
-    return cashMoney(line.value);
+    return line.picked ?? cashMoney(line.value);
   }
   if (line.status === 'unknown') {
     return 'Chưa biết';
@@ -86,6 +87,9 @@ export default function MonthCashCard({ cashInChat = false }: { cashInChat?: boo
             <dt>{line.label}</dt>
             <dd>
               <span>{lineValue(line, waits(line))}</span>
+              {line.status === 'known' && line.picked && (
+                <span className="ci-pill">{SRC_LONG.Chon}</span>
+              )}
               {line.status !== 'unasked' && editing !== line.key && (
                 <button
                   type="button"

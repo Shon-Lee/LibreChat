@@ -5,9 +5,9 @@ import type { ReactNode } from 'react';
 import type { AnswerHow } from './Question';
 import type { Plan2Host } from './context';
 import type { Plan2Ui } from './state';
+import { RANGE_SOURCE_PREFIX, isGuessedFact } from '../aop/evidence';
 import { createStorageAtom } from '~/store/jotai-utils';
 import { useResearchRecord } from '../research/store';
-import { isGuessedFact } from '../aop/evidence';
 import { DOC_FACTS } from '../intake/FactAsk';
 import { QuestionView } from './Question';
 import { Plan2Provider } from './context';
@@ -111,17 +111,21 @@ export function useRealPlan2(): RealPlan2 {
     );
   }, [plan, later]);
 
-  /** Applies a readAnswer patch: cash and revenue go to the intake facts, the rest to plan2Owner. */
-  const apply = (patch: aop.plan2.Plan2Owner) => {
+  /**
+   * Applies a readAnswer patch: cash and revenue go to the intake facts, the rest to plan2Owner.
+   * `said` is the chip or text the owner gave; a tapped range keeps it as the figure's label.
+   */
+  const apply = (patch: aop.plan2.Plan2Owner, said?: string) => {
     const { cash, revenue, openCard: _open, ...rest } = patch;
     // One write each: the figure and the range chip it came from are saved together.
     const picked = patch.fromRange ? { fromRange: patch.fromRange } : undefined;
     if (cash !== undefined) {
-      answerMonthCash('cash', cash == null ? null : Math.round(cash * 1e9), picked);
+      answerMonthCash('cash', cash == null ? null : Math.round(cash * 1e9), picked, said);
       return;
     }
     if (revenue != null) {
-      editIntakeFactInline('revenue', revenue, undefined, undefined, picked);
+      const range = patch.fromRange?.revenue && said ? `${RANGE_SOURCE_PREFIX}${said}` : undefined;
+      editIntakeFactInline('revenue', revenue, range, undefined, picked);
       return;
     }
     if (Object.keys(rest).length > 0) {
@@ -141,7 +145,7 @@ export function useRealPlan2(): RealPlan2 {
     if (read.patch.cash === null || read.patch.revenue === null) {
       setLater((ids) => [...ids, q.id]);
     }
-    apply(read.patch);
+    apply(read.patch, value);
     if (how === 'type') {
       setTyped((n) => n + 1);
     }

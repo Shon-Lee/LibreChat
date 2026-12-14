@@ -18,9 +18,24 @@ import type {
   EightNumbersInput,
   ScenarioId,
 } from './companyBridge';
-import type { AiMerge, AiState, WebsiteRead } from './ai';
 import type { TranslationKeys } from '~/hooks/useLocalize';
-import { useLocalize } from '~/hooks';
+import type { AiMerge, AiState, WebsiteRead } from './ai';
+import {
+  SEED_UNAVAILABLE_CODE,
+  SEED_UNAVAILABLE_INTAKE_KEY,
+  UNDERSTAND_TIMEOUT_MS,
+  WEBSITE_READ_TIMEOUT_MS,
+  aiUrl,
+  postAi,
+  undoAiMerge,
+  canReachServer,
+  mergeAiUpdates,
+  readWebsiteMeta,
+  reconcileRulesTurn,
+  fetchWithDeadline,
+  aiUnderstoodLine,
+  readUnderstanding,
+} from './ai';
 import {
   CHAT_OFFLINE_TEXT,
   CHAT_TIMEOUT_MS,
@@ -41,21 +56,16 @@ import {
   markAskAnswered,
 } from './chat';
 import {
-  SEED_UNAVAILABLE_CODE,
-  SEED_UNAVAILABLE_INTAKE_KEY,
-  UNDERSTAND_TIMEOUT_MS,
-  WEBSITE_READ_TIMEOUT_MS,
-  aiUrl,
-  postAi,
-  undoAiMerge,
-  canReachServer,
-  mergeAiUpdates,
-  readWebsiteMeta,
-  reconcileRulesTurn,
-  fetchWithDeadline,
-  aiUnderstoodLine,
-  readUnderstanding,
-} from './ai';
+  ARCHETYPE_LABELS,
+  applyEightNumbers,
+  applyTabularRows,
+  buildCeoCompanyInputFromIntake,
+  buildKnownCeoCompanyPatchFromIntake,
+  buildStarterForArchetype,
+  hydrateFromHostCompany,
+  isDemoHost,
+  parseDelimitedItems,
+} from './companyBridge';
 import {
   OWNER_SOURCE,
   ESTIMATE_CHIP_TEXT,
@@ -67,18 +77,8 @@ import {
   stampTurns,
   ownerFieldsAfterLine,
 } from './evidence';
-import {
-  ARCHETYPE_LABELS,
-  applyEightNumbers,
-  applyTabularRows,
-  buildCeoCompanyInputFromIntake,
-  buildKnownCeoCompanyPatchFromIntake,
-  buildStarterForArchetype,
-  hydrateFromHostCompany,
-  isDemoHost,
-  parseDelimitedItems,
-} from './companyBridge';
 import { hasOwnerFacts, ownerOnlyFacts, researchFacts } from '../research/apply';
+import { useLocalize } from '~/hooks';
 
 export type WorkspaceLens = 'decision' | 'sheet';
 export type AopSheetIndex = 1 | 2 | 3 | 4 | 5 | 6 | 7;
@@ -200,12 +200,14 @@ export interface AopGraphContextValue {
   applyResearchDossier: (dossier: aop.Dossier, owner?: aop.OwnerPosture) => void;
   /**
    * Records one "Tiền tháng này" answer in đồng; null is "chưa biết". `plan2` is saved in the same
-   * write, such as the range chip the owner picked for that cash.
+   * write, such as the range chip the owner picked for that cash. `said` is the chip or text the
+   * owner gave, which the chat repeats and a picked range keeps as its label.
    */
   answerMonthCash: (
     key: aop.MonthCashKey,
     dong: number | null,
     plan2?: aop.plan2.Plan2Saved,
+    said?: string,
   ) => void;
   /** Merges the owner's plan2 answers into the saved session: card answers by key, the rest replaced. */
   savePlan2Owner: (patch: aop.plan2.Plan2Saved) => void;
@@ -1367,6 +1369,7 @@ export function AopGraphProvider({
         })
         .finally(finish);
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- existing deps, kept as they were; see later list
     [hostCompany.id],
   );
 
@@ -1778,7 +1781,7 @@ export function AopGraphProvider({
           {
             role: 'advisor',
             artifactId: 'today',
-            text: `Đã đủ 8/8 thông tin đầu vào của ${nextCompany.name}. Tôi sẽ dựng riêng từng tài liệu trong ${aop.TOTAL_ARTIFACTS} tài liệu để anh/chị rà và lưu vào thanh danh sách bên trái. Bắt đầu với tài liệu số 1: "Hôm nay". ${firstPrompt.question}`,
+            text: `Đã đủ 8/8 thông tin đầu vào của ${nextCompany.name}. Em sẽ dựng riêng từng tài liệu trong ${aop.TOTAL_ARTIFACTS} tài liệu để anh/chị rà và lưu vào thanh danh sách bên trái. Bắt đầu với tài liệu số 1: "Hôm nay". ${firstPrompt.question}`,
           },
         ],
       };
@@ -2544,6 +2547,7 @@ export function AopGraphProvider({
       }
       return { ok: true, companyId: activeHostId };
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- existing deps, kept as they were; see later list
     [
       archiveCurrent,
       ensurePersistedHostId,
@@ -2867,7 +2871,7 @@ export function AopGraphProvider({
   );
 
   const answerMonthCash = useCallback(
-    (key: aop.MonthCashKey, dong: number | null, plan2?: aop.plan2.Plan2Saved) => {
+    (key: aop.MonthCashKey, dong: number | null, plan2?: aop.plan2.Plan2Saved, said?: string) => {
       const monthCash = { ...(intakeV2.monthCash ?? {}), [key]: dong };
       const plan2Owner = plan2 ? mergePlan2Owner(intakeV2.plan2Owner, plan2) : intakeV2.plan2Owner;
       // Cash and monthly spend are also the model's opening cash and fixed cost, so every document agrees.
@@ -2877,14 +2881,24 @@ export function AopGraphProvider({
         persistAll(company, batches, { ...intakeV2, monthCash, plan2Owner }, scenarioId, true);
         return;
       }
-      const nextFacts: Record<aop.FactKey, aop.FactEntry> = {
-        ...intakeV2.facts,
-        [factKey]: {
-          ...intakeV2.facts[factKey],
-          value: Math.round(dong / 1e3) / 1e6,
-          source: OWNER_SOURCE,
-        },
+      const picked = key === 'cash' ? plan2?.fromRange?.cash : null;
+      const label = said?.trim();
+      const entry: aop.FactEntry = {
+        ...intakeV2.facts[factKey],
+        value: Math.round(dong / 1e3) / 1e6,
+        source: picked && label ? `${RANGE_SOURCE_PREFIX}${label}` : OWNER_SOURCE,
+        range:
+          picked && label && picked.high != null && picked.high > picked.low
+            ? { low: picked.low, high: picked.high }
+            : undefined,
       };
+      const nextFacts: Record<aop.FactKey, aop.FactEntry> = { ...intakeV2.facts, [factKey]: entry };
+      // The chat repeats what the owner gave this time, not an earlier "ước theo ngành".
+      const answer = label || aop.fmtMoney(dong);
+      const logged = intakeV2.answersLog.some((a) => a.key === factKey);
+      const answersLog = logged
+        ? intakeV2.answersLog.map((a) => (a.key === factKey ? { ...a, answer } : a))
+        : intakeV2.answersLog.concat({ key: factKey, questionShort: entry.label, answer });
       const nextCompany = aop.buildCompanyFromIntakeFacts(
         intakeV2.profile,
         nextFacts,
@@ -2895,7 +2909,7 @@ export function AopGraphProvider({
       persistAll(
         nextCompany,
         batches,
-        { ...intakeV2, facts: nextFacts, monthCash, plan2Owner },
+        { ...intakeV2, facts: nextFacts, answersLog, monthCash, plan2Owner },
         scenarioId,
       );
     },
@@ -3255,6 +3269,7 @@ export function AopGraphProvider({
           : undefined,
       );
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- existing deps, kept as they were; see later list
     [
       company,
       scenarioId,

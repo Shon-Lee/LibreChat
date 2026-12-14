@@ -42,6 +42,9 @@ const RAIL_ORDER: aop.FactKey[] = [
   'wc',
 ];
 
+/** A story ends with its own full stop; the sentence it sits in goes on after a comma. */
+const withoutEndMark = (text: string): string => text.trim().replace(/[\s.,;:!?…]+$/u, '');
+
 const pickSummary = (p: aop.IntakeCompanyProfile): SummaryForm => ({
   name: p.name,
   industry: p.industry,
@@ -86,7 +89,12 @@ export default function Questions() {
   const understood = aop.countUnderstoodFacts(intakeV2.facts);
   const activeKey = intakeV2.summaryConfirmed ? (missingKeys[0] ?? null) : null;
   const activeSpec = activeKey
-    ? aop.getIntakeQuestionSpec(activeKey, p, intakeV2.facts, scaleHintsOf(company, intakeV2.facts, websiteRead?.meta))
+    ? aop.getIntakeQuestionSpec(
+        activeKey,
+        p,
+        intakeV2.facts,
+        scaleHintsOf(company, intakeV2.facts, websiteRead?.meta),
+      )
     : null;
   const formOpen = summaryForm !== null || p.unreachableUrl;
   const form = summaryForm ?? pickSummary(p);
@@ -263,8 +271,8 @@ export default function Questions() {
                     <div className="ci-alert" data-tone="warn" role="alert">
                       Chưa đọc được nội dung công khai từ địa chỉ <strong>{p.sourceInput}</strong>.{' '}
                       {p.story
-                        ? 'Tôi dựa vào những gì anh/chị đã kể; mục nào chưa biết tôi sẽ ước theo ngành và ghi rõ là số ước để anh/chị sửa sau. Anh/chị có thể bổ sung mô tả bên dưới hoặc bấm "Ước phần còn thiếu" để đi tiếp ngay.'
-                        : 'Anh/chị kể vài dòng về công ty bên dưới (ngành, số người, doanh thu nếu nhớ); mục nào chưa biết tôi sẽ ước theo ngành và ghi rõ là số ước.'}
+                        ? 'Em dựa vào những gì anh/chị đã kể; mục nào chưa biết em sẽ ước theo ngành và ghi rõ là số ước để anh/chị sửa sau. Anh/chị có thể bổ sung mô tả bên dưới hoặc bấm "Ước phần còn thiếu" để đi tiếp ngay.'
+                        : 'Anh/chị kể vài dòng về công ty bên dưới (ngành, số người, doanh thu nếu nhớ); mục nào chưa biết em sẽ ước theo ngành và ghi rõ là số ước.'}
                     </div>
                   )}
 
@@ -310,7 +318,8 @@ export default function Questions() {
                     <>
                       <div className="ci-summary-head">
                         <h2 className="ci-summary-title">
-                          Qua thông tin từ <span className="ci-num">{p.sourceInput}</span>, tôi hiểu
+                          Qua thông tin từ{' '}
+                          <span className="ci-num">{withoutEndMark(p.sourceInput)}</span>, em hiểu
                           về công ty anh/chị như sau:
                         </h2>
                         {p.isSimulatedWebsite && (

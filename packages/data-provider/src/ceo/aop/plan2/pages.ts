@@ -423,7 +423,9 @@ function cashOf(f: Frame) {
     return {
       cashTitle: title,
       cash: series,
-      cashBridge: ['Cần số tiền đang có để vẽ dòng tiền. Anh/chị trả lời ở cột Quân sư.'],
+      cashBridge: [
+        'Cần số tiền đang có để vẽ dòng tiền. Anh/chị điền ở dòng "Tiền đang có" trên trang Hôm nay.',
+      ],
     };
   }
   const walk = walks[1];

@@ -342,6 +342,34 @@ describe('CEO OS Chat-First Intake v2 & 11 Standalone Artifacts Studio (Client)'
     expect(screen.queryByText(CASH)).not.toBeInTheDocument();
   });
 
+  it('shows a tapped cash range as that range, tagged as chosen, on Hôm nay, the inputs and the chat', async () => {
+    renderIntakeApp();
+    typeSite('baobiphuan.vn');
+    await screen.findByLabelText(SIDEBAR);
+    const card = within(document.querySelector<HTMLElement>('.p2-embed-ask') as HTMLElement);
+    fireEvent.click(card.getByRole('button', { name: '10 đến 20 tỷ' }));
+
+    const month = await screen.findByRole('region', { name: 'Tiền tháng này' });
+    const cashLine = within(month).getByText('Tiền đang có').closest('div') as HTMLElement;
+    await waitFor(() => expect(cashLine).toHaveTextContent('10 đến 20 tỷ'));
+    expect(cashLine).toHaveTextContent('Anh/chị chọn');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Thông tin gốc' }));
+    const fact = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-fact-key="cash"]');
+      expect(el).not.toBeNull();
+      return el as HTMLElement;
+    });
+    expect(fact).toHaveTextContent('10 đến 20 tỷ');
+    expect(within(fact).getByText('Anh/chị chọn')).toBeInTheDocument();
+    expect(fact).not.toHaveTextContent('Anh/chị nhập');
+    const said = Array.from(document.querySelectorAll('.ci-msg-user'), (m) => m.textContent ?? '');
+    const cashSaid = said.filter((t) => /^Tiền mặt/.test(t));
+    expect(cashSaid).toHaveLength(1);
+    expect(cashSaid[0]).toContain('10 đến 20 tỷ');
+    expect(cashSaid[0]).not.toContain('Không rõ, ước theo ngành giúp');
+  });
+
   it('collapses the document list to icons and keeps it so, with a resizable line between chat and document', async () => {
     const { unmount } = renderIntakeApp();
     typeSite('baobiphuan.vn');

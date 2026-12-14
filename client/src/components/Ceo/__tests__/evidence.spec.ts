@@ -135,7 +135,7 @@ describe('a picked range stays a range', () => {
     };
     expect(rangeOf(entry)).toBe('Dưới 50 tỷ');
     expect(formatFactDisplay('revenue', entry)).toBe('Dưới 50 tỷ, đang tính tạm 35 tỷ');
-    expect(sourceLabel(entry.source)).toBe('Anh/chị chọn khoảng');
+    expect(sourceLabel(entry.source)).toBe('Anh/chị chọn');
     expect(sourceLabel(OWNER_SOURCE)).toBe(OWNER_SOURCE);
   });
 });

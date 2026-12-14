@@ -1844,7 +1844,14 @@
   }
 }
 
-/* The version 2 body inside the real Studio, above the Studio's own tools. */
+/* The version 2 body inside the real Studio, above the Studio's own tools. A sample screen's
+   root fills the screen; an embedded one takes its content height, so the tools below start
+   where the document ends instead of under it. */
+.cos .p2-root.p2-embed,
+.cos .p2-root.p2-embed-ask {
+  height: auto;
+  flex: none;
+}
 .cos .p2-embed {
   display: flex;
   flex-direction: column;

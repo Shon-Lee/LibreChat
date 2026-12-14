@@ -1,5 +1,5 @@
 import { aop } from 'librechat-data-provider';
-import { isGuessedFact } from '../aop/evidence';
+import { isGuessedFact, rangeOf } from '../aop/evidence';
 
 export type MonthCashKey = aop.MonthCashKey;
 
@@ -52,6 +52,8 @@ export interface MonthCashLine extends MonthCashQuestion {
   status: MonthCashStatus;
   /** In đồng; only set when the status is 'known'. */
   value: number | null;
+  /** The range chip the owner tapped for this figure, such as "10 đến 20 tỷ". */
+  picked?: string;
 }
 
 const FACT_FOR: Partial<Record<MonthCashKey, aop.FactKey>> = { cash: 'cash', spend: 'fixedCost' };
@@ -68,16 +70,18 @@ export function readMonthCash(
 ): MonthCashLine[] {
   const answers = intake.monthCash ?? {};
   return MONTH_CASH_QUESTIONS.map((q) => {
+    const factKey = FACT_FOR[q.key];
+    const fact = factKey ? intake.facts[factKey] : undefined;
+    const picked = rangeOf(fact);
+    const tag = picked ? { picked } : {};
     if (q.key in answers) {
       const v = answers[q.key];
       return typeof v === 'number'
-        ? { ...q, status: 'known', value: v }
+        ? { ...q, status: 'known', value: v, ...tag }
         : { ...q, status: 'unknown', value: null };
     }
-    const factKey = FACT_FOR[q.key];
-    const fact = factKey ? intake.facts[factKey] : undefined;
     if (fact && !isGuessedFact(fact) && typeof fact.value === 'number') {
-      return { ...q, status: 'known', value: Math.round(fact.value * 1e9) };
+      return { ...q, status: 'known', value: Math.round(fact.value * 1e9), ...tag };
     }
     return { ...q, status: 'unasked', value: null };
   });

@@ -2,6 +2,7 @@ import { aop } from 'librechat-data-provider';
 import type { KeyboardEvent } from 'react';
 import { isEstimateSource } from './docGuide';
 import { CEO_PRODUCT_NAME } from '../paths';
+import { SRC_LONG } from '../plan2/labels';
 import { rangeOf } from '../aop/evidence';
 
 export function BrandButton({ onClick }: { onClick: () => void }) {
@@ -24,9 +25,9 @@ export function AdvisorLabel({ text }: { text: string }) {
   );
 }
 
-/** The source pill: a picked range reads as a range, never as an exact figure the owner gave. */
+/** The source pill: a picked range carries the documents' "chosen" tag, never an exact figure's. */
 export function sourceLabel(source: string): string {
-  return rangeOf({ label: '', value: 0, unit: '', source }) ? 'Anh/chị chọn khoảng' : source;
+  return rangeOf({ label: '', value: 0, unit: '', source }) ? SRC_LONG.Chon : source;
 }
 
 /** Sources that are simulated or estimated read as "check this" (amber); the owner's own input reads as settled (green). */
