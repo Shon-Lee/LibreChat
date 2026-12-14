@@ -1409,6 +1409,24 @@
   width: 100%;
   overflow-x: auto;
 }
+.cos .p2-chart-hint {
+  display: none;
+  margin-top: 4px;
+  font-size: 11.5px;
+  color: var(--ci-mut);
+  text-align: right;
+}
+@media (max-width: 640px) {
+  .cos .p2-chart-hint {
+    display: block;
+  }
+}
+.cos .p2-ch .wf-val {
+  paint-order: stroke;
+  stroke: var(--ci-card);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+}
 .cos .p2-ch {
   display: block;
   width: 100%;
@@ -1859,11 +1877,17 @@
   margin-bottom: 18px;
 }
 .cos .p2-legacy-head {
-  margin: 6px 0 10px;
+  margin: 6px 0 6px;
   padding-top: 14px;
   border-top: 1px solid var(--ci-line);
   font-size: 13px;
   font-weight: 600;
+  color: var(--ci-mut);
+}
+.cos .p2-legacy-note {
+  margin: 0 0 10px;
+  font-size: 12.5px;
+  line-height: 1.5;
   color: var(--ci-mut);
 }
 .cos .p2-draft-ask {

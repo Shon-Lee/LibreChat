@@ -46,6 +46,8 @@ import { AnswerText } from './Answer';
 import Understood from './Understood';
 import { useLocalize } from '~/hooks';
 import RealPlan2Doc, { RealPlan2Ask, useRealPlan2 } from '../plan2/Real';
+import { hasCash } from '../plan2/model';
+import { fmt } from '../plan2/labels';
 
 const SCENARIOS: Array<{ id: aop.ScenarioId; label: string }> = [
   { id: 'conservative', label: 'Thận trọng' },
@@ -653,6 +655,31 @@ export default function Studio() {
               banner={real.plan ? estimateBanner : undefined}
             />
             <h2 className="p2-legacy-head">Tính chi tiết, thử kịch bản và hỏi vặn</h2>
+            {activeId === 'sheet-6' &&
+              real.plan &&
+              real.plan.company.plan.cards.length > 0 &&
+              (() => {
+                const p = real.plan.company.plan;
+                const baseRev = aop.fmtMoney(result.get('pl.revenue'));
+                const planRev = p.pl[0]?.next;
+                const cashReady = hasCash(real.plan);
+                const baseCash = aop.fmtMoney(result.get('cash.end'));
+                const endFree = p.cash.free[p.cash.free.length - 1];
+                const planCash = endFree != null ? `${fmt(endFree)} tỷ` : null;
+                const cashPart =
+                  cashReady && planCash
+                    ? `; tiền cuối năm ở mức nền là ${baseCash}, sau ${p.cards.length} thẻ việc đổi là ${planCash}`
+                    : '; tiền mặt ở bảng dưới tạm tính theo mức khởi tạo cho đến khi anh/chị điền Tiền đang có';
+                return (
+                  <p className="p2-legacy-note">
+                    Bảng chi tiết bên dưới là mức nền trước khi cộng {p.cards.length} thẻ việc đổi
+                    {planRev
+                      ? ` (doanh thu nền ${baseRev}, phần kế hoạch phía trên đã cộng ${p.cards.length} thẻ việc thành ${planRev}${cashPart})`
+                      : ''}
+                    .
+                  </p>
+                );
+              })()}
             <div
               className="cos-aop-shell"
               style={{ padding: 0, overflow: 'visible', height: 'auto' }}

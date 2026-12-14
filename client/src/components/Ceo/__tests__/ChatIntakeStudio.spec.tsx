@@ -368,6 +368,37 @@ describe('CEO OS Chat-First Intake v2 & 11 Standalone Artifacts Studio (Client)'
     expect(cashSaid).toHaveLength(1);
     expect(cashSaid[0]).toContain('10 đến 20 tỷ');
     expect(cashSaid[0]).not.toContain('Không rõ, ước theo ngành giúp');
+    // Auto-estimated facts must never fabricate owner chat bubbles saying "Không rõ, ước theo ngành giúp"
+    expect(said.filter((t) => t.includes('Không rõ, ước theo ngành giúp'))).toHaveLength(0);
+  });
+
+  it('keeps cash unestimated on Thông tin gốc until answered, and reconciles Sheet 6 baseline with plan2 cards', async () => {
+    renderIntakeApp();
+    fireEvent.click(screen.getByRole('button', { name: 'lời kể mẫu' }));
+    const sidebar = await screen.findByLabelText(SIDEBAR);
+
+    // Sheet 6 explains the difference between plan2 (with change cards) and the baseline detail table below
+    fireEvent.click(within(sidebar).getByRole('button', { name: /6\. Tiền mặt và lãi lỗ/i }));
+    const note = document.querySelector('.p2-legacy-note');
+    expect(note).not.toBeNull();
+    expect(note).toHaveTextContent(/mức nền trước khi cộng \d+ thẻ việc đổi/);
+
+    // Thông tin gốc shows cash as missing (matching Hôm nay) and zero fabricated "Không rõ" owner bubbles
+    fireEvent.click(screen.getByRole('button', { name: 'Thông tin gốc' }));
+    const cashFact = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-fact-key="cash"]');
+      expect(el).not.toBeNull();
+      return el as HTMLElement;
+    });
+    expect(cashFact).toHaveTextContent('Còn thiếu');
+    expect(cashFact).not.toHaveTextContent('tỷ');
+    const userBubbles = Array.from(
+      document.querySelectorAll('.ci-msg-user'),
+      (m) => m.textContent ?? '',
+    );
+    expect(userBubbles).toHaveLength(1);
+    expect(userBubbles[0]).toContain('Minh Tâm');
+    expect(userBubbles.some((t) => t.includes('Không rõ, ước theo ngành giúp'))).toBe(false);
   });
 
   it('collapses the document list to icons and keeps it so, with a resizable line between chat and document', async () => {
@@ -453,7 +484,8 @@ describe('CEO OS Chat-First Intake v2 & 11 Standalone Artifacts Studio (Client)'
 
       fireEvent.click(within(note).getByRole('button', { name: 'Dưới 5 tỷ' }));
       const revenue = document.querySelector('[data-item="revenue"]') as HTMLElement;
-      expect(revenue).toHaveTextContent('anh/chị chọn khoảng');
+      expect(revenue).toHaveTextContent('anh/chị chọn');
+      expect(revenue).not.toHaveTextContent('anh/chị chọn khoảng');
       expect(screen.getByRole('note', { name: 'Số đang ước' })).not.toHaveTextContent(
         'doanh thu năm trước',
       );

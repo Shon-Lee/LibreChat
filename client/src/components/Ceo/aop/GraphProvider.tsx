@@ -354,18 +354,28 @@ function withTabularRows(
 const confirmedDocCount = (intake: aop.IntakeV2SessionState): number =>
   aop.countConfirmedArtifacts(intake.artifacts);
 
-/** Fills every missing fact with the industry estimate, labelled as such, and logs the answer. */
+/**
+ * Fills missing facts with industry estimates, labelled as such. By default does not invent user
+ * chat bubbles in `log` (only answers the owner actually chose belong there), and can leave cash
+ * empty so Hôm nay and Thông tin gốc agree that cash is still unknown.
+ */
 export function estimateMissingFacts(
   profile: aop.IntakeCompanyProfile,
   facts: Record<aop.FactKey, aop.FactEntry>,
   log: aop.AnswerLogItem[] = [],
   scale?: aop.IntakeScaleHints,
+  options?: { recordLog?: boolean; skipCash?: boolean },
 ): { facts: Record<aop.FactKey, aop.FactEntry>; log: aop.AnswerLogItem[] } {
   const nextFacts: Record<aop.FactKey, aop.FactEntry> = { ...facts };
   let nextLog = [...log];
+  const recordLog = options?.recordLog ?? false;
+  const skipCash = options?.skipCash ?? false;
   // A page that shows the company is not small (a listing, a group, a count of stores) is never sized by the industry:
   // staff, revenue and every guess that scales from revenue stay empty to be asked until a real figure exists.
   for (const key of aop.getMissingFactKeys(facts)) {
+    if (skipCash && key === 'cash') {
+      continue;
+    }
     if (aop.leavesForAsk(key, nextFacts, scale)) {
       continue;
     }
@@ -379,9 +389,11 @@ export function estimateMissingFacts(
       value: estimate.value,
       source: aop.INDUSTRY_ESTIMATE_SOURCE,
     };
-    nextLog = nextLog
-      .filter((a) => a.key !== key)
-      .concat({ key, questionShort: facts[key].label, answer: estimate.label });
+    if (recordLog) {
+      nextLog = nextLog
+        .filter((a) => a.key !== key)
+        .concat({ key, questionShort: facts[key].label, answer: estimate.label });
+    }
   }
   return { facts: nextFacts, log: nextLog };
 }
@@ -2494,6 +2506,7 @@ export function AopGraphProvider({
           nextFacts,
           [],
           aop.websiteScaleHints(read?.meta),
+          { recordLog: false, skipCash: true },
         ));
         nextProfile = { ...nextProfile, unreachableUrl: false };
       }

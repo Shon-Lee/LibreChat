@@ -330,6 +330,7 @@ function capacityOf(f: Frame) {
     capUnit: `% ${unitLabel}`,
     cap: {
       kind: people ? ('m' as const) : ('q' as const),
+      unit: '%',
       limit,
       limitLabel: `Mức đầy ${resourceName}`,
       rows,

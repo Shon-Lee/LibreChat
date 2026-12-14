@@ -13,8 +13,23 @@ import {
   sanitizeIntakeV2Session,
   stripPersonalInfo,
 } from './pii';
-import { capFirst, describeCashRunway, fmtByUnit, fmtDateVN, fmtMoney, fmtMonths, fmtNumber } from './format';
-import { classifyScale, extendLadder, isLargeKind, ladderNum, showsSize, staffFloorOf } from './scale';
+import {
+  capFirst,
+  describeCashRunway,
+  fmtByUnit,
+  fmtDateVN,
+  fmtMoney,
+  fmtMonths,
+  fmtNumber,
+} from './format';
+import {
+  classifyScale,
+  extendLadder,
+  isLargeKind,
+  ladderNum,
+  showsSize,
+  staffFloorOf,
+} from './scale';
 import {
   applyTabularItemsToCompany,
   parseDelimitedAopText,
@@ -2904,6 +2919,47 @@ function applyVolumeFact(company: CompanyT, value: FactEntry['value'], unitName:
   };
 }
 
+/**
+ * Reads an explicit customer payment term in days from the owner's story (e.g. "khách trả sau 45 ngày",
+ * "công nợ 45 ngày", "thanh toán sau 45 ngày"). Ignores inventory/warehouse day counts.
+ */
+export function extractStoryReceivableDays(
+  profile: Pick<IntakeCompanyProfile, 'story' | 'sourceInput'>,
+): number | null {
+  const text = [
+    profile.story,
+    /^https?:\/\//i.test(profile.sourceInput ?? '') ? '' : profile.sourceInput,
+  ]
+    .filter(Boolean)
+    .join('. ');
+  if (!text) {
+    return null;
+  }
+  const clauses = text.split(/[.;!\n]+/);
+  for (const clause of clauses) {
+    if (
+      /(?:tồn kho|nằm kho|giữ kho|lưu kho)/i.test(clause) &&
+      !/(?:trả sau|trả chậm|công nợ|hạn nợ|thanh toán|thu tiền)/i.test(clause)
+    ) {
+      continue;
+    }
+    const m =
+      /(?:trả sau|trả chậm|thanh toán sau|thanh toán trong|thanh toán|thu tiền sau|thu tiền|công nợ|hạn nợ|kỳ thu|gối đầu)[^,\n]{0,24}?(\d{1,3})\s*ngày/i.exec(
+        clause,
+      ) ??
+      /(\d{1,3})\s*ngày\s*(?:sau giao hàng|kể từ ngày giao|trả sau|trả chậm|công nợ|thanh toán)/i.exec(
+        clause,
+      );
+    if (m) {
+      const days = Number(m[1]);
+      if (Number.isFinite(days) && days > 0 && days <= 365) {
+        return Math.round(days);
+      }
+    }
+  }
+  return null;
+}
+
 /** Nối "công nợ / tồn kho" vào số dư đầu năm; nhãn tiền khách trả trước (nợ phải trả) không phải phải thu nên bỏ qua. */
 function applyWorkingCapitalFact(
   assumptions: CompanyT['assumptions'],
@@ -3138,6 +3194,7 @@ export function buildCompanyFromIntakeFacts(
   const cashVal =
     typeof facts.cash.value === 'number' ? Math.max(0, Math.round(facts.cash.value * 1e9)) : null;
   const cashTold = facts.cash.source !== INDUSTRY_ESTIMATE_SOURCE;
+  const storyDso = extractStoryReceivableDays(profile);
   starter.assumptions = starter.assumptions.map((a) => {
     const prevA = prev?.assumptions.find((pa) => pa.id === a.id);
     if (a.id === 'opening_cash' && cashVal !== null) {
@@ -3155,6 +3212,9 @@ export function buildCompanyFromIntakeFacts(
       a.id !== 'top_client_revenue'
     ) {
       return { ...a, value: Math.min(a.max, Math.max(a.min, prevA.value)) };
+    }
+    if (a.id === 'dso_days' && storyDso !== null) {
+      return { ...a, value: Math.min(a.max, Math.max(a.min, storyDso)) };
     }
     return a;
   });

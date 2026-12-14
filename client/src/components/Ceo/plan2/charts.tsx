@@ -32,16 +32,17 @@ export function Waterfall({ fall }: { fall: aop.plan2.Fall }) {
   const W = 720;
   const L = 44;
   const R = 12;
-  const T = 18;
+  const T = 24;
   const n = fall.steps.length;
   const slot = (W - L - R) / n;
   const names = fall.steps.map((s) => lines(s.label, slot - 4));
   /** A second line under any category pushes the axis note down instead of onto it. */
   const extra = names.some((name) => name.length > 1) ? 14 : 0;
-  const H = 250 + extra;
+  const H = 256 + extra;
   const B = 40 + extra;
   const bw = slot * 0.62;
   const y = (v: number) => T + (H - T - B) * (1 - (v - fall.min) / (fall.max - fall.min));
+  const ty = fall.target === null ? null : y(fall.target);
   const span = fall.max - fall.min;
   const stepT = span > 20 ? 10 : 2;
   const ticks: number[] = [];
@@ -72,11 +73,21 @@ export function Waterfall({ fall }: { fall: aop.plan2.Fall }) {
       ? figure(s.value)
       : `${s.value > 0 ? '+' : '−'}${figure(Math.abs(s.value))}`;
     const name = names[i];
-    tops.push({ x: x + bw / 2, y: top - 5 });
+    // Lift the bar figure clear of the dashed target line whenever the target sits just above the bar.
+    let labelY = top - 5;
+    if (ty !== null && ty >= labelY - 12 && ty <= labelY + 3) {
+      labelY = Math.max(12, Math.min(labelY, ty - 6));
+    }
+    tops.push({ x: x + bw / 2, y: labelY });
     return (
       <g key={i}>
         <rect x={x} y={top} width={bw} height={h} rx={2} className={fill} />
-        <text className={s.total ? 'ax-ink' : 'ax'} x={x + bw / 2} y={top - 5} textAnchor="middle">
+        <text
+          className={cx(s.total ? 'ax-ink' : 'ax', 'wf-val')}
+          x={x + bw / 2}
+          y={labelY}
+          textAnchor="middle"
+        >
           {label}
         </text>
         <text className="ax" x={x + bw / 2} y={H - B + 16} textAnchor="middle">
@@ -91,43 +102,50 @@ export function Waterfall({ fall }: { fall: aop.plan2.Fall }) {
       </g>
     );
   });
-  const ty = fall.target === null ? null : y(fall.target);
   const targetText = fall.target === null ? '' : `Đích anh/chị đặt: ${figure(fall.target)}`;
   /** The target's name goes under its line when a bar's figure already sits where it would go. */
   const below =
     ty !== null &&
     tops.some((t) => t.x - 30 < L + 6 + targetText.length * 6 && Math.abs(t.y - (ty - 6)) < 13);
   return (
-    <div className="p2-chart">
-      <svg
-        className="p2-ch"
-        viewBox={`0 0 ${W} ${H}`}
-        role="img"
-        aria-label="Cầu từ năm nay tới đích"
-        style={{ minWidth: 560 }}
-      >
-        {ticks.map((v) => (
-          <g key={v}>
-            <line className="gridln" x1={L} x2={W - R} y1={y(v)} y2={y(v)} />
-            <text className="ax" x={L - 6} y={y(v) + 4} textAnchor="end">
-              {figure(v)}
-            </text>
-          </g>
-        ))}
-        {bars}
-        {ty !== null && (
-          <>
+    <>
+      <div className="p2-chart">
+        <svg
+          className="p2-ch"
+          viewBox={`0 0 ${W} ${H}`}
+          role="img"
+          aria-label="Cầu từ năm nay tới đích"
+          style={{ minWidth: 560 }}
+        >
+          {ticks.map((v) => (
+            <g key={v}>
+              <line className="gridln" x1={L} x2={W - R} y1={y(v)} y2={y(v)} />
+              <text className="ax" x={L - 6} y={y(v) + 4} textAnchor="end">
+                {figure(v)}
+              </text>
+            </g>
+          ))}
+          {ty !== null && (
             <line x1={L} x2={W - R} y1={ty} y2={ty} className="ln-target" strokeDasharray="5 4" />
-            <text x={L + 6} y={below ? ty + 14 : ty - 6} textAnchor="start" className="ax ax-warn">
+          )}
+          {bars}
+          {ty !== null && (
+            <text
+              x={L + 6}
+              y={below ? ty + 14 : ty - 6}
+              textAnchor="start"
+              className="ax ax-warn wf-val"
+            >
               {targetText}
             </text>
-          </>
-        )}
-        <text className="ax" x={L} y={H - 6}>
-          Trục bắt đầu từ {figure(fall.min)} {fall.unit} để thấy rõ phần đổi
-        </text>
-      </svg>
-    </div>
+          )}
+          <text className="ax" x={L} y={H - 6}>
+            Trục bắt đầu từ {figure(fall.min)} {fall.unit} để thấy rõ phần đổi
+          </text>
+        </svg>
+      </div>
+      <div className="p2-chart-hint">Vuốt ngang để xem hết biểu đồ</div>
+    </>
   );
 }
 
@@ -160,7 +178,7 @@ export function CapRows({ cap }: { cap: aop.plan2.Capacity }) {
             </span>
             <span className={cx('num p2-cap-v', over && 'over')}>
               {r.value}
-              {cap.kind === 'q' ? ' t' : '%'}
+              {cap.unit ?? (cap.kind === 'q' ? ' t' : '%')}
             </span>
           </div>
         );
@@ -224,59 +242,62 @@ export function CashChart({ cash }: { cash: aop.plan2.CashSeries }) {
   const pts = (arr: number[]) => arr.map((v, i) => `${x(i)},${y(v)}`);
   const mi = lowMonth(cash.free);
   return (
-    <div className="p2-chart">
-      <svg
-        className="p2-ch"
-        viewBox={`0 0 ${W} ${H}`}
-        role="img"
-        aria-label={`Tiền cuối từng tháng, thấp nhất ${fmt(cash.free[mi])} tỷ ở tháng ${mi}`}
-        style={{ minWidth: 520 }}
-      >
-        {grid.map((v) => (
-          <g key={v}>
-            <line className="gridln" x1={L} x2={W - R} y1={y(v)} y2={y(v)} />
-            <text className="ax" x={L - 6} y={y(v) + 4} textAnchor="end">
-              {fmt(v, Number.isInteger(v) ? 0 : 1)}
+    <>
+      <div className="p2-chart">
+        <svg
+          className="p2-ch"
+          viewBox={`0 0 ${W} ${H}`}
+          role="img"
+          aria-label={`Tiền cuối từng tháng, thấp nhất ${fmt(cash.free[mi])} tỷ ở tháng ${mi}`}
+          style={{ minWidth: 520 }}
+        >
+          {grid.map((v) => (
+            <g key={v}>
+              <line className="gridln" x1={L} x2={W - R} y1={y(v)} y2={y(v)} />
+              <text className="ax" x={L - 6} y={y(v) + 4} textAnchor="end">
+                {fmt(v, Number.isInteger(v) ? 0 : 1)}
+              </text>
+            </g>
+          ))}
+          {MONTHS.slice(0, n).map((t, i) => (
+            <text key={t} className="ax" x={x(i)} y={H - 10} textAnchor="middle">
+              {t}
             </text>
-          </g>
-        ))}
-        {MONTHS.slice(0, n).map((t, i) => (
-          <text key={t} className="ax" x={x(i)} y={H - 10} textAnchor="middle">
-            {t}
-          </text>
-        ))}
-        {cash.acct && (
-          <>
-            <polygon
-              points={`${pts(cash.acct).join(' ')} ${pts(cash.free).reverse().join(' ')}`}
-              className="ar-prepaid"
-            />
-            <polyline points={pts(cash.acct).join(' ')} className="ln-acct" />
-          </>
-        )}
-        <line
-          x1={L}
-          x2={W - R}
-          y1={y(cash.threshold)}
-          y2={y(cash.threshold)}
-          className="ln-th"
-          strokeDasharray="5 4"
-        />
-        <text x={W - R} y={y(cash.threshold) + 14} textAnchor="end" className="ax ax-bad">
-          {cash.thLabel}
-        </text>
-        <polyline points={pts(cash.free).join(' ')} className="ln-free" />
-        {cash.free.map((v, i) => (
-          <circle
-            key={i}
-            cx={x(i)}
-            cy={y(v)}
-            r={i === mi ? 4.5 : 2.5}
-            className={i === mi ? 'dot-low' : 'dot'}
+          ))}
+          {cash.acct && (
+            <>
+              <polygon
+                points={`${pts(cash.acct).join(' ')} ${pts(cash.free).reverse().join(' ')}`}
+                className="ar-prepaid"
+              />
+              <polyline points={pts(cash.acct).join(' ')} className="ln-acct" />
+            </>
+          )}
+          <line
+            x1={L}
+            x2={W - R}
+            y1={y(cash.threshold)}
+            y2={y(cash.threshold)}
+            className="ln-th"
+            strokeDasharray="5 4"
           />
-        ))}
-      </svg>
-    </div>
+          <text x={W - R} y={y(cash.threshold) + 14} textAnchor="end" className="ax ax-bad">
+            {cash.thLabel}
+          </text>
+          <polyline points={pts(cash.free).join(' ')} className="ln-free" />
+          {cash.free.map((v, i) => (
+            <circle
+              key={i}
+              cx={x(i)}
+              cy={y(v)}
+              r={i === mi ? 4.5 : 2.5}
+              className={i === mi ? 'dot-low' : 'dot'}
+            />
+          ))}
+        </svg>
+      </div>
+      <div className="p2-chart-hint">Vuốt ngang để xem hết biểu đồ</div>
+    </>
   );
 }
 

@@ -736,6 +736,7 @@ export const SAMPLE_A: Plan2 = {
       capUnit: 'tấn',
       cap: {
         kind: 'q',
+        unit: ' t',
         limit: 300,
         limitLabel: '1 ca: 300 tấn',
         rows: [

@@ -11,7 +11,7 @@ import type { EstimateId, Figure, Gathered } from './figures';
 import type { FactKey } from '../intake';
 import { cap, low, money, num, rangeText, siteOf, sum, ty, whole } from './figures';
 import { billed, channelsOf, seasonOf } from './switches';
-import { getIntakeQuestionSpec } from '../intake';
+import { extractStoryReceivableDays, getIntakeQuestionSpec } from '../intake';
 import { dossierItemMap } from '../dossier';
 import { MONEY_TERMS } from '../terms';
 
@@ -57,8 +57,19 @@ export function estimatesOf(g: Gathered, state: SwitchState): Estimates {
     ? g.results[1].get('wc.deferred.opening') / 1e9
     : 0;
   const top = assumed(g, 'top_client_revenue') ?? 0;
+  const storyDso = extractStoryReceivableDays(g.input.profile);
+  let receivableDays = figure('receivableDays', Math.round(assumed(g, 'dso_days') || 45), days);
+  if (edits.receivableDays != null) {
+    receivableDays = {
+      value: edits.receivableDays,
+      source: 'Chu' as const,
+      note: 'anh/chị đã sửa',
+    };
+  } else if (storyDso != null) {
+    receivableDays = { value: storyDso, source: 'Chu' as const, note: 'từ lời anh/chị kể' };
+  }
   return {
-    receivableDays: figure('receivableDays', Math.round(assumed(g, 'dso_days') || 45), days),
+    receivableDays,
     inventoryDays: figure('inventoryDays', Math.round(assumed(g, 'dio_days') || 60), days),
     churn: figure('churn', 12, () => `${trade} thường 8 đến 15%`),
     waste: figure('waste', 3, () => `${trade} thường 2 đến 5% tiền mua hàng`),

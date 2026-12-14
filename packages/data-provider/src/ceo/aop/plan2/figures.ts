@@ -4,7 +4,11 @@ import type { SectorProfile } from '../sector';
 import type { CompanyResult } from '../graph';
 import type { Dossier } from '../dossier';
 import type { CompanyT } from '../schema';
-import { buildCompanyFromIntakeFacts, INDUSTRY_ESTIMATE_SOURCE } from '../intake';
+import {
+  buildCompanyFromIntakeFacts,
+  extractStoryReceivableDays,
+  INDUSTRY_ESTIMATE_SOURCE,
+} from '../intake';
 import { headcountOf, historyOf } from '../dossierbridge';
 import { sectorForProfile } from '../sector';
 import { genericStarter } from '../generic';
@@ -321,8 +325,11 @@ export function gather(input: Plan2Input): Gathered {
   if (cash?.value != null) {
     override('opening_cash', Math.round(cash.value * BILLION));
   }
+  const storyDso = extractStoryReceivableDays(profile);
   if (edits.receivableDays != null) {
     override('dso_days', edits.receivableDays);
+  } else if (storyDso != null) {
+    override('dso_days', storyDso);
   }
   if (edits.inventoryDays != null) {
     override('dio_days', edits.inventoryDays);

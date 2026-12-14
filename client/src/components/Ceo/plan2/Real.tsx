@@ -12,7 +12,7 @@ import { DOC_FACTS } from '../intake/FactAsk';
 import { QuestionView } from './Question';
 import { Plan2Provider } from './context';
 import { useAopGraph } from '../aop';
-import { finishedUi } from './state';
+import { realUi } from './state';
 import { hasCash } from './model';
 import { DocBody } from './docs';
 import './plan2.css';
@@ -50,6 +50,7 @@ export function usePlan2Of(
   intakeV2: aop.IntakeV2SessionState,
   hostCompanyId: string,
   card = 0,
+  company?: aop.CompanyT,
 ): Plan2 | null {
   const record = useResearchRecord(hostCompanyId);
   const { profile, facts, plan2Owner: said } = intakeV2;
@@ -58,19 +59,26 @@ export function usePlan2Of(
       return aop.plan2.build({
         profile,
         facts,
+        company,
         dossier: record?.dossier ?? undefined,
         owner: { ...said, ...(card > 0 ? { openCard: card } : {}) },
       });
     } catch {
       return null;
     }
-  }, [profile, facts, record?.dossier, said, card]);
+  }, [profile, facts, company, record?.dossier, said, card]);
 }
 
 /** The real company's plan, the questions that keep it a draft, and how its answers are saved. */
 export function useRealPlan2(): RealPlan2 {
-  const { intakeV2, hostCompanyId, answerMonthCash, editIntakeFactInline, savePlan2Owner } =
-    useAopGraph();
+  const {
+    company,
+    intakeV2,
+    hostCompanyId,
+    answerMonthCash,
+    editIntakeFactInline,
+    savePlan2Owner,
+  } = useAopGraph();
   const [legacy, setLegacy] = useAtom(legacyAtom);
   const [later, setLater] = useState<string[]>([]);
   const [typed, setTyped] = useState(0);
@@ -96,7 +104,7 @@ export function useRealPlan2(): RealPlan2 {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hostCompanyId, moving]);
 
-  const plan = usePlan2Of(intakeV2, hostCompanyId, card);
+  const plan = usePlan2Of(intakeV2, hostCompanyId, card, company);
 
   const asks = useMemo(() => {
     if (!plan) {
@@ -210,7 +218,16 @@ export default function RealPlan2Doc({
   if (!plan || doc < 0) {
     return null;
   }
-  const shown: Plan2Ui = { ...(ui ?? finishedUi(plan)), doc, step: 5, pane: 'doc' };
+  const base = realUi(plan);
+  const shown: Plan2Ui = {
+    ...(ui ?? base),
+    ans: base.ans,
+    how: base.how,
+    thHow: base.thHow,
+    doc,
+    step: 5,
+    pane: 'doc',
+  };
   const onUi = (update: (prev: Plan2Ui) => Plan2Ui) => {
     const next = update(shown);
     setUi(next);

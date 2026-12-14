@@ -2,9 +2,9 @@ import { useState } from 'react';
 import { aop } from 'librechat-data-provider';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { Plan2Host, Plan2Ui } from '../index';
-import { Plan2Screens, SAMPLES, finishedUi, initialUi, sampleOfSite } from '../index';
+import { Plan2Screens, SAMPLES, finishedUi, initialUi, realUi, sampleOfSite } from '../index';
 import { cashLow, hasCash, thRows } from '../model';
-import { CashChart, Waterfall, niceStep } from '../charts';
+import { CapRows, CashChart, Waterfall, niceStep } from '../charts';
 import { DOCS } from '../labels';
 
 type Plan2 = aop.plan2.Plan2;
@@ -329,5 +329,57 @@ describe('the answers table', () => {
         how === 'bấm' ? 'tap' : 'type',
       );
     }
+  });
+});
+
+describe('real company UI and charts', () => {
+  it('never marks unconfirmed industry estimates as "anh/chị đã xác nhận" on a real company', () => {
+    const plan = builtWithoutCash();
+    const data = DOCS.findIndex((d) => d.id === 'data-chat');
+    const { container } = render(<Harness plan={plan} start={{ ...realUi(plan), doc: data }} />);
+    expect(visibleWords(container)).not.toContain('anh/chị đã xác nhận');
+    expect(visibleWords(container)).toContain('chưa xác nhận');
+  });
+
+  it('prints "%" on real-company quarterly capacity bars and " t" on Sample A', () => {
+    const plan = builtWithoutCash();
+    const { container, rerender } = render(<CapRows cap={plan.company.plan.cap} />);
+    const vals = [...container.querySelectorAll('.p2-cap-v')].map((el) => el.textContent ?? '');
+    expect(vals.length).toBeGreaterThan(0);
+    expect(vals.every((v) => v.endsWith('%'))).toBe(true);
+    expect(vals.some((v) => /\bt\b/.test(v))).toBe(false);
+
+    rerender(<CapRows cap={SAMPLES.a.company.plan.cap} />);
+    const sampleVals = [...container.querySelectorAll('.p2-cap-v')].map(
+      (el) => el.textContent ?? '',
+    );
+    expect(sampleVals.every((v) => v.endsWith(' t'))).toBe(true);
+  });
+
+  it('lifts waterfall value labels clear of a close target line and includes a mobile scroll hint', () => {
+    const fall: aop.plan2.Fall = {
+      min: 12,
+      max: 20,
+      unit: 'tỷ',
+      target: 18,
+      steps: [
+        { label: 'Năm nay', value: 14.6, total: true },
+        { label: 'Thẻ 1', value: 2.8 },
+        { label: 'Thẻ 2', value: 0.2 },
+        { label: 'Kế hoạch', value: 17.6, total: true },
+      ],
+    };
+    const { container } = render(<Waterfall fall={fall} />);
+    const targetLine = container.querySelector('.ln-target');
+    expect(targetLine).not.toBeNull();
+    const ty = Number(targetLine?.getAttribute('y1'));
+    const totalLabel = [...container.querySelectorAll('text.wf-val')].find(
+      (el) => el.textContent === '17,6',
+    );
+    expect(totalLabel).toBeDefined();
+    expect(Number(totalLabel?.getAttribute('y'))).toBeLessThan(ty - 4);
+    expect(container.querySelector('.p2-chart-hint')).toHaveTextContent(
+      'Vuốt ngang để xem hết biểu đồ',
+    );
   });
 });

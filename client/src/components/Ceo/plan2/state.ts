@@ -105,6 +105,22 @@ export function finishedUi(plan: aop.plan2.Plan2): Plan2Ui {
   };
 }
 
+/**
+ * The state a real company opens in: no industry estimate is pre-marked confirmed until the owner
+ * confirms or edits it; answers mirror what the owner has already given.
+ */
+export function realUi(plan: aop.plan2.Plan2): Plan2Ui {
+  const { questions, threshold } = plan.company;
+  return {
+    ...initialUi(5),
+    ok: [],
+    ans: questions.map((q) => q.answer),
+    how: questions.map((q) => (q.answer === null ? null : (q.how ?? null))),
+    thHow: threshold.how ?? null,
+    built: true,
+  };
+}
+
 export type SampleKey = 'a' | 'b';
 
 export const SAMPLES: Record<SampleKey, aop.plan2.Plan2> = {

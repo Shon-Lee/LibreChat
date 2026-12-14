@@ -176,6 +176,15 @@ function traffic(c: Ctx, amount: number): Lever {
 
 function channel(c: Ctx, amount: number): Lever {
   const fee = cardNumber(c.g.owner, 'card-channel') ?? 10;
+  const startsWithSell = /^bán\b/i.test(c.other);
+  let channelLead = `Đường bán ${c.other}`;
+  if (/^(?:đường bán|kênh)\b/i.test(c.other)) {
+    channelLead = cap(c.other);
+  } else if (startsWithSell) {
+    channelLead = `Kênh ${c.other}`;
+  }
+  const viaOther = startsWithSell ? `từ ${c.other}` : `qua ${c.other}`;
+  const competitorOther = startsWithSell ? `bên ${c.other}` : `bên bán qua ${c.other}`;
   return {
     dept: 'sales',
     role: `Người phụ trách ${c.other}`,
@@ -184,14 +193,14 @@ function channel(c: Ctx, amount: number): Lever {
       { label: `Quảng cáo và phí cho ${c.other}`, amount: (amount * fee) / 100, from: 1 },
     ]),
     goal: `Thêm ${money(amount)} doanh thu`,
-    why: `Đường bán ${c.other} còn nhỏ so với ${c.channel}, thêm được ${c.who} mà không phải thêm chỗ.`,
+    why: `${channelLead} còn nhỏ so với ${c.channel}, thêm được ${c.who} mà không phải thêm chỗ.`,
     weigh: [
       `Giao một người lo riêng ${c.other} và đo từng tuần (chọn)`,
       `Giảm giá để kéo ${c.who}, nhanh nhưng mất lãi trên mỗi ${c.unit}`,
-      `Không làm: ${c.who} đi tìm bên bán qua ${c.other} tốt hơn`,
+      `Không làm: ${c.who} đi tìm ${competitorOther} tốt hơn`,
     ],
     measure: [
-      quarterly(`Doanh thu qua ${c.other}`, amount),
+      quarterly(`Doanh thu ${viaOther}`, amount),
       `Giữ: phí và quảng cáo không quá ${num(fee)} đồng trên 100 đồng ${c.who} trả`,
     ],
     milestones: steps([
@@ -215,7 +224,7 @@ function channel(c: Ctx, amount: number): Lever {
     ],
     ask: {
       id: 'card-channel',
-      question: `Cứ 100 đồng bán qua ${c.other}, phí và quảng cáo hết mấy đồng?`,
+      question: `Cứ 100 đồng ${startsWithSell ? c.other : `bán qua ${c.other}`}, phí và quảng cáo hết mấy đồng?`,
       example: '“15 đồng”',
       chips: ['5 đồng', '10 đồng', '20 đồng', 'Chưa biết'],
       now: `${num(fee)} đồng`,
@@ -541,12 +550,39 @@ function price(c: Ctx): Lever {
   };
 }
 
+/**
+ * Splits a combined channel label like "bán trực tiếp tại cửa hàng và bán trực tuyến" into two
+ * distinct channels so the expansion card never compares a channel with itself.
+ */
+function pickChannelPair(raw: string[]): { channel: string; other: string } {
+  const parts: string[] = [];
+  for (const item of raw) {
+    const split = item
+      .split(/\s+và\s+/i)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (split.length === 2 && ONLINE.test(split[0]) !== ONLINE.test(split[1])) {
+      parts.push(...split);
+    } else {
+      parts.push(item);
+    }
+  }
+  const primary = low(parts[0] ?? 'đường bán đang có');
+  const norm = primary.toLowerCase();
+  const distinct = parts.map((p) => low(p)).filter((p) => p.toLowerCase() !== norm);
+  const other =
+    distinct.find((p) => ONLINE.test(p)) ??
+    distinct[0] ??
+    (ONLINE.test(primary) ? 'khách mua sỉ và đối tác' : 'bán trên mạng');
+  return { channel: primary, other };
+}
+
 function ctxOf(g: Gathered, e: Estimates): Ctx {
   const base = g.baselines[1];
   const revenue = sum(base.revenue);
   const gross = sum(base.gross);
   const pay = g.company.staff.map((s) => s.monthlyCostPerHead).filter((v) => v > 0);
-  const channels = channelsOf(g);
+  const { channel: mainChannel, other } = pickChannelPair(channelsOf(g));
   return {
     g,
     e,
@@ -554,8 +590,8 @@ function ctxOf(g: Gathered, e: Estimates): Ctx {
     input: low(g.sector.input),
     price: low(g.sector.priceWord),
     unit: low(g.sector.itemUnit),
-    channel: low(channels[0] ?? 'đường bán đang có'),
-    other: low(channels.find((name) => ONLINE.test(name)) ?? 'bán trên mạng'),
+    channel: mainChannel,
+    other,
     revenue,
     margin: gross / (revenue || 1),
     cogs: revenue - gross,

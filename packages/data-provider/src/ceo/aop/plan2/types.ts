@@ -256,6 +256,8 @@ export interface DeptPage {
 export interface Capacity {
   /** 'q' is quarters of output, 'm' is months of hours used. */
   kind: 'q' | 'm';
+  /** Unit appended after each bar value (e.g. ' t' or '%'). Defaults by kind when omitted. */
+  unit?: string;
   limit: number;
   limitLabel: string;
   rows: { label: string; value: number }[];

@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Upload, SlidersHorizontal, MessageSquare } from 'lucide-react';
 import { aop } from 'librechat-data-provider';
 import { isEstimateSource } from './docGuide';
-import { formatFactDisplay } from './parts';
+import { formatFactDisplay, sourceLabel } from './parts';
 import { useAopGraph } from '../aop';
 
 const GOALSEEK_SHOCK = 0.12;
@@ -214,11 +214,16 @@ export default function DataChatArtifactView() {
               <tbody>
                 {aop.QUESTION_ORDER.map((k) => {
                   const f = intakeV2.facts[k];
-                  const valStr =
-                    f.value === null || f.value === ''
-                      ? 'Theo mẫu khởi tạo'
-                      : formatFactDisplay(k, f);
-                  const isEst = isEstimateSource(f.source);
+                  const empty = f.value === null || f.value === '';
+                  let valStr = formatFactDisplay(k, f);
+                  if (empty) {
+                    valStr = k === 'cash' ? 'Chưa biết' : 'Theo mẫu khởi tạo';
+                  }
+                  const isEst = isEstimateSource(f.source) || empty;
+                  let badgeText = k === 'cash' ? 'Chưa có' : 'Đã ghi nhận';
+                  if (f.source) {
+                    badgeText = sourceLabel(f.source);
+                  }
                   return (
                     <tr key={k}>
                       <td className="al-l">
@@ -227,7 +232,7 @@ export default function DataChatArtifactView() {
                       <td>{valStr}</td>
                       <td className="al-l">
                         <span className="aop-badge" data-tone={isEst ? 'warn' : 'good'}>
-                          {f.source || 'Đã ghi nhận'}
+                          {badgeText}
                         </span>
                       </td>
                     </tr>

@@ -663,6 +663,7 @@ export const SAMPLE_B: Plan2 = {
       capUnit: '%',
       cap: {
         kind: 'm',
+        unit: '%',
         band: [70, 85],
         limit: 110,
         limitLabel: 'Tháng cao điểm ≤ 110%',

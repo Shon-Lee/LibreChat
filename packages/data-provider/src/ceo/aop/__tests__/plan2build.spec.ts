@@ -779,4 +779,49 @@ describe('plan2 build: the customer word in sentences', () => {
     expect(text.some((t) => /khách mua/.test(t))).toBe(true);
     expect(text.filter((t) => /mua mua/i.test(t))).toEqual([]);
   });
+
+  it('splits a combined retail channel string so card 2 never compares a channel with itself', () => {
+    const retail = plan2.build(
+      inputOf({
+        ...EATERY,
+        name: 'Bán Lẻ Thử',
+        story: 'Chuỗi cửa hàng bán lẻ đồ gia dụng và bán trực tuyến',
+        industry: 'bán lẻ đồ gia dụng',
+        channels: 'bán trực tiếp tại cửa hàng và bán trực tuyến',
+        customers: 'khách mua lẻ',
+      }),
+    );
+    const channelCard = retail.company.plan.cards.find((c) => /trực tuyến/i.test(c.name));
+    expect(channelCard).toBeDefined();
+    expect(channelCard?.detail.why).not.toMatch(/Đường bán bán/i);
+    expect(channelCard?.detail.why).toContain('bán trực tuyến');
+    expect(channelCard?.detail.why).toContain('so với bán trực tiếp tại cửa hàng');
+    expect(channelCard?.detail.why).not.toMatch(/so với .*bán trực tuyến/i);
+  });
+
+  it('reads explicit customer payment days from the story and tags them as owner-provided', () => {
+    const garment = plan2.build(
+      inputOf({
+        ...SPICE,
+        name: 'Xưởng May Thử',
+        story: 'Xưởng may mặc gia công 45 người, khách đại lý trả sau 45 ngày.',
+        industry: 'may mặc',
+        channels: 'đại lý, nhãn hàng',
+        customers: 'đại lý và nhãn hàng',
+      }),
+    );
+    const row = garment.company.numbers.find((n) => n.id === 'receivableDays');
+    expect(row).toMatchObject({
+      value: '45 ngày',
+      source: 'Chu',
+      note: 'Từ lời anh/chị kể',
+    });
+  });
+
+  it('marks built capacity charts with "%" unit so quarterly real companies do not show tonnes', () => {
+    expect(spice.company.plan.cap.unit).toBe('%');
+    expect(eatery.company.plan.cap.unit).toBe('%');
+    expect(plan2.SAMPLE_A.company.plan.cap.unit).toBe(' t');
+    expect(plan2.SAMPLE_B.company.plan.cap.unit).toBe('%');
+  });
 });

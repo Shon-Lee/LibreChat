@@ -187,7 +187,7 @@ export type Origin = 'owner' | 'range' | 'research' | 'file' | 'website' | 'stor
 /** Where each thing the app knows came from, in the owner's words. */
 export const ORIGIN_LABEL: Record<Origin, string> = {
   owner: 'anh/chị nói',
-  range: 'anh/chị chọn khoảng',
+  range: 'anh/chị chọn',
   research: 'có nguồn',
   file: 'từ sổ sách',
   website: 'đoán từ website',
