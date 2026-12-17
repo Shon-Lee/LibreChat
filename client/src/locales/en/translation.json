@@ -4745,6 +4745,8 @@
   "com_cos_ind_other_ph": "e.g. aquaculture",
   "com_cos_co_industry": "Industry",
   "com_cos_co_name": "Company name",
+  "com_cos_co_website": "Company website (optional)",
+  "com_cos_co_website_ph": "e.g. https://company.com",
   "com_cos_co_name_required": "Enter the company name",
   "com_cos_co_region": "Region",
   "com_cos_co_revenue": "Revenue last year",

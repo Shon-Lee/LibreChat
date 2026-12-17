@@ -15,7 +15,12 @@ export interface PublicUser {
   updatedAt: string;
 }
 
-export function publicUser(row: { id: string; email: string; name: string; created_at: string }): PublicUser {
+export function publicUser(row: {
+  id: string;
+  email: string;
+  name: string;
+  created_at: string;
+}): PublicUser {
   return {
     id: row.id,
     email: row.email,
@@ -45,7 +50,7 @@ export function startupConfig(origin: string): Record<string, unknown> {
     samlLoginEnabled: false,
     passkeyLoginEnabled: false,
     serverDomain: origin,
-    emailLoginEnabled: true,
+    emailLoginEnabled: false,
     registrationEnabled: false,
     socialLoginEnabled: false,
     emailEnabled: false,

@@ -21,19 +21,19 @@ interface ProviderConfig {
 /** AIXING / CEO_OS_* secrets win; otherwise Workers AI; `CEO_OS_ADVISOR=demo` forces the offline engine. */
 export function resolveProvider(env: Env): ProviderConfig | null {
   if (env.CEO_OS_ADVISOR === 'demo') return null;
-  if (env.AIXING_API_KEY && env.AIXING_BASE_URL) {
-    return {
-      kind: 'external',
-      baseUrl: env.AIXING_BASE_URL,
-      apiKey: env.AIXING_API_KEY,
-      model: env.CEO_OS_MODEL || 'gpt-6.2-astra',
-    };
-  }
   if (env.CEO_OS_API_KEY && env.CEO_OS_BASE_URL) {
     return {
       kind: 'external',
       baseUrl: env.CEO_OS_BASE_URL,
       apiKey: env.CEO_OS_API_KEY,
+      model: env.CEO_OS_MODEL || 'gpt-6.2-astra',
+    };
+  }
+  if (env.AIXING_API_KEY && env.AIXING_BASE_URL) {
+    return {
+      kind: 'external',
+      baseUrl: env.AIXING_BASE_URL,
+      apiKey: env.AIXING_API_KEY,
       model: env.CEO_OS_MODEL || 'gpt-6.2-astra',
     };
   }
@@ -70,18 +70,35 @@ function workersAiFetch(env: Env, model: string): typeof fetch {
           json_schema: body.response_format.json_schema.schema,
         };
       }
-      return env.AI.run(model as keyof AiModels, options as never) as Promise<{ response?: unknown }>;
+      return env.AI.run(model as keyof AiModels, options as never) as Promise<{
+        response?: unknown;
+      }>;
     };
     let result: { response?: unknown };
     try {
       result = await Promise.race([
-        run(true).catch((e: unknown) => { console.error(JSON.stringify({ level: 'warn', msg: 'workers-ai schema run failed', detail: String((e as Error)?.message).slice(0, 300) })); return run(false); }),
+        run(true).catch((e: unknown) => {
+          console.error(
+            JSON.stringify({
+              level: 'warn',
+              msg: 'workers-ai schema run failed',
+              detail: String((e as Error)?.message).slice(0, 300),
+            }),
+          );
+          return run(false);
+        }),
         new Promise<never>((_, reject) =>
           setTimeout(() => reject(new Error('WORKERS_AI_TIMEOUT')), WORKERS_AI_TIMEOUT_MS),
         ),
       ]);
     } catch (e) {
-      console.error(JSON.stringify({ level: 'warn', msg: 'workers-ai failed', detail: String((e as Error)?.message).slice(0, 300) }));
+      console.error(
+        JSON.stringify({
+          level: 'warn',
+          msg: 'workers-ai failed',
+          detail: String((e as Error)?.message).slice(0, 300),
+        }),
+      );
       return new Response('{}', { status: 502 });
     }
     const content =
@@ -123,7 +140,9 @@ export function createEdgeAdvisor(env: Env): CeoAdvisor {
         return turn;
       } catch (error) {
         if (!(error instanceof CeoAdvisorError)) throw error;
-        console.error(JSON.stringify({ level: 'warn', msg: 'llm advisor fell back', code: error.code }));
+        console.error(
+          JSON.stringify({ level: 'warn', msg: 'llm advisor fell back', code: error.code }),
+        );
         lastMode = demo.mode;
         return demo.reply(input);
       }

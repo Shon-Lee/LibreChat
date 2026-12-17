@@ -199,6 +199,7 @@ scripts/activity-labels/results/
 
 # CEO OS local backend data
 .ceo-data/
+.audit/
 uploads/ceo/
 
 # CEO OS local speech-to-text model + runtime (npm run ceo:stt-setup)

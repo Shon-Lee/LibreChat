@@ -19,15 +19,30 @@ interface ChatResponse {
  * One structured line per model call, for `wrangler tail` and the server log: which provider and model, the tokens
  * in and out, and how long it took. It never carries the prompt, the reply, the key or the address.
  */
-export function logAiUsage(provider: string, model: string, usage: { input: number; output: number }, startedAt: number): void {
+export function logAiUsage(
+  provider: string,
+  model: string,
+  usage: { input: number; output: number },
+  startedAt: number,
+): void {
   console.log(
-    JSON.stringify({ event: 'ceo_ai_usage', provider, model, tokensIn: usage.input, tokensOut: usage.output, ms: Date.now() - startedAt }),
+    JSON.stringify({
+      event: 'ceo_ai_usage',
+      provider,
+      model,
+      tokensIn: usage.input,
+      tokensOut: usage.output,
+      ms: Date.now() - startedAt,
+    }),
   );
 }
 
 /** Pulls the first JSON object out of a reply, tolerating code fences and a sentence before it. */
 export function parseJsonReply(raw: string): unknown {
-  const text = raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+  const text = raw
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/, '');
   try {
     return JSON.parse(text);
   } catch {
@@ -50,14 +65,23 @@ function withSchemaNote(system: string, schema?: Record<string, unknown>): strin
     : system;
 }
 
+function supportsReasoningEffort(baseUrl: string, model: string): boolean {
+  if (/nano-gpt\.com/i.test(baseUrl) && !/:thinking$/i.test(model)) {
+    return false;
+  }
+  return true;
+}
+
 /** OpenAI-compatible chat completions (AIXING and similar); json_object mode with the schema in the prompt. */
 export function createOpenAiCompatibleClient(options: OpenAiCompatibleOptions): CeoAiClient {
   const url = `${options.baseUrl.replace(/\/+$/, '')}/chat/completions`;
+  const isNanoGpt = /nano-gpt\.com/i.test(options.baseUrl);
   async function call(o: AiCallOptions, json: boolean): Promise<AiResult<string>> {
     const doFetch = options.fetchImpl ?? fetch;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), o.timeoutMs);
     const startedAt = Date.now();
+    const maxCompletionTokens = o.maxTokens ?? (isNanoGpt ? 4096 : undefined);
     try {
       const res = await doFetch(url, {
         method: 'POST',
@@ -70,26 +94,36 @@ export function createOpenAiCompatibleClient(options: OpenAiCompatibleOptions): 
             { role: 'user', content: o.user },
           ],
           ...(json ? { response_format: { type: 'json_object' } } : {}),
-          reasoning_effort: o.effort ?? 'low',
-          ...(o.maxTokens ? { max_completion_tokens: o.maxTokens } : {}),
+          ...(supportsReasoningEffort(options.baseUrl, options.model)
+            ? { reasoning_effort: o.effort ?? 'low' }
+            : {}),
+          ...(maxCompletionTokens ? { max_completion_tokens: maxCompletionTokens } : {}),
         }),
       });
       if (!res.ok) {
-        throw (await accountRefusal(res)) ?? new CeoAiError('CEO_AI_UNAVAILABLE', `http ${res.status}`);
+        throw (
+          (await accountRefusal(res)) ?? new CeoAiError('CEO_AI_UNAVAILABLE', `http ${res.status}`)
+        );
       }
       const body = (await res.json()) as ChatResponse;
       const content = body.choices?.[0]?.message?.content;
       if (typeof content !== 'string' || !content.trim()) {
         throw new CeoAiError('CEO_AI_INVALID', 'empty reply');
       }
-      const usage = { input: body.usage?.prompt_tokens ?? 0, output: body.usage?.completion_tokens ?? 0 };
+      const usage = {
+        input: body.usage?.prompt_tokens ?? 0,
+        output: body.usage?.completion_tokens ?? 0,
+      };
       const model = body.model || options.model;
       logAiUsage('aixing', model, usage, startedAt);
       return { value: content, model, usage };
     } catch (error) {
       if (error instanceof CeoAiError) throw error;
       const aborted = (error as Error)?.name === 'AbortError';
-      throw new CeoAiError(aborted ? 'CEO_AI_TIMEOUT' : 'CEO_AI_UNAVAILABLE', aborted ? '' : 'network');
+      throw new CeoAiError(
+        aborted ? 'CEO_AI_TIMEOUT' : 'CEO_AI_UNAVAILABLE',
+        aborted ? '' : 'network',
+      );
     } finally {
       clearTimeout(timer);
     }
@@ -108,7 +142,10 @@ export function createOpenAiCompatibleClient(options: OpenAiCompatibleOptions): 
  * falls back to rules); a quick failure hands the rest of the budget to the next client.
  */
 export function createChainedAiClient(clients: readonly CeoAiClient[]): CeoAiClient {
-  async function run<T>(o: AiCallOptions, pick: (c: CeoAiClient, o: AiCallOptions) => Promise<AiResult<T>>) {
+  async function run<T>(
+    o: AiCallOptions,
+    pick: (c: CeoAiClient, o: AiCallOptions) => Promise<AiResult<T>>,
+  ) {
     const deadline = Date.now() + o.timeoutMs;
     let last: unknown = new CeoAiError('CEO_AI_UNAVAILABLE', 'no provider');
     let refused: unknown;
@@ -137,10 +174,16 @@ export function createChainedAiClient(clients: readonly CeoAiClient[]): CeoAiCli
  * Express wiring: the AIXING / CEO_OS_* OpenAI-compatible provider when its secrets are set, else no model
  * (every path then answers from rules). `CEO_OS_ADVISOR=demo` forces rules.
  */
-export function createCeoAiClientFromEnv(env: Record<string, string | undefined>): CeoAiClient | undefined {
+export function createCeoAiClientFromEnv(
+  env: Record<string, string | undefined>,
+): CeoAiClient | undefined {
   if (env.CEO_OS_ADVISOR === 'demo') return undefined;
   const baseUrl = env.AIXING_BASE_URL || env.CEO_OS_BASE_URL;
   const apiKey = env.AIXING_API_KEY || env.CEO_OS_API_KEY;
   if (!baseUrl || !apiKey) return undefined;
-  return createOpenAiCompatibleClient({ baseUrl, apiKey, model: env.CEO_OS_MODEL || 'gpt-6.2-astra' });
+  return createOpenAiCompatibleClient({
+    baseUrl,
+    apiKey,
+    model: env.CEO_OS_MODEL || 'gpt-6.2-astra',
+  });
 }

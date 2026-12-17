@@ -96,6 +96,22 @@ await writeFile(
       'const defaultPdfExtractor: PdfTextExtractor = (data, maxPages) => extractPdfPages(data, maxPages);\n',
     ),
 );
+const researchPages = await readFile(path.join(out, 'ceo/research/pages.ts'), 'utf8');
+if (!researchPages.includes('const pdfjsPages: PdfPages = async')) {
+  throw new Error('research/pages.ts pdfjsPages layout changed; update sync-vendor.mjs');
+}
+await writeFile(
+  path.join(out, 'ceo/research/pages.ts'),
+  researchPages
+    .replace(
+      "import type { PageReader, PageText } from './sources';",
+      "import type { PageReader, PageText } from './sources';\nimport { extractPdfPages } from '../../../src/pdf';",
+    )
+    .replace(
+      /let cachedFontUrl:[\s\S]*?const pdfjsPages: PdfPages = async[\s\S]*?\n};\n/,
+      '/** Chữ từng trang của một tệp PDF; trên Cloudflare Workers dùng unpdf (extractPdfPages). */\nexport type PdfPages = (data: Uint8Array, maxPages: number) => Promise<string[]>;\n\nconst pdfjsPages: PdfPages = async (data, maxPages) => (await extractPdfPages(data, maxPages)).pages;\n',
+    ),
+);
 
 // Distilled skills -> generated module.
 const bundle = {};

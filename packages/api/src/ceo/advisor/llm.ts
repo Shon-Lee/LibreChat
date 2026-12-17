@@ -11,6 +11,7 @@ import type { CeoPlanDraft, CeoPlanContent, CeoAdvisorInsight } from 'librechat-
 import type { AdvisorInput, AdvisorTurn, CeoAdvisor } from './types';
 import type { CeoSkillLoader } from '../skills/loader';
 import { executeConsultingPlaybook, routeConsultingSkill } from '../skills';
+import { parseJsonReply } from '../ai/client';
 import { accountRefusal } from '../ai/quota';
 import { planChangeNote } from '../content';
 import { CeoAdvisorError } from './types';
@@ -353,6 +354,7 @@ Luôn trả về đúng 1 đối tượng JSON theo lược đồ "ceo_turn", kh
 - Số chủ vừa nói về công ty (doanh thu năm trước, số người, tiền mặt, chi phí cố định/tháng) thì ghi vào "companyPatch" bằng VND hoặc số người.
 - "quickReplies": tối đa 3 câu trả lời ngắn chủ có thể bấm.
 - Nguồn của mỗi đích: "file" nếu lấy từ file chủ gửi, "owner" nếu chủ nói, "estimate" nếu em ước.
+- Chỉ gửi trường khớp với "action" ("plan" khi lập/viết lại kế hoạch, "planPatch" khi sửa nhanh, "weekly" khi giao việc tuần); bỏ hẳn các trường của action khác, không gửi mảng rỗng.
 `;
 
 interface ChatMessage {
@@ -499,12 +501,82 @@ function neutralAdvisorFileLabel(rawName: string, index: number): string {
   return extMatch ? `Tệp ${index + 1} (${extMatch[1].toLowerCase()})` : `Tệp ${index + 1}`;
 }
 
+/**
+ * Strips unused sibling payloads (e.g. `weekly: { items: [] }` on an `action: "plan"` turn or
+ * null-filled `companyPatch` keys) that schema-following models emit from `ceoTurnJsonSchema`.
+ */
+export function sanitizeRawAdvisorTurn(raw: unknown): unknown {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return raw;
+  }
+  const clone: Record<string, unknown> = { ...(raw as Record<string, unknown>) };
+  const action = clone.action;
+  if (action !== 'weekly') {
+    delete clone.weekly;
+  }
+  if (action !== 'patch_plan') {
+    delete clone.planPatch;
+  }
+  if (action !== 'plan' && action !== 'revise_plan') {
+    delete clone.plan;
+  }
+  if (typeof clone.text === 'string' && clone.text.trim().length > 4000) {
+    clone.text = clone.text.trim().slice(0, 4000);
+  }
+  if (typeof clone.changeNote === 'string' && clone.changeNote.trim().length > 600) {
+    clone.changeNote = clone.changeNote.trim().slice(0, 600);
+  }
+  if (Array.isArray(clone.quickReplies)) {
+    clone.quickReplies = clone.quickReplies
+      .filter((item): item is string => typeof item === 'string')
+      .map((item) => item.trim().slice(0, 80))
+      .filter(Boolean)
+      .slice(0, 3);
+  }
+  if (clone.insight != null && !llmInsightSchema.safeParse(clone.insight).success) {
+    delete clone.insight;
+  }
+  if (Array.isArray(clone.visualBlocks)) {
+    clone.visualBlocks = clone.visualBlocks
+      .filter((block) => ceoVisualBlockSchema.safeParse(block).success)
+      .slice(0, 3);
+  }
+  if (
+    clone.companyPatch &&
+    typeof clone.companyPatch === 'object' &&
+    !Array.isArray(clone.companyPatch)
+  ) {
+    const cleanPatch: Record<string, number> = {};
+    for (const [k, v] of Object.entries(clone.companyPatch as Record<string, unknown>)) {
+      if (
+        (k === 'headcount' ||
+          k === 'revenueLastYear' ||
+          k === 'cashOnHand' ||
+          k === 'monthlyFixedCost') &&
+        typeof v === 'number' &&
+        Number.isFinite(v) &&
+        v >= 0 &&
+        v <= (k === 'headcount' ? 100000 : 1e15)
+      ) {
+        cleanPatch[k] = k === 'headcount' ? Math.round(v) : v;
+      }
+    }
+    if (Object.keys(cleanPatch).length > 0) {
+      clone.companyPatch = cleanPatch;
+    } else {
+      delete clone.companyPatch;
+    }
+  }
+  return clone;
+}
+
 /** Real advisor: OpenAI-compatible chat completions with a JSON reply validated by Zod. */
 export function createLlmAdvisor(options: LlmAdvisorOptions): CeoAdvisor {
   const doFetch = options.fetch ?? fetch;
   const url = `${options.baseUrl.replace(/\/+$/, '')}/chat/completions`;
   const timeoutMs = options.timeoutMs ?? 90000;
 
+  const isNanoGpt = /nano-gpt\.com/i.test(options.baseUrl);
   async function call(messages: ChatMessage[]): Promise<unknown> {
     let response: Response;
     try {
@@ -518,6 +590,7 @@ export function createLlmAdvisor(options: LlmAdvisorOptions): CeoAdvisor {
           model: options.model,
           messages,
           temperature: 0.3,
+          ...(isNanoGpt ? { max_completion_tokens: 6144 } : {}),
           response_format: {
             type: 'json_schema',
             json_schema: { name: 'ceo_turn', schema: ceoTurnJsonSchema, strict: false },
@@ -539,7 +612,7 @@ export function createLlmAdvisor(options: LlmAdvisorOptions): CeoAdvisor {
         choices?: { message?: { content?: unknown } }[];
       };
       const content = body.choices?.[0]?.message?.content;
-      return typeof content === 'string' ? JSON.parse(content) : undefined;
+      return typeof content === 'string' ? parseJsonReply(content) : undefined;
     } catch {
       return undefined;
     }
@@ -643,7 +716,7 @@ export function createLlmAdvisor(options: LlmAdvisorOptions): CeoAdvisor {
                 ],
           ),
         );
-        const parsed = advisorTurnSchema.safeParse(raw);
+        const parsed = advisorTurnSchema.safeParse(sanitizeRawAdvisorTurn(raw));
         if (parsed.success) {
           const normalized = normalize(parsed.data, current?.content ?? null);
           if (normalized) {

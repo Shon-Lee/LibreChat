@@ -76,6 +76,7 @@ function validateContent(kind: CeoDocKind, content: unknown): CeoDocContent {
 const toCompany = (r: Row): CeoCompany => ({
   id: str(r.id),
   name: str(r.name),
+  ...(r.website ? { website: str(r.website) } : {}),
   industry: str(r.industry) as CeoCompany['industry'],
   ...(r.custom_industry ? { customIndustry: str(r.custom_industry) } : {}),
   region: str(r.region),
@@ -152,6 +153,7 @@ const toFile = (r: Row): CeoFile => ({
 const companyPatchSchema = ceoCompanyInputSchema.partial();
 const COMPANY_COLUMNS: Record<string, string> = {
   name: 'name',
+  website: 'website',
   industry: 'industry',
   customIndustry: 'custom_industry',
   region: 'region',
@@ -370,12 +372,13 @@ export function createD1CeoDb(db: D1Database, now: () => Date = () => new Date()
       const id = newId(now());
       const at = stamp();
       await run(
-        `INSERT INTO companies (id, user_id, name, industry, custom_industry, region, headcount,
+        `INSERT INTO companies (id, user_id, name, website, industry, custom_industry, region, headcount,
            revenue_last_year, cash_on_hand, monthly_fixed_cost, description, roles_json, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         id,
         userId,
         parsed.name,
+        parsed.website ?? '',
         parsed.industry,
         parsed.customIndustry ?? null,
         parsed.region ?? '',

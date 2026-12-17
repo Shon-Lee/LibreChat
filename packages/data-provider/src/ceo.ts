@@ -1245,6 +1245,8 @@ export type CeoTargetPatch = z.infer<typeof ceoTargetPatchSchema>;
 
 const ceoCompanyFieldsSchema = z.object({
   name: nonempty(160),
+  /** Optional public website URL for reading company context and running research. */
+  website: text(300).optional(),
   industry: z.enum(CEO_INDUSTRIES),
   /** Exact business sector label the owner (or the intro reader) gave, e.g. "Vận tải container". */
   customIndustry: z.string().trim().max(120).optional(),
@@ -1404,7 +1406,7 @@ export interface CeoMcpManifest {
   serverName: string;
   version: string;
   protocol: string;
-  tokenSavingsPct: number;
+  tokenSavingsPct?: number;
   ironLaws: { id: string; title: string; rule: string }[];
   tools: { name: string; label: string; description: string; deferLoading: boolean }[];
   resources: { uri: string; name: string; tokensApprox: number }[];

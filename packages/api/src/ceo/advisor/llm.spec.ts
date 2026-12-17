@@ -174,4 +174,33 @@ describe('LLM advisor', () => {
     });
     expect(salesTarget?.milestones[salesTarget.milestones.length - 1]?.value).toBe(24);
   });
+
+  it('ignores unused sibling placeholders (empty weekly/planPatch, null companyPatch keys, code fences) on a valid plan turn', async () => {
+    const fencedPayload = [
+      '```json',
+      JSON.stringify({
+        text: 'Kế hoạch năm 2027 đã sẵn sàng.',
+        action: 'plan',
+        plan,
+        weekly: { items: [] },
+        planPatch: {},
+        companyPatch: { headcount: null, revenueLastYear: 18_200_000_000 },
+        quickReplies: ['Chốt bản này', '', 'Xem chi tiết', 'Câu thứ 4 dư thừa sẽ bị cắt'],
+        insight: { badge: '', headline: '' },
+      }),
+      '```',
+    ].join('\n');
+    const { advisor, calls } = advisorWith([reply(fencedPayload)]);
+    const turn = await advisor.reply(ceoTestInput('Lập kế hoạch năm 2027'));
+    expect(calls).toHaveLength(1);
+    expect(turn.action).toBe('plan');
+    expect(turn.plan?.year).toBe(2027);
+    expect(turn).not.toHaveProperty('weekly');
+    expect(turn.companyPatch).toEqual({ revenueLastYear: 18_200_000_000 });
+    expect(turn.quickReplies).toEqual([
+      'Chốt bản này',
+      'Xem chi tiết',
+      'Câu thứ 4 dư thừa sẽ bị cắt',
+    ]);
+  });
 });

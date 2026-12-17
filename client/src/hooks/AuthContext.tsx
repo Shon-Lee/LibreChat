@@ -308,10 +308,6 @@ const AuthContextProvider = ({
     if (authConfig?.test === true || typeof window === 'undefined') {
       return false;
     }
-    const host = window.location.hostname;
-    if (host !== 'localhost' && host !== '127.0.0.1') {
-      return false;
-    }
     const path = window.location.pathname;
     const redirectTo = new URLSearchParams(window.location.search).get('redirect_to') ?? '';
     const isRootEntry = path === '/' || path === '/login';

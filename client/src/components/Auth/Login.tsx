@@ -84,6 +84,22 @@ function Login() {
     }
   }, [shouldAutoRedirect, startupConfig]);
 
+  const noLoginRequired =
+    startupConfig != null &&
+    startupConfig.emailLoginEnabled === false &&
+    startupConfig.socialLoginEnabled !== true &&
+    startupConfig.openidLoginEnabled !== true;
+
+  useEffect(() => {
+    if (noLoginRequired) {
+      window.location.replace('/chat');
+    }
+  }, [noLoginRequired]);
+
+  if (noLoginRequired) {
+    return null;
+  }
+
   if (shouldAutoRedirect) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center p-4">

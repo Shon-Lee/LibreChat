@@ -25,6 +25,7 @@ export interface CeoCompanyStorage {
   tenantId?: string;
   idempotencyKey?: string;
   name: string;
+  website?: string;
   industry: CeoIndustry;
   customIndustry?: string;
   region: string;
@@ -54,6 +55,7 @@ export const ceoCompanySchema: Schema<CeoCompanyStorage> = new Schema<CeoCompany
     tenantId: tenant,
     idempotencyKey: { type: String, maxlength: 120 },
     name: { type: String, required: true, maxlength: 160 },
+    website: { type: String, default: '', maxlength: 300 },
     industry: {
       type: String,
       enum: ['retail_fnb', 'manufacturing', 'services'],

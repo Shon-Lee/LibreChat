@@ -1,5 +1,15 @@
-import { createResearchClientFromEnv, researchTuningFromEnv } from '../vendor/ceo/research';
-import type { ResearchClient, ResearchJob, ResearchStore, ResearchTuning } from '../vendor/ceo/research';
+import {
+  createFreeWebResearchClient,
+  createResearchClientFromEnv,
+  researchTuningFromEnv,
+} from '../vendor/ceo/research';
+import type {
+  ResearchClient,
+  ResearchJob,
+  ResearchStore,
+  ResearchTuning,
+} from '../vendor/ceo/research';
+import { createWorkersAiClient, DEFAULT_WORKERS_MODEL } from './edge-ai';
 
 const parseJob = (payload: string): ResearchJob | null => {
   try {
@@ -18,12 +28,23 @@ export function createD1ResearchStore(db: D1Database, now: () => number = Date.n
           'INSERT INTO research_jobs (id, user_id, company_id, host, status, payload, lease_until, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ' +
             'ON CONFLICT(id) DO UPDATE SET status = excluded.status, payload = excluded.payload, lease_until = excluded.lease_until, updated_at = excluded.updated_at',
         )
-        .bind(job.id, job.userId, job.companyId, job.host, job.status, JSON.stringify(job), job.leaseUntil, job.updatedAt)
+        .bind(
+          job.id,
+          job.userId,
+          job.companyId,
+          job.host,
+          job.status,
+          JSON.stringify(job),
+          job.leaseUntil,
+          job.updatedAt,
+        )
         .run();
     },
     async getJob(scope, id) {
       const row = await db
-        .prepare('SELECT payload FROM research_jobs WHERE id = ? AND user_id = ? AND company_id = ?')
+        .prepare(
+          'SELECT payload FROM research_jobs WHERE id = ? AND user_id = ? AND company_id = ?',
+        )
         .bind(id, scope.userId, scope.companyId)
         .first<{ payload: string }>();
       return row ? parseJob(row.payload) : null;
@@ -95,8 +116,35 @@ export function createD1ResearchStore(db: D1Database, now: () => number = Date.n
   };
 }
 
-export const createEdgeResearchClient = (env: Env): ResearchClient | undefined =>
-  createResearchClientFromEnv(env as unknown as Record<string, string | undefined>);
+export const createEdgeResearchClient = (env: Env): ResearchClient | undefined => {
+  const raw = env as unknown as Record<string, string | undefined>;
+  if ((raw.CEO_OS_RESEARCH_MODE ?? '').trim().toLowerCase() === 'free') {
+    const baseUrl = raw.CEO_OS_BASE_URL || raw.AIXING_BASE_URL;
+    const apiKey = raw.CEO_OS_API_KEY || raw.AIXING_API_KEY;
+    if (!baseUrl || !apiKey) return undefined;
+    return createFreeWebResearchClient({
+      baseUrl,
+      apiKey,
+      model: raw.CEO_OS_MODEL || 'deepseek/deepseek-v4.1-flash-1214',
+      fallbackAi: env.AI
+        ? createWorkersAiClient(env, env.CEO_OS_WORKERS_AI_MODEL || DEFAULT_WORKERS_MODEL)
+        : undefined,
+    });
+  }
+  return createResearchClientFromEnv(raw);
+};
 
 export const createEdgeResearchTuning = (env: Env): ResearchTuning =>
   researchTuningFromEnv(env as unknown as Record<string, string | undefined>);
+
+/**
+ * In free-search mode every cited URL already comes straight from live RSS/Wikipedia/company pages,
+ * so skipping post-pass URL probing and PDF page re-fetching keeps the whole 87-item job well inside
+ * Cloudflare Workers' 50-subrequest budget so synthesis never fails.
+ */
+export const createEdgeResearchOverrides = (
+  env: Env,
+): { verifyUrl?: undefined; readPages?: undefined } =>
+  (env.CEO_OS_RESEARCH_MODE ?? '').trim().toLowerCase() === 'free'
+    ? { verifyUrl: undefined, readPages: undefined }
+    : {};

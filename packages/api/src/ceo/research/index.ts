@@ -1,4 +1,5 @@
 export * from './client';
+export * from './freeSearch';
 export * from './store';
 export * from './pipeline';
 export * from './http';

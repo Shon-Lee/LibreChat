@@ -214,6 +214,7 @@ function toCompany(row: Lean<CeoCompanyStorage>): CeoCompany {
   return {
     id: row._id.toString(),
     name: row.name,
+    ...(row.website ? { website: row.website } : {}),
     industry: row.industry,
     ...(row.customIndustry ? { customIndustry: row.customIndustry } : {}),
     region: row.region ?? '',

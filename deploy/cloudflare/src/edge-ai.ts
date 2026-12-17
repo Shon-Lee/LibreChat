@@ -1,4 +1,10 @@
-import { createChainedAiClient, createOpenAiCompatibleClient, CeoAiError, logAiUsage, parseJsonReply } from '../vendor/ceo/ai';
+import {
+  createChainedAiClient,
+  createOpenAiCompatibleClient,
+  CeoAiError,
+  logAiUsage,
+  parseJsonReply,
+} from '../vendor/ceo/ai';
 import type { AiCallOptions, AiResult, CeoAiClient, CeoSiteCache } from '../vendor/ceo/ai';
 
 export const DEFAULT_PRIMARY_MODEL = 'gpt-6.2-astra';
@@ -36,7 +42,10 @@ export function createWorkersAiClient(env: Env, model: string): CeoAiClient {
       // With a JSON schema Workers AI may hand back an already parsed object.
       const content = typeof raw === 'string' ? raw : JSON.stringify(raw ?? '');
       if (!content || content === '""') throw new CeoAiError('CEO_AI_INVALID', 'empty reply');
-      const usage = { input: result.usage?.prompt_tokens ?? 0, output: result.usage?.completion_tokens ?? 0 };
+      const usage = {
+        input: result.usage?.prompt_tokens ?? 0,
+        output: result.usage?.completion_tokens ?? 0,
+      };
       logAiUsage('workers-ai', model, usage, startedAt);
       return { value: content, model, usage };
     } catch (error) {
@@ -59,14 +68,20 @@ export function createWorkersAiClient(env: Env, model: string): CeoAiClient {
 export function createEdgeAiClient(env: Env): CeoAiClient | undefined {
   if (env.CEO_OS_ADVISOR === 'demo') return undefined;
   const clients: CeoAiClient[] = [];
-  const baseUrl = env.AIXING_BASE_URL || env.CEO_OS_BASE_URL;
-  const apiKey = env.AIXING_API_KEY || env.CEO_OS_API_KEY;
+  const hasCeoProvider = Boolean(env.CEO_OS_BASE_URL && env.CEO_OS_API_KEY);
+  const baseUrl = hasCeoProvider ? env.CEO_OS_BASE_URL : env.AIXING_BASE_URL || env.CEO_OS_BASE_URL;
+  const apiKey = hasCeoProvider ? env.CEO_OS_API_KEY : env.AIXING_API_KEY || env.CEO_OS_API_KEY;
   if (baseUrl && apiKey) {
     clients.push(
-      createOpenAiCompatibleClient({ baseUrl, apiKey, model: env.CEO_OS_MODEL || DEFAULT_PRIMARY_MODEL }),
+      createOpenAiCompatibleClient({
+        baseUrl,
+        apiKey,
+        model: env.CEO_OS_MODEL || DEFAULT_PRIMARY_MODEL,
+      }),
     );
   }
-  if (env.AI) clients.push(createWorkersAiClient(env, env.CEO_OS_WORKERS_AI_MODEL || DEFAULT_WORKERS_MODEL));
+  if (env.AI)
+    clients.push(createWorkersAiClient(env, env.CEO_OS_WORKERS_AI_MODEL || DEFAULT_WORKERS_MODEL));
   return clients.length ? createChainedAiClient(clients) : undefined;
 }
 
