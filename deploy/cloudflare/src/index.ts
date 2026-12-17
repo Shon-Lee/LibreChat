@@ -15,7 +15,7 @@ import { ingestPlanDossier } from './edge-knowledge';
 import { runHandler } from './shim';
 import { ingestUploadedFile } from './upload';
 import { assertSafeZipSize } from './zip';
-import { newId } from './ids';
+import { createMcpKey, handleMcpGateway, listMcpKeys, revokeMcpKey } from './edge-mcp';
 import type { CeoOperation } from './handlers';
 import type { CeoFile } from 'librechat-data-provider';
 
@@ -269,6 +269,21 @@ async function handleCeo(
   }
   const userId = await authenticate(request, env);
   if (!userId) return json({ message: 'Unauthorized' }, 401, noStore);
+
+  // MCP API key management for connecting external AIs (Claude, ChatGPT, Cursor, Gemini CLI).
+  if (request.method === 'GET' && path === '/mcp/keys') {
+    return listMcpKeys(env, userId, url.origin);
+  }
+  if (request.method === 'POST' && path === '/mcp/keys') {
+    const body = await readJson(request);
+    if (!body.ok) return json({ code: 'CEO_INVALID' }, 400);
+    return createMcpKey(env, userId, body.value);
+  }
+  const mcpKeyMatch = /^\/mcp\/keys\/([^/]+)$/.exec(path);
+  if (request.method === 'DELETE' && mcpKeyMatch) {
+    return revokeMcpKey(env, userId, decodeURIComponent(mcpKeyMatch[1]));
+  }
+
   const route = matchRoute(request.method, path);
   if (!route) return json({ code: 'CEO_NOT_FOUND' }, 404);
   if (route.operation === 'aopResearch' && !(await takeResearchSlot(env, userId))) {
@@ -279,11 +294,10 @@ async function handleCeo(
     );
   }
   if (AI_RATE_LIMITED_OPS.has(route.operation) && !(await takeAiSlot(env, userId))) {
-    return json(
-      { code: 'CEO_RATE_LIMITED', message: 'Quá nhiều yêu cầu AI trong một giờ' },
-      429,
-      { ...noStore, 'Retry-After': '3600' },
-    );
+    return json({ code: 'CEO_RATE_LIMITED', message: 'Quá nhiều yêu cầu AI trong một giờ' }, 429, {
+      ...noStore,
+      'Retry-After': '3600',
+    });
   }
 
   const { handlers } = buildHandlers(env);
@@ -416,8 +430,22 @@ export default {
       if (url.pathname === '/health') {
         return withSecurityHeaders(json({ status: 'ok', service: 'ceo-os-edge' }, 200, noStore));
       }
+      if (url.pathname === '/api/mcp' || url.pathname === '/mcp') {
+        return withSecurityHeaders(await handleMcpGateway(request, env, ctx, url));
+      }
       if (url.pathname.startsWith('/api/')) {
         return withSecurityHeaders(await handleApi(request, env, ctx, url));
+      }
+      if (
+        env.ALLOW_DEMO_SESSION === 'true' &&
+        /^\/(?:login(?:\/.*)?|register|forgot-password|reset-password)\/?$/i.test(url.pathname)
+      ) {
+        return withSecurityHeaders(
+          new Response(null, {
+            status: 302,
+            headers: { Location: '/chat', ...noStore },
+          }),
+        );
       }
       return withSecurityHeaders(await env.ASSETS.fetch(request));
     } catch (error) {
