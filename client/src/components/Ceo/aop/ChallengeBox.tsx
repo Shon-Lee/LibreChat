@@ -10,7 +10,11 @@ const TASK_STATUS_LABELS: Record<'open' | 'accepted' | 'done', string> = {
   done: 'Hoàn tất',
 };
 
-export function triggerTextDownload(filename: string, content: string, mime = 'text/plain;charset=utf-8'): void {
+export function triggerTextDownload(
+  filename: string,
+  content: string,
+  mime = 'text/plain;charset=utf-8',
+): void {
   if (typeof window === 'undefined' || typeof Blob === 'undefined') {
     return;
   }
@@ -75,7 +79,13 @@ export default function ChallengeBox() {
                 <span key={ov.nodeId} className="aop-badge" data-tone="ceo">
                   <button
                     type="button"
-                    style={{ border: 0, background: 'transparent', color: 'inherit', fontWeight: 700, cursor: 'pointer' }}
+                    style={{
+                      border: 0,
+                      background: 'transparent',
+                      color: 'inherit',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                    }}
                     onClick={() => inspectNode(ov.nodeId)}
                   >
                     {spec?.label ?? ov.nodeId}: {formatNodeValue(ov.value, spec?.unit ?? '')}
@@ -83,7 +93,13 @@ export default function ChallengeBox() {
                   <button
                     type="button"
                     aria-label={`Bỏ khóa ${spec?.label ?? 'chỉ tiêu đã chọn'}`}
-                    style={{ border: 0, background: 'transparent', color: 'inherit', cursor: 'pointer', display: 'inline-flex' }}
+                    style={{
+                      border: 0,
+                      background: 'transparent',
+                      color: 'inherit',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                    }}
                     onClick={() => clearNodeOverride(ov.nodeId)}
                   >
                     <Unlock size={12} aria-hidden="true" />
@@ -96,13 +112,14 @@ export default function ChallengeBox() {
 
         <div className="aop-grid-2">
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <strong style={{ fontSize: 12 }}>Giao việc cho bộ phận</strong>
+            <strong style={{ fontSize: 'var(--t-xs)' }}>Giao việc cho bộ phận</strong>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               <input
                 type="text"
                 className="aop-input"
                 style={{ flex: '1 1 200px' }}
-                placeholder="Nhập đầu việc cụ thể cần chốt..."
+                aria-label="Tên đầu việc cần chốt"
+                placeholder="Nhập đầu việc cụ thể cần chốt…"
                 value={taskTitle}
                 onChange={(e) => setTaskTitle(e.target.value)}
               />
@@ -140,7 +157,9 @@ export default function ChallengeBox() {
                   }
                   const validDate = aop.parseValidDateVN(due);
                   if (!validDate) {
-                    setDueError('Vui lòng nhập hạn hoàn thành đủ ngày/tháng/năm (ví dụ 30/11/2026).');
+                    setDueError(
+                      'Vui lòng nhập hạn hoàn thành đủ ngày/tháng/năm (ví dụ 30/11/2026).',
+                    );
                     return;
                   }
                   setDueError(null);
@@ -196,7 +215,9 @@ export default function ChallengeBox() {
                       >
                         <div>
                           <strong>{task.assignee}:</strong> {task.title}{' '}
-                          <small style={{ color: validTaskDue ? 'var(--aop-muted)' : 'var(--aop-bad)' }}>
+                          <small
+                            style={{ color: validTaskDue ? 'var(--aop-muted)' : 'var(--aop-bad)' }}
+                          >
                             {validTaskDue ? `(hạn ${validTaskDue})` : '(Chưa có hạn hợp lệ)'}
                           </small>
                         </div>
@@ -218,7 +239,11 @@ export default function ChallengeBox() {
                             type="button"
                             className="aop-badge"
                             data-tone={
-                              task.status === 'done' ? 'good' : task.status === 'accepted' ? 'brand' : 'warn'
+                              task.status === 'done'
+                                ? 'good'
+                                : task.status === 'accepted'
+                                  ? 'brand'
+                                  : 'warn'
                             }
                             style={{ cursor: 'pointer' }}
                             onClick={() => cycleTaskStatus(task.id)}
@@ -229,7 +254,14 @@ export default function ChallengeBox() {
                         </div>
                       </div>
                       {isEditingThis && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 6,
+                            flexWrap: 'wrap',
+                          }}
+                        >
                           <input
                             type="text"
                             className="aop-input"
@@ -287,13 +319,14 @@ export default function ChallengeBox() {
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <strong style={{ fontSize: 12 }}>Ghi chú quyết định đã chốt</strong>
+            <strong style={{ fontSize: 'var(--t-xs)' }}>Ghi chú quyết định đã chốt</strong>
             <div style={{ display: 'flex', gap: 6 }}>
               <input
                 type="text"
                 className="aop-input"
                 style={{ flex: 1 }}
-                placeholder="Ghi lại quyết định kèm bối cảnh số liệu hiện tại..."
+                aria-label="Nội dung ghi chú quyết định"
+                placeholder="Ghi lại quyết định kèm bối cảnh số liệu hiện tại…"
                 value={decisionInput}
                 onChange={(e) => setDecisionInput(e.target.value)}
               />
@@ -329,7 +362,9 @@ export default function ChallengeBox() {
                     }}
                   >
                     <div>{dec.text}</div>
-                    <small style={{ color: 'var(--aop-muted)' }}>Lưu ngày {aop.fmtDateVN(dec.at)}</small>
+                    <small style={{ color: 'var(--aop-muted)' }}>
+                      Lưu ngày {aop.fmtDateVN(dec.at)}
+                    </small>
                   </div>
                 ))}
               </div>

@@ -1438,8 +1438,7 @@
       .ci-sb-brand-row > .ci-icon-btn:not(.ci-sb-collapse),
       .ci-sb-company-box,
       .ci-sb-group-hd,
-      .ci-sb-tags,
-      .ci-sb-foot
+      .ci-sb-tags
     ) {
     display: none;
   }

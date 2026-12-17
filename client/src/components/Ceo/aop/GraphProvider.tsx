@@ -768,6 +768,11 @@ export function AopGraphProvider({
         nextProfile = { ...nextProfile, industry: (hostCompany.customIndustry ?? '').trim() };
         changed = true;
       }
+      if (hostCompany.website !== prevHost.website) {
+        const cleanSite = (hostCompany.website ?? '').trim();
+        nextProfile = { ...nextProfile, sourceInput: cleanSite };
+        changed = true;
+      }
       if (hostCompany.region !== prevHost.region && hostCompany.region.trim()) {
         nextProfile = { ...nextProfile, location: hostCompany.region.trim() };
         changed = true;

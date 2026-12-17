@@ -1,7 +1,15 @@
 import { useMemo, useState, useEffect, useRef } from 'react';
 import { useAtom } from 'jotai';
 import { aop } from 'librechat-data-provider';
-import { ArrowDown, ArrowRight, Check, ChevronDown, Undo2 } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowRight,
+  Check,
+  ChevronDown,
+  PanelRightClose,
+  PanelRightOpen,
+  Undo2,
+} from 'lucide-react';
 import type { CSSProperties } from 'react';
 import type { DocAction } from './docGuide';
 import type { AopSheetIndex } from '../aop';
@@ -23,7 +31,13 @@ import {
   useAopGraph,
 } from '../aop';
 import { useEnterOnChange, useNumberFlash, useReplayOnChange, useRevealKey } from './motion';
-import { isPhoneWidth, studioDocSheetAtom, studioPaneAtom } from './layout';
+import {
+  isPhoneWidth,
+  studioArtifactOpenAtom,
+  studioDocSheetAtom,
+  studioNavCollapsedAtom,
+  studioPaneAtom,
+} from './layout';
 import { isStaleTurn, planBasis, thresholdSummary } from '../aop/evidence';
 import { nextMonthCashQuestion, readMonthCash } from './monthCash';
 import { EstimateNote, NeedFact, guessedFacts } from './FactAsk';
@@ -42,6 +56,7 @@ import { useKeyboardInset } from './Phone';
 import { THINKING_TEXT } from '../aop/ai';
 import { WebsiteNote } from './Website';
 import { AdvisorLabel, isComposing } from './parts';
+import AdvisorVisual from './AdvisorVisual';
 import { AnswerText } from './Answer';
 import Understood from './Understood';
 import { useLocalize } from '~/hooks';
@@ -186,21 +201,23 @@ export default function Studio() {
   }, [activeId, answer]);
 
   const [pane, setPane] = useAtom(studioPaneAtom);
+  const [artifactOpen, setArtifactOpen] = useAtom(studioArtifactOpenAtom);
+  const [navCollapsed] = useAtom(studioNavCollapsedAtom);
   const [sheetOpen, setSheet] = useAtom(studioDocSheetAtom);
   const rootRef = useRef<HTMLDivElement>(null);
   useKeyboardInset(rootRef);
 
-  // On a phone, a document opened from the chat shows the document; a line sent from the document
-  // (a question asked inside it) shows the chat, where the answer lands.
+  // Selecting any document in the sidebar ensures the artifact pane opens cleanly.
   const shownDoc = useRef(activeId);
   useEffect(() => {
     if (shownDoc.current !== activeId) {
       shownDoc.current = activeId;
+      setArtifactOpen(true);
       if (isPhoneWidth()) {
         setPane('doc');
       }
     }
-  }, [activeId, setPane]);
+  }, [activeId, setPane, setArtifactOpen]);
   const ownerLines = intakeV2.studioTurns.filter((t) => t.role === 'user').length;
   const seenLines = useRef(ownerLines);
   useEffect(() => {
@@ -311,7 +328,9 @@ export default function Studio() {
       <div
         ref={workspaceRef}
         className="ci-studio-workspace"
-        style={{ '--ci-chat-w': splitWidth } as CSSProperties}
+        data-artifact-open={artifactOpen ? 'true' : 'false'}
+        data-nav-collapsed={navCollapsed ? 'true' : undefined}
+        style={{ '--ci-chat-w': artifactOpen ? splitWidth : undefined } as CSSProperties}
       >
         <section
           id="ci-studio-chat"
@@ -324,7 +343,33 @@ export default function Studio() {
               <span className="ci-advisor-dot" aria-hidden="true" />
               <span>Quân sư</span>
             </span>
-            <span className="ci-pill">Đang xem: {meta.shortTitle}</span>
+            <div className="ci-studio-chat-hd-right">
+              <span className="ci-pill">Đang xem: {meta.shortTitle}</span>
+              <button
+                type="button"
+                className="ci-focus-toggle"
+                data-focus-chat={!artifactOpen ? 'true' : undefined}
+                aria-pressed={!artifactOpen}
+                title={
+                  artifactOpen
+                    ? 'Ẩn khung tài liệu để trò chuyện rộng như Claude/ChatGPT'
+                    : 'Mở lại khung tài liệu bên phải'
+                }
+                onClick={() => setArtifactOpen((v) => !v)}
+              >
+                {artifactOpen ? (
+                  <>
+                    <PanelRightClose size={14} aria-hidden="true" />
+                    <span>Rộng chat</span>
+                  </>
+                ) : (
+                  <>
+                    <PanelRightOpen size={14} aria-hidden="true" />
+                    <span>Mở tài liệu</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
 
           <div className="ci-studio-chat-scroll" ref={scrollRef}>
@@ -410,6 +455,14 @@ export default function Studio() {
                     >
                       {TONE_LABEL[advice.tone]}
                     </span>
+                    <AdvisorVisual
+                      artifactId={activeId}
+                      company={company}
+                      result={result}
+                      scenarioId={scenarioId}
+                      facts={intakeV2.facts}
+                      onSelectScenario={setScenarioId}
+                    />
                     <ul className="ci-advice-notes">
                       {advice.notes.map((note) => (
                         <li key={note}>{note}</li>
@@ -579,7 +632,7 @@ export default function Studio() {
                 id="ci-studio-chat-input"
                 type="text"
                 className="ci-input"
-                placeholder="Nhắn đổi giả định (vd: thu tiền 45 ngày) hoặc hỏi..."
+                placeholder="Nhắn đổi giả định (vd: thu tiền 45 ngày) hoặc hỏi…"
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
                 onKeyDown={(e) => {

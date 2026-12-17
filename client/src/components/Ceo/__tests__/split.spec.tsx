@@ -111,8 +111,8 @@ describe('split handle', () => {
     const handle = screen.getByRole('separator');
     const workspace = screen.getByTestId('workspace');
     fireEvent.keyDown(handle, { key: 'ArrowLeft', shiftKey: true });
-    expect(workspace).toHaveAttribute('data-width', '280px');
-    workspace.style.setProperty(SPLIT_VAR, '280px');
+    expect(workspace).toHaveAttribute('data-width', `${SPLIT_MIN}px`);
+    workspace.style.setProperty(SPLIT_VAR, `${SPLIT_MIN}px`);
 
     fireEvent.doubleClick(handle);
     expect(workspace).toHaveAttribute('data-width', 'default');

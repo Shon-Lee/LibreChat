@@ -182,7 +182,7 @@ export default function Start() {
               id="ci-frontdoor-input"
               className="ci-composer-textarea"
               spellCheck={false}
-              placeholder="Dán website, gửi file, hoặc kể về công ty anh/chị..."
+              placeholder="Dán website, gửi file, hoặc kể về công ty anh/chị…"
               value={draft}
               onChange={(e) => {
                 setDraft(e.target.value);

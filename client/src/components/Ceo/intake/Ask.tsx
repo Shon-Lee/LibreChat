@@ -76,7 +76,7 @@ export default function AskNumber({
 
   useEffect(() => {
     if (focusOnMount) {
-      inputRef.current?.focus();
+      inputRef.current?.focus({ preventScroll: true });
     }
   }, [focusOnMount, id]);
 

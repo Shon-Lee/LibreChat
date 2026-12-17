@@ -1,0 +1,2894 @@
+/* ============================================================================
+ * CEO OS Design System — Claude.ai × ChatGPT Editorial Workspace
+ * ----------------------------------------------------------------------------
+ * Reference lock:
+ * - Surface rhythm: #F4F3EE warm rail | #FAF9F5 borderless chat canvas | #FFFFFF paper document
+ * - Strict 6-step rem type scale (12 / 13 / 15 / 16 / 20 / 28px), weights 400 / 500 / 600 only
+ * - Single charcoal CTA discipline (#1F1E1C) + restrained terracotta brand mark (#C6613F)
+ * - De-boxed assistant prose, soft warm user bubbles (#ECEAE2), inline editorial actions
+ * ============================================================================ */
+
+.cos,
+.cos .ci-root,
+.cos .ci-art-sidebar,
+.cos .ci-dialog,
+.cos .p2-root,
+.cos .cos-aop-shell {
+  /* Strict UIFusion-aligned reading scale (rem, >= 13px floor for effortless Vietnamese legibility) */
+  --t-xs: 0.8125rem; /* 13px — metadata, timestamps, table headers, source chips */
+  --t-sm: 0.875rem; /* 14px — comfortable sidebar nav, controls, inputs, table cells */
+  --t-base: 0.9375rem; /* 15px — chat prose, advisor answers, bullets (line-height 1.66) */
+  --t-md: 1.0625rem; /* 17px — section headings, prose H2, card titles */
+  --t-lg: 1.375rem; /* 22px — artifact document H1, hero KPI numbers */
+  --t-xl: 1.75rem; /* 28px — Start hero heading */
+
+  /* Warm alabaster / Claude × ChatGPT 3-surface hierarchy (all pairs verified >= 4.5:1 WCAG AA) */
+  --ds-rail: #f4f3ee;
+  --ds-rail-hover: #eceae2;
+  --ds-rail-active: #e6e4db;
+  --ds-canvas: #faf9f5;
+  --ds-paper: #ffffff;
+  --ds-subtle: #f5f4ef;
+  --ds-user-bubble: #eceae2;
+
+  --ds-ink: #1f1e1c;
+  --ds-ink-2: #3d3b36;
+  --ds-muted: #57534c; /* 7.3:1 AAA on #FAF9F5 / #FFFFFF */
+  --ds-faint: #656159; /* 5.8:1 AA on #FAF9F5 / #FFFFFF */
+  --ds-border: #e7e5dd;
+  --ds-border-strong: #d4d1c7;
+
+  --ds-pri: #1f1e1c;
+  --ds-pri-hover: #35332f;
+  --ds-pri-ink: #faf9f5;
+  --ds-brand: #b24c2b; /* 5.15:1 AA white-on-terracotta */
+
+  --ds-good: #1f6e4a;
+  --ds-good-bg: #f1f7f4;
+  --ds-good-bd: #cbe3d6;
+  --ds-warn: #9a5b13;
+  --ds-warn-bg: #fbf7ee;
+  --ds-warn-bd: #ebd9b5;
+  --ds-bad: #b42318;
+  --ds-bad-bg: #fdf2f2;
+  --ds-bad-bd: #f3c8c5;
+
+  /* Map legacy --ci-* and --aop-* variables onto the unified system */
+  --ci-page: var(--ds-canvas);
+  --ci-card: var(--ds-paper);
+  --ci-well: var(--ds-subtle);
+  --ci-hover: var(--ds-rail-hover);
+  --ci-ink: var(--ds-ink);
+  --ci-ink2: var(--ds-ink-2);
+  --ci-muted: var(--ds-muted);
+  --ci-faint: var(--ds-faint);
+  --ci-line: var(--ds-border);
+  --ci-line-strong: var(--ds-border-strong);
+  --ci-pri: var(--ds-pri);
+  --ci-pri-ink: var(--ds-pri-ink);
+  --ci-good: var(--ds-good);
+  --ci-good-soft: var(--ds-good-bg);
+  --ci-good-line: var(--ds-good-bd);
+  --ci-warn: var(--ds-warn);
+  --ci-warn-soft: var(--ds-warn-bg);
+  --ci-warn-line: var(--ds-warn-bd);
+  --ci-bad: var(--ds-bad);
+  --ci-bad-soft: var(--ds-bad-bg);
+  --ci-bad-line: var(--ds-bad-bd);
+  --ci-blue: var(--ds-pri);
+  --ci-blue-ink: var(--ds-pri-ink);
+  --ci-blue-tx: var(--ds-ink);
+  --ci-blue-bg: var(--ds-subtle);
+  --ci-blue-ln: var(--ds-border-strong);
+  --ci-vio: var(--ds-ink-2);
+  --ci-vio-tx: var(--ds-ink-2);
+  --ci-vio-bg: var(--ds-subtle);
+  --ci-vio-ln: var(--ds-border);
+  --ci-side: var(--ds-rail);
+  --ci-line2: var(--ds-border);
+  --ci-shadow: 0 1px 2px rgb(24 23 21 / 0.04), 0 6px 20px rgb(24 23 21 / 0.04);
+
+  --aop-bg: var(--ds-paper);
+  --aop-card: var(--ds-paper);
+  --aop-subtle: var(--ds-subtle);
+  --aop-well: var(--ds-subtle);
+  --aop-border: var(--ds-border);
+  --aop-border-strong: var(--ds-border-strong);
+  --aop-ink: var(--ds-ink);
+  --aop-ink-2: var(--ds-ink-2);
+  --aop-muted: var(--ds-muted);
+  --aop-brand: var(--ds-pri);
+  --aop-brand-soft: var(--ds-subtle);
+  --aop-brand-bd: var(--ds-border-strong);
+  --aop-ceo: var(--ds-ink);
+  --aop-ceo-soft: var(--ds-subtle);
+  --aop-ceo-bd: var(--ds-border-strong);
+  --aop-good: var(--ds-good);
+  --aop-good-soft: var(--ds-good-bg);
+  --aop-good-bd: var(--ds-good-bd);
+  --aop-warn: var(--ds-warn);
+  --aop-warn-soft: var(--ds-warn-bg);
+  --aop-warn-bd: var(--ds-warn-bd);
+  --aop-bad: var(--ds-bad);
+  --aop-bad-soft: var(--ds-bad-bg);
+  --aop-bad-bd: var(--ds-bad-bd);
+}
+
+.cos[data-cos-theme='dark'],
+.cos[data-cos-theme='dark'] .ci-root,
+.cos[data-cos-theme='dark'] .ci-art-sidebar,
+.cos[data-cos-theme='dark'] .ci-dialog,
+.cos[data-cos-theme='dark'] .p2-root,
+.cos[data-cos-theme='dark'] .cos-aop-shell {
+  --ds-rail: #191918;
+  --ds-rail-hover: #252422;
+  --ds-rail-active: #2e2d2a;
+  --ds-canvas: #21201e;
+  --ds-paper: #262523;
+  --ds-subtle: #2c2b28;
+  --ds-user-bubble: #32312d;
+
+  --ds-ink: #f2f0ea;
+  --ds-ink-2: #c9c5bc;
+  --ds-muted: #9e9a90;
+  --ds-faint: #75726a;
+  --ds-border: #34332f;
+  --ds-border-strong: #47453f;
+
+  --ds-pri: #f2f0ea;
+  --ds-pri-hover: #dfdcd3;
+  --ds-pri-ink: #191918;
+  --ds-brand: #d97757;
+
+  --ds-good: #6ee7b7;
+  --ds-good-bg: rgb(16 185 129 / 0.12);
+  --ds-good-bd: rgb(16 185 129 / 0.28);
+  --ds-warn: #fbbf24;
+  --ds-warn-bg: rgb(245 158 11 / 0.12);
+  --ds-warn-bd: rgb(245 158 11 / 0.28);
+  --ds-bad: #f87171;
+  --ds-bad-bg: rgb(239 68 68 / 0.12);
+  --ds-bad-bd: rgb(239 68 68 / 0.28);
+}
+
+/* ============================================================================
+ * 1. Brand Mark & Shared Controls (Unified Charcoal + Terracotta Mark)
+ * ============================================================================ */
+.cos .ci-brand-mark,
+.cos .p2-logo {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background: var(--ds-brand);
+  color: #ffffff;
+  display: inline-grid;
+  place-items: center;
+  font-size: var(--t-xs);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.cos .ci-brand-btn,
+.cos .p2-brand {
+  font-size: var(--t-base);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--ds-ink);
+}
+
+.cos .ci-btn,
+.cos .p2-btn,
+.cos .aop-btn {
+  font-size: var(--t-sm);
+  font-weight: 500;
+  line-height: 1.35;
+  padding: 7px 13px;
+  border-radius: 8px;
+  border: 1px solid var(--ds-border-strong);
+  background: var(--ds-paper);
+  color: var(--ds-ink);
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+}
+
+.cos .ci-btn:hover,
+.cos .p2-btn:hover,
+.cos .aop-btn:hover {
+  background: var(--ds-subtle);
+  border-color: var(--ds-faint);
+}
+
+.cos .ci-btn-primary,
+.cos .p2-btn.pri,
+.cos .p2-btn.blue,
+.cos .aop-btn[data-variant='primary'] {
+  background: var(--ds-pri);
+  border-color: var(--ds-pri);
+  color: var(--ds-pri-ink);
+  font-weight: 500;
+}
+
+.cos .ci-btn-primary:hover,
+.cos .p2-btn.pri:hover,
+.cos .p2-btn.blue:hover,
+.cos .aop-btn[data-variant='primary']:hover {
+  background: var(--ds-pri-hover);
+  border-color: var(--ds-pri-hover);
+}
+
+.cos .ci-btn-sm,
+.cos .p2-btn.sm,
+.cos .ci-btn-primary.ci-btn-sm {
+  font-size: var(--t-sm);
+  font-weight: 500;
+  padding: 6px 12px;
+}
+
+/* ============================================================================
+ * 2. Front Door (Start Screen — Claude.ai Minimalism)
+ * ============================================================================ */
+.cos .ci-root[data-intake-stage='start'] {
+  background: var(--ds-canvas);
+}
+
+.cos .ci-start-center {
+  max-width: 660px;
+  gap: 24px;
+}
+
+.cos .ci-start-heading {
+  gap: 10px;
+}
+
+.cos .ci-start-heading h1 {
+  font-size: var(--t-xl);
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.22;
+  color: var(--ds-ink);
+  text-wrap: balance;
+}
+
+.cos .ci-start-heading p {
+  font-size: var(--t-base);
+  font-weight: 400;
+  line-height: 1.6;
+  color: var(--ds-muted);
+  text-wrap: pretty;
+}
+
+.cos .ci-composer-card {
+  background: var(--ds-paper);
+  border: 1px solid var(--ds-border-strong);
+  border-radius: 20px;
+  padding: 18px 18px 14px;
+  box-shadow: 0 2px 12px rgb(24 23 21 / 0.04);
+  gap: 10px;
+}
+
+.cos .ci-composer-card:focus-within {
+  border-color: var(--ds-ink-2);
+  box-shadow: 0 4px 20px rgb(24 23 21 / 0.07);
+}
+
+.cos .ci-composer-textarea {
+  font-size: var(--t-base);
+  line-height: 1.6;
+  min-height: 76px;
+}
+
+.cos .ci-composer-tools {
+  padding-top: 12px;
+  border-top: 1px solid var(--ds-border);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.cos .ci-composer-tools > .ci-btn-sm {
+  order: 1;
+}
+
+.cos .ci-composer-actions {
+  order: 2;
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+
+.cos .ci-composer-actions .ci-btn-primary {
+  padding: 8px 16px;
+  border-radius: 10px;
+  font-size: var(--t-sm);
+  font-weight: 500;
+}
+
+.cos button,
+.cos a {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.cos .ci-composer-hint {
+  order: 3;
+  flex: 1 0 100%;
+  font-size: var(--t-xs);
+  color: var(--ds-muted);
+  line-height: 1.45;
+}
+
+.cos .ci-example-sep {
+  color: var(--ds-muted);
+}
+
+.cos .ci-start-note,
+.cos .ci-example-row {
+  font-size: var(--t-sm);
+  color: var(--ds-muted);
+}
+
+/* ============================================================================
+ * 3. Left Sidebar — Claude.ai / ChatGPT Warm Stone Rail (Zero Fake Ticks, Zero Clutter)
+ * ============================================================================ */
+.cos .ci-art-sidebar,
+.cos .p2-side {
+  width: 260px;
+  flex: 0 0 260px;
+  background: var(--ds-rail);
+  border-right: 1px solid var(--ds-border);
+  color: var(--ds-ink);
+  padding-left: 0;
+  transition:
+    width 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    flex-basis 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cos .ci-art-sidebar,
+  .cos .p2-side {
+    transition: none;
+  }
+}
+
+.cos .ci-sb-brand-row {
+  gap: 6px;
+  min-width: 0;
+}
+
+.cos .ci-sb-brand-row .ci-brand-btn {
+  min-width: 0;
+  font-size: var(--t-sm);
+  gap: 7px;
+}
+
+@media (min-width: 769px) {
+  .cos .ci-art-sidebar[data-collapsed='true'],
+  .cos .p2-side[data-collapsed='true'] {
+    width: 52px;
+    flex: 0 0 52px;
+  }
+  .cos .ci-art-sidebar[data-collapsed='true'] .ci-sb-top {
+    padding: 12px 6px;
+    align-items: center;
+  }
+  .cos .ci-art-sidebar[data-collapsed='true'] .ci-sb-brand-row {
+    justify-content: center;
+    width: 100%;
+  }
+  .cos .ci-art-sidebar[data-collapsed='true'] .ci-sb-scroll {
+    padding: 10px 6px;
+    gap: 8px;
+  }
+  .cos .ci-art-sidebar[data-collapsed='true'] .ci-sb-item {
+    justify-content: center;
+    padding: 8px 0;
+    min-height: 36px;
+  }
+  /* Keep compact icon-only footer utilities reachable while collapsed */
+  .cos aside.ci-art-sidebar[data-collapsed='true'] .ci-sb-foot {
+    display: flex;
+    padding: 8px 6px 10px;
+    align-items: center;
+  }
+  .cos .ci-art-sidebar[data-collapsed='true'] .ci-sb-foot-btn {
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    justify-content: center;
+  }
+  .cos .ci-art-sidebar[data-collapsed='true'] .ci-sb-foot-btn > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .cos .p2-side[data-collapsed='true'] .p2-side-h {
+    padding: 0 6px;
+    justify-content: center;
+  }
+  .cos
+    .p2-side[data-collapsed='true']
+    :is(.p2-logo, .p2-brand, .p2-co-card, .p2-full-div, .p2-nav-l) {
+    display: none;
+  }
+  .cos .p2-side[data-collapsed='true'] .p2-side-nav {
+    padding: 10px 6px;
+    gap: 4px;
+  }
+  .cos .p2-side[data-collapsed='true'] .p2-nav-i {
+    justify-content: center;
+    padding: 8px 0;
+    min-height: 36px;
+  }
+  .cos .p2-side[data-collapsed='true'] .p2-nav-i .t,
+  .cos .p2-side[data-collapsed='true'] .p2-nav-i .ci-sb-ico-work,
+  .cos .p2-side[data-collapsed='true'] .p2-side-f .p2-btn > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .cos .p2-side[data-collapsed='true'] .p2-side-f {
+    padding: 8px 6px 10px;
+    align-items: center;
+  }
+  .cos .p2-side[data-collapsed='true'] .p2-side-f .p2-btn {
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    justify-content: center;
+  }
+}
+
+.cos .p2-shell {
+  grid-template-columns: 260px 500px minmax(0, 1fr);
+}
+
+.cos .p2-shell[data-nav-collapsed='true'] {
+  grid-template-columns: 52px 650px minmax(0, 1fr);
+}
+
+.cos .ci-sb-top {
+  padding: 14px 12px 12px;
+  border-bottom: 1px solid var(--ds-border);
+  gap: 10px;
+}
+
+.cos .p2-side-h {
+  padding: 0 12px 0 14px;
+  margin-left: 0;
+  height: 52px;
+}
+
+/* Interactive Workspace / Company Switcher (Notion / Linear / Claude Teams style) */
+.cos .ci-sb-company-box,
+.cos .p2-co-card {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  gap: 4px;
+}
+
+.cos .p2-co-card {
+  padding: 4px 14px 12px;
+}
+
+.cos .p2-co-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.cos .ci-sb-company-trigger {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 8px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ds-ink);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease;
+}
+
+.cos .ci-sb-company-trigger:hover,
+.cos .ci-sb-company-trigger[aria-expanded='true'] {
+  background: var(--ds-rail-hover);
+  border-color: var(--ds-border-strong);
+}
+
+.cos .ci-co-avatar {
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  border-radius: 8px;
+  background: var(--ds-paper);
+  border: 1px solid var(--ds-border-strong);
+  color: var(--ds-brand);
+  display: inline-grid;
+  place-items: center;
+}
+
+.cos .ci-co-meta {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.cos .ci-co-chevron {
+  flex: 0 0 auto;
+  color: var(--ds-muted);
+}
+
+.cos .ci-co-exit-sample {
+  align-self: flex-start;
+  margin-left: 8px;
+  font-size: var(--t-xs);
+}
+
+.cos .ci-co-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  min-width: 244px;
+  right: 0;
+  z-index: 60;
+  border-radius: 12px;
+  border: 1px solid var(--ds-border-strong);
+  background: var(--ds-paper);
+  box-shadow:
+    0 12px 32px rgb(24 23 21 / 0.14),
+    0 2px 6px rgb(24 23 21 / 0.06);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cos .ci-co-menu-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 8px 3px;
+  font-size: var(--t-xs);
+  font-weight: 500;
+  color: var(--ds-muted);
+}
+
+.cos .ci-co-menu-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.cos .ci-co-option {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ds-ink);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.cos .ci-co-option:hover {
+  background: var(--ds-subtle);
+}
+
+.cos .ci-co-option[data-active='true'] {
+  background: var(--ds-rail-hover);
+}
+
+.cos .ci-co-opt-ico {
+  flex: 0 0 auto;
+  color: var(--ds-muted);
+}
+
+.cos .ci-co-option[data-active='true'] .ci-co-opt-ico {
+  color: var(--ds-brand);
+}
+
+.cos .ci-co-opt-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.cos .ci-co-opt-name {
+  font-size: var(--t-sm);
+  font-weight: 600;
+  color: var(--ds-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cos .ci-co-opt-sub {
+  font-size: var(--t-xs);
+  color: var(--ds-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cos .ci-co-opt-chk {
+  flex: 0 0 auto;
+  color: var(--ds-good);
+}
+
+.cos .ci-co-menu-sep {
+  height: 1px;
+  background: var(--ds-border);
+  margin: 3px 4px;
+}
+
+.cos .ci-co-menu-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cos .ci-co-action {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ds-ink-2);
+  font-size: var(--t-sm);
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.cos .ci-co-action:hover {
+  background: var(--ds-subtle);
+  color: var(--ds-ink);
+}
+
+.cos .ci-co-action svg {
+  color: var(--ds-muted);
+  flex-shrink: 0;
+}
+
+.cos .ci-sb-group-lbl {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.cos .ci-sb-group-lbl svg {
+  flex-shrink: 0;
+  color: var(--ds-muted);
+}
+
+.cos .ci-sb-doc-ico {
+  flex-shrink: 0;
+  color: var(--ds-muted);
+  transition: color 120ms ease;
+}
+
+.cos .ci-sb-item:hover .ci-sb-doc-ico,
+.cos .p2-nav-i:hover .ci-sb-doc-ico {
+  color: var(--ds-ink);
+}
+
+.cos .ci-sb-item[data-selected='true'] .ci-sb-doc-ico,
+.cos .p2-nav-i.on .ci-sb-doc-ico {
+  color: var(--ds-brand);
+}
+
+.cos .ci-sb-tags {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.cos .ci-sb-company-name,
+.cos .p2-co-card .nm {
+  font-size: var(--t-sm);
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--ds-ink);
+  margin-bottom: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cos .ci-sb-company-sub,
+.cos .p2-co-card p {
+  font-size: var(--t-xs);
+  font-weight: 400;
+  line-height: 1.4;
+  color: var(--ds-muted);
+}
+
+.cos .ci-sb-company-trigger .ci-sb-company-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cos .ci-sb-company-sub strong,
+.cos .p2-co-card .k {
+  font-weight: 600;
+  color: var(--ds-ink-2);
+}
+
+.cos .p2-full-div {
+  margin-left: 0;
+  background: var(--ds-border);
+}
+
+.cos .ci-sb-scroll,
+.cos .p2-side-nav {
+  padding: 12px 10px 16px;
+  gap: 18px;
+}
+
+.cos .ci-sb-group {
+  gap: 4px;
+}
+
+.cos .ci-sb-group-hd,
+.cos .p2-nav-l {
+  padding: 2px 8px 4px;
+  margin: 0;
+  font-size: var(--t-xs);
+  font-weight: 500;
+  color: var(--ds-muted);
+  letter-spacing: 0.01em;
+}
+
+.cos .p2-nav-l {
+  margin-top: 12px;
+}
+
+.cos .p2-nav-l:first-child {
+  margin-top: 0;
+}
+
+.cos .ci-sb-list {
+  gap: 2px;
+}
+
+.cos .ci-sb-item,
+.cos .p2-nav-i {
+  width: 100%;
+  margin-left: 0;
+  min-height: 34px;
+  padding: 6px 6px 6px 8px;
+  border-radius: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--ds-ink-2);
+  font-size: var(--t-sm);
+  font-weight: 400;
+  line-height: 1.38;
+  gap: 6px;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.cos .ci-sb-item:hover,
+.cos .p2-nav-i:hover:not([disabled]) {
+  background: var(--ds-rail-hover);
+  color: var(--ds-ink);
+}
+
+.cos .ci-sb-item[data-selected='true'],
+.cos .p2-nav-i.on {
+  background: var(--ds-rail-active);
+  border: 0;
+  color: var(--ds-ink);
+  font-weight: 600;
+}
+
+.cos .ci-sb-item-main {
+  gap: 8px;
+}
+
+.cos .ci-sb-item-title,
+.cos .p2-nav-i .t {
+  font-size: var(--t-sm);
+  letter-spacing: -0.008em;
+  line-height: 1.38;
+}
+
+.cos .ci-sb-ico-done {
+  color: var(--ds-good);
+}
+
+.cos .ci-sb-ico-work {
+  color: var(--ds-warn);
+}
+
+.cos .ci-sb-ico-pending {
+  color: var(--ds-faint);
+  opacity: 0.65;
+  margin: 0 1px;
+}
+
+.cos .ci-sb-date {
+  font-size: var(--t-xs);
+  font-weight: 500;
+  color: var(--ds-good);
+}
+
+/* Flat ChatGPT/Claude footer utility rows — no 3 cramped bordered mini-boxes */
+.cos .ci-sb-foot,
+.cos .p2-side-f {
+  padding: 8px 10px 10px;
+  margin-left: 0;
+  border-top: 1px solid var(--ds-border);
+  background: var(--ds-rail);
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+}
+
+.cos .ci-sb-foot-btn,
+.cos .p2-side-f .p2-btn {
+  flex: 0 0 auto;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 9px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ds-ink-2);
+  font-size: var(--t-sm);
+  font-weight: 500;
+  text-align: left;
+}
+
+.cos .ci-sb-foot-btn:hover,
+.cos .p2-side-f .p2-btn:hover {
+  background: var(--ds-rail-hover);
+  color: var(--ds-ink);
+}
+
+.cos .ci-sb-foot-btn svg,
+.cos .p2-side-f .p2-btn svg {
+  color: var(--ds-muted);
+  flex-shrink: 0;
+}
+
+/* ============================================================================
+ * 4. Studio Chat Column — Spacious Claude.ai / ChatGPT Canvas (#FAF9F5)
+ *    520px default split (+41% wider than old 368px tube) + 1-click 760px centered Focus Chat
+ * ============================================================================ */
+.cos .ci-studio-workspace {
+  --ci-chat-default: 520px;
+  grid-template-columns:
+    clamp(
+      320px,
+      var(--ci-chat-w, var(--ci-chat-default)),
+      max(320px, min(720px, calc(100% - 440px)))
+    )
+    0 minmax(0, 1fr);
+  background: var(--ds-canvas);
+}
+
+/* Collapsing the left sidebar gives the chat pane +130px immediately while keeping docs roomy */
+.cos .ci-studio-workspace[data-nav-collapsed='true'] {
+  --ci-chat-default: 650px;
+}
+
+.cos .ci-studio-workspace[data-artifact-open='false'] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.cos
+  .ci-studio-workspace[data-artifact-open='false'][data-nav-collapsed='true']
+  .ci-studio-chat-list,
+.cos
+  .ci-studio-workspace[data-artifact-open='false'][data-nav-collapsed='true']
+  .ci-chat-dock-inner {
+  max-width: 820px;
+}
+
+.cos .ci-studio-chat,
+.cos .p2-chat {
+  background: var(--ds-canvas);
+  border-right: 1px solid var(--ds-border);
+}
+
+/* Claude/ChatGPT Focus Chat mode: collapse right document pane -> wide centered 760px canvas */
+.cos .ci-studio-workspace[data-artifact-open='false'] .ci-artifact-stage,
+.cos .ci-studio-workspace[data-artifact-open='false'] .ci-split-handle {
+  display: none;
+}
+
+.cos .ci-studio-workspace[data-artifact-open='false'] .ci-studio-chat {
+  flex: 1 1 auto;
+  width: 100%;
+  max-width: 100%;
+  border-right: 0;
+}
+
+.cos .ci-studio-workspace[data-artifact-open='false'] .ci-studio-chat-scroll {
+  padding: 28px 32px 36px;
+}
+
+.cos .ci-studio-workspace[data-artifact-open='false'] .ci-studio-chat-list {
+  width: 100%;
+  max-width: 740px;
+  margin: 0 auto;
+  gap: 24px;
+}
+
+.cos .ci-studio-workspace[data-artifact-open='false'] .ci-chat-dock {
+  padding: 12px 32px 24px;
+}
+
+.cos .ci-studio-workspace[data-artifact-open='false'] .ci-chat-dock-inner {
+  width: 100%;
+  max-width: 740px;
+  margin: 0 auto;
+}
+
+.cos .ci-studio-chat-hd,
+.cos .p2-chat-h {
+  height: 54px;
+  flex: 0 0 54px;
+  padding: 0 24px;
+  background: var(--ds-canvas);
+  border-bottom: 1px solid var(--ds-border);
+  gap: 12px;
+}
+
+.cos .ci-studio-chat-hd-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.cos .ci-focus-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--ds-border-strong);
+  background: var(--ds-paper);
+  color: var(--ds-ink-2);
+  font-size: var(--t-xs);
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+}
+
+.cos .ci-focus-toggle:hover {
+  background: var(--ds-subtle);
+  border-color: var(--ds-ink-2);
+  color: var(--ds-ink);
+}
+
+.cos .ci-focus-toggle[data-focus-chat='true'] {
+  background: var(--ds-pri);
+  border-color: var(--ds-pri);
+  color: var(--ds-pri-ink);
+}
+
+.cos .ci-studio-chat-title,
+.cos .p2-qs-name {
+  font-size: var(--t-sm);
+  font-weight: 600;
+  color: var(--ds-ink);
+  gap: 8px;
+}
+
+.cos .ci-advisor-dot,
+.cos .p2-dot {
+  width: 6px;
+  height: 6px;
+  background: var(--ds-brand);
+}
+
+/* Kill clipped pill box in chat header — plain clean muted context text */
+.cos .ci-studio-chat-hd .ci-pill,
+.cos .p2-viewing {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  border-radius: 0;
+  font-size: var(--t-xs);
+  font-weight: 400;
+  color: var(--ds-muted);
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cos .ci-studio-chat-scroll,
+.cos .p2-chat-b {
+  padding: 24px 28px 64px;
+  gap: 20px;
+}
+
+.cos .ci-studio-chat-list {
+  gap: 24px;
+}
+
+.cos .ci-msg-advisor {
+  gap: 6px;
+}
+
+/* Quiet eyebrow label instead of repeating loud green dot everywhere */
+.cos .ci-advisor-name,
+.cos .p2-lbl {
+  font-size: var(--t-xs);
+  font-weight: 500;
+  color: var(--ds-muted);
+  gap: 6px;
+}
+
+.cos .ci-advisor-name .ci-advisor-dot,
+.cos .p2-lbl .p2-dot {
+  display: none;
+}
+
+/* DE-BOX ASSISTANT PROSE: sits directly on warm #FAF9F5 canvas like Claude.ai & ChatGPT */
+.cos .ci-turn-card,
+.cos .p2-msg {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  box-shadow: none;
+  font-size: var(--t-base);
+  font-weight: 400;
+  line-height: 1.65;
+  color: var(--ds-ink);
+  text-wrap: pretty;
+}
+
+.cos .ci-turn-card.ci-advice {
+  gap: 12px;
+}
+
+.cos .ci-advice-notes {
+  gap: 8px;
+  color: var(--ds-ink);
+  font-size: var(--t-base);
+  line-height: 1.62;
+}
+
+/* ============================================================================
+ * 4b. Claude / ChatGPT / Antigravity Rich Response Prose & Inline Visuals
+ * ============================================================================ */
+.cos .ci-answer {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: var(--t-base);
+  line-height: 1.65;
+  color: var(--ds-ink);
+}
+
+.cos .ci-answer p {
+  margin: 0;
+  font-size: var(--t-base);
+  line-height: 1.65;
+}
+
+.cos .ci-md-h2 {
+  margin: 8px 0 0;
+  font-size: var(--t-md);
+  font-weight: 600;
+  line-height: 1.38;
+  letter-spacing: -0.01em;
+  color: var(--ds-ink);
+  text-wrap: balance;
+}
+
+.cos .ci-md-h3 {
+  margin: 6px 0 0;
+  font-size: var(--t-base);
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--ds-ink);
+}
+
+.cos .ci-md-code {
+  display: inline;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--ds-subtle);
+  border: 1px solid var(--ds-border);
+  font-family: inherit;
+  font-size: var(--t-sm);
+  font-weight: 600;
+  color: var(--ds-ink);
+}
+
+.cos .ci-md-quote {
+  margin: 2px 0;
+  padding: 8px 12px;
+  border-left: 3px solid var(--ds-brand);
+  border-radius: 0 8px 8px 0;
+  background: var(--ds-subtle);
+  font-size: var(--t-sm);
+  line-height: 1.6;
+  color: var(--ds-ink-2);
+}
+
+.cos .ci-md-olist {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: var(--t-base);
+  line-height: 1.62;
+}
+
+.cos .ci-md-metric-li {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cos .ci-inline-meter {
+  display: block;
+  height: 4px;
+  width: 100%;
+  border-radius: 999px;
+  background: var(--ds-border);
+  overflow: hidden;
+}
+
+.cos .ci-inline-meter > span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--ds-brand);
+  opacity: 0.78;
+}
+
+.cos .ci-md-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--ds-border);
+  border-radius: 10px;
+  background: var(--ds-paper);
+}
+
+.cos .ci-md-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--t-sm);
+}
+
+.cos .ci-md-table th,
+.cos .ci-md-table td {
+  padding: 8px 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--ds-border);
+  line-height: 1.45;
+}
+
+.cos .ci-md-table th {
+  font-size: var(--t-xs);
+  font-weight: 600;
+  color: var(--ds-muted);
+  background: var(--ds-subtle);
+}
+
+.cos .ci-md-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.cos .ci-md-table td.ci-md-num {
+  text-align: right;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+/* Inline SVG visual card inside Quân sư's response (Antigravity / Claude visual craft) */
+.cos .ci-viz {
+  margin: 2px 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--ds-border);
+  background: var(--ds-paper);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cos .ci-viz-hd {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cos .ci-viz-title {
+  font-size: var(--t-xs);
+  font-weight: 600;
+  color: var(--ds-ink);
+}
+
+.cos .ci-viz-meta {
+  font-size: var(--t-xs);
+  font-weight: 500;
+  color: var(--ds-muted);
+}
+
+.cos .ci-viz-meta[data-tone='warn'] {
+  color: var(--ds-warn);
+}
+
+.cos .ci-viz-svg {
+  width: 100%;
+  height: 64px;
+  display: block;
+  color: var(--ds-ink);
+  overflow: visible;
+}
+
+.cos .ci-viz-area {
+  fill: url(#ci-viz-cash-fill);
+}
+
+.cos .ci-viz-line {
+  fill: none;
+  stroke: var(--ds-ink);
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.cos .ci-viz-limit {
+  stroke: var(--ds-warn);
+  stroke-width: 1;
+  opacity: 0.7;
+}
+
+.cos .ci-viz-dot {
+  fill: var(--ds-brand);
+  stroke: var(--ds-paper);
+  stroke-width: 1.5;
+}
+
+.cos .ci-viz-dot-warn {
+  fill: var(--ds-bad);
+  stroke: var(--ds-paper);
+  stroke-width: 1.5;
+}
+
+.cos .ci-viz-axis {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--t-xs);
+  color: var(--ds-muted);
+}
+
+.cos .ci-viz-thr {
+  padding-top: 8px;
+  border-top: 1px solid var(--ds-border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cos .ci-viz-thr-hd {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--t-xs);
+  font-weight: 500;
+  color: var(--ds-muted);
+}
+
+.cos .ci-viz-thr-dots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 10px;
+}
+
+.cos .ci-viz-thr-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--t-xs);
+  color: var(--ds-ink-2);
+}
+
+.cos .ci-viz-thr-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--ds-faint);
+  flex-shrink: 0;
+}
+
+.cos .ci-viz-thr-item[data-tone='good'] .ci-viz-thr-dot {
+  background: var(--ds-good);
+}
+
+.cos .ci-viz-thr-item[data-tone='bad'] .ci-viz-thr-dot {
+  background: var(--ds-bad);
+}
+
+.cos .ci-viz-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.cos .ci-viz-bar-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cos .ci-viz-sc-btn {
+  width: 100%;
+  padding: 6px 8px;
+  margin: 0 -8px;
+  width: calc(100% + 16px);
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transition: background-color 120ms ease;
+}
+
+.cos .ci-viz-sc-btn:hover {
+  background: var(--ds-subtle);
+}
+
+.cos .ci-viz-sc-btn[data-active='true'] {
+  background: var(--ds-subtle);
+}
+
+.cos .ci-viz-bar-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  font-size: var(--t-xs);
+}
+
+.cos .ci-viz-bar-lbl {
+  color: var(--ds-ink-2);
+  font-weight: 500;
+}
+
+.cos .ci-viz-sc-btn[data-active='true'] .ci-viz-bar-lbl {
+  color: var(--ds-ink);
+  font-weight: 600;
+}
+
+.cos .ci-viz-bar-val {
+  color: var(--ds-ink);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.cos .ci-viz-bar-pct {
+  color: var(--ds-muted);
+  font-weight: 400;
+}
+
+.cos .ci-viz-track {
+  height: 5px;
+  border-radius: 999px;
+  background: var(--ds-subtle);
+  overflow: hidden;
+}
+
+.cos .ci-viz-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--ds-ink);
+}
+
+.cos .ci-viz-fill[data-tone='brand'] {
+  background: var(--ds-brand);
+}
+
+.cos .ci-viz-fill[data-tone='muted'] {
+  background: var(--ds-faint);
+}
+
+.cos .ci-viz-fill[data-tone='good'] {
+  background: var(--ds-good);
+}
+
+.cos .ci-viz-fill[data-tone='bad'] {
+  background: var(--ds-bad);
+}
+
+/* Inline computed telemetry grid in ChatExtras (Claude/Antigravity metric cards) */
+.cos .ci-chat-computed {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(136px, 1fr));
+  gap: 8px;
+}
+
+.cos .ci-chat-computed > li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--ds-border);
+  background: var(--ds-paper);
+  font-size: var(--t-sm);
+  font-weight: 600;
+  color: var(--ds-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.cos .ci-chat-computed-label {
+  font-size: var(--t-xs);
+  font-weight: 400;
+  color: var(--ds-muted);
+}
+
+.cos .ci-chat-cite {
+  font-size: var(--t-xs);
+  border-radius: 7px;
+  border-color: var(--ds-border);
+  background: var(--ds-paper);
+}
+
+/* Soft warm user bubble (ChatGPT/Claude style — dark charcoal ink on quiet warm tint) */
+.cos .ci-msg-user,
+.cos .p2-me {
+  background: var(--ds-user-bubble);
+  color: var(--ds-ink);
+  border: 0;
+  border-radius: 16px;
+  padding: 9px 14px;
+  font-size: var(--t-base);
+  font-weight: 400;
+  line-height: 1.55;
+}
+
+.cos .ci-bubble-btn {
+  background: rgb(31 30 28 / 0.08);
+  color: var(--ds-ink);
+}
+
+/* Interactive question blocks: borderless editorial flow inside chat, clean card elsewhere */
+.cos .ci-question-box,
+.cos .ci-ask,
+.cos .p2-q {
+  background: var(--ds-paper);
+  border: 1px solid var(--ds-border);
+  border-radius: 14px;
+  padding: 16px 18px;
+  box-shadow: 0 1px 3px rgb(24 23 21 / 0.03);
+  gap: 10px;
+}
+
+.cos .ci-studio-chat-scroll .ci-question-box,
+.cos .ci-studio-chat-scroll .ci-ask,
+.cos .p2-chat-b .p2-q {
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--ds-border);
+  border-radius: 0;
+  padding: 18px 0 4px;
+  box-shadow: none;
+}
+
+.cos .ci-studio-chat-scroll .ci-ask .ci-input,
+.cos .ci-studio-chat-scroll .ci-question-box .ci-input {
+  background: var(--ds-paper);
+  flex: 1 1 260px;
+  min-width: 220px;
+}
+
+.cos .ci-studio-chat-scroll .ci-ask-row {
+  flex-wrap: wrap;
+}
+
+.cos .ci-question-step,
+.cos .ci-ask-step {
+  font-size: var(--t-xs);
+  font-weight: 500;
+  color: var(--ds-muted);
+}
+
+.cos .ci-question-title,
+.cos .ci-studio-chat-scroll .ci-question-title,
+.cos .ci-ask-q {
+  font-size: var(--t-base);
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--ds-ink);
+  text-wrap: pretty;
+}
+
+/* Crisp bordered input inside inline AskNumber forms (both chat and stage) */
+.cos .ci-ask .ci-input,
+.cos .ci-question-box .ci-input {
+  background: var(--ds-canvas);
+  border: 1px solid var(--ds-border-strong);
+  border-radius: 10px;
+  padding: 8px 12px;
+  font-size: var(--t-sm);
+  line-height: 1.45;
+  color: var(--ds-ink);
+}
+
+.cos .ci-ask .ci-input:focus,
+.cos .ci-question-box .ci-input:focus {
+  outline: none;
+  background: var(--ds-paper);
+  border-color: var(--ds-ink);
+  box-shadow: 0 0 0 3px rgb(31 30 28 / 0.08);
+}
+
+.cos .ci-question-explain,
+.cos .ci-ask-explain,
+.cos .ci-question-hint,
+.cos .ci-ask-why {
+  font-size: var(--t-sm);
+  font-weight: 400;
+  line-height: 1.55;
+  color: var(--ds-muted);
+}
+
+.cos .ci-question-computes,
+.cos .ci-ask-computes {
+  font-size: var(--t-xs);
+  line-height: 1.45;
+  color: var(--ds-faint);
+}
+
+/* Calm chips inside interactive prompts — hairline stone instead of yellow/bold pills */
+.cos .ci-chip-btn,
+.cos .ci-studio-chat-scroll .ci-chip-btn,
+.cos .p2-cpill {
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--ds-border-strong);
+  background: var(--ds-paper);
+  color: var(--ds-ink);
+  font-size: var(--t-sm);
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.cos .ci-chip-btn:hover,
+.cos .p2-cpill:hover {
+  background: var(--ds-subtle);
+  border-color: var(--ds-ink-2);
+}
+
+.cos .ci-chip-btn[data-kind='estimate'] {
+  background: var(--ds-subtle);
+  border-color: var(--ds-border);
+  color: var(--ds-ink-2);
+}
+
+/* Quiet next-step suggestion — borderless hairline top divider instead of dashed box */
+.cos .ci-next {
+  padding: 12px 0 4px;
+  border: 0;
+  border-top: 1px solid var(--ds-border);
+  border-radius: 0;
+  background: transparent;
+  gap: 8px;
+}
+
+.cos .ci-next-reason {
+  font-size: var(--t-sm);
+  color: var(--ds-muted);
+}
+
+/* Research progress in chat: calm flat subtle panel */
+.cos .rs-progress {
+  background: var(--ds-paper);
+  border: 1px solid var(--ds-border);
+  border-radius: 12px;
+  padding: 14px 16px;
+}
+
+/* Airy ChatGPT / Claude bottom floating composer */
+.cos .ci-studio-chat .ci-chat-dock,
+.cos .ci-chat-dock,
+.cos .p2-composer {
+  padding: 12px 24px 20px;
+  border-top: 0;
+  background: var(--ds-canvas);
+}
+
+.cos .ci-chat-dock-inner {
+  background: var(--ds-paper);
+  border: 1px solid var(--ds-border-strong);
+  border-radius: 22px;
+  min-height: 52px;
+  padding: 7px 8px 7px 18px;
+  box-shadow: 0 2px 14px rgb(24 23 21 / 0.05);
+  gap: 8px;
+}
+
+.cos .ci-chat-dock-inner:focus-within {
+  border-color: var(--ds-ink-2);
+  box-shadow: 0 4px 20px rgb(24 23 21 / 0.08);
+}
+
+.cos .ci-chat-dock-inner .ci-input {
+  border: 0;
+  background: transparent;
+  padding: 8px 2px;
+  font-size: var(--t-base);
+  line-height: 1.5;
+  box-shadow: none;
+}
+
+.cos .ci-chat-dock-inner .ci-input:focus {
+  outline: none;
+}
+
+.cos .ci-chat-dock-inner .ci-btn-primary {
+  border-radius: 15px;
+  padding: 8px 18px;
+  font-size: var(--t-sm);
+  font-weight: 500;
+}
+
+/* ============================================================================
+ * 5. Right Artifact Stage — Clean Paper Document (Claude Artifacts Canvas)
+ * ============================================================================ */
+.cos .ci-artifact-stage,
+.cos .p2-doc {
+  background: var(--ds-paper);
+}
+
+.cos .ci-stage-head,
+.cos .p2-doc-h {
+  padding: 18px 32px 16px;
+  background: var(--ds-paper);
+  border-bottom: 1px solid var(--ds-border);
+  gap: 8px;
+}
+
+.cos .ci-stage-title,
+.cos .p2-doc-t h1 {
+  font-size: var(--t-lg);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.3;
+  color: var(--ds-ink);
+  text-wrap: balance;
+}
+
+.cos .ci-stage-sub,
+.cos .p2-meta {
+  font-size: var(--t-sm);
+  font-weight: 400;
+  line-height: 1.5;
+  color: var(--ds-muted);
+}
+
+.cos .ci-stage-actions {
+  margin-top: 4px;
+}
+
+/* Refined Claude segmented scenario control */
+.cos .ci-seg,
+.cos .p2-seg {
+  background: var(--ds-subtle);
+  border: 0;
+  border-radius: 9px;
+  padding: 3px;
+  gap: 2px;
+}
+
+.cos .ci-seg-btn,
+.cos .p2-seg button {
+  padding: 5px 12px;
+  border-radius: 7px;
+  font-size: var(--t-sm);
+  font-weight: 500;
+  color: var(--ds-muted);
+}
+
+.cos .ci-seg-btn[aria-pressed='true'],
+.cos .p2-seg button.on {
+  background: var(--ds-paper);
+  color: var(--ds-ink);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgb(24 23 21 / 0.08);
+}
+
+/* Generous editorial stage body + container query root for adaptive KPI & split grids */
+.cos .ci-stage-body,
+.cos .p2-doc-b {
+  padding: 24px 32px 48px;
+  background: var(--ds-paper);
+  container-type: inline-size;
+  container-name: docstage;
+}
+
+@container docstage (max-width: 740px) {
+  .cos .p2-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .cos .p2-two {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+}
+
+.cos .ci-stage-body > *,
+.cos .p2-doc-b > * {
+  max-width: 960px;
+}
+
+/* Quiet editorial pills (no loud border noise) */
+.cos .ci-pill,
+.cos .p2-st,
+.cos .p2-tag,
+.cos .aop-badge {
+  font-size: var(--t-xs);
+  font-weight: 500;
+  padding: 2px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--ds-border);
+  background: var(--ds-subtle);
+  color: var(--ds-ink-2);
+}
+
+.cos .ci-pill[data-tone='good'],
+.cos .p2-st.ok,
+.cos .aop-badge[data-tone='good'] {
+  background: var(--ds-good-bg);
+  border-color: var(--ds-good-bd);
+  color: var(--ds-good);
+}
+
+.cos .ci-pill[data-tone='warn'],
+.cos .p2-st.warn,
+.cos .aop-badge[data-tone='warn'] {
+  background: var(--ds-warn-bg);
+  border-color: var(--ds-warn-bd);
+  color: var(--ds-warn);
+}
+
+/* --- DE-BOX "App đang hiểu về ..." (Understood) --- */
+.cos .ci-understood {
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--ds-border);
+  border-radius: 0;
+  padding: 0 0 22px;
+  margin-bottom: 24px;
+  gap: 10px;
+}
+
+.cos .ci-understood-title {
+  font-size: var(--t-md);
+  font-weight: 600;
+  color: var(--ds-ink);
+}
+
+.cos .ci-understood-pages {
+  font-size: var(--t-sm);
+  color: var(--ds-muted);
+  line-height: 1.55;
+}
+
+.cos .ci-understood-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(350px, 1fr));
+  gap: 0 28px;
+  padding-top: 4px;
+}
+
+.cos .ci-understood-item {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: baseline;
+  font-size: var(--t-sm);
+  line-height: 1.5;
+  gap: 6px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--ds-border);
+  min-width: 0;
+}
+
+.cos .ci-understood-item .ci-understood-label,
+.cos .ci-understood-item .ci-understood-value {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.cos .ci-understood-item .ci-pill {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cos .ci-understood-item .ci-link-btn {
+  margin-left: auto;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.cos .ci-understood-item:has(.ci-evidence) {
+  flex-wrap: wrap;
+}
+
+.cos .ci-understood-item .ci-evidence {
+  flex: 1 0 100%;
+}
+
+.cos .ci-understood-label {
+  color: var(--ds-muted);
+  font-weight: 400;
+}
+
+.cos .ci-understood-value {
+  font-weight: 600;
+  color: var(--ds-ink);
+}
+
+/* Turn shouting yellow origin pills inside Understood into calm muted inline captions */
+.cos .ci-understood .ci-pill {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  border-radius: 0;
+  font-size: var(--t-xs);
+  font-weight: 400;
+  color: var(--ds-muted);
+}
+
+.cos .ci-understood .ci-pill::before {
+  content: '· ';
+  color: var(--ds-faint);
+}
+
+/* --- DE-BOX "Tiền tháng này" (MonthCashCard) --- */
+.cos .ci-month {
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--ds-border);
+  border-radius: 0;
+  box-shadow: none;
+  padding: 0 0 24px;
+  margin-bottom: 24px;
+  gap: 14px;
+}
+
+.cos .ci-month-title {
+  font-size: var(--t-md);
+  font-weight: 600;
+  color: var(--ds-ink);
+}
+
+.cos .ci-month-answer {
+  font-size: var(--t-lg);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.35;
+  color: var(--ds-ink);
+}
+
+.cos .ci-month-lines {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
+}
+
+.cos .ci-month-line {
+  background: var(--ds-canvas);
+  border: 1px solid var(--ds-border);
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+
+.cos .ci-month-line dt {
+  font-size: var(--t-xs);
+  font-weight: 400;
+  color: var(--ds-muted);
+}
+
+.cos .ci-month-line dd {
+  font-size: var(--t-base);
+  font-weight: 600;
+  margin-top: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cos .ci-month-caveats {
+  font-size: var(--t-sm);
+  color: var(--ds-muted);
+}
+
+/* --- KILL 7-PILL BUTTON SPAM IN EstimateNote --- */
+.cos .ci-est-banner,
+.cos .p2-banner {
+  background: var(--ds-warn-bg);
+  border: 0;
+  border-left: 3px solid var(--ds-warn-bd);
+  border-radius: 0 10px 10px 0;
+  padding: 12px 16px;
+  margin-bottom: 20px;
+  color: var(--ds-ink-2);
+  font-size: var(--t-sm);
+  line-height: 1.55;
+  gap: 8px;
+}
+
+.cos .ci-est-banner b,
+.cos .p2-banner b {
+  font-weight: 600;
+  color: var(--ds-warn);
+}
+
+/* Style the 7 "Sửa ..." buttons as clean inline editorial links instead of 7 screaming pills */
+.cos .ci-est-actions {
+  gap: 4px 14px;
+  padding-top: 2px;
+}
+
+.cos .ci-est-actions .ci-chip-btn {
+  padding: 2px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ds-ink-2);
+  font-size: var(--t-xs);
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--ds-border-strong);
+}
+
+.cos .ci-est-actions .ci-chip-btn:hover,
+.cos .ci-est-actions .ci-chip-btn[aria-pressed='true'] {
+  background: transparent;
+  color: var(--ds-ink);
+  text-decoration-color: var(--ds-ink);
+}
+
+/* --- Clean Paper Cards & Full-Width Financial Tables --- */
+.cos .p2-card,
+.cos .p2-big,
+.cos .aop-card {
+  background: var(--ds-paper);
+  border: 1px solid var(--ds-border);
+  border-radius: 12px;
+  box-shadow: none;
+}
+
+.cos .p2-card {
+  padding: 18px 20px;
+}
+
+.cos .p2-card-h h2,
+.cos .p2-big h2,
+.cos .p2-legacy-head {
+  font-size: var(--t-md);
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--ds-ink);
+  text-wrap: balance;
+}
+
+.cos .p2-legacy-head {
+  margin: 28px 0 12px;
+  padding-top: 20px;
+  border-top: 1px solid var(--ds-border);
+}
+
+.cos .p2-kpi {
+  background: var(--ds-canvas);
+  border: 1px solid var(--ds-border);
+  border-radius: 10px;
+  padding: 14px 16px;
+}
+
+.cos .p2-kpi .l {
+  font-size: var(--t-xs);
+  font-weight: 500;
+  color: var(--ds-muted);
+}
+
+.cos .p2-kpi .v {
+  font-size: var(--t-lg);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--ds-ink);
+}
+
+.cos .p2-kpi .s {
+  font-size: var(--t-xs);
+  color: var(--ds-muted);
+}
+
+/* Fix half-width awkward Lãi lỗ card in Sheet 6 -> full editorial width when solo */
+.cos .p2-two:has(> :only-child) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.cos .p2-pl,
+.cos .p2-pl-wrap {
+  max-width: 100%;
+  width: 100%;
+}
+
+/* ============================================================================
+ * 6. Modals & Forms (NewCompanyDialog, SettingsDialog, Sổ sách / IntakeDialog)
+ *    Clean Claude.ai / ChatGPT paper dialogs — zero cramped boxes or clipped CTAs
+ * ============================================================================ */
+.cos .cos-dialog,
+.cos .ci-dialog {
+  border: 1px solid var(--ds-border);
+  border-radius: 18px;
+  background: var(--ds-paper);
+  color: var(--ds-ink);
+  box-shadow:
+    0 18px 48px rgb(24 23 21 / 0.14),
+    0 2px 8px rgb(24 23 21 / 0.06);
+  overflow: hidden;
+}
+
+.cos .cos-settings-dialog {
+  width: min(600px, calc(100vw - 32px));
+}
+
+.cos .cos-dialog::backdrop,
+.cos .ci-dialog::backdrop {
+  background: rgb(24 23 21 / 0.36);
+  backdrop-filter: blur(3px);
+}
+
+.cos .cos-dialog-head,
+.cos .ci-dialog-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 20px 24px 16px;
+  background: var(--ds-paper);
+  border-bottom: 1px solid var(--ds-border);
+}
+
+.cos .cos-dialog-head h2,
+.cos .ci-dialog-hd h2 {
+  font-size: var(--t-md);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.35;
+  color: var(--ds-ink);
+}
+
+.cos .cos-dialog-body,
+.cos .ci-dialog-body {
+  padding: 16px 24px 20px;
+  gap: 12px;
+  max-height: calc(100dvh - 110px);
+}
+
+.cos .cos-dialog-body.cos-onboard > .cos-muted.cos-small {
+  margin: 0;
+  font-size: var(--t-sm);
+  line-height: 1.5;
+  color: var(--ds-muted);
+  text-wrap: pretty;
+}
+
+.cos .cos-onboard form {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.cos .cos-onboard .cos-edit {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 11px 14px;
+}
+
+.cos .cos-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: var(--t-xs);
+  font-weight: 500;
+  color: var(--ds-ink-2);
+}
+
+.cos .cos-input,
+.cos .cos-select {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--ds-border-strong);
+  background: var(--ds-canvas);
+  color: var(--ds-ink);
+  font-size: var(--t-sm);
+  font-weight: 400;
+  line-height: 1.45;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    box-shadow 140ms ease;
+}
+
+.cos .cos-input::placeholder {
+  color: var(--ds-faint);
+}
+
+.cos .cos-input:hover,
+.cos .cos-select:hover {
+  border-color: var(--ds-faint);
+}
+
+.cos .cos-input:focus,
+.cos .cos-select:focus {
+  outline: none;
+  background: var(--ds-paper);
+  border-color: var(--ds-ink);
+  box-shadow: 0 0 0 3px rgb(31 30 28 / 0.08);
+}
+
+.cos .cos-input:-webkit-autofill,
+.cos .cos-input:-webkit-autofill:hover,
+.cos .cos-input:-webkit-autofill:focus {
+  -webkit-text-fill-color: var(--ds-ink);
+  -webkit-box-shadow: 0 0 0 1000px var(--ds-canvas) inset;
+  transition: background-color 9999s ease-out 0s;
+}
+
+.cos .cos-edit-actions {
+  position: sticky;
+  bottom: 0;
+  margin-top: 6px;
+  padding: 14px 0 4px;
+  background: var(--ds-paper);
+  border-top: 1px solid var(--ds-border);
+  gap: 10px;
+  justify-content: flex-end;
+  z-index: 2;
+}
+
+.cos .cos-btn {
+  padding: 8px 16px;
+  border-radius: 9px;
+  border: 1px solid var(--ds-border-strong);
+  background: var(--ds-paper);
+  color: var(--ds-ink);
+  font-size: var(--t-sm);
+  font-weight: 500;
+  line-height: 1.35;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease;
+}
+
+.cos .cos-btn:hover {
+  background: var(--ds-subtle);
+  border-color: var(--ds-faint);
+}
+
+.cos .cos-btn-pri {
+  background: var(--ds-pri);
+  border-color: var(--ds-pri);
+  color: var(--ds-pri-ink);
+}
+
+.cos .cos-btn-pri:hover {
+  background: var(--ds-pri-hover);
+  border-color: var(--ds-pri-hover);
+}
+
+/* ============================================================================
+ * 7. Cổng MCP Gateway Modal (An Thái Connection Guide × Claude/ChatGPT DS)
+ * ============================================================================ */
+.cos .cos-mcp-dialog {
+  width: min(740px, calc(100vw - 32px));
+}
+
+.cos .cos-mcp-head-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--ds-ink);
+}
+
+.cos .cos-mcp-head-title svg {
+  color: var(--ds-brand);
+  flex-shrink: 0;
+}
+
+.cos .cos-mcp-body-wrap {
+  padding: 16px 24px 24px;
+  gap: 16px;
+}
+
+.cos .cos-mcp-lead {
+  margin: 0;
+  font-size: var(--t-sm);
+  line-height: 1.55;
+  color: var(--ds-muted);
+}
+
+.cos .cos-mcp-tabs {
+  display: inline-flex;
+  align-self: flex-start;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--ds-subtle);
+  gap: 3px;
+}
+
+.cos .cos-mcp-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ds-muted);
+  font-size: var(--t-sm);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.cos .cos-mcp-tab[aria-selected='true'] {
+  background: var(--ds-paper);
+  color: var(--ds-ink);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgb(24 23 21 / 0.08);
+}
+
+.cos .cos-mcp-body {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.cos .cos-mcp-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cos .cos-mcp-sec h3 {
+  margin: 0;
+  font-size: var(--t-sm);
+  font-weight: 600;
+  color: var(--ds-ink);
+}
+
+.cos .cos-mcp-sec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.cos .cos-mcp-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: var(--t-xs);
+  color: var(--ds-ink-2);
+  cursor: pointer;
+}
+
+.cos .cos-mcp-code-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px 8px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--ds-border-strong);
+  background: var(--ds-canvas);
+}
+
+.cos .cos-mcp-url {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: var(--t-xs);
+  color: var(--ds-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cos .cos-mcp-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  font-size: var(--t-xs);
+  flex-shrink: 0;
+}
+
+.cos .cos-mcp-key-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--ds-canvas);
+  border: 1px solid var(--ds-border);
+}
+
+.cos .cos-mcp-key-form > label.cos-mcp-toggle {
+  grid-column: 1 / -1;
+}
+
+.cos .cos-mcp-key-submit {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.cos .cos-mcp-key-submit .cos-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cos .cos-mcp-secret-box {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--ds-good-bg);
+  border: 1px solid var(--ds-good-bd);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cos .cos-mcp-secret-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: var(--t-xs);
+  color: var(--ds-good);
+}
+
+.cos .cos-mcp-secret-val {
+  display: block;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--ds-paper);
+  border: 1px solid var(--ds-good-bd);
+  font-size: var(--t-xs);
+  color: var(--ds-ink);
+  word-break: break-all;
+}
+
+.cos .cos-mcp-secret-hint {
+  margin: 0;
+  font-size: var(--t-xs);
+  color: var(--ds-ink-2);
+}
+
+.cos .cos-mcp-err {
+  margin: 0;
+  font-size: var(--t-xs);
+  color: var(--ds-bad);
+}
+
+.cos .cos-mcp-key-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cos .cos-mcp-key-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--ds-border);
+  background: var(--ds-paper);
+}
+
+.cos .cos-mcp-key-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cos .cos-mcp-key-info strong {
+  font-size: var(--t-sm);
+  color: var(--ds-ink);
+}
+
+.cos .cos-mcp-key-meta {
+  font-size: var(--t-xs);
+  color: var(--ds-muted);
+}
+
+.cos .cos-mcp-revoke-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  font-size: var(--t-xs);
+  color: var(--ds-bad);
+  border-color: var(--ds-bad-bd);
+  flex-shrink: 0;
+}
+
+.cos .cos-mcp-revoke-btn:hover {
+  background: var(--ds-bad-bg);
+}
+
+.cos .cos-mcp-client-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cos .cos-mcp-client-tab {
+  padding: 5px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--ds-border-strong);
+  background: var(--ds-paper);
+  color: var(--ds-ink-2);
+  font-size: var(--t-xs);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.cos .cos-mcp-client-tab[aria-selected='true'] {
+  background: var(--ds-pri);
+  border-color: var(--ds-pri);
+  color: var(--ds-pri-ink);
+}
+
+.cos .cos-mcp-client-note {
+  margin: 0;
+  font-size: var(--t-xs);
+  color: var(--ds-muted);
+}
+
+.cos .cos-mcp-snippet-wrap {
+  position: relative;
+}
+
+.cos .cos-mcp-pre {
+  margin: 0;
+  padding: 44px 14px 14px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--ds-border-strong);
+  background: var(--ds-canvas);
+  color: var(--ds-ink);
+  font-size: var(--t-xs);
+  line-height: 1.55;
+  overflow-x: auto;
+}
+
+.cos .cos-mcp-snippet-copy {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+}
+
+.cos .cos-mcp-tool-list,
+.cos .cos-mcp-law-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cos .cos-mcp-tool-list li,
+.cos .cos-mcp-law-list li {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--ds-border);
+  background: var(--ds-canvas);
+  font-size: var(--t-sm);
+}
+
+.cos .cos-mcp-tool-list p,
+.cos .cos-mcp-law-list p {
+  margin: 3px 0 0;
+  font-size: var(--t-xs);
+  color: var(--ds-muted);
+}
+
+.cos table.p2-t,
+.cos .aop-table {
+  font-size: var(--t-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Eliminate nested card cages: full-bleed table & cash bridge inside paper cards */
+.cos .p2-card .p2-tw {
+  border: 0;
+  border-top: 1px solid var(--ds-border);
+  border-radius: 0;
+  margin: 8px -20px -6px;
+  overflow-x: auto;
+  background: transparent;
+}
+
+.cos .p2-card .p2-tw table.p2-t {
+  min-width: 540px;
+}
+
+.cos .p2-card .p2-tw table.p2-t:has(thead th:nth-child(5)) {
+  min-width: 640px;
+}
+
+.cos .p2-card .p2-tw table.p2-t:has(thead th:nth-child(5)) td:nth-child(2) {
+  min-width: 155px;
+}
+
+.cos .p2-card .p2-cbridge {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 0;
+}
+
+.cos .p2-t th,
+.cos .aop-table th {
+  font-size: var(--t-xs);
+  font-weight: 600;
+  color: var(--ds-muted);
+  background: var(--ds-subtle);
+  padding: 10px 14px;
+  text-transform: none;
+  letter-spacing: 0;
+  text-wrap: balance;
+}
+
+.cos .p2-t td,
+.cos .aop-table td {
+  font-size: var(--t-sm);
+  color: var(--ds-ink);
+  padding: 10px 14px;
+  vertical-align: top;
+  line-height: 1.48;
+}
+
+.cos .p2-t tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.cos .p2-t td.nw,
+.cos .p2-t td.n,
+.cos .p2-t th.n {
+  white-space: nowrap;
+}
+
+/* Raise SVG chart axis labels to >= 12px & Settings numeric hint to 13px */
+.cos .p2-ch text.ax,
+.cos .p2-ch text.ax-ink,
+.cos .p2-ch text.wf-val {
+  font-size: 12px;
+}
+
+.cos .cos-field small,
+.cos .cos-onboard small.cos-muted {
+  font-size: var(--t-xs);
+  line-height: 1.4;
+  color: var(--ds-muted);
+}
+
+/* Clean summary bullets & DataIntakeModal quiet secondary note */
+.cos .p2-sumcard ul,
+.cos .p2-bul {
+  list-style: disc;
+  padding-left: 20px;
+  margin: 6px 0 0;
+}
+
+.cos .ci-dialog-tabs-note {
+  font-size: var(--t-xs);
+  color: var(--ds-muted);
+  line-height: 1.4;
+}
+
+.cos .ci-dialog .ci-drop-zone {
+  border: 1.5px dashed var(--ds-border-strong);
+  border-radius: 12px;
+  background: var(--ds-canvas);
+}
+
+.cos button.cos-tree-child-title {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* Harmonize ALL remaining legacy fractional sizes & 650/700/800 weights across plan2, aop, research & intake
+ * Higher specificity (.cos .ci-root / .cos .cos-aop-shell) beats lazy-loaded dossier.css chunks cleanly. */
+.cos .ci-root .p2-lead,
+.cos .ci-root .p2-bul,
+.cos .ci-root .p2-bul li,
+.cos .ci-root .p2-sumcard,
+.cos .ci-root .p2-sumcard li,
+.cos .ci-root .p2-cbridge,
+.cos .ci-root .p2-share-r,
+.cos .ci-root .p2-cal-m,
+.cos .ci-root .p2-big p,
+.cos .ci-root .p2-sl-h,
+.cos .ci-root .p2-sl-h b,
+.cos .ci-root .p2-sl-h span,
+.cos .ci-root .rs-progress,
+.cos .ci-root .rs-progress-head strong,
+.cos .ci-root .rs-progress-meta,
+.cos .ci-root .rs-row,
+.cos .ci-root .rs-line,
+.cos .ci-root .rs-line-text,
+.cos .ci-root .rs-line-figure,
+.cos .ci-root .rs-line-figure strong,
+.cos .ci-root .rs-panel a,
+.cos .cos-aop-shell .aop-input,
+.cos .cos-aop-shell .aop-explain,
+.cos .cos-aop-shell .aop-explain li,
+.cos .cos-aop-shell .aop-bullets li,
+.cos .cos-aop-shell .aop-challenge-next,
+.cos .ci-root .ci-month-sub {
+  font-size: var(--t-sm);
+  line-height: 1.55;
+}
+
+.cos .ci-root .p2-q-t {
+  font-size: var(--t-base);
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.cos .ci-root .rs-panel h3 {
+  font-size: var(--t-md);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.cos .cos-aop-shell .aop-num-link {
+  font-size: var(--t-lg);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  font-variant-numeric: tabular-nums;
+}
+
+.cos .ci-root .p2-mut,
+.cos .ci-root .p2-small,
+.cos .ci-root .p2-eyebrow,
+.cos .ci-root .p2-pill-st,
+.cos .ci-root .p2-card-h .sub,
+.cos .ci-root .p2-legend,
+.cos .ci-root .p2-t .note,
+.cos .ci-root .p2-src,
+.cos .ci-root .p2-chip,
+.cos .ci-root .p2-q-note,
+.cos .ci-root .rs-row-meta,
+.cos .ci-root .rs-check-state,
+.cos .ci-root .rs-line-id,
+.cos .ci-root .rs-tag,
+.cos .ci-root .rs-chip,
+.cos .ci-root a.rs-tag,
+.cos .ci-root span.rs-tag,
+.cos .cos-aop-shell .aop-kpi-lbl,
+.cos .cos-aop-shell .aop-kpi-sub,
+.cos .cos-aop-shell .aop-note,
+.cos .cos-aop-shell .aop-thr-origin,
+.cos .cos-aop-shell .al-l small,
+.cos .cos-aop-shell .aop-slider-range,
+.cos .cos-aop-shell .aop-slider-range span,
+.cos .cos-aop-shell .aop-lever-scale,
+.cos .cos-aop-shell .aop-lever-scale span,
+.cos .cos-aop-shell input[type='range'] + div,
+.cos .cos-aop-shell input[type='range'] + div span {
+  font-size: var(--t-xs);
+  line-height: 1.45;
+}
+
+.cos .ci-root .p2-t td b,
+.cos .ci-root .p2-cbridge b,
+.cos .ci-root .p2-sumcard b,
+.cos .ci-root .p2-cal-m b,
+.cos .ci-root .p2-sl-h b,
+.cos .ci-root .p2-pill-st,
+.cos .ci-root .rs-line-id,
+.cos .ci-root .rs-line-figure strong,
+.cos .ci-root .rs-tag,
+.cos .ci-root strong,
+.cos .ci-root b,
+.cos .p2-root strong,
+.cos .p2-root b,
+.cos .cos-aop-shell strong,
+.cos .cos-aop-shell b {
+  font-weight: 600;
+}
+
+.cos .ci-root .rs-panel a {
+  font-weight: 500;
+}
+
+.cos .p2-sl input[type='range'] {
+  accent-color: var(--ds-pri);
+}
+
+/* Kill nested card cages (UIFusion Anti-Clutter Law #4): flatten AskNumber inside Understood & MonthCashCard */
+.cos .ci-understood .ci-ask,
+.cos .ci-month .ci-ask {
+  border: 0;
+  background: var(--ds-canvas);
+  border-radius: 12px;
+  padding: 16px 18px;
+  box-shadow: none;
+}
+
+/* Defensive min-width: 0 on flex labels (UIFusion layout resilience) & native button inside CardsTable */
+.cos .ci-sb-group-hd > span,
+.cos .ci-sb-group-lbl > span,
+.cos .ci-co-menu-hd > span,
+.cos .ci-co-action > span,
+.cos .p2-q-count > span,
+.cos .ci-viz-thr-item > span,
+.cos .aop-btn > span {
+  min-width: 0;
+}
+
+.cos .p2-row-btn {
+  display: inline-block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cos .p2-row-btn:hover b {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* Fix WCAG contrast on muted plan2 question helper text */
+.cos .ci-root .p2-eyebrow,
+.cos .ci-root .p2-q-why,
+.cos .ci-root .p2-q-note,
+.cos .ci-root .p2-q-count,
+.cos .ci-root .p2-q-count span {
+  color: var(--ds-muted);
+}
+
+/* Responsive harmony at 1366px and smaller laptops */
+@media (max-width: 1400px) {
+  .cos .ci-art-sidebar,
+  .cos .p2-side {
+    width: 252px;
+    flex-basis: 252px;
+  }
+  .cos .ci-art-sidebar[data-collapsed='true'],
+  .cos .p2-side[data-collapsed='true'] {
+    width: 52px;
+    flex-basis: 52px;
+  }
+  .cos .p2-shell {
+    grid-template-columns: 252px 448px minmax(0, 1fr);
+  }
+  .cos .p2-shell[data-nav-collapsed='true'] {
+    grid-template-columns: 52px 576px minmax(0, 1fr);
+  }
+  .cos .ci-studio-workspace {
+    --ci-chat-default: 448px;
+  }
+  .cos .ci-studio-workspace[data-nav-collapsed='true'] {
+    --ci-chat-default: 576px;
+  }
+  .cos .ci-studio-chat-scroll,
+  .cos .p2-chat-b {
+    padding: 20px 22px 60px;
+  }
+  .cos .ci-stage-head,
+  .cos .ci-stage-body,
+  .cos .p2-doc-h,
+  .cos .p2-doc-b {
+    padding-left: 24px;
+    padding-right: 24px;
+  }
+}
+
+@media (max-width: 768px) {
+  .cos .ci-art-sidebar {
+    display: none;
+  }
+  .cos .ci-art-sidebar[data-sheet='open'] {
+    display: flex;
+    width: min(86vw, 310px);
+    flex: none;
+  }
+  .cos .ci-stage-head,
+  .cos .ci-stage-body,
+  .cos .p2-doc-h,
+  .cos .p2-doc-b {
+    padding-left: max(14px, env(safe-area-inset-left));
+    padding-right: max(14px, env(safe-area-inset-right));
+  }
+  .cos .cos-onboard .cos-edit {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

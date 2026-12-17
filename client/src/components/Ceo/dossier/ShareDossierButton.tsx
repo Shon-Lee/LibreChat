@@ -110,6 +110,7 @@ export default function ShareDossierButton({
               <input
                 className="dsr-share-url"
                 readOnly
+                spellCheck={false}
                 value={url}
                 aria-label={localize('com_cos_dsr_share_url')}
                 onFocus={(event) => event.currentTarget.select()}

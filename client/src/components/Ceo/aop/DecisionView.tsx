@@ -55,12 +55,14 @@ function AssumptionLever({ nodeId }: { nodeId: string }) {
         <button
           type="button"
           className="aop-num-link"
-          style={{ fontWeight: 600, fontSize: 12 }}
+          style={{ fontWeight: 600, fontSize: 'var(--t-xs)' }}
           onClick={() => inspectNode(nodeId)}
         >
           {assumption.label}
         </button>
-        <strong style={{ fontSize: 12.5 }}>{formatNodeValue(current, assumption.unit)}</strong>
+        <strong style={{ fontSize: 'var(--t-xs)' }}>
+          {formatNodeValue(current, assumption.unit)}
+        </strong>
       </div>
       <input
         type="range"
@@ -76,7 +78,7 @@ function AssumptionLever({ nodeId }: { nodeId: string }) {
         style={{
           display: 'flex',
           justifyContent: 'space-between',
-          fontSize: 10.8,
+          fontSize: 'var(--t-xs)',
           color: 'var(--aop-muted)',
         }}
       >
@@ -217,14 +219,13 @@ export default function DecisionView({
               }}
             >
               <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                <strong style={{ fontSize: 13.5 }}>
-                  {guessed.length > 0 ? 'Với bộ số đang ước' : 'Với bộ số hiện tại'},{' '}
-                  {runwayClause}
+                <strong style={{ fontSize: 'var(--t-sm)' }}>
+                  {guessed.length > 0 ? 'Với bộ số đang ước' : 'Với bộ số hiện tại'}, {runwayClause}
                   {worstRisk
                     ? `, rủi ro lớn nhất cần canh là "${worstRisk.title}" (${aop.fmtMoney(worstRisk.netImpact, { signed: true })}).`
                     : '.'}
                 </strong>
-                <span style={{ fontSize: 12.2, color: 'var(--aop-ink-2)' }}>
+                <span style={{ fontSize: 'var(--t-xs)', color: 'var(--aop-ink-2)' }}>
                   Câu hỏi tiếp theo: {nextQuestion}
                 </span>
               </div>
@@ -322,7 +323,7 @@ export default function DecisionView({
                   display: 'flex',
                   flexDirection: 'column',
                   gap: 6,
-                  fontSize: 12.3,
+                  fontSize: 'var(--t-sm)',
                 }}
               >
                 {explanations.map((sentence, idx) => (
@@ -330,17 +331,27 @@ export default function DecisionView({
                 ))}
               </ul>
 
-              <div className="aop-table-wrap" style={{ marginTop: 6 }}>
+              <div
+                className="aop-table-wrap"
+                role="region"
+                tabIndex={0}
+                aria-label={`${aop.capFirst(thresholdWords(company))} hôm nay`}
+                style={{ marginTop: 6 }}
+              >
                 <table
                   className="aop-table"
                   aria-label={`${aop.capFirst(thresholdWords(company))} hôm nay`}
                 >
                   <thead>
                     <tr>
-                      <th className="al-l">Ngưỡng kiểm soát</th>
-                      <th>Mốc giới hạn</th>
-                      <th>Hiện tại</th>
-                      <th className="al-l">Trạng thái</th>
+                      <th scope="col" className="al-l">
+                        Ngưỡng kiểm soát
+                      </th>
+                      <th scope="col">Mốc giới hạn</th>
+                      <th scope="col">Hiện tại</th>
+                      <th scope="col" className="al-l">
+                        Trạng thái
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
@@ -439,7 +450,9 @@ export default function DecisionView({
               </button>
             </div>
             <div className="aop-card-body">
-              <p style={{ margin: 0, fontSize: 12.4 }}>{explanations[1] ?? explanations[0]}</p>
+              <p style={{ margin: 0, fontSize: 'var(--t-sm)' }}>
+                {explanations[1] ?? explanations[0]}
+              </p>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                 {bridgeComps.map((comp) => {
                   const id = `bridge.${comp}`;
@@ -453,7 +466,8 @@ export default function DecisionView({
                       className="aop-badge"
                       data-tone={val > 0 ? 'good' : val < 0 ? 'bad' : undefined}
                     >
-                      {aop.bridgeLabel(comp, company.archetype, company.sector)}: <NodeNumber nodeId={id} signed />
+                      {aop.bridgeLabel(comp, company.archetype, company.sector)}:{' '}
+                      <NodeNumber nodeId={id} signed />
                     </span>
                   );
                 })}

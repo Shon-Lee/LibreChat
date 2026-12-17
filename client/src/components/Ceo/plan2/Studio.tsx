@@ -7,10 +7,12 @@ import type { Plan2Ui } from './state';
 import { DocBody, QuestionsDoc, ResearchDoc, SheetDoc } from './docs';
 import { Plan2Provider, usePlan2 } from './context';
 import { SAMPLES, sampleFlowAtom } from './state';
+import { studioNavCollapsedAtom } from '../intake/layout';
 import { DocFoot, DocHead } from './DocHead';
 import Sidebar from './Sidebar';
 import Chat from './Chat';
 import './plan2.css';
+import '../claude-chatgpt-ds.css';
 
 function DocColumn() {
   const { ui } = usePlan2();
@@ -81,6 +83,7 @@ function MobileTabs() {
 
 function Shell({ notice }: { notice: string }) {
   const { ui, act, host } = usePlan2();
+  const [navCollapsed] = useAtom(studioNavCollapsedAtom);
   useEffect(() => {
     if (!ui.drawer) {
       return;
@@ -94,7 +97,12 @@ function Shell({ notice }: { notice: string }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [ui.drawer, act]);
   return (
-    <div className="p2-shell" data-m={ui.pane} data-step={ui.step}>
+    <div
+      className="p2-shell"
+      data-m={ui.pane}
+      data-step={ui.step}
+      data-nav-collapsed={navCollapsed ? 'true' : undefined}
+    >
       <MobileTop onNew={host.onNew} />
       <Sidebar />
       <Chat />

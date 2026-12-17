@@ -328,14 +328,15 @@ function ObjectiveTreeNode({
                   {isDone && <Check size={13} strokeWidth={2.5} aria-hidden="true" />}
                 </button>
               )}
-              <span
+              <button
+                type="button"
                 className="cos-tree-child-title"
                 data-done={isDone || undefined}
                 title={item.title}
                 onClick={() => onSelectTarget(target.id, fnKey)}
               >
                 {item.title}
-              </span>
+              </button>
               <span className="cos-tree-tag">{localize('com_cos_child_task')}</span>
               <span className="cos-tree-child-meta num">
                 {`${roleName(doc.content.roles, item.ownerRole)}${dueText ? ` · ${localize('com_cos_task_due_friday', { date: dueText })}` : ''}`}

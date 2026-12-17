@@ -622,5 +622,51 @@ describe('CEO OS Chat-First Intake v2 & 11 Standalone Artifacts Studio (Client)'
       expect(await screen.findByText(/Tôi chưa hiểu câu hỏi này/)).toBeInTheDocument();
       expect(screen.queryByText(/Theo đúng bộ số đang mở/)).not.toBeInTheDocument();
     });
+
+    it('sidebar never shows false green checkmarks or 4/4 counts on untouched real-company documents', async () => {
+      renderIntakeApp();
+      sendFrontDoor(P07_FIRST);
+      const sidebar = await screen.findByLabelText(SIDEBAR);
+
+      expect(sidebar.querySelectorAll('.ci-sb-ico-done')).toHaveLength(0);
+      expect(sidebar.querySelectorAll('.ci-sb-doc-ico')).toHaveLength(11);
+
+      // Company switcher opens a listbox with company switching & add-new-company actions, closes on Escape
+      const switcher = within(sidebar).getByRole('button', { name: /^Đổi công ty/ });
+      fireEvent.click(switcher);
+      const listbox = within(sidebar).getByRole('listbox', { name: 'Danh sách công ty' });
+      expect(within(listbox).getByRole('button', { name: 'Thêm công ty mới' })).toBeInTheDocument();
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(within(sidebar).queryByRole('listbox', { name: 'Danh sách công ty' })).toBeNull();
+      const decisionGroup = within(sidebar).getByRole('group', { name: 'Góc nhìn điều hành' });
+      const sheetsGroup = within(sidebar).getByRole('group', { name: 'Kế hoạch năm (7 bảng)' });
+      expect(decisionGroup).toHaveTextContent('0/4');
+      expect(sheetsGroup).toHaveTextContent('0/7');
+
+      // Answer Tiền tháng này and Hôm nay threshold question: still 0 green ticks until explicitly confirmed
+      const month = screen.getByRole('region', { name: 'Tiền tháng này' });
+      const cashAsk = screen.getByLabelText(/két và tài khoản ngân hàng/);
+      fireEvent.change(cashAsk, { target: { value: '3 tỷ' } });
+      fireEvent.click(
+        within(cashAsk.closest('form') as HTMLElement).getByRole('button', { name: 'Lưu' }),
+      );
+      fireEvent.change(within(month).getByLabelText(/lương, tiền thuê/), {
+        target: { value: '1,2 tỷ' },
+      });
+      fireEvent.click(within(month).getByRole('button', { name: 'Lưu' }));
+      fireEvent.click(within(month).getByRole('button', { name: 'Chưa biết' }));
+      fireEvent.click(within(month).getByRole('button', { name: 'Chưa biết' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Thận trọng 2,5 tháng' }));
+
+      expect(sidebar.querySelectorAll('.ci-sb-ico-done')).toHaveLength(0);
+      expect(decisionGroup).toHaveTextContent('0/4');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Chốt bản này' }));
+      await waitFor(() => {
+        expect(sidebar.querySelectorAll('.ci-sb-ico-done')).toHaveLength(1);
+      });
+      expect(decisionGroup).toHaveTextContent('1/4');
+      expect(sheetsGroup).toHaveTextContent('0/7');
+    });
   });
 });

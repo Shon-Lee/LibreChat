@@ -18,7 +18,11 @@ const formatDraft = (value: number | string | null): string => {
   return typeof value === 'number' ? String(value).replace('.', ',') : value;
 };
 
-const numberFormat = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
+const defaultLocale =
+  typeof navigator !== 'undefined'
+    ? navigator.languages?.[0] || navigator.language || 'vi-VN'
+    : 'vi-VN';
+const numberFormat = new Intl.NumberFormat(defaultLocale, { maximumFractionDigits: 2 });
 
 const formatFactValue = (entry: aop.FactEntry): string => {
   if (entry.value === null || entry.value === '') {
@@ -435,7 +439,7 @@ function BooksDialog({
                     Điền 8 thông tin cơ bản
                   </button>
                 </div>
-                <span className="ci-pill">Lối tắt phụ · không cần qua hỏi đáp</span>
+                <span className="ci-dialog-tabs-note">Lối tắt phụ · không cần qua hỏi đáp</span>
               </div>
 
               {tab === 'file' ? (

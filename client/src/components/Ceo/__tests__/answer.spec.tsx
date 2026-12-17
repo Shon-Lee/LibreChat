@@ -39,4 +39,27 @@ describe('advisor answer text', () => {
     const { container } = render(<AnswerText text="Chỉ một câu." />);
     expect(container.innerHTML).toBe('Chỉ một câu.');
   });
+
+  it('renders headings, quotes, ordered lists, pipe tables, inline bold/code, and proportional bars safely', () => {
+    const md = [
+      '## Tóm tắt nhanh',
+      '> Tiền mặt đang ở **ngưỡng sát**, nên giữ `2,5 tháng`.',
+      '- Doanh thu: 25,0 tỷ',
+      '- Lãi gộp: 5,6 tỷ',
+      '1. Kiểm tra công nợ',
+      '2. Rà chi cố định',
+      '| Kịch bản | Doanh thu | Lãi ròng |',
+      '| --- | ---: | ---: |',
+      '| Chuẩn | 25,0 tỷ | 2,9 tỷ |',
+    ].join('\n');
+    const { container } = render(<AnswerText text={md} />);
+    expect(container.querySelector('h3.ci-md-h2')?.textContent).toBe('Tóm tắt nhanh');
+    expect(container.querySelector('blockquote.ci-md-quote strong')?.textContent).toBe(
+      'ngưỡng sát',
+    );
+    expect(container.querySelector('code.ci-md-code')?.textContent).toBe('2,5 tháng');
+    expect(container.querySelectorAll('.ci-inline-meter')).toHaveLength(2);
+    expect(container.querySelectorAll('ol.ci-md-olist > li')).toHaveLength(2);
+    expect(container.querySelectorAll('table.ci-md-table tbody tr')).toHaveLength(1);
+  });
 });

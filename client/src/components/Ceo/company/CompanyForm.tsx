@@ -137,6 +137,17 @@ function inferIndustryFromName(rawName: string): string | null {
   return null;
 }
 
+function normalizeOptionalWebsite(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return '';
+  }
+  if (/^https?:\/\//i.test(trimmed)) {
+    return trimmed;
+  }
+  return `https://${trimmed}`;
+}
+
 /** Company basics in the units an owner uses (money in triệu đồng or "16 tỷ"). */
 export default function CompanyForm({
   initial,
@@ -155,6 +166,7 @@ export default function CompanyForm({
 }) {
   const localize = useLocalize();
   const [name, setName] = useState(initial?.name ?? '');
+  const [website, setWebsite] = useState(initial?.website ?? '');
   const [optionId, setOptionId] = useState<string>(initialOptionId(initial));
   const [customText, setCustomText] = useState(
     initialOptionId(initial) === 'other' ? (initial?.customIndustry ?? '') : '',
@@ -184,8 +196,10 @@ export default function CompanyForm({
         }
         const opt = INDUSTRY_OPTIONS.find((o) => o.id === optionId) ?? INDUSTRY_OPTIONS[0];
         const customIndustry = opt.id === 'other' ? customText.trim() : (opt.custom ?? '');
+        const cleanWebsite = normalizeOptionalWebsite(website);
         onSubmit({
           name: name.trim(),
+          website: cleanWebsite,
           industry: opt.industry,
           ...(customIndustry ? { customIndustry } : {}),
           region: region.trim(),
@@ -221,6 +235,19 @@ export default function CompanyForm({
             {localize('com_cos_co_name_required')}
           </small>
         )}
+      </label>
+      <label className="cos-field">
+        {localize('com_cos_co_website')}
+        <input
+          className="cos-input"
+          type="url"
+          inputMode="url"
+          maxLength={300}
+          placeholder={localize('com_cos_co_website_ph')}
+          value={website}
+          onChange={(e) => setWebsite(e.target.value)}
+          autoComplete="url"
+        />
       </label>
       <label className="cos-field">
         {localize('com_cos_co_industry')}

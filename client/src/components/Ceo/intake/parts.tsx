@@ -1,3 +1,4 @@
+import { BookMarked } from 'lucide-react';
 import { aop } from 'librechat-data-provider';
 import type { KeyboardEvent } from 'react';
 import { isEstimateSource } from './docGuide';
@@ -9,7 +10,7 @@ export function BrandButton({ onClick }: { onClick: () => void }) {
   return (
     <button type="button" className="ci-brand-btn" onClick={onClick}>
       <span className="ci-brand-mark" aria-hidden="true">
-        S
+        <BookMarked size={13} strokeWidth={2.1} />
       </span>
       <span>{CEO_PRODUCT_NAME}</span>
     </button>

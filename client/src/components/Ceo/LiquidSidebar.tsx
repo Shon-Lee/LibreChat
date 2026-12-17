@@ -4,26 +4,43 @@ import { useMediaQuery } from '@librechat/client';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { foldVietnamese, resolveCeoCompanyFinancials, aop } from 'librechat-data-provider';
 import {
+  BarChart3,
+  BookMarked,
+  BookOpen,
+  Building2,
+  CalendarDays,
+  Check,
   ChevronRight,
-  Circle,
+  ChevronsUpDown,
   CircleAlert,
   CircleCheck,
   Compass,
   Database,
+  Droplets,
+  FileSpreadsheet,
   Filter,
   LayoutDashboard,
   MessageSquare,
+  MessageSquareText,
+  Package,
   PanelLeftClose,
   PanelLeftOpen,
+  Plug,
   Plus,
   Search,
   Settings,
+  ShieldCheck,
+  Sliders,
+  SlidersHorizontal,
   SquarePen,
   Table2,
   TrendingUp,
   Type,
+  Users,
+  Wallet,
   X,
 } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import type { CeoCompany, CeoFunctionKey, CeoOverview } from 'librechat-data-provider';
 import type { MouseEvent, ReactNode } from 'react';
 import type { AopGraphContextValue } from './aop';
@@ -35,7 +52,7 @@ import { useCeoDocsQuery, useCeoThreadsQuery } from '~/data-provider';
 import { CEO_PRODUCT_NAME, chatPath, PLAN_PATHS } from './paths';
 import { INDUSTRY_SHORT, formatDate } from './format';
 import { useResetGuard } from './intake/ResetGuard';
-import { finishedUi } from './plan2/state';
+import { finishedUi, realUi } from './plan2/state';
 import { usePlan2Of } from './plan2/Real';
 import { docState } from './plan2/model';
 import { useOptionalAopGraph } from './aop';
@@ -124,13 +141,38 @@ export const FN_ACCENT: Record<CeoFunctionKey, string> = {
   people: '#9A3412',
 };
 
+const ARTIFACT_ICONS: Record<aop.ArtifactId, LucideIcon> = {
+  today: LayoutDashboard,
+  growth: TrendingUp,
+  leaks: Droplets,
+  'data-chat': MessageSquareText,
+  'sheet-1': Package,
+  'sheet-2': BarChart3,
+  'sheet-3': Sliders,
+  'sheet-4': CalendarDays,
+  'sheet-5': Users,
+  'sheet-6': Wallet,
+  'sheet-7': ShieldCheck,
+};
+
 function ArtifactProgressSidebar({
   aopCtx,
   onOpenSettings,
+  onOpenMcp,
+  activeCompanyId,
+  companies,
+  onSelectCompany,
+  onOpenNewCompany,
 }: {
   aopCtx: AopGraphContextValue;
   onOpenSettings: () => void;
+  onOpenMcp?: () => void;
+  activeCompanyId: string;
+  companies?: CeoCompany[];
+  onSelectCompany?: (companyId: string) => void;
+  onOpenNewCompany?: () => void;
 }) {
+  const localize = useLocalize();
   const {
     company: aopCompany,
     result,
@@ -148,17 +190,65 @@ function ArtifactProgressSidebar({
     exitSamplePreview,
     hostCompanyId,
   } = aopCtx;
-  // The version 2 plan heads every document, so its rings and chips are what the list shows.
+  // Real companies use honest unconfirmed state (realUi); only finished sample previews use finishedUi.
   const plan2 = usePlan2Of(intakeV2, hostCompanyId);
-  const plan2Ui = useMemo(() => (plan2 ? finishedUi(plan2) : null), [plan2]);
+  const plan2Ui = useMemo(
+    () => (plan2 ? (isSamplePreview ? finishedUi(plan2) : realUi(plan2)) : null),
+    [plan2, isSamplePreview],
+  );
   const reset = useResetGuard({ companyName: aopCompany.name, intakeV2, previousVersion });
   const [collapsed, setCollapsed] = useAtom(studioNavCollapsedAtom);
   const [sheet, setSheet] = useAtom(studioDocSheetAtom);
+  const [switcherOpen, setSwitcherOpen] = useState(false);
+  const switcherRef = useRef<HTMLDivElement>(null);
   // Between phone and 960 px the list stays a rail so the chat and the document keep side by side.
   const tablet = useMediaQuery('(min-width: 769px) and (max-width: 960px)');
   const asideRef = useRef<HTMLElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   useSheet(asideRef, closeRef, sheet, () => setSheet(false));
+
+  useEffect(() => {
+    if (!switcherOpen) {
+      return;
+    }
+    const onDown = (event: globalThis.MouseEvent) => {
+      if (switcherRef.current && !switcherRef.current.contains(event.target as Node)) {
+        setSwitcherOpen(false);
+      }
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setSwitcherOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [switcherOpen]);
+
+  useEffect(() => {
+    const onShortcut = (event: KeyboardEvent) => {
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        !event.altKey &&
+        !event.shiftKey &&
+        event.key.toLowerCase() === 'b'
+      ) {
+        event.preventDefault();
+        setCollapsed((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onShortcut);
+    return () => window.removeEventListener('keydown', onShortcut);
+  }, [setCollapsed]);
+
+  const savedCompanies = useMemo(
+    () => (companies ?? []).filter((c) => !aop.isZeroCompanyDraftId(c.id)),
+    [companies],
+  );
   const navLabel = collapsed ? 'Mở rộng danh sách tài liệu' : 'Thu gọn danh sách tài liệu';
   const doneCount = aop.countConfirmedArtifacts(intakeV2.artifacts);
   const estimatedFacts = countEstimatedFacts(intakeV2.facts);
@@ -179,15 +269,24 @@ function ArtifactProgressSidebar({
     return out;
   }, [aopCompany, result, adapter, scenarioId, impacts, intakeV2.facts]);
 
-  const renderGroup = (groupKey: 'decision' | 'sheets', groupLabel: string) => {
+  const renderGroup = (
+    groupKey: 'decision' | 'sheets',
+    groupLabel: string,
+    GroupIcon: LucideIcon,
+  ) => {
     const items = aop.ARTIFACT_CATALOG.filter((m) => m.group === groupKey);
-    // Every document is open to read in the Studio, the way the samples count them once built.
+    const confirmedInGroup = items.filter(
+      (m) => intakeV2.artifacts[m.id].status === 'confirmed',
+    ).length;
     return (
       <div className="ci-sb-group" role="group" aria-label={groupLabel}>
         <div className="ci-sb-group-hd">
-          <span>{groupLabel}</span>
+          <span className="ci-sb-group-lbl">
+            <GroupIcon size={13} strokeWidth={1.85} aria-hidden="true" />
+            <span>{groupLabel}</span>
+          </span>
           <span className="ci-num">
-            {items.length}/{items.length}
+            {confirmedInGroup}/{items.length}
           </span>
         </div>
         <div className="ci-sb-list">
@@ -202,7 +301,15 @@ function ArtifactProgressSidebar({
               ? v2.chip?.text === 'số ước'
               : !confirmed &&
                 (st.answeredQuestion == null || st.answeredQuestion === ESTIMATE_CHIP_LABEL);
-            const ready = confirmed || v2?.ring === 'ok';
+            const DocIcon = ARTIFACT_ICONS[m.id];
+            // Green check ONLY when genuinely confirmed by the owner (never fake-checked on untouched docs).
+            const statusHint = confirmed
+              ? `${m.fullTitle} — Đã chốt ${st.confirmedAt ?? intakeV2.savedAt}`
+              : watch
+                ? `${m.fullTitle} — Cần chú ý`
+                : estimate
+                  ? `${m.fullTitle} — Đang dùng số ước`
+                  : m.fullTitle;
             return (
               <button
                 key={m.id}
@@ -212,48 +319,38 @@ function ArtifactProgressSidebar({
                 data-selected={isSelected ? 'true' : 'false'}
                 data-status={st.status}
                 data-attention={watch ? 'true' : undefined}
-                title={m.fullTitle}
+                title={statusHint}
                 onClick={() => {
                   selectStudioArtifact(m.id);
                   setSheet(false);
                 }}
               >
                 <span className="ci-sb-item-main">
-                  {ready && !watch ? (
+                  <DocIcon
+                    size={15}
+                    strokeWidth={1.75}
+                    className="ci-sb-ico ci-sb-doc-ico"
+                    aria-hidden="true"
+                  />
+                  <span className="ci-sb-item-title">{m.shortTitle}</span>
+                </span>
+                {confirmed ? (
+                  <span className="ci-sb-tags">
                     <CircleCheck
-                      size={15}
+                      size={13}
+                      strokeWidth={2}
                       className="ci-sb-ico ci-sb-ico-done"
                       aria-hidden="true"
                     />
-                  ) : watch ? (
-                    <CircleAlert
-                      size={15}
-                      className="ci-sb-ico ci-sb-ico-work"
-                      aria-hidden="true"
-                    />
-                  ) : (
-                    <Circle
-                      size={9}
-                      strokeWidth={3}
-                      className="ci-sb-ico ci-sb-ico-pending"
-                      aria-hidden="true"
-                    />
-                  )}
-                  <span className="ci-sb-item-title">{m.shortTitle}</span>
-                </span>
-                <span className="ci-sb-tags">
-                  {confirmed && (
                     <span className="ci-sb-date ci-num">
                       chốt {st.confirmedAt ?? intakeV2.savedAt}
                     </span>
-                  )}
-                  {watch && (
-                    <span className="ci-sb-tag" data-tone="work">
-                      cần chú ý
-                    </span>
-                  )}
-                  {estimate && !watch && <span className="ci-sb-tag">số ước</span>}
-                </span>
+                  </span>
+                ) : watch ? (
+                  <span className="ci-sb-tags" aria-hidden="true">
+                    <CircleAlert size={13} strokeWidth={2} className="ci-sb-ico ci-sb-ico-work" />
+                  </span>
+                ) : null}
               </button>
             );
           })}
@@ -282,7 +379,7 @@ function ArtifactProgressSidebar({
             aria-expanded={!collapsed}
             aria-controls="ci-art-sidebar"
             aria-label={navLabel}
-            title={navLabel}
+            title={`${navLabel} (Ctrl+B)`}
             onClick={() => {
               setCollapsed(!collapsed);
               enter(asideRef.current, { y: 0, from: 0.35, duration: 180 });
@@ -295,7 +392,9 @@ function ArtifactProgressSidebar({
             )}
           </button>
           <button type="button" className="ci-brand-btn" onClick={() => openReturningHome(false)}>
-            <span className="ci-brand-mark">S</span>
+            <span className="ci-brand-mark" aria-hidden="true">
+              <BookMarked size={13} strokeWidth={2.1} />
+            </span>
             <span>{CEO_PRODUCT_NAME}</span>
           </button>
           <button
@@ -319,49 +418,215 @@ function ArtifactProgressSidebar({
           </button>
         </div>
 
-        <div className="ci-sb-company-box">
-          <div className="ci-sb-company-name">{aopCompany.name}</div>
+        <div className="ci-sb-company-box" ref={switcherRef}>
+          <button
+            type="button"
+            className="ci-sb-company-trigger"
+            aria-haspopup="listbox"
+            aria-expanded={switcherOpen}
+            aria-label={`Đổi công ty, đang xem ${aopCompany.name}`}
+            title={`${aopCompany.name} — Bấm để đổi công ty`}
+            onClick={() => setSwitcherOpen((v) => !v)}
+          >
+            <span className="ci-co-avatar" aria-hidden="true">
+              <Building2 size={15} strokeWidth={1.8} />
+            </span>
+            <span className="ci-co-meta">
+              <span className="ci-sb-company-name" title={aopCompany.name}>
+                {aopCompany.name}
+              </span>
+              <span className="ci-sb-company-sub">
+                {isSamplePreview ? (
+                  'Bộ mẫu minh họa'
+                ) : doneCount > 0 ? (
+                  <>
+                    Đã chốt{' '}
+                    <strong className="ci-num">
+                      {doneCount}/{aop.TOTAL_ARTIFACTS}
+                    </strong>
+                  </>
+                ) : estimatedFacts > 0 ? (
+                  'Đang dùng một số mức ước ngành'
+                ) : (
+                  'Bấm để đổi công ty'
+                )}
+              </span>
+            </span>
+            <ChevronsUpDown
+              size={14}
+              strokeWidth={1.8}
+              className="ci-co-chevron"
+              aria-hidden="true"
+            />
+          </button>
+
           {isSamplePreview && (
-            <div className="ci-sb-company-sub">
-              <span>Đang xem bộ mẫu minh họa · </span>
-              <button type="button" className="ci-text-link" onClick={exitSamplePreview}>
-                Thoát xem mẫu
-              </button>
-            </div>
+            <button
+              type="button"
+              className="ci-text-link ci-co-exit-sample"
+              onClick={exitSamplePreview}
+            >
+              Thoát bộ mẫu
+            </button>
           )}
-          <div className="ci-sb-company-sub">
-            {doneCount > 0 ? (
-              <>
-                Đã chốt <strong className="ci-num">{doneCount}</strong> tài liệu
-              </>
-            ) : (
-              'Mở tài liệu nào cũng được, không cần theo thứ tự'
-            )}
-          </div>
-          {estimatedFacts > 0 && (
-            <div className="ci-sb-company-sub">Còn thông tin gốc đang ước theo ngành</div>
+
+          {switcherOpen && (
+            <div className="ci-co-menu" role="listbox" aria-label="Danh sách công ty">
+              <div className="ci-co-menu-hd">
+                <span>Công ty của anh/chị</span>
+                <span className="ci-num">{Math.max(savedCompanies.length, 1)}</span>
+              </div>
+              <div className="ci-co-menu-list">
+                {savedCompanies.length > 0 ? (
+                  savedCompanies.map((item) => {
+                    const isCurrent = item.id === activeCompanyId && !isSamplePreview;
+                    const indLabel = localize(INDUSTRY_SHORT[item.industry]);
+                    const sub = item.region ? `${indLabel} · ${item.region}` : indLabel;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        role="option"
+                        aria-selected={isCurrent}
+                        className="ci-co-option"
+                        data-active={isCurrent ? 'true' : undefined}
+                        onClick={() => {
+                          setSwitcherOpen(false);
+                          if (isSamplePreview) {
+                            exitSamplePreview();
+                          }
+                          if (item.id !== activeCompanyId && onSelectCompany) {
+                            onSelectCompany(item.id);
+                          }
+                        }}
+                      >
+                        <Building2
+                          size={14}
+                          strokeWidth={1.75}
+                          className="ci-co-opt-ico"
+                          aria-hidden="true"
+                        />
+                        <span className="ci-co-opt-copy">
+                          <span className="ci-co-opt-name" title={item.name}>
+                            {item.name}
+                          </span>
+                          <span className="ci-co-opt-sub">{sub}</span>
+                        </span>
+                        {isCurrent && (
+                          <Check
+                            size={14}
+                            strokeWidth={2.2}
+                            className="ci-co-opt-chk"
+                            aria-hidden="true"
+                          />
+                        )}
+                      </button>
+                    );
+                  })
+                ) : (
+                  <div className="ci-co-option" data-active="true">
+                    <Building2
+                      size={14}
+                      strokeWidth={1.75}
+                      className="ci-co-opt-ico"
+                      aria-hidden="true"
+                    />
+                    <span className="ci-co-opt-copy">
+                      <span className="ci-co-opt-name" title={aopCompany.name}>
+                        {aopCompany.name}
+                      </span>
+                      <span className="ci-co-opt-sub">Công ty đang mở</span>
+                    </span>
+                    <Check
+                      size={14}
+                      strokeWidth={2.2}
+                      className="ci-co-opt-chk"
+                      aria-hidden="true"
+                    />
+                  </div>
+                )}
+              </div>
+              <div className="ci-co-menu-sep" />
+              <div className="ci-co-menu-actions">
+                <button
+                  type="button"
+                  className="ci-co-action"
+                  onClick={() => {
+                    setSwitcherOpen(false);
+                    if (onOpenNewCompany) {
+                      onOpenNewCompany();
+                    } else {
+                      reset.guard(startNewIntakeReset);
+                    }
+                  }}
+                >
+                  <Plus size={14} strokeWidth={1.9} aria-hidden="true" />
+                  <span>Thêm công ty mới</span>
+                </button>
+                <button
+                  type="button"
+                  className="ci-co-action"
+                  onClick={() => {
+                    setSwitcherOpen(false);
+                    onOpenSettings();
+                  }}
+                >
+                  <Settings size={14} strokeWidth={1.75} aria-hidden="true" />
+                  <span>Cài đặt công ty đang xem</span>
+                </button>
+              </div>
+            </div>
           )}
         </div>
       </div>
 
       <div className="ci-sb-scroll">
-        {renderGroup('decision', 'Góc nhìn điều hành')}
-        {renderGroup('sheets', 'Kế hoạch năm (7 bảng)')}
+        {renderGroup('decision', 'Góc nhìn điều hành', Compass)}
+        {renderGroup('sheets', 'Kế hoạch năm (7 bảng)', BookOpen)}
       </div>
 
       <div className="ci-sb-foot">
-        <button type="button" className="ci-sb-foot-btn" onClick={openIntakeEditorFromStudio}>
-          Thông tin gốc
-        </button>
-        <button type="button" className="ci-sb-foot-btn" onClick={() => setIntakeOpen(true)}>
-          Sổ sách
+        <button
+          type="button"
+          className="ci-sb-foot-btn"
+          title="Thông tin gốc"
+          aria-label="Thông tin gốc"
+          onClick={openIntakeEditorFromStudio}
+        >
+          <SlidersHorizontal size={15} strokeWidth={1.75} aria-hidden="true" />
+          <span>Thông tin gốc</span>
         </button>
         <button
           type="button"
           className="ci-sb-foot-btn"
+          title="Sổ sách"
+          aria-label="Sổ sách"
+          onClick={() => setIntakeOpen(true)}
+        >
+          <FileSpreadsheet size={15} strokeWidth={1.75} aria-hidden="true" />
+          <span>Sổ sách</span>
+        </button>
+        {onOpenMcp && (
+          <button
+            type="button"
+            className="ci-sb-foot-btn"
+            title="Cổng MCP"
+            aria-label="Cổng MCP"
+            onClick={onOpenMcp}
+          >
+            <Plug size={15} strokeWidth={1.75} aria-hidden="true" />
+            <span>Cổng MCP</span>
+          </button>
+        )}
+        <button
+          type="button"
+          className="ci-sb-foot-btn"
+          title="Tạo mới"
+          aria-label="Tạo mới"
           onClick={() => reset.guard(startNewIntakeReset)}
         >
-          + Mới
+          <Plus size={15} strokeWidth={1.75} aria-hidden="true" />
+          <span>Tạo mới</span>
         </button>
       </div>
       {reset.dialog}
@@ -416,6 +681,7 @@ export default function LiquidSidebar({
   largeFont,
   onToggleLargeFont,
   onOpenSettings,
+  onOpenMcp,
   companies,
   onSelectCompany,
   onOpenNewCompany,
@@ -432,6 +698,7 @@ export default function LiquidSidebar({
   largeFont: boolean;
   onToggleLargeFont: () => void;
   onOpenSettings: () => void;
+  onOpenMcp?: () => void;
   companies?: CeoCompany[];
   onSelectCompany?: (companyId: string) => void;
   onOpenNewCompany?: () => void;
@@ -656,7 +923,17 @@ export default function LiquidSidebar({
     if (aopCtx.intakeV2.stage === 'start' || aopCtx.intakeV2.stage === 'intake') {
       return null;
     }
-    return <ArtifactProgressSidebar aopCtx={aopCtx} onOpenSettings={onOpenSettings} />;
+    return (
+      <ArtifactProgressSidebar
+        aopCtx={aopCtx}
+        onOpenSettings={onOpenSettings}
+        onOpenMcp={onOpenMcp}
+        activeCompanyId={company.id}
+        companies={companies}
+        onSelectCompany={onSelectCompany}
+        onOpenNewCompany={onOpenNewCompany}
+      />
+    );
   }
 
   return (

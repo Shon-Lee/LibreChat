@@ -134,7 +134,7 @@ export default function Returning() {
                 id="ci-returning-input"
                 type="text"
                 className="ci-input"
-                placeholder="Hỏi quân sư, nhắn đổi một giả định (vd: thu tiền 45 ngày), hoặc chọn tài liệu ở thanh bên trái..."
+                placeholder="Hỏi quân sư, nhắn đổi một giả định (vd: thu tiền 45 ngày), hoặc chọn tài liệu ở thanh bên trái…"
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
               />

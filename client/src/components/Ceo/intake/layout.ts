@@ -7,9 +7,9 @@ export const SPLIT_KEY = 'cos-studio-split';
 export const NAV_KEY = 'cos-studio-nav';
 
 /** The chat column never gets narrower than its chips and composer need. */
-export const SPLIT_MIN = 280;
+export const SPLIT_MIN = 320;
 /** Past this the chat lines get too long to read and the document loses its tables. */
-export const SPLIT_MAX = 640;
+export const SPLIT_MAX = 720;
 /** The document panel keeps at least this much, whatever the chat asks for. */
 export const STAGE_MIN = 440;
 export const SPLIT_STEP = 16;
@@ -26,6 +26,8 @@ export type StudioPane = 'chat' | 'doc';
 export const studioSplitAtom = createTabIsolatedAtom<number | null>(SPLIT_KEY, null);
 export const studioNavCollapsedAtom = createTabIsolatedAtom<boolean>(NAV_KEY, false);
 export const studioPaneAtom = createTabIsolatedAtom<StudioPane>(PANE_KEY, 'chat');
+/** Desktop Claude/ChatGPT focus mode: collapses the right artifact pane for wide centered chat. */
+export const studioArtifactOpenAtom = atom(true);
 /** The document list opened as a full-height sheet over the phone's document pane. */
 export const studioDocSheetAtom = atom(false);
 

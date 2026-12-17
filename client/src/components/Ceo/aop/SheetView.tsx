@@ -625,7 +625,9 @@ export default function SheetView({ standaloneSheet }: { standaloneSheet?: AopSh
                 const val = values[i];
                 return (
                   <tr key={comp}>
-                    <td className="al-l">{aop.bridgeLabel(comp, company.archetype, company.sector)}</td>
+                    <td className="al-l">
+                      {aop.bridgeLabel(comp, company.archetype, company.sector)}
+                    </td>
                     <td className={val > 0 ? 'aop-pos' : val < 0 ? 'aop-neg' : ''}>
                       <NodeNumber
                         nodeId={`bridge.${comp}`}
@@ -1236,17 +1238,24 @@ export default function SheetView({ standaloneSheet }: { standaloneSheet?: AopSh
           </span>
         </div>
 
-        <div className="aop-table-wrap">
+        <div
+          className="aop-table-wrap"
+          role="region"
+          tabIndex={0}
+          aria-label="Báo cáo lãi lỗ và dòng tiền theo quý"
+        >
           <table className="aop-table" aria-label="Báo cáo lãi lỗ và dòng tiền theo quý">
             <thead>
               <tr>
-                <th className="al-l">Chỉ tiêu lãi lỗ và tiền mặt</th>
-                <th>Cả năm {company.fiscalYear}</th>
-                <th>Quý 1</th>
-                <th>Quý 2</th>
-                <th>Quý 3</th>
-                <th>Quý 4</th>
-                {signed && <th>Chênh so với bản đầu năm</th>}
+                <th scope="col" className="al-l">
+                  Chỉ tiêu lãi lỗ và tiền mặt
+                </th>
+                <th scope="col">Cả năm {company.fiscalYear}</th>
+                <th scope="col">Quý 1</th>
+                <th scope="col">Quý 2</th>
+                <th scope="col">Quý 3</th>
+                <th scope="col">Quý 4</th>
+                {signed && <th scope="col">Chênh so với bản đầu năm</th>}
               </tr>
             </thead>
             <tbody>
@@ -1305,15 +1314,20 @@ export default function SheetView({ standaloneSheet }: { standaloneSheet?: AopSh
           </table>
         </div>
 
-        <div className="aop-table-wrap">
+        <div
+          className="aop-table-wrap"
+          role="region"
+          tabIndex={0}
+          aria-label="Đường tiền mặt cuốn chiếu 12 tháng"
+        >
           <table className="aop-table" aria-label="Đường tiền mặt cuốn chiếu 12 tháng">
             <thead>
               <tr>
-                <th className="al-l">
+                <th scope="col" className="al-l">
                   Dòng tiền 12 tháng (số liệu đến {aop.fmtDateVN(company.asOf)})
                 </th>
                 {aop.MONTHS.map((m) => (
-                  <th key={m}>
+                  <th scope="col" key={m}>
                     T{m} ({actualMonths.has(m) ? 'Đã chốt' : 'Dự báo'})
                   </th>
                 ))}

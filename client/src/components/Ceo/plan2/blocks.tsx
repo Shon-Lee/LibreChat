@@ -248,7 +248,7 @@ function Limit({ text }: { text: string }) {
 export function ThTable({ full = false }: { full?: boolean }) {
   const { plan, ui } = usePlan2();
   return (
-    <div className="p2-tw">
+    <div className="p2-tw" role="region" tabIndex={0} aria-label="Bảng ngưỡng an toàn">
       <table className="p2-t">
         <thead>
           <tr>
@@ -306,22 +306,13 @@ export function CardsTable() {
         </thead>
         <tbody>
           {plan.company.plan.cards.map((k) => (
-            <tr
-              key={k.n}
-              className="click"
-              tabIndex={0}
-              onClick={() => act.openCard(k.n)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  act.openCard(k.n);
-                }
-              }}
-            >
+            <tr key={k.n} className="click">
               <td>
-                <b>
-                  {k.n}. {k.name}
-                </b>
+                <button type="button" className="p2-row-btn" onClick={() => act.openCard(k.n)}>
+                  <b>
+                    {k.n}. {k.name}
+                  </b>
+                </button>
               </td>
               <td>{k.lead}</td>
               <td className="n">{k.money}</td>

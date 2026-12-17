@@ -8,6 +8,7 @@ import Studio from './Studio';
 import Start from './Start';
 import './intake.css';
 import '../research/research.css';
+import '../claude-chatgpt-ds.css';
 
 /** Picks the chat-intake screen for the current stage; every screen reads the same evaluated company. */
 export default function CeoChatIntakeStudio() {

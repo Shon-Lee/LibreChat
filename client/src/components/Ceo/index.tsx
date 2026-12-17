@@ -71,6 +71,7 @@ import PillTabs from './PillTabs';
 import OrgView from './plan/Org';
 import Board from './plan/Board';
 import './ceo-v1.css';
+import './claude-chatgpt-ds.css';
 
 const LAST_THREAD_KEY = 'cos-last-thread';
 const LARGE_FONT_KEY = 'cos-font-large';
@@ -827,6 +828,7 @@ function Shell({
               largeFont={largeFont}
               onToggleLargeFont={toggleLargeFont}
               onOpenSettings={() => setSettings(true)}
+              onOpenMcp={() => setEngineOpen(true)}
               companies={companies}
               onSelectCompany={onSelectCompany}
               onOpenNewCompany={() => setNewCompanyOpen(true)}
@@ -968,7 +970,12 @@ function Shell({
               />
             )}
             {(isDraftCompany || route.screen === 'chat') && <IntakeModalHost />}
-            <McpInspectorModal open={engineOpen} onClose={() => setEngineOpen(false)} />
+            <McpInspectorModal
+              open={engineOpen}
+              onClose={() => setEngineOpen(false)}
+              companies={companies}
+              activeCompanyId={company.id}
+            />
           </div>
         </AopGraphProvider>
       </PlanBoundary>
