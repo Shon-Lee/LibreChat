@@ -518,7 +518,7 @@ describe('CEO-Kit v12 deterministic math, Hard Gates, /grill-me 4-branch flow & 
 
   it('serves all 4 deferred MCP tools and 10 lazy resources over @modelcontextprotocol/sdk InMemoryTransport', async () => {
     const manifest = getCeoMcpManifest();
-    expect(manifest.tokenSavingsPct).toBe(82);
+    expect(manifest.tokenSavingsPct).toBeUndefined();
     expect(manifest.tools).toHaveLength(4);
     expect(manifest.ironLaws).toHaveLength(4);
 
@@ -566,5 +566,53 @@ describe('CEO-Kit v12 deterministic math, Hard Gates, /grill-me 4-branch flow & 
 
     await client.close();
     await server.close();
+  });
+
+  it('binds ceo_company_toon strictly to server defaultUserId and rejects model-supplied userId', async () => {
+    const ownerA = 'a'.repeat(24);
+    const victimB = 'b'.repeat(24);
+    const companyId = 'c'.repeat(24);
+    const getCeoCompany = jest.fn().mockResolvedValue(null);
+    const fakeDb = { getCeoCompany } as unknown as Parameters<typeof createCeoMcpServer>[0]['db'];
+
+    // 1. Schema does not expose userId and ignores any attacker-supplied userId in arguments
+    const boundServer = createCeoMcpServer({ db: fakeDb, defaultUserId: ownerA });
+    const boundClient = new Client({ name: 'ceo-mcp-sec-client', version: '1.0.0' });
+    const [ct1, st1] = InMemoryTransport.createLinkedPair();
+    await Promise.all([boundServer.connect(st1), boundClient.connect(ct1)]);
+
+    const { tools } = await boundClient.listTools();
+    const toonTool = tools.find((t) => t.name === 'ceo_company_toon');
+    expect(toonTool?.inputSchema?.properties).not.toHaveProperty('userId');
+
+    await boundClient.callTool({
+      name: 'ceo_company_toon',
+      arguments: { companyId, userId: victimB } as Record<string, unknown>,
+    });
+    expect(getCeoCompany).toHaveBeenCalledTimes(1);
+    expect(getCeoCompany).toHaveBeenCalledWith({ userId: ownerA, companyId });
+
+    await boundClient.close();
+    await boundServer.close();
+
+    // 2. Without server-bound defaultUserId, passing userId in args fails closed
+    getCeoCompany.mockClear();
+    const unboundServer = createCeoMcpServer({ db: fakeDb });
+    const unboundClient = new Client({ name: 'ceo-mcp-sec-unbound', version: '1.0.0' });
+    const [ct2, st2] = InMemoryTransport.createLinkedPair();
+    await Promise.all([unboundServer.connect(st2), unboundClient.connect(ct2)]);
+
+    const res = await unboundClient.callTool({
+      name: 'ceo_company_toon',
+      arguments: { companyId, userId: victimB } as Record<string, unknown>,
+    });
+    expect(res.isError).toBe(true);
+    expect((res.content as { type: string; text: string }[])[0].text).toBe(
+      '#ERROR:DB_OR_USER_UNAVAILABLE',
+    );
+    expect(getCeoCompany).not.toHaveBeenCalled();
+
+    await unboundClient.close();
+    await unboundServer.close();
   });
 });

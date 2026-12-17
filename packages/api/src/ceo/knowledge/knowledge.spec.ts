@@ -1,3 +1,4 @@
+import type { KnowledgeDoc, KnowledgeHit, WeknoraClient } from './index';
 import {
   KNOWLEDGE_HEADING,
   RRF_K,
@@ -17,7 +18,6 @@ import {
   sheetToText,
   pagesToText,
 } from './index';
-import type { KnowledgeDoc, KnowledgeHit, WeknoraClient } from './index';
 import { ceoTestCompany, ceoTestInput } from '../fixtures.helper';
 
 const textDoc = (id: string, title: string, text: string): KnowledgeDoc =>
@@ -99,12 +99,20 @@ describe('local hybrid index', () => {
 describe('WeKNora client', () => {
   const config = { url: 'https://kb.example.test', apiKey: 'secret', kbId: 'kb 1' };
 
-  it('reads the env and defaults the URL', () => {
+  it('reads the env and requires explicit WEKNORA_URL, WEKNORA_API_KEY and WEKNORA_KB_ID', () => {
+    expect(WEKNORA_DEFAULT_URL).toBe('');
     expect(weknoraConfigFromEnv({} as NodeJS.ProcessEnv)).toBeNull();
     expect(weknoraConfigFromEnv({ WEKNORA_API_KEY: 'k' } as NodeJS.ProcessEnv)).toBeNull();
     expect(
       weknoraConfigFromEnv({ WEKNORA_API_KEY: 'k', WEKNORA_KB_ID: 'kb' } as NodeJS.ProcessEnv),
-    ).toEqual({ url: WEKNORA_DEFAULT_URL, apiKey: 'k', kbId: 'kb' });
+    ).toBeNull();
+    expect(
+      weknoraConfigFromEnv({
+        WEKNORA_URL: 'https://kb.example.test',
+        WEKNORA_API_KEY: 'k',
+        WEKNORA_KB_ID: 'kb',
+      } as NodeJS.ProcessEnv),
+    ).toEqual({ url: 'https://kb.example.test', apiKey: 'k', kbId: 'kb' });
   });
 
   it('posts one hybrid-search request with the calibrated thresholds', async () => {

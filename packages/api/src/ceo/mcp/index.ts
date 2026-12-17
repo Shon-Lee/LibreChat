@@ -37,7 +37,6 @@ export function getCeoMcpManifest(): CeoMcpManifest {
     serverName: CEO_MCP_SERVER_NAME,
     version: CEO_MCP_SERVER_VERSION,
     protocol: 'Tính toán nội bộ trên máy',
-    tokenSavingsPct: 82,
     ironLaws: CEO_IRON_LAWS,
     tools: [
       {
@@ -226,10 +225,9 @@ export function createCeoMcpServer(options: CeoMcpServerOptions = {}): McpServer
     'Read CEO OS company profile, 5-department plan rollups and uploaded file numbers in compact TOON format.',
     {
       companyId: z.string().regex(/^[a-f0-9]{24}$/i),
-      userId: z.string().optional(),
     },
-    async ({ companyId, userId }) => {
-      const uid = userId ?? options.defaultUserId;
+    async ({ companyId }) => {
+      const uid = options.defaultUserId;
       if (!options.db || !uid) {
         return {
           content: [{ type: 'text' as const, text: '#ERROR:DB_OR_USER_UNAVAILABLE' }],

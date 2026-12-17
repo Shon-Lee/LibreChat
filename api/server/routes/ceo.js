@@ -40,8 +40,12 @@ const handlers = createCeoHandlers({
   logger: { error: (message, meta) => logger.error(message, meta) },
 });
 
+function isDemoSessionEnabled(env = process.env) {
+  return env.NODE_ENV !== 'production' && env.CEO_OS_AUTO_LOGIN === 'true';
+}
+
 router.post('/demo-session', async (req, res) => {
-  if (process.env.NODE_ENV === 'production' || process.env.CEO_OS_AUTO_LOGIN === 'false') {
+  if (!isDemoSessionEnabled(process.env)) {
     return res.status(404).json({ code: 'CEO_NOT_FOUND' });
   }
   try {
@@ -110,5 +114,7 @@ router.post('/company/:companyId/ingest', handlers('aopIngest'));
 router.post('/company/:companyId/override', handlers('aopOverride'));
 router.post('/company/:companyId/understand', handlers('aopUnderstand'));
 router.post('/company/:companyId/advise', handlers('aopAdvise'));
+
+router.isDemoSessionEnabled = isDemoSessionEnabled;
 
 module.exports = router;

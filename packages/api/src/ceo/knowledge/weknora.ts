@@ -1,7 +1,7 @@
 import type { KnowledgeHit } from './chunks';
 import type { KnowledgeTier } from './parse';
 
-export const WEKNORA_DEFAULT_URL = 'https://weknora.194.233.79.182.sslip.io';
+export const WEKNORA_DEFAULT_URL = '';
 /** Calibrated on the golden set (weknora_ask.py NGUONG_MAC_DINH): vector 0.15, keyword 0.30. */
 export const WEKNORA_VECTOR_THRESHOLD = 0.15;
 export const WEKNORA_KEYWORD_THRESHOLD = 0.3;
@@ -12,14 +12,15 @@ export interface WeknoraConfig {
   kbId: string;
 }
 
-/** Reads WEKNORA_URL / WEKNORA_API_KEY / WEKNORA_KB_ID; null unless the key and the base are set. */
+/** Reads WEKNORA_URL / WEKNORA_API_KEY / WEKNORA_KB_ID; null unless all three are explicitly set. */
 export function weknoraConfigFromEnv(env: NodeJS.ProcessEnv): WeknoraConfig | null {
+  const url = env.WEKNORA_URL?.trim();
   const apiKey = env.WEKNORA_API_KEY?.trim();
   const kbId = env.WEKNORA_KB_ID?.trim();
-  if (!apiKey || !kbId) {
+  if (!url || !apiKey || !kbId) {
     return null;
   }
-  return { url: env.WEKNORA_URL?.trim() || WEKNORA_DEFAULT_URL, apiKey, kbId };
+  return { url, apiKey, kbId };
 }
 
 export function weknoraBase(url: string): string {

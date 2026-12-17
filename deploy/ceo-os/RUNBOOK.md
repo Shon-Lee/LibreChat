@@ -9,7 +9,7 @@ on the Ubuntu server only. Never copy Windows node_modules. This stack owns only
 
 - Freeze the release copy after the other coding sessions finish. The Git SHA alone does
   not describe this uncommitted branch; retain the timestamped artifact and its checksum.
-- Confirm DNS for `ceo.194.233.79.182.sslip.io`, available loopback port 3180, Docker
+- Confirm DNS for `REPLACE_CEO_DOMAIN`, available loopback port 3180, Docker
   29/Compose v5, host nginx, certbot, curl, openssl, gzip and flock.
 - Review B3 agent/bootstrap/provider TODOs and B4/B5 reserved environment names. The
   minimal YAML parses, but does not claim the Strategy advisor is ready.
@@ -17,7 +17,7 @@ on the Ubuntu server only. Never copy Windows node_modules. This stack owns only
   Budget API 1400 MiB + Mongo 1200 MiB and extra installation/restore headroom. About
   3.6 GB available is tight: schedule work away from other apps' peaks.
 - Have an existing trusted SSH host-key entry and administrative access. Examples use
-  `root@194.233.79.182`; use the host's existing policy. A non-root upload account needs
+  `root@REPLACE_VPS_HOST`; use the host's existing policy. A non-root upload account needs
   write access to `releases` and already-approved noninteractive sudo. Do not change sshd.
 - Review artifact contents, keys, backup access, TLS and previous release availability.
   Do not edit ufw, other apps, global nginx settings or Docker daemon configuration.
@@ -58,8 +58,8 @@ sudo install -d -m 750 -o 1000 -g 1000 /srv/ceo-os/{uploads,images,logs}
 From WSL, upload the reviewed bootstrap files (substitute your existing SSH key path):
 
 ```bash
-scp -i ~/.ssh/ceo deploy/ceo-os/{.env.example,gen-secrets.sh,mongo-init.js,nginx-ceo.conf,cron.d} root@194.233.79.182:/srv/ceo-os/bootstrap/
-scp -i ~/.ssh/ceo config/ceo-os/librechat.yaml root@194.233.79.182:/srv/ceo-os/bootstrap/
+scp -i ~/.ssh/ceo deploy/ceo-os/{.env.example,gen-secrets.sh,mongo-init.js,nginx-ceo.conf,cron.d} root@REPLACE_VPS_HOST:/srv/ceo-os/bootstrap/
+scp -i ~/.ssh/ceo config/ceo-os/librechat.yaml root@REPLACE_VPS_HOST:/srv/ceo-os/bootstrap/
 ```
 
 Back on the server:
@@ -96,7 +96,7 @@ Mongo administration, then update the relevant env files together.
 From WSL, replace TAG with the build script's exact output:
 
 ```bash
-bash deploy/ceo-os/deploy.sh root@194.233.79.182 ~/.ssh/ceo TAG
+bash deploy/ceo-os/deploy.sh root@REPLACE_VPS_HOST ~/.ssh/ceo TAG
 ```
 
 The release path must be new. The script checks the checksum, uploads the archive, builds
@@ -133,7 +133,7 @@ sudo install -m 644 /srv/ceo-os/bootstrap/nginx-ceo.conf /etc/nginx/sites-availa
 sudo ln -s /etc/nginx/sites-available/ceo-os /etc/nginx/sites-enabled/ceo-os
 sudo nginx -t
 sudo systemctl reload nginx
-sudo certbot --nginx -d ceo.194.233.79.182.sslip.io --redirect
+sudo certbot --nginx -d REPLACE_CEO_DOMAIN --redirect
 sudo nginx -t
 sudo systemctl reload nginx
 sudo certbot renew --dry-run

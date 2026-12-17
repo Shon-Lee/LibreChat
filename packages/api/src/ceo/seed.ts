@@ -63,11 +63,15 @@ export async function runCeoSeed(
     .toLowerCase()
     .email()
     .safeParse(env.CEO_OS_DEMO_EMAIL || CEO_DEMO_EMAIL);
+  const rawPassword = env.CEO_OS_DEMO_PASSWORD?.trim();
+  if (env.NODE_ENV === 'production' && !rawPassword) {
+    throw new Error('CEO_SEED_CONFIGURATION');
+  }
   const password = z
     .string()
     .min(8)
     .max(128)
-    .safeParse(env.CEO_OS_DEMO_PASSWORD || CEO_DEMO_PASSWORD);
+    .safeParse(rawPassword || CEO_DEMO_PASSWORD);
   if (!env.MONGO_URI || !email.success || !password.success) {
     throw new Error('CEO_SEED_CONFIGURATION');
   }
